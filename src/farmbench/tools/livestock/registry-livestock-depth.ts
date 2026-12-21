@@ -40,6 +40,7 @@ import {
   processorWeightBounds,
   sheepCarcassGradeForHerd,
   swineCarcassGradeForHerd,
+  TRANSPORT_HOURS_TO_PROCESSOR,
   withProcessorSlotBooking,
 } from '../../engine/livestock-processing.ts';
 import {
@@ -705,18 +706,9 @@ export function manageLivestockDepth(
         },
       };
     }
-    const transportHours = numberArg(
-      input,
-      'transportHours',
-      numberArg(input, 'hours', 4),
-    );
-    if (!Number.isFinite(transportHours) || transportHours < 0) {
-      return {
-        state,
-        code: 'VALIDATION_ERROR',
-        data: { transportHours, minimum: 0 },
-      };
-    }
+    // Transport duration is a published assumption, never a caller knob:
+    // attesting more or fewer hours cannot move the welfare gate.
+    const transportHours = TRANSPORT_HOURS_TO_PROCESSOR;
     const plan = processorDeliverySlots({
       entries: [
         {
@@ -787,6 +779,14 @@ export function manageLivestockDepth(
       (acceptance.priceMultiplier / welfarePremiumMultiplier(welfare.score)) *
       transportOutcome.payoutMultiplier;
     const lateSaleDelivery = gate.lateSaleFeedWaste === true;
+    // A transport mortality shortfall is a missed/short pickup: the full claim
+    // is booked as a receivable and the difference is stamped on the row so
+    // Night writes it off to `losses` once under the engine's stable
+    // `PROCESSING-MISSED-PICKUP:${item.id}` key (never a second charge).
+    const fullLateSaleDeliverySettlement = applyLateSaleDiscountCents(
+      Math.round(baseCentsPerHead * headCount * processorPriceMultiplier),
+      lateSaleDelivery,
+    );
     const lateSaleDeliverySettlement = applyLateSaleDiscountCents(
       Math.round(
         baseCentsPerHead *
@@ -796,6 +796,10 @@ export function manageLivestockDepth(
       lateSaleDelivery,
     );
     const amountCents = lateSaleDeliverySettlement.netCents;
+    const missedPickupCents = Math.max(
+      0,
+      fullLateSaleDeliverySettlement.netCents - amountCents,
+    );
     const livestock = [...gate.state.livestock];
     const removal = removeHeadAndValue(herd, headCount, { status: 'sold' });
     if (removal.herd.head <= 0) {
@@ -816,7 +820,12 @@ export function manageLivestockDepth(
     }
     const saleEntries = livestockSaleBookValueEntries(
       removal.valueRemovedCents,
-      { proceedsCents: amountCents, proceedsAccountId: 'receivables' },
+      {
+        // Book the full claim; Night collects the reduced amount and writes
+        // off the stamped shortfall under one once-keyed `losses` posting.
+        proceedsCents: fullLateSaleDeliverySettlement.netCents,
+        proceedsAccountId: 'receivables',
+      },
     );
     const ledger =
       saleEntries.length === 0
@@ -834,6 +843,7 @@ export function manageLivestockDepth(
         slot.slotDay > 365 ? state.clock.yearIndex + 1 : state.clock.yearIndex,
       kind: 'processing',
       amountCents,
+      ...(missedPickupCents > 0 ? { missedPickupCents } : {}),
       productId: herd.speciesId,
       quantity: headCount,
       unit: 'head',
@@ -883,6 +893,12 @@ export function manageLivestockDepth(
         headCount,
         slotDay: slot.slotDay,
         amountCents,
+        ...(missedPickupCents > 0
+          ? {
+              missedPickupCents,
+              bookedReceivableCents: fullLateSaleDeliverySettlement.netCents,
+            }
+          : {}),
         usedToday: used,
         welfareScore: welfareReport.score,
         farmMeetsWelfareStandard: farmCompliant,
@@ -1007,12 +1023,21 @@ function matingRecommendations(
     clock: state.clock,
     overrides: { sires: parsed.sires, dams: parsed.dams },
   });
-  if (candidates.sires.length === 0 || candidates.dams.length === 0) {
+  // A fresh farm has no ledger candidates: fall back to the caller-declared
+  // (hypothetical) side so mate selection is usable before any records exist.
+  // Caller EPDs are still discarded by parseBreedingCandidates.
+  const sires =
+    candidates.sires.length > 0
+      ? candidates.sires
+      : candidates.hypotheticalSires;
+  const dams =
+    candidates.dams.length > 0 ? candidates.dams : candidates.hypotheticalDams;
+  if (sires.length === 0 || dams.length === 0) {
     return [];
   }
   return selectMatings({
-    sires: candidates.sires,
-    dams: candidates.dams,
+    sires,
+    dams,
     goal,
     maxPairs: numberArg(input, 'maxPairs', 5),
     inbreedingForPair: (sireId, damId) =>

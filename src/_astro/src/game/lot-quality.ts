@@ -1,6 +1,7 @@
 import { match } from 'ts-pattern';
 import { money } from '@/lib/format';
 import type { BuyerStandingView, SaleableLotView } from './desk-views';
+import { toolCapabilityLabel } from './entity-label';
 
 // @lat: [[web-client#Web client#Game logic#Lot quality readout]]
 export type QualityTone = 'info' | 'success' | 'warning' | 'danger' | 'muted';
@@ -34,6 +35,23 @@ export interface BuyerComparisonRow {
 
 const percent = (value: number): number => Math.round(value * 10_000) / 100;
 const share = (value: number): string => `${percent(value)}%`;
+
+/**
+ * An engine id in player words: separators become spaces, each word is
+ * capitalised and known abbreviations are spelled out. The raw id is never
+ * the whole label.
+ */
+function humanizeId(id: string): string {
+  return id
+    .split(/[_\-.]+/)
+    .filter((word) => word.length > 0)
+    .map((word) =>
+      word.toLowerCase() === 'id'
+        ? 'ID'
+        : word.charAt(0).toUpperCase() + word.slice(1).toLowerCase(),
+    )
+    .join(' ');
+}
 
 /** Every quality factor behind a lot's quote, with a plain-language reason. */
 export function lotQuality(
@@ -116,14 +134,23 @@ export function lotQuality(
       tone: 'warning',
     });
   }
+  if (classFromProduct(lot.cropId) === 'grain') {
+    lines.push(
+      lot.proteinPct === undefined || lot.proteinPct === null
+        ? {
+            label: 'Protein',
+            value: 'not published',
+            reason: 'the lot view carries no protein test; an untested lot is not zero',
+            tone: 'muted',
+          }
+        : { label: 'Protein', value: `${lot.proteinPct}%` },
+    );
+  }
   if (lot.testWeightLbPerBu !== null) {
     lines.push({
       label: 'Test weight',
       value: `${lot.testWeightLbPerBu} lb/bu`,
     });
-  }
-  if (lot.proteinPct !== undefined && lot.proteinPct !== null) {
-    lines.push({ label: 'Protein', value: `${lot.proteinPct}%` });
   }
   if (lot.crackedGrainPct !== undefined && lot.crackedGrainPct !== null) {
     lines.push({
@@ -148,10 +175,31 @@ export function lotQuality(
       tone: 'warning',
     });
   }
-  if ((lot.mycotoxinRiskIndex ?? 0) > 0) {
+  if (classFromProduct(lot.cropId) === 'grain') {
+    lines.push(
+      lot.mycotoxinRiskIndex === undefined ||
+        lot.mycotoxinRiskIndex === null
+        ? {
+            label: 'Mycotoxin risk',
+            value: 'no test result',
+            reason:
+              'a clean lot and an untested lot both publish no index; ask for a test',
+            tone: 'muted',
+          }
+        : {
+            label: 'Mycotoxin risk',
+            value: `${lot.mycotoxinRiskIndex} of 100`,
+            reason:
+              lot.mycotoxinRiskIndex === 0
+                ? 'tested, below the high band'
+                : 'inspection recommended',
+            tone: lot.mycotoxinRiskIndex >= 50 ? 'danger' : 'warning',
+          },
+    );
+  } else if ((lot.mycotoxinRiskIndex ?? 0) > 0) {
     lines.push({
       label: 'Mycotoxin risk',
-      value: String(lot.mycotoxinRiskIndex),
+      value: `${lot.mycotoxinRiskIndex} of 100`,
       reason: 'inspection recommended',
       tone: (lot.mycotoxinRiskIndex ?? 0) >= 50 ? 'danger' : 'warning',
     });
@@ -163,6 +211,10 @@ export function lotQuality(
         lot.wetHoldingLimitHours === null
           ? ''
           : ` / ${lot.wetHoldingLimitHours}h`
+      }${
+        extra.currentDay === undefined
+          ? ''
+          : ` (as of day ${extra.currentDay})`
       }`,
       tone:
         lot.wetHoldingLimitHours !== null &&
@@ -192,14 +244,14 @@ export function lotQuality(
   } else if (lot.provenanceLotId !== undefined) {
     lines.push({
       label: 'Provenance',
-      value: lot.provenanceLotId,
+      value: humanizeId(lot.provenanceLotId),
       tone: 'muted',
     });
   }
   if (extra.storage?.structureId !== undefined) {
     lines.push({
       label: 'Storage',
-      value: extra.storage.structureId,
+      value: humanizeId(extra.storage.structureId),
       tone: 'muted',
     });
   }
@@ -231,15 +283,28 @@ export function lotQuality(
     lines.push({
       label: 'Quote as of',
       value: `day ${extra.currentDay}`,
-      reason: 'refreshed each turn',
+      reason: 'the quote is shown for this turn; its freshness is not published',
       tone: 'muted',
     });
   }
   if (lot.priceSourceId !== undefined) {
     lines.push({
       label: 'Price source',
-      value: lot.priceSourceId,
+      value: humanizeId(lot.priceSourceId),
       tone: 'muted',
+    });
+  }
+  lines.push({
+    label: 'Enabling action',
+    value: toolCapabilityLabel(lot.enablingTool),
+    tone: 'muted',
+  });
+  if (lot.inspectionRecommended === true) {
+    lines.push({
+      label: 'Inspection',
+      value: 'recommended',
+      reason: 'the engine flagged this lot before sale',
+      tone: 'warning',
     });
   }
   if (isFlowerLot(lot)) {
@@ -267,7 +332,6 @@ export function mixingWarning(lot: SaleableLotView): string | undefined {
 }
 
 const DISPLAY_SCALE = 'display scale';
-const INDEX_SCALE = 'index scale';
 
 /**
  * Inspection gauges for the values that have an honest scale. A gauge max is
@@ -319,8 +383,8 @@ export function inspectionGauges(lot: SaleableLotView): InspectionGauge[] {
       value: lot.mycotoxinRiskIndex,
       max: 100,
       tone: lot.mycotoxinRiskIndex >= 50 ? 'danger' : 'warning',
-      scale: INDEX_SCALE,
-      unit: '',
+      scale: 'index scale',
+      unit: '/100',
     });
   }
   if (lot.dockagePct !== undefined) {
@@ -388,6 +452,7 @@ export function storageLotPassport(lot: {
   readonly holdingTempC?: number | null;
   readonly holdingRhPct?: number | null;
   readonly ventilationOn?: boolean | null;
+  readonly curingDays?: number | null;
   readonly elapsedHoldingDays?: number | null;
   readonly holdingWindowDays?: number | null;
   readonly holdingWindowExceeded?: boolean | null;
@@ -395,6 +460,8 @@ export function storageLotPassport(lot: {
   readonly mycotoxinRiskIndex?: number | null;
   readonly sampleGradeSuspected?: boolean | null;
   readonly siloHeatingRisk?: boolean | null;
+  readonly sugarPct?: number | null;
+  readonly tarePct?: number | null;
   readonly flowerGrade?: string | null;
   readonly vaseLifeDaysRemaining?: number | null;
   readonly turgorPct?: number | null;
@@ -407,8 +474,18 @@ export function storageLotPassport(lot: {
   const rows: QualityLine[] = [];
   const flags: string[] = [];
   const productClass = classFromProduct(lot.productId);
-  const add = (label: string, value: string, tone?: QualityTone) => {
-    rows.push({ label, value, ...(tone === undefined ? {} : { tone }) });
+  const add = (
+    label: string,
+    value: string,
+    tone?: QualityTone,
+    reason?: string,
+  ) => {
+    rows.push({
+      label,
+      value,
+      ...(tone === undefined ? {} : { tone }),
+      ...(reason === undefined ? {} : { reason }),
+    });
   };
   if (lot.quantity !== undefined) {
     add(
@@ -417,7 +494,7 @@ export function storageLotPassport(lot: {
     );
   }
   if (lot.storageStructureId !== undefined) {
-    add('In structure', lot.storageStructureId);
+    add('In structure', humanizeId(lot.storageStructureId));
   }
   if (lot.fieldId !== undefined) {
     add('Field', lot.fieldId);
@@ -430,22 +507,38 @@ export function storageLotPassport(lot: {
   }
   if (lot.moisturePct !== undefined && lot.moisturePct !== null) {
     // Fruit water is maturity, not grain moisture: a produce lot at 85% is
-    // normal, so the 15% grain band never applies to it.
-    const wet = productClass !== 'produce' && lot.moisturePct > 15;
+    // normal, so the 15% grain band never applies to it. Grain uses the same
+    // crop-aware band as the drying guidance instead of one flat number.
+    const safeMoisturePct =
+      productClass === 'grain'
+        ? grainSafeMoisturePct(lot.productId)
+        : productClass === 'forage'
+          ? FORAGE_SAFE_MOISTURE_PCT
+          : undefined;
+    const wet =
+      productClass !== 'produce' &&
+      safeMoisturePct !== undefined &&
+      lot.moisturePct > safeMoisturePct;
     add(
       'Moisture',
       productClass === 'produce'
         ? `${lot.moisturePct}% fruit water`
         : `${lot.moisturePct}%`,
       wet ? 'warning' : undefined,
+      safeMoisturePct === undefined
+        ? undefined
+        : `safe band ${safeMoisturePct}% for this crop`,
     );
-    if (wet) flags.push('Moisture above the safe storage band; dry or aerate.');
+    if (wet) {
+      flags.push('Moisture above the safe storage band; dry or aerate.');
+    }
   }
   if (lot.grade !== undefined && lot.grade !== null) {
     add(
       'Grade',
       lot.grade,
       /hold|reject|sample/i.test(lot.grade) ? 'danger' : undefined,
+      'set by the lot state; read-only',
     );
   }
   if (lot.storability !== undefined && lot.storability !== null) {
@@ -497,12 +590,38 @@ export function storageLotPassport(lot: {
       }`,
       lot.holdingWindowExceeded === true ? 'danger' : undefined,
     );
+  } else if (
+    lot.holdingWindowDays !== undefined &&
+    lot.holdingWindowDays !== null
+  ) {
+    add(
+      'Held',
+      `not published; the holding window is ${lot.holdingWindowDays}d`,
+      'muted',
+    );
+  }
+  if (lot.curingDays !== undefined && lot.curingDays !== null) {
+    const holding =
+      lot.elapsedHoldingDays !== undefined &&
+      lot.elapsedHoldingDays !== null &&
+      lot.elapsedHoldingDays > 0;
+    add(
+      'Curing',
+      `${lot.curingDays}d${holding ? ' - cure done, holding' : ' - curing'}`,
+      lot.holdingWindowExceeded === true ? 'danger' : 'info',
+    );
+  }
+  if (lot.sugarPct !== undefined && lot.sugarPct !== null) {
+    add('Sugar', `${lot.sugarPct}%`);
+  }
+  if (lot.tarePct !== undefined && lot.tarePct !== null) {
+    add('Tare', `${lot.tarePct}%`);
   }
   if ((lot.wetHoldingHours ?? 0) > 0) {
     add('Wet holding', `${lot.wetHoldingHours} h`, 'warning');
   }
   if ((lot.mycotoxinRiskIndex ?? 0) > 0) {
-    add('Mycotoxin risk', `${lot.mycotoxinRiskIndex}`, 'warning');
+    add('Mycotoxin risk', `${lot.mycotoxinRiskIndex} of 100`, 'warning');
   }
   if (lot.flowerGrade !== undefined && lot.flowerGrade !== null) {
     add('Flower grade', lot.flowerGrade);
@@ -1045,8 +1164,15 @@ function otherGuidance(): StorageGuidance {
  */
 export function storageGuidance(lot: StorageGuidanceLot): StorageGuidance {
   const fromProduct = classFromProduct(lot.productId);
+  const fromUnit = classFromUnit(lot.unit);
+  // A bunch or stem unit outranks a grain-word product name: cut sunflowers
+  // are flowers even though "sunflower" is also an oilseed.
   const storageClass =
-    fromProduct === 'other' ? classFromUnit(lot.unit) : fromProduct;
+    fromUnit === 'flower' && (fromProduct === 'grain' || fromProduct === 'other')
+      ? 'flower'
+      : fromProduct === 'other'
+        ? fromUnit
+        : fromProduct;
   return match(storageClass)
     .with('grain', () => grainGuidance(lot))
     .with('forage', () => forageGuidance(lot))

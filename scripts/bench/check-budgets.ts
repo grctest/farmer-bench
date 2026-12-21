@@ -25,6 +25,8 @@ const jsonPath = (() => {
 })();
 
 interface BenchJson {
+  /** ISO timestamp of the measurement; absent on legacy artifacts. */
+  readonly generatedAt?: string;
   readonly determinism?: { readonly identical?: boolean };
   readonly perWorker?: Readonly<
     Record<string, { readonly ms?: { readonly p95?: number } }>
@@ -36,6 +38,7 @@ interface BenchJson {
   readonly fullYear?: {
     readonly tick?: { readonly p50?: number; readonly p95?: number };
     readonly gridNightClose?: { readonly p50?: number; readonly p95?: number };
+    readonly finalStateHash?: string;
   };
 }
 
@@ -45,6 +48,7 @@ interface BaselineJson {
   readonly fullYear?: {
     readonly tickP95Ms?: number;
     readonly gridNightCloseP95Ms?: number;
+    readonly expectedFinalStateHash?: string;
   };
 }
 
@@ -80,8 +84,30 @@ async function loadBaseline(
   return null;
 }
 
+// The gate must judge a fresh measurement, not a committed artifact against a
+// committed baseline (which only catches edits to the two files). Regenerate by
+// default; `--no-regenerate` is for CI that already ran `bench:year`.
+const regenerate = !process.argv.includes('--no-regenerate');
+if (regenerate) {
+  const child = Bun.spawn(
+    ['bun', 'scripts/bench/tick-bench.ts', '--year', '--json', jsonPath],
+    { stdout: 'inherit', stderr: 'inherit' },
+  );
+  const exitCode = await child.exited;
+  if (exitCode !== 0) {
+    console.error(`BENCH GATE FAIL: tick-bench --year exited ${exitCode}`);
+    process.exit(1);
+  }
+}
+
 const raw = JSON.parse(await Bun.file(jsonPath).text()) as BenchJson;
 const failures: string[] = [];
+
+if (!regenerate && typeof raw.generatedAt !== 'string') {
+  failures.push(
+    'bench.json has no generation stamp and --no-regenerate forbids a fresh run',
+  );
+}
 
 const identical = raw.determinism?.identical;
 if (identical === false) failures.push('determinism: worker counts disagree');
@@ -133,6 +159,20 @@ if (raw.fullYear !== undefined) {
       if (!within) {
         failures.push(
           `full-year ${label} p95 ${p95.toFixed(3)}ms exceeds baseline x${P95_REGRESSION_MULTIPLIER} (${limit.toFixed(3)}ms)`,
+        );
+      }
+    }
+    // The full-year canonical state hash is the one committed digest of a
+    // 1 m realism year. Once the baseline pins it, a changed state must fail
+    // the same gate as a performance regression.
+    const expectedHash = baseline.fullYear?.expectedFinalStateHash;
+    if (typeof expectedHash === 'string' && expectedHash.length > 0) {
+      const measuredHash = raw.fullYear.finalStateHash;
+      if (typeof measuredHash !== 'string' || measuredHash === '') {
+        failures.push('full-year finalStateHash is missing from bench.json');
+      } else if (measuredHash !== expectedHash) {
+        failures.push(
+          `full-year finalStateHash ${measuredHash} != baseline ${expectedHash}`,
         );
       }
     }

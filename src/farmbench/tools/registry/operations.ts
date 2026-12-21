@@ -717,12 +717,7 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
         }
         const linkedId = stringArgAny(input, 'linkedId') || undefined;
         const profile = AUTOMATION_ASSET_PROFILES[kind];
-        const result = buyAutomationAsset(
-          state,
-          kind,
-          linkedId,
-          state.clock,
-        );
+        const result = buyAutomationAsset(state, kind, linkedId, state.clock);
         return result.ok
           ? {
               state: result.state,
@@ -936,6 +931,11 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       description:
         'Report the grid down for a bounded number of nights; backup generators with automatic transfer keep automation running. extend=true keeps the prior outage cause and the larger remaining count.',
+      inputSchema: schemaWithExtraArgs('report_grid_outage', 'operations', {
+        days: { type: 'integer', minimum: 1, maximum: 30 },
+        cause: { type: 'string' },
+        extend: { type: 'boolean' },
+      }),
       invoke: (state, args) => {
         const input = asRecord(args);
         const days =

@@ -22,6 +22,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { complaintBreakPlan, complaintChainHops } from '@/game/chain-plan';
+import { toolCapabilityLabel } from '@/game/entity-label';
 import { type Resource, useResource } from '@/hooks/use-resource';
 import { money, shortTime } from '@/lib/format';
 import type { DeskProps } from './desk-types.ts';
@@ -33,6 +34,7 @@ type HistoryTab =
   | 'timeline'
   | 'chains'
   | 'inbox'
+  | 'console'
   | 'rollback';
 
 const TABS: readonly { id: HistoryTab; label: string }[] = [
@@ -41,6 +43,7 @@ const TABS: readonly { id: HistoryTab; label: string }[] = [
   { id: 'timeline', label: 'Timeline' },
   { id: 'chains', label: 'Chains' },
   { id: 'inbox', label: 'Inbox' },
+  { id: 'console', label: 'Session console' },
   { id: 'rollback', label: 'Rollback' },
 ];
 
@@ -342,6 +345,114 @@ function InboxPanel({ detail }: { detail: SessionDetail | undefined }) {
             }}
             keyOf={(index) => entries[index]?.id ?? index}
           />
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/**
+ * Session Console: bounded call log plus honest save state. Every value shown
+ * comes from the `console` slice the session endpoint publishes; a missing
+ * slice is named, never filled with a guessed call list.
+ */
+function SessionConsolePanel({ detail }: { detail: SessionDetail | undefined }) {
+  const consoleView = detail?.console;
+  if (detail === undefined) {
+    return (
+      <Card size="sm">
+        <CardContent>
+          <p className="text-sm text-muted-foreground">
+            Loading session console…
+          </p>
+        </CardContent>
+      </Card>
+    );
+  }
+  if (consoleView === undefined) {
+    return (
+      <Card size="sm">
+        <CardContent>
+          <p className="text-sm text-muted-foreground">
+            Session console not published to this view.
+          </p>
+        </CardContent>
+      </Card>
+    );
+  }
+  const { calls, callsDropped, persistence, guards } = consoleView;
+  const entries = Object.entries;
+  return (
+    <Card size="sm">
+      <CardContent className="space-y-2">
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <Badge variant={persistence.saved ? 'secondary' : 'outline'}>
+            {persistence.saved ? 'Saved' : 'Not saved'}
+          </Badge>
+          {persistence.unsaved ? (
+            <Badge variant="destructive">Unsaved changes</Badge>
+          ) : null}
+          <span className="text-muted-foreground">
+            {persistence.state} · {persistence.snapshotCount} snapshot
+            {persistence.snapshotCount === 1 ? '' : 's'}
+          </span>
+          {guards === undefined ? null : (
+            <Badge
+              variant={
+                guards.locks.some((lock) => lock.locked)
+                  ? 'destructive'
+                  : 'outline'
+              }
+            >
+              {guards.locks.length} guard lock
+              {guards.locks.length === 1 ? '' : 's'}
+              {guards.locks.some((lock) => lock.locked) ? ' · locked' : ''}
+            </Badge>
+          )}
+        </div>
+        {callsDropped > 0 ? (
+          <p className="text-xs text-muted-foreground">
+            {callsDropped} older call{callsDropped === 1 ? '' : 's'} dropped
+            from this bounded log.
+          </p>
+        ) : null}
+        {calls.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            No calls recorded for this session yet.
+          </p>
+        ) : (
+          <ul className="space-y-1 text-xs">
+            {calls.map((call) => (
+              <li
+                key={call.index}
+                className="flex flex-wrap items-baseline gap-x-2 rounded border px-2 py-1"
+              >
+                <span className="tabular-nums text-muted-foreground">
+                  #{call.index}
+                </span>
+                <span className="font-medium">
+                  {toolCapabilityLabel(call.tool)}
+                </span>
+                <Badge variant={call.ok ? 'secondary' : 'destructive'}>
+                  {call.ok ? 'ok' : (call.code ?? 'failed')}
+                </Badge>
+                <span className="text-muted-foreground">{call.state}</span>
+                <span className="ml-auto text-muted-foreground">
+                  {shortTime(call.at)}
+                </span>
+                {entries(call.args ?? {}).map(([key, value]) => (
+                  <span key={`a-${key}`} className="text-muted-foreground">
+                    {key}: <span className="tabular-nums">{String(value)}</span>
+                  </span>
+                ))}
+                {entries(call.result ?? {}).map(([key, value]) => (
+                  <span key={`r-${key}`} className="text-muted-foreground">
+                    {key}: <span className="tabular-nums">{String(value)}</span>
+                  </span>
+                ))}
+              </li>
+            ))}
+          </ul>
         )}
       </CardContent>
     </Card>
@@ -964,6 +1075,11 @@ export function HistoryDesk({ context, detail }: DeskProps) {
       label: 'Inbox messages',
       value: detail === undefined ? undefined : (detail.inbox?.length ?? 0),
     },
+    {
+      label: 'Console calls',
+      value:
+        detail === undefined ? undefined : (detail.console?.calls.length ?? 0),
+    },
   ];
 
   return (
@@ -1026,6 +1142,8 @@ export function HistoryDesk({ context, detail }: DeskProps) {
           <ChainMapPanel community={context.desks?.community?.standing} />
         ) : tab === 'inbox' ? (
           <InboxPanel detail={detail} />
+        ) : tab === 'console' ? (
+          <SessionConsolePanel detail={detail} />
         ) : (
           <RollbackPanel
             detail={detail}

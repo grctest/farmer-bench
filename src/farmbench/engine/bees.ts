@@ -30,8 +30,8 @@ import {
   buyerStandingPriceMultiplier,
   colonyDisposalGrade,
   FORAGE_DEARTH_FLOOR,
-  forageIndex,
   MITE_GROWTH_HEALTH_FLOOR,
+  settlementForageIndex,
   SMOKE_TAINT_ONSET_INDEX,
   varroaGrowthFactor,
   varroaSeasonFactor,
@@ -52,7 +52,7 @@ import {
   postCustomWorkStanding,
   recordNeighbourComplaint,
 } from './community.ts';
-import { isEventActive } from './events.ts';
+import { droughtActiveForState, isEventActive } from './events.ts';
 import {
   accountBalanceCents,
   type LedgerState,
@@ -60,6 +60,10 @@ import {
   postOnceKeyedLedgerEntry,
 } from './ledger.ts';
 import { stageForGdd } from './phenology.ts';
+import {
+  CROP_POLLINATION,
+  POLLINATION_EFFECT_SENSITIVITY,
+} from './pollination-crops.ts';
 import { COUNTERPARTY } from './reputation.ts';
 import {
   type ApiaryBuyerStandingState,
@@ -69,6 +73,7 @@ import {
 import { pollinatorNoticeActive } from './sprayer-hygiene.ts';
 import type { FarmState } from './state/types.ts';
 import { systemSeed } from './system-seed.ts';
+import { droughtSeverityForState } from './water-rights.ts';
 import {
   driftDepositionFactor,
   driftSetbackDistanceM,
@@ -383,12 +388,22 @@ export interface ApiaryPollinationContract {
   readonly pollinationDelivered?: boolean;
   readonly settlementNote?: string;
   readonly direction?: 'rent-in' | 'rent-out';
+  /**
+   * Who is on the other side of the pollination contract. The farm is the
+   * beekeeper in this market (it rents its own colonies out), so the named
+   * counterparty is the district beekeeper neighbour the apiary coordinates
+   * with for standing and bloom-spray warnings.
+   */
+  readonly counterpartyId?: string;
+  readonly counterpartyName?: string;
   readonly fieldId?: string;
   readonly cropId?: string;
   readonly bloomSpray?: boolean;
   readonly sprayOrderId?: string;
   /** Number of days inside the window when a target field was actually flowering. */
   readonly bloomOverlapDays?: number;
+  /** Number of days inside the window when the target stand was flowering at all. */
+  readonly standFloweringDays?: number;
   /** Human-readable basis for the settlement (bloom, forage, coordination). */
   readonly deliveryBasis?: string;
   readonly beekeeperFeeDockShare?: number;
@@ -466,11 +481,32 @@ export const POLLINATION_SETTLEMENT_RISK_FACTORS: Readonly<
 export function pollinationSettlementRiskFactor(
   risk: string | undefined,
 ): number {
-  if (risk === undefined) return 1;
+  // A missing risk is unknown, never a perfect bloom: fail closed to the
+  // lowest published factor instead of paying the best one.
+  if (risk === undefined) return 0.6;
   const exact = POLLINATION_SETTLEMENT_RISK_FACTORS[risk];
   if (exact !== undefined) return exact;
   if (risk.startsWith('projected bloom from ')) return 0.85;
   return 0.75;
+}
+
+/**
+ * Delivered-evidence risk factor: the share of the target stand's flowering
+ * days inside the contract window that contracted colonies actually
+ * overlapped. Purpose: the offer-time projection label is disclosure only; a
+ * delivered contract is priced by what the field recorded (full bloom overlap
+ * pays 1.0, no overlap settles booking-only), and a contract with no label
+ * cannot out-earn a labelled one because the label is never read here.
+ */
+export function pollinationDeliveredRiskFactor(input: {
+  readonly bloomOverlapDays: number;
+  readonly standFloweringDays: number;
+}): number {
+  if (input.standFloweringDays <= 0) return 1;
+  return Math.max(
+    0,
+    Math.min(1, input.bloomOverlapDays / input.standFloweringDays),
+  );
 }
 
 /** Colony health lost to an unplanned hive move (logged stress). */
@@ -587,17 +623,9 @@ export function hiveMoveStress(input: {
 
 /**
  * Yield sensitivity bands keyed by the catalog `pollination_effect` flag.
- * Purpose: one authority for what "light"/"strong"/"fs25_boosted" mean, so a
- * catalog flag change moves the engine factor through the cross-reference test.
- * Owner: bees pollination; Sync: keep these bands aligned with the catalog row.
+ * Re-exported from the shared pollination-crop authority.
  */
-export const POLLINATION_EFFECT_SENSITIVITY: Readonly<
-  Record<'light' | 'strong' | 'fs25_boosted', number>
-> = {
-  light: 0.25,
-  strong: 1,
-  fs25_boosted: 0.5,
-};
+export { POLLINATION_EFFECT_SENSITIVITY };
 
 // @lat: [[crops#Crops and soil#Planting timing and weather losses]]
 /** Sensitivity published by a catalog pollination effect, if it has one.
@@ -613,30 +641,6 @@ export function pollinationSensitivityForEffect(
     effect as keyof typeof POLLINATION_EFFECT_SENSITIVITY
   ];
 }
-
-/** Hive density and yield sensitivity by crop, as [hives/acre, sensitivity]. */
-const CROP_POLLINATION: Readonly<Record<string, readonly [number, number]>> = {
-  pumpkin: [1, POLLINATION_EFFECT_SENSITIVITY['strong']],
-  canola: [0.5, POLLINATION_EFFECT_SENSITIVITY['fs25_boosted']],
-  sunflower: [0.5, POLLINATION_EFFECT_SENSITIVITY['fs25_boosted']],
-  soybean: [0.25, POLLINATION_EFFECT_SENSITIVITY['light']],
-  apple: [1, 0.9],
-  almond: [2, 1],
-  buckwheat: [0.5, 0.8],
-  cucumber: [1, 0.9],
-  melon: [1, 0.9],
-  berry: [1, 0.9],
-  alfalfa: [0.5, 0.5],
-  dry_bean: [0.5, 0.6],
-  sugar_beet: [0.25, 0.35],
-  cover_mix: [0.25, 0.3],
-  // Provisional ornamental mappings (estimate/low). Purpose: repeat-cut flowers
-  // are pollination-dependent ornamentals, so they must receive a sensitivity
-  // rather than the zero a grain crop gets. Owner: bees pollination; Sync: uses
-  // the catalog `pollination_effect` flags `light` and `fs25_boosted`.
-  cut_flowers: [0.5, POLLINATION_EFFECT_SENSITIVITY['light']],
-  sunflower_flowers: [0.5, POLLINATION_EFFECT_SENSITIVITY['fs25_boosted']],
-};
 
 /** Returns the configured hive density for a crop, or zero when it has no requirement. */
 export function requiredHivesPerAcre(cropId: string): number {
@@ -671,15 +675,24 @@ export function calendarMonthDayToRunDay(month: number, day: number): number {
   return runDayFromCalendarDate(month, day);
 }
 
+/** True when a one-based run day falls inside a possibly year-wrapping window. */
+export function inSeasonWindow(
+  day: number,
+  startDay: number,
+  endDay: number,
+): boolean {
+  return startDay <= endDay
+    ? day >= startDay && day <= endDay
+    : day >= startDay || day <= endDay;
+}
+
 /** True when a calendar day falls inside any calibrated bloom window. */
 export function apiaryBloomActive(day: number): boolean {
   if (!Number.isSafeInteger(day) || day < 1 || day > 365) return false;
   return APIARY_BLOOM_CALENDAR.some((window) => {
     const start = calendarMonthDayToRunDay(window.startMonth, window.startDay);
     const end = calendarMonthDayToRunDay(window.endMonth, window.endDay);
-    return start <= end
-      ? day >= start && day <= end
-      : day >= start || day <= end;
+    return inSeasonWindow(day, start, end);
   });
 }
 
@@ -719,6 +732,14 @@ export interface ForageWeatherInput {
   readonly windMs?: number;
 }
 
+/**
+ * Neutral temperature for precipitation-only callers: at 25 C the temperature
+ * term is 1, so a caller that only knows rain is not silently rewarded or
+ * punished for an invented temperature. Production always supplies real
+ * readings through `canonicalPollinationFactor`.
+ */
+export const FORAGE_NEUTRAL_TEMP_C = 25;
+
 export function forageWeatherFactor(
   input: number | ForageWeatherInput,
 ): number {
@@ -730,7 +751,7 @@ export function forageWeatherFactor(
     );
   }
   const clamp01 = (value: number): number => Math.max(0, Math.min(1, value));
-  const tMin = weather.tMinC ?? 25;
+  const tMin = weather.tMinC ?? FORAGE_NEUTRAL_TEMP_C;
   const tMax = weather.tMaxC ?? tMin;
   if (!Number.isFinite(tMin) || !Number.isFinite(tMax)) {
     throw new RangeError('forage temperature must be finite');
@@ -1076,9 +1097,11 @@ export function createApiarySystem(
         completedClock.yearIndex,
         day,
       );
-      const inNectarSeason =
-        day >= rules.nectar_season_start_day &&
-        day <= rules.nectar_season_end_day;
+      const inNectarSeason = inSeasonWindow(
+        day,
+        rules.nectar_season_start_day,
+        rules.nectar_season_end_day,
+      );
       const sprayOrder = state.workOrders.find(
         (order) =>
           order.operation === 'spray' &&
@@ -1108,17 +1131,11 @@ export function createApiarySystem(
           })
           .map((field) => field.id),
       );
-      const droughtSeverity = isEventActive(
-        state.events,
-        'drought',
-        completedClock.ticks,
-      )
-        ? 0.8
-        : state.climate?.regime?.kind === 'drought'
-          ? 0.6
-          : wx.precipMm === 0 && (wx.dryStreakDays ?? 0) >= 14
-            ? Math.min(0.7, (wx.dryStreakDays ?? 0) / 30)
-            : 0;
+      // Drought dearth comes from the shared authority (events + water rights),
+      // the same pair the readouts use, so the tick cannot disagree with them.
+      const droughtSeverity = droughtActiveForState(state, completedClock)
+        ? droughtSeverityForState(state)
+        : 0;
       const smokeIndex =
         state.extendedSystems?.workWindow?.today.smokeIndex ??
         (isEventActive(state.events, 'wildfire_smoke', completedClock.ticks)
@@ -1243,7 +1260,10 @@ export function createApiarySystem(
         const sitingHazard =
           siting?.hazardFactor ??
           (entry.placement === 'spray_adjacent' ? 0.15 * driftExposure : 0);
-        // Field bloom and the wildflower calendar gate placed-hive nectar.
+        // Bloom is priced exactly once, here: a seamed colony follows its
+        // field stand (bloom bonus or the published dearth floor), an unseamed
+        // colony follows the wildflower calendar. The weather index below is
+        // weather-only, so the two factors never multiply into 0.3 x 0.3.
         let bloomMultiplier = 1;
         let blooming = inNectarSeason;
         if (seam?.fieldId !== undefined) {
@@ -1265,26 +1285,34 @@ export function createApiarySystem(
                   clockOrdinal: currentDayOrdinal,
                 }),
           });
-          bloomMultiplier =
-            bonus.nectarMultiplier *
-            (apiaryBloomActive(day) ? 1 : WILDFLOWER_GAP_FACTOR);
           blooming = bonus.blooming;
+          bloomMultiplier = bonus.blooming
+            ? bonus.nectarMultiplier
+            : FORAGE_DEARTH_FLOOR;
+        } else if (inNectarSeason) {
+          // No field seam: the wildflower calendar is the only bloom input, so
+          // an unlinked colony cannot forage at full nectar all season.
+          blooming = apiaryBloomActive(day);
+          bloomMultiplier = blooming ? 1 : WILDFLOWER_GAP_FACTOR;
         }
         const forageDearth =
           inNectarSeason &&
           (droughtSeverity >= DROUGHT_DEARTH_SEVERITY ||
-            (seam?.fieldId !== undefined &&
-              bloomMultiplier <= FORAGE_DEARTH_FLOOR));
+            bloomMultiplier <= FORAGE_DEARTH_FLOOR);
         const forageDearthTicks = forageDearth
           ? (entry.forageDearthTicks ?? 0) + 1
           : 0;
-        const forageWeather = forageIndex({
-          tMaxC: wx.tMaxC,
-          tMinC: wx.tMinC,
-          windMs: wx.windMs,
-          precipMm: wx.precipMm,
-          blooming,
+        // One flight factor with every readout; bloom is applied separately
+        // through bloomMultiplier to the nectar flow.
+        const forageWeather = settlementForageIndex({
+          weather: {
+            tMaxC: wx.tMaxC,
+            tMinC: wx.tMinC,
+            windMs: wx.windMs,
+            precipMm: wx.precipMm,
+          },
           smokeIndex,
+          droughtActive: true,
           droughtSeverity,
         });
         const water = consumeColonyWater(entry.colony);
@@ -1322,7 +1350,9 @@ export function createApiarySystem(
               queenStatus === 'queenless'
                 ? queenlessMortalityRate
                 : rules.daily_mortality_rate / 4,
-            forageWeather: forageWeather * (1 - sitingHazard),
+            // Siting hazard is priced once in the nectar formula above; the
+            // weather index stays raw flight weather so honey is not squared.
+            forageWeather,
           },
         );
         if (forageDearthTicks > FORAGE_DEARTH_GRACE_TICKS) {
@@ -1488,8 +1518,6 @@ export function createApiarySystem(
           storageTempC,
           storageHumidityPct,
           storageDays,
-          honeyMoisturePct,
-          honeyFloralPurityPct,
           stored,
         } = settleApiaryWinterAndStorage({
           day,
@@ -1541,8 +1569,6 @@ export function createApiarySystem(
           storageTempC,
           storageHumidityPct,
           storageDays,
-          honeyMoisturePct,
-          honeyFloralPurityPct,
           honeyGrade: stored.grade,
           storedGrade: stored.grade,
           storageLossPct: stored.lossPct,
@@ -1565,17 +1591,37 @@ export function createApiarySystem(
           ) {
             return contract;
           }
+          const targetFieldIds = new Set<string>();
+          if (contract.fieldId !== undefined) {
+            targetFieldIds.add(contract.fieldId);
+          }
+          for (const colonyId of contract.colonyIds) {
+            const fieldId = seamByColony.get(colonyId)?.fieldId;
+            if (fieldId !== undefined) targetFieldIds.add(fieldId);
+          }
+          const standFlowering = [...targetFieldIds].some((fieldId) =>
+            floweringFieldIds.has(fieldId),
+          );
           const hasOverlap = contract.colonyIds.some((colonyId) => {
             const fieldId = seamByColony.get(colonyId)?.fieldId;
             return fieldId !== undefined && floweringFieldIds.has(fieldId);
           });
-          return hasOverlap
-            ? {
-                ...contract,
-                bloomOverlapDays:
-                  (contract.bloomOverlapDays ?? 0) + 1 / PHASES_PER_DAY,
-              }
-            : contract;
+          if (!standFlowering && !hasOverlap) return contract;
+          return {
+            ...contract,
+            ...(hasOverlap
+              ? {
+                  bloomOverlapDays:
+                    (contract.bloomOverlapDays ?? 0) + 1 / PHASES_PER_DAY,
+                }
+              : {}),
+            ...(standFlowering
+              ? {
+                  standFloweringDays:
+                    (contract.standFloweringDays ?? 0) + 1 / PHASES_PER_DAY,
+                }
+              : {}),
+          };
         },
       );
       let removedColonyIds: ReadonlySet<string> = new Set();
@@ -1715,18 +1761,10 @@ export function createApiarySystem(
           const stand = fieldById.get(seam.fieldId)?.cropStand;
           if (stand === undefined || stand.stage === 'failed') return false;
           if (pollinationSensitivity(stand.cropId) <= 0) return false;
-          const flowering =
-            stand.stage === 'flowering' ||
-            (() => {
-              try {
-                return (
-                  stageForGdd(stand.gddAccrued, stand.gddTarget) === 'flowering'
-                );
-              } catch {
-                return false;
-              }
-            })();
-          if (!flowering || (contract.bloomOverlapDays ?? 0) <= 0) return false;
+          // `endDay` is the 70% GDD boundary, so the stand is at or past
+          // grain_fill on settlement day by construction. The recorded bloom
+          // overlap is the delivery evidence; the stage at settlement is not.
+          if ((contract.bloomOverlapDays ?? 0) <= 0) return false;
           return apiary.some(
             (entry) =>
               entry.colony.id === colonyId &&
@@ -1763,13 +1801,15 @@ export function createApiarySystem(
           bloomSpray,
           coordinated,
         });
-        const forage = forageIndex({
-          tMaxC: wx.tMaxC,
-          tMinC: wx.tMinC,
-          windMs: wx.windMs,
-          precipMm: wx.precipMm,
-          blooming: true,
+        const forage = settlementForageIndex({
+          weather: {
+            tMaxC: wx.tMaxC,
+            tMinC: wx.tMinC,
+            windMs: wx.windMs,
+            precipMm: wx.precipMm,
+          },
           smokeIndex,
+          droughtActive: true,
           droughtSeverity,
         });
         const forageScale = Math.max(0.4, Math.min(1, forage));
@@ -1777,9 +1817,10 @@ export function createApiarySystem(
           contract.requiredHives !== undefined && contract.requiredHives > 0
             ? Math.min(1, fulfilledColonies / contract.requiredHives)
             : 1;
-        const settlementRiskFactor = pollinationSettlementRiskFactor(
-          contract.settlementRisk,
-        );
+        const settlementRiskFactor = pollinationDeliveredRiskFactor({
+          bloomOverlapDays: contract.bloomOverlapDays ?? 0,
+          standFloweringDays: contract.standFloweringDays ?? 0,
+        });
         const feeFactor =
           (1 - fallout.feeDockShare) *
           forageScale *

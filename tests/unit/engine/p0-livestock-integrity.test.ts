@@ -124,9 +124,9 @@ describe('P0 livestock integrity', () => {
     expect((cold.data as { milkSpoilageShare: number }).milkSpoilageShare).toBe(
       0,
     );
-    expect((cold.data as { revenueCents: number }).revenueCents).toBeGreaterThan(
-      0,
-    );
+    expect(
+      (cold.data as { revenueCents: number }).revenueCents,
+    ).toBeGreaterThan(0);
   });
 
   test('honey standing premium is one canonical rate and caller standing is rejected', () => {

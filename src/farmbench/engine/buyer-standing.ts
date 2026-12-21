@@ -4,7 +4,6 @@
  * score, band, multiplier or blacklist flag.
  */
 import { clampStanding } from './direct-channels.ts';
-import { DELIVERY_MISS_PENALTY_CENTS_PER_BU } from './market-system.ts';
 import {
   COUNTERPARTY,
   counterpartyReputationMultipliers,
@@ -59,10 +58,7 @@ function buyerStandingAliases(standingKey: string): readonly string[] {
  * One standing key per buyer for miss, ranking, quote, block, record and negotiation:
  * the ranked channel, staff contact and plain elevator id resolve to the same buyer.
  */
-export function standingKeyForBuyer(
-  state: FarmState,
-  buyerId: string,
-): string {
+export function standingKeyForBuyer(state: FarmState, buyerId: string): string {
   const key = buyerStandingKey(buyerId);
   if (key === SPOT_ELEVATOR_CHANNEL_ID) return COUNTERPARTY.elevator;
   const processorPrefix = `${COUNTERPARTY.processor}:`;
@@ -126,11 +122,6 @@ export function regulatorComplianceFactor(state: FarmState): number {
   );
 }
 
-/** Delivery-miss funds key; kept local to avoid an engine import cycle. */
-function deliveryMissFundsKey(buyerId: string): string {
-  return `delivery_miss:${buyerId}`;
-}
-
 /**
  * First finite value recorded under any alias of one standing key.
  * Purpose: a delivery standing or miss marker written before the aliases were
@@ -159,16 +150,13 @@ export function getBuyerStanding(
     state,
     standingKey,
   ).score;
-  const rawDelivery = standingValueAcrossAliases(
-    standingKey,
-    (key) => {
-      const value =
-        state.extendedSystems?.marketSalePaths?.counterpartyStanding?.[key];
-      return typeof value === 'number' && Number.isFinite(value)
-        ? value
-        : undefined;
-    },
-  );
+  const rawDelivery = standingValueAcrossAliases(standingKey, (key) => {
+    const value =
+      state.extendedSystems?.marketSalePaths?.counterpartyStanding?.[key];
+    return typeof value === 'number' && Number.isFinite(value)
+      ? value
+      : undefined;
+  });
   const deliveryStanding =
     rawDelivery === undefined ? null : clampStanding(rawDelivery);
   const score =
@@ -176,14 +164,12 @@ export function getBuyerStanding(
       ? reputationScore
       : Math.round((reputationScore + deliveryStanding) / 2);
   const complianceFactor = regulatorComplianceFactor(state);
-  const missBu =
-    standingValueAcrossAliases(standingKey, (key) => {
-      const value = state.programsState?.funds?.[deliveryMissFundsKey(key)];
-      return typeof value === 'number' && Number.isFinite(value) && value > 0
-        ? value
-        : undefined;
-    }) ?? 0;
-  const penalty = Math.round(missBu * DELIVERY_MISS_PENALTY_CENTS_PER_BU);
+  // The `delivery_miss:` funds key was retired after C12: delivery-window
+  // misses now post a once-keyed cash loss directly (applyDeliveryWindowMisses)
+  // and the booking is removed, so no authority writes a funds balance any
+  // longer. Keeping the standing field at zero preserves the published reader
+  // shape without pretending a dead read is a real penalty.
+  const penalty = 0;
   const band = reputationBand(score);
   const blacklistedBuyers =
     state.extendedSystems?.marketSalePaths?.blacklistedBuyers ?? [];

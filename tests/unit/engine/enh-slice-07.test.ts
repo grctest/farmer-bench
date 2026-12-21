@@ -306,10 +306,7 @@ function makeSignal(topic: string, value: number): PriceSignal {
   };
 }
 
-function withDelivered(
-  state: FarmState,
-  ...signals: PriceSignal[]
-): FarmState {
+function withDelivered(state: FarmState, ...signals: PriceSignal[]): FarmState {
   const deliveredSignals: Record<string, PriceSignal> = {};
   for (const signal of signals) deliveredSignals[signal.signalRef] = signal;
   return {

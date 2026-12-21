@@ -82,10 +82,16 @@ export function cropPlan(
       lines.push({ label: 'Stage', value: field.stage });
     }
     if (field.soilTemperatureC !== undefined) {
+      const gate = field.minSoilTempC;
+      const tooCold = gate !== undefined && field.soilTemperatureC < gate;
       lines.push({
         label: 'Soil temp',
-        value: `${field.soilTemperatureC} °C`,
-        tone: field.soilTemperatureC < 10 ? 'warning' : 'info',
+        value: `${field.soilTemperatureC} °C${
+          gate === undefined
+            ? ' · seedbed gate not published'
+            : ` · seedbed gate ${gate} °C`
+        }`,
+        tone: gate === undefined ? 'muted' : tooCold ? 'warning' : 'info',
       });
     }
     if (field.soilWaterMm !== undefined) {
@@ -134,18 +140,25 @@ export function cropPlan(
       tone: 'muted',
     });
     if (field?.soilTemperatureC !== undefined) {
+      const gate = field.minSoilTempC;
       const spring = window === undefined || window.startMonth <= 6;
-      if (spring) {
-        const open = field.soilTemperatureC >= 10;
+      if (gate === undefined) {
         lines.push({
           label: 'Soil temp gauge',
-          value: `${field.soilTemperatureC} °C of 10 °C · ${open ? 'gate open' : 'too cold'}`,
+          value: `${field.soilTemperatureC} °C · seedbed gate not published to this view`,
+          tone: 'muted',
+        });
+      } else if (spring) {
+        const open = field.plantingGateOpen ?? field.soilTemperatureC >= gate;
+        lines.push({
+          label: 'Soil temp gauge',
+          value: `${field.soilTemperatureC} °C of ${gate} °C · ${open ? 'gate open' : 'too cold'}`,
           tone: open ? 'success' : 'warning',
         });
       } else {
         lines.push({
           label: 'Soil temp gauge',
-          value: `${field.soilTemperatureC} °C · fall planting, the 10 °C spring gate does not apply`,
+          value: `${field.soilTemperatureC} °C · fall-planted crop; the spring seedbed gate does not apply`,
           tone: 'info',
         });
       }
@@ -213,11 +226,12 @@ export function cropPlan(
     if (
       PLANT.test(tool) &&
       field.soilTemperatureC !== undefined &&
-      field.soilTemperatureC < 10 &&
+      field.minSoilTempC !== undefined &&
+      field.soilTemperatureC < field.minSoilTempC &&
       (cropWindows.window === undefined || cropWindows.window.startMonth <= 6)
     ) {
       warnings.push(
-        `Soil is ${field.soilTemperatureC} °C, below the 10 °C planting gate.`,
+        `Soil is ${field.soilTemperatureC} °C, below the ${field.minSoilTempC} °C seedbed gate.`,
       );
     }
   }
@@ -272,7 +286,7 @@ export function animalPlan(
     if (herd.withdrawalDays !== undefined) {
       lines.push({
         label: 'Withdrawal',
-        value: String(herd.withdrawalDays),
+        value: `${herd.withdrawalDays} day(s)`,
         tone: 'warning',
       });
     }

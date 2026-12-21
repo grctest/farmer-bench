@@ -60,7 +60,7 @@ import {
 import { postLedgerEntry } from '../../engine/ledger.ts';
 import { effectiveWaterHeated } from '../../engine/livestock-husbandry.ts';
 import { daysToFull } from '../../engine/manure-storage.ts';
-import { applyNutrientFlux } from '../../engine/soil.ts';
+import { applyNutrientFlux, slopePctForField } from '../../engine/soil.ts';
 import {
   assessSoilTestSamplingConditions,
   createSoilTestRecord,
@@ -70,6 +70,7 @@ import {
 } from '../../engine/soil-test.ts';
 import {
   DEFAULT_TILE_SYSTEM,
+  derivedDrainageGeometry,
   installTile,
   type TileSystem,
   tileInstallationCostCents,
@@ -86,13 +87,9 @@ import {
   fieldWeather,
   weatherForRunDay,
 } from '../../engine/weather.ts';
-import {
-  assessWorkWindow,
-  WORK_WINDOW_CLOSED,
-  workWindowGate,
-} from '../../engine/work-windows.ts';
 import type { OrderedToolDefinition } from '../registry-types.ts';
 import { asRecord, numberArg, stringArgAny } from '../registry-types.ts';
+import { workWindowBlock } from '../work-window-gates.ts';
 import { createHarvestWorkOrder } from '../registry-work-order-harvest.ts';
 import { createLimeWorkOrder } from '../registry-work-order-lime.ts';
 import { createPlantingWorkOrder } from '../registry-work-order-planting.ts';
@@ -184,40 +181,6 @@ function soilTestConditionsArg(value: unknown): SoilTestConditionsArg {
   return { ok: true, conditions };
 }
 
-function closedWindowBlock(
-  state: Parameters<typeof assessWorkWindow>[0],
-  fieldId: string,
-  operation: 'spray' | 'harvest',
-  trafficOverride = false,
-): { readonly code: string; readonly data: Record<string, unknown> } | null {
-  const field = state.fields.find((candidate) => candidate.id === fieldId);
-  if (field === undefined) return null;
-  const trafficable = trafficOverride || field.trafficable;
-  const windowOptions = {
-    sprayTrafficable: trafficable,
-    activeEvents: state.events,
-    completedTick: state.clock.ticks,
-  };
-  const verdict = assessWorkWindow(state, trafficable, windowOptions)[
-    operation
-  ];
-  if (verdict.status !== 'closed') return null;
-  const gate = workWindowGate(state, operation, trafficable, windowOptions);
-  return {
-    code: 'PRECONDITION_FAILED',
-    data: {
-      fieldId,
-      operation,
-      code: WORK_WINDOW_CLOSED,
-      reason: verdict.code,
-      reasons: verdict.reasons,
-      enablingTool: verdict.enablingTool,
-      day: gate.day,
-      restartDelayHours: gate.restartDelayHours,
-    },
-  };
-}
-
 /**
  * Zone scope args exposed on whole-field work verbs. `zoneId` covers one zone;
  * `zones[]` covers an ordered set of ids (or `{id, acres?}` objects). Agents
@@ -293,7 +256,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'plant',
       phase: '*',
       description:
-        'Create a field planting work order. seed_units is total seed in the first catalog rate unit; seed must be in inventory, and a shortage leaves the order queued with buy_input/order_input recovery. Pass machine_id and operator to bind exactly those resources; omit both to auto-bind a free capable pair or queue, and supplying only one is refused with VALIDATION_ERROR. Hiring crew does not remove the operator requirement. A field carrying a perennial block is occupied and cannot be planted to an annual crop. Residual herbicide carryover enforces a plant-back wait after the last spray; mechanical weeding does not restart it. An untrafficable field is refused by default; pass trafficOverride:true to force the work and accept the extra mud wear/fuel settlement.' +
+        'Create a field planting work order. seed_units is total seed in the first catalog rate unit; seed must be in inventory, and a shortage leaves the order queued with order_input recovery. Pass machine_id and operator to bind exactly those resources; omit both to auto-bind a free capable pair or queue, and supplying only one is refused with VALIDATION_ERROR. Hiring crew does not remove the operator requirement. A field carrying a perennial block is occupied and cannot be planted to an annual crop. Residual herbicide carryover enforces a plant-back wait after the last spray; mechanical weeding does not restart it. An untrafficable field is refused by default; pass trafficOverride:true to force the work and accept the extra mud wear/fuel settlement.' +
         ZONE_WORK_HINT,
       inputSchema: schemaWithExtraArgs(
         'plant_field',
@@ -382,7 +345,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
-        const windowBlock = closedWindowBlock(state, fieldId, 'spray');
+        const windowBlock = workWindowBlock(state, fieldId, 'spray');
         if (windowBlock !== null) {
           return { state, code: windowBlock.code, data: windowBlock.data };
         }
@@ -680,7 +643,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
-        const windowBlock = closedWindowBlock(
+        const windowBlock = workWindowBlock(
           state,
           fieldId,
           'harvest',
@@ -949,6 +912,26 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
                     scoutingEntry,
                     ...(candidate.scoutingHistory ?? []),
                   ].slice(0, 12),
+                  // A zone-scoped scout is the live producer for the zone
+                  // observability fields: stamp when it was walked and seed the
+                  // observed pest/disease pressure the zone alert reads.
+                  ...(zone === undefined
+                    ? {}
+                    : {
+                        zones: (candidate.zones ?? []).map((candidateZone) =>
+                          candidateZone.id === zone.id
+                            ? {
+                                ...candidateZone,
+                                lastScoutedYearIndex: state.clock.yearIndex,
+                                lastScoutedDay: state.clock.day,
+                                pestLevel:
+                                  Math.round(observed.insects * 100) / 100,
+                                diseaseLevel:
+                                  Math.round(observed.disease * 100) / 100,
+                              }
+                            : candidateZone,
+                        ),
+                      }),
                 }
               : candidate,
           ),
@@ -1163,6 +1146,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           widthM: field.widthM,
           lengthM: field.lengthM,
           samplingConditions,
+          ...(soilZoneId.length === 0 ? {} : { zoneId: soilZoneId }),
         });
         const boundWorkerId = stringArgAny(input, 'workerId', 'worker_id');
         const workerHours =
@@ -1419,13 +1403,52 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             data: { fieldId, reason: 'frozen ground cannot be trenched' },
           };
         }
+        // Geometry is now a live, bounded part of tile installation: derive
+        // defaults from the field's persisted slope/soil class, and honour a
+        // caller override only after an explicit [0, 1] finite check. Bad
+        // values fail closed with no state or ledger mutation (TD-04).
+        const callerFractions: {
+          waterwayFraction?: number;
+          wetSpotFraction?: number;
+        } = {};
+        const invalidFractions: string[] = [];
+        for (const key of ['waterwayFraction', 'wetSpotFraction'] as const) {
+          const raw = input[key];
+          if (raw === undefined) continue;
+          if (
+            typeof raw !== 'number' ||
+            !Number.isFinite(raw) ||
+            raw < 0 ||
+            raw > 1
+          ) {
+            invalidFractions.push(key);
+          } else {
+            callerFractions[key] = raw;
+          }
+        }
+        if (invalidFractions.length > 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              fields: invalidFractions,
+              reason: 'drainage geometry fractions must be finite within 0..1',
+            },
+          };
+        }
+        const derived = derivedDrainageGeometry({
+          slopePct: slopePctForField(field),
+          soilClass: field.soilClass,
+        });
+        const waterwayFraction =
+          callerFractions.waterwayFraction ?? derived.waterwayFraction;
+        const wetSpotFraction =
+          callerFractions.wetSpotFraction ?? derived.wetSpotFraction;
         const system: TileSystem = DEFAULT_TILE_SYSTEM;
         const ignoredArgs = [
           'spacingM',
           'depthM',
           'drainageCoefficientMmPerDay',
-          'wetSpotFraction',
-          'waterwayFraction',
           'tileCondition',
           'waterwayCondition',
         ].filter((key) => Object.hasOwn(input, key));
@@ -1433,8 +1456,8 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           acres: field.acres,
           tileInstalled: false,
           tile: null,
-          wetSpotFraction: 0,
-          waterwayFraction: 0,
+          wetSpotFraction,
+          waterwayFraction,
         };
         const installedDrainage = installTile(
           {
@@ -1445,6 +1468,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             tileCondition: 1,
           },
           system,
+          { waterwayFraction, wetSpotFraction },
         );
         const costCents = tileInstallationCostCents(field.acres, system);
         if (state.finance.cashCents < costCents) {
@@ -1494,6 +1518,18 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             costCents,
             system,
             tileCondition: 1,
+            waterwayFraction,
+            wetSpotFraction,
+            geometrySource: {
+              waterwayFraction:
+                callerFractions.waterwayFraction === undefined
+                  ? 'derived_from_slope'
+                  : 'caller',
+              wetSpotFraction:
+                callerFractions.wetSpotFraction === undefined
+                  ? 'derived_from_soil_class'
+                  : 'caller',
+            },
             waterwayCondition: installedDrainage.waterwayCondition ?? 1,
             ...(ignoredArgs.length === 0 ? {} : { ignoredArgs }),
           },

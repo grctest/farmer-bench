@@ -319,18 +319,42 @@ export function certificationPremiumPct(
     ) {
       continue;
     }
-    // A livestock-product premium prices the animal product, not enrolled
-    // acres, so it is never prorated by sale volume the way a crop premium is.
-    const saleUnits = isLivestockProductCertification(definition)
-      ? undefined
-      : options?.saleUnits;
-    const rate =
-      saleUnits === undefined || saleUnits <= 0
-        ? definition.premium_pct
-        : definition.premium_pct * Math.min(1, application.acres / saleUnits);
-    best = Math.max(best, rate);
+    // The published premium is a percentage of the sale price, never a ratio
+    // of enrolled acres to one sale's raw unit count. Comparing acres with
+    // bushels made a normal sale pay ~0 and rewarded chunking the same volume.
+    // Cumulative eligibility is bounded in resolveCertificationSale instead.
+    best = Math.max(best, definition.premium_pct);
   }
   return best;
+}
+
+/**
+ * Published crop-year eligibility ceiling for a certification premium, in
+ * sale units per enrolled acre. Purpose: bound the premium an application can
+ * pay in a year so splitting one sale into many small sales cannot multiply it.
+ * Owner: engine/certifications; sync: used only by resolveCertificationSale.
+ */
+export const CERTIFICATION_PREMIUM_ELIGIBLE_UNITS_PER_ACRE = 200;
+
+/** Persisted funds key for one application's premium-eligible units this year. */
+export function certificationPremiumUnitsKey(
+  applicationId: string,
+  yearIndex: number,
+): string {
+  return `cert_premium_units:${applicationId}:${yearIndex}`;
+}
+
+/** Premium-eligible sale units already consumed by one application this year. */
+export function certificationPremiumUnitsUsed(
+  state: import('./state/types.ts').FarmState,
+  applicationId: string,
+  yearIndex: number,
+): number {
+  const used =
+    state.programsState?.funds?.[
+      certificationPremiumUnitsKey(applicationId, yearIndex)
+    ] ?? 0;
+  return Number.isFinite(used) && used > 0 ? Math.max(0, used) : 0;
 }
 
 /** Records expected from the number of completed certification years. */
@@ -559,18 +583,14 @@ export function certificationEvidenceCorroborated(
   if (fieldId === undefined || fieldId.length === 0) return false;
   const field = state.fields.find((candidate) => candidate.id === fieldId);
   if (field === undefined) return false;
-  return (
-    (field.fieldHistory ?? []).some((entry) => {
-      const day = (entry as { day?: number }).day;
-      return entry.yearIndex === evidence.yearIndex && day === evidence.day;
-    }) ||
-    state.workOrders.some(
-      (order) =>
-        order.fieldId === fieldId &&
-        order.status === 'complete' &&
-        order.dueDay === evidence.day &&
-        order.dueYearIndex === evidence.yearIndex,
-    )
+  // Field history records carry a crop id and year, never a day, so they cannot
+  // corroborate a dated record; only a completed work order can.
+  return state.workOrders.some(
+    (order) =>
+      order.fieldId === fieldId &&
+      order.status === 'complete' &&
+      order.dueDay === evidence.day &&
+      order.dueYearIndex === evidence.yearIndex,
   );
 }
 
@@ -626,7 +646,11 @@ export function certificationRecordsComplete(
 
 const CERTIFICATION_AUDIT_PHASE = 'night';
 
-/** Whether a seeded audit fires for this application on this clock day. */
+/**
+ * Whether the single seeded audit for this application-year fires. The draw
+ * coordinate deliberately excludes the day: `audit_probability_pct` is an
+ * annual chance, not a daily hazard re-rolled on every sale or packet.
+ */
 export function certificationAuditFires(
   seed: string,
   applicationId: string,
@@ -636,7 +660,7 @@ export function certificationAuditFires(
   const draw = uniform(
     seed,
     'events',
-    clock.day,
+    clock.yearIndex,
     rngPhaseCoordinate(
       clock.yearIndex,
       CERTIFICATION_AUDIT_PHASE,
@@ -654,6 +678,73 @@ export function certificationNightAuditKey(
   yearIndex: number,
 ): string {
   return `certification_audited:${applicationId}:${yearIndex}`;
+}
+
+/**
+ * One yearly audit outcome marker shared by the Night, sale and packet paths.
+ * Recording the outcome (not just that an audit happened) means a later sale
+ * cannot re-roll a missed or caught draw for the same application-year.
+ */
+export function certificationAuditOutcomeKey(
+  applicationId: string,
+  yearIndex: number,
+  fired: boolean,
+): string {
+  return `${certificationNightAuditKey(applicationId, yearIndex)}:${fired ? 'fired' : 'skipped'}`;
+}
+
+/** Resolves the one audit decision for an application-year, persisting it once. */
+export function certificationAuditDecision(
+  state: import('./state/types.ts').FarmState,
+  seed: string,
+  application: CertificationApplicationState,
+  definition: CertificationDefinition,
+  clock: SimClock,
+): {
+  readonly fired: boolean;
+  readonly marker: string;
+  readonly stamp: boolean;
+} {
+  const applications = state.programsState?.applications ?? [];
+  const firedKey = certificationAuditOutcomeKey(
+    application.id,
+    clock.yearIndex,
+    true,
+  );
+  const skippedKey = certificationAuditOutcomeKey(
+    application.id,
+    clock.yearIndex,
+    false,
+  );
+  if (applications.includes(firedKey)) {
+    return { fired: true, marker: firedKey, stamp: false };
+  }
+  if (applications.includes(skippedKey)) {
+    return { fired: false, marker: skippedKey, stamp: false };
+  }
+  const fired = certificationAuditFires(
+    seed,
+    application.id,
+    definition,
+    clock,
+  );
+  return { fired, marker: fired ? firedKey : skippedKey, stamp: true };
+}
+
+/** Stamps one resolved audit outcome marker into a state transition. */
+export function withCertificationAuditMarker(
+  state: import('./state/types.ts').FarmState,
+  marker: string,
+): import('./state/types.ts').FarmState {
+  const applications = state.programsState?.applications ?? [];
+  if (applications.includes(marker)) return state;
+  return {
+    ...state,
+    programsState: {
+      applications: [...applications, marker],
+      funds: state.programsState?.funds ?? {},
+    },
+  };
 }
 
 /**
@@ -782,12 +873,15 @@ export function auditCertificationsNight(input: {
     }
     yearlyMarkers.push(marker);
     auditedApplicationIds.push(application.id);
-    const drawFires = certificationAuditFires(
+    const decision = certificationAuditDecision(
+      next,
       input.seed,
-      application.id,
+      application,
       definition,
       input.clock,
     );
+    yearlyMarkers.push(decision.marker);
+    const drawFires = decision.fired;
     const auditedApplications = (
       next.extendedSystems?.certifications?.applications ?? []
     ).map((candidate) =>
@@ -1093,10 +1187,10 @@ export function resolveCertificationSale(input: {
       isLivestockProductCertification(definition),
     );
   const prorationBasis = livestockOnly
-    ? 'full published premium (livestock product premium is not acreage-prorated)'
+    ? 'full published premium (livestock product premium is not volume-capped)'
     : saleUnits === null || saleUnits <= 0
       ? 'full published premium (no sale volume supplied)'
-      : `premium_pct * min(1, ${enrolledAcres} enrolled acres / ${saleUnits} sale units)`;
+      : `full published premium, bounded by a cumulative ${CERTIFICATION_PREMIUM_ELIGIBLE_UNITS_PER_ACRE} units/acre/year eligibility ledger`;
   if (active.length === 0) {
     return {
       state: input.state,
@@ -1156,14 +1250,17 @@ export function resolveCertificationSale(input: {
       continue;
     }
     recordsIncompleteApplicationIds.push(application.id);
-    if (
-      !certificationAuditFires(
-        input.seed,
-        application.id,
-        definition,
-        input.clock,
-      )
-    ) {
+    const decision = certificationAuditDecision(
+      next,
+      input.seed,
+      application,
+      definition,
+      input.clock,
+    );
+    if (decision.stamp) {
+      next = withCertificationAuditMarker(next, decision.marker);
+    }
+    if (!decision.fired) {
       continue;
     }
     fraudCaught = true;
@@ -1178,10 +1275,10 @@ export function resolveCertificationSale(input: {
       { kind: 'certification_fraud' },
     );
   }
-  const paidPct = fraudCaught ? 0 : premiumPct;
+  const basePaidPct = fraudCaught ? 0 : premiumPct;
   const withheld =
     eligiblePremiumPct > 0 &&
-    paidPct === 0 &&
+    basePaidPct === 0 &&
     (recordsIncompleteApplicationIds.length > 0 ||
       suspendedApplicationIds.length > 0)
       ? `No ${eligiblePremiumPct}% certification premium paid: records incomplete for [${recordsIncompleteApplicationIds.join(', ')}]${suspendedApplicationIds.length > 0 ? `; audit-suspended: [${suspendedApplicationIds.join(', ')}]` : ''}`
@@ -1208,6 +1305,40 @@ export function resolveCertificationSale(input: {
       input.clock,
       suspendedApplicationIds.length,
     );
+  }
+  // Cumulative per-application, per-crop-year eligibility. A single large sale
+  // and the same volume split into many small sales now pay the same bounded
+  // premium because both draw from one persisted unit ledger.
+  let paidPct = basePaidPct;
+  const capApplication = active.reduce((best, candidate) =>
+    candidate.application.acres > best.application.acres ? candidate : best,
+  );
+  if (saleUnits !== null && saleUnits > 0 && basePaidPct > 0) {
+    const capUnits =
+      capApplication.application.acres *
+      CERTIFICATION_PREMIUM_ELIGIBLE_UNITS_PER_ACRE;
+    const used = certificationPremiumUnitsUsed(
+      input.state,
+      capApplication.application.id,
+      input.clock.yearIndex,
+    );
+    const remainingUnits = Math.max(0, capUnits - used);
+    const eligibleUnits = Math.min(saleUnits, remainingUnits);
+    paidPct = basePaidPct * (eligibleUnits / saleUnits);
+    const key = certificationPremiumUnitsKey(
+      capApplication.application.id,
+      input.clock.yearIndex,
+    );
+    next = {
+      ...next,
+      programsState: {
+        applications: next.programsState?.applications ?? [],
+        funds: {
+          ...(next.programsState?.funds ?? {}),
+          [key]: used + eligibleUnits,
+        },
+      },
+    };
   }
   return {
     state: next,

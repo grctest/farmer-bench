@@ -11,7 +11,6 @@ import { createLaborSystem } from '../src/farmbench/engine/labor-system.ts';
 import { PPE_PROFILES } from '../src/farmbench/engine/labour-compliance.ts';
 import { buildStartingState } from '../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../src/farmbench/engine/state/types.ts';
-import { ownerStatusPayload } from '../src/farmbench/engine/wellbeing-system.ts';
 import { findTool } from '../src/farmbench/tools/registry.ts';
 import type { ToolInvocationResult } from '../src/farmbench/tools/registry-types.ts';
 
@@ -31,10 +30,6 @@ function invoke(
   const tool = findTool(name);
   if (tool === undefined) throw new Error(`missing tool ${name}`);
   return tool.invoke(state, args, { ...context, seed: SEED });
-}
-
-function dataOf(result: ToolInvocationResult): Record<string, unknown> {
-  return result.data as Record<string, unknown>;
 }
 
 function withWorker(state: FarmState, patch: Partial<WorkerState>): FarmState {

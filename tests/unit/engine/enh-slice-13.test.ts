@@ -1,6 +1,7 @@
 /** Cold-start machinery slice: cold uplift, status risk, winterising and tankless refusal. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { ppeHazardFactor } from '../../../src/farmbench/engine/labour-compliance.ts';
 import {
   breakdownHazard,
   coldStartFailureRisk,
@@ -9,7 +10,6 @@ import {
   rollBreakdown,
 } from '../../../src/farmbench/engine/machinery.ts';
 import { createMachinerySystem } from '../../../src/farmbench/engine/machinery-system.ts';
-import { ppeHazardFactor } from '../../../src/farmbench/engine/labour-compliance.ts';
 import { planOperation } from '../../../src/farmbench/engine/physics.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { machineCapabilityVerdict } from '../../../src/farmbench/engine/scheduler/machine-capability.ts';

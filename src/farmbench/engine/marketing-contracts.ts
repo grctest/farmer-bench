@@ -44,7 +44,6 @@ import {
 import { forceMajeureEligible } from './programs.ts';
 import { adjustReputation, recordDefaultReputation } from './reputation.ts';
 import type { FarmState, NoticeState } from './state/types.ts';
-import { forwardDefaultOutcome } from './transaction-friction.ts';
 
 /** One published contract pricing variant and its fee line. */
 export interface ContractFeeBandLine {
@@ -152,6 +151,15 @@ export function buyerDefaultKey(contractId: string): string {
   return `buyer_default:${contractId}`;
 }
 
+/**
+ * Applications key marking a farm-side (seller) shortfall. Kept distinct from
+ * `buyer_default:` so a short delivery can never haircut the farm's own
+ * deferred-pay receivable as if the buyer had failed to pay.
+ */
+export function sellerShortfallKey(contractId: string): string {
+  return `seller_shortfall:${contractId}`;
+}
+
 /** Days after a buyer default before the farm's collection attempt lands. */
 export const BUYER_DEFAULT_COLLECTION_DELAY_DAYS = 30;
 
@@ -174,13 +182,34 @@ export const APPEAL_REPUTATION_RESTORATION_POINTS = 30;
 export function appealEvidenceSatisfied(
   state: FarmState,
   evidence: string,
+  options: { readonly buyer?: string } = {},
 ): boolean {
   if (typeof evidence !== 'string' || evidence.trim().length === 0) {
     return false;
   }
   const applications = state.programsState?.applications ?? [];
+  const buyerContractIds =
+    options.buyer === undefined
+      ? undefined
+      : new Set(
+          (state.market?.contracts ?? [])
+            .filter((contract) => contract.buyer === options.buyer)
+            .map((contract) => contract.id),
+        );
+  const markerOnBuyerContract = (entry: string, prefix: string): boolean =>
+    entry.startsWith(prefix) &&
+    (buyerContractIds === undefined ||
+      buyerContractIds.has(entry.slice(prefix.length)));
+  const buyerDefaultMarker = applications.some((entry) =>
+    markerOnBuyerContract(entry, 'buyer_default:'),
+  );
+  // The farm's own shortfall marker cannot corroborate its appeal: an older
+  // seller-shortfall path wrote buyer-default markers on the seller's account.
+  const selfAuthoredShortfall = applications.some((entry) =>
+    markerOnBuyerContract(entry, 'seller_shortfall:'),
+  );
   return (
-    applications.some((entry) => entry.startsWith('buyer_default:')) ||
+    (buyerDefaultMarker && !selfAuthoredShortfall) ||
     applications.some((entry) => entry.startsWith('safety_inspection_done:')) ||
     state.notices.some((notice) => notice.code === 'SAFETY_INSPECTION_DONE') ||
     (state.forceMajeure?.filed === true &&
@@ -345,6 +374,7 @@ export function settleDueCollections(
         { accountId: 'cash', direction: 'debit', amountCents: amount },
         { accountId: 'marketing', direction: 'credit', amountCents: amount },
       ],
+      `COLLECTION:${item.id}`,
     );
     next = {
       ...next,
@@ -407,7 +437,17 @@ export function forwardOfferPriceCents(spotPriceCents: number): number {
   return price;
 }
 
-/** Records an accepted forward contract and reserves the committed crop quantity. */
+/**
+ * Records an accepted forward contract.
+ *
+ * Contract quantity is deliberately not reserved against inventory: a forward
+ * is a delivery commitment for future production, and only crop-share and
+ * pending-haul work orders reserve lots
+ * (`cropShareReservedQuantity`/`haulReservedQuantity`). The same bushels can
+ * therefore be promised to several contracts or sold spot before delivery;
+ * overcommitment is disclosed as intentional and settles as a shortfall with
+ * the published penalty.
+ */
 export function signForwardContract(
   state: FarmState,
   input: SignForwardContractInput,
@@ -654,8 +694,19 @@ export function signForwardContract(
     };
   }
 
+  // State-scoped monotonic id: a settled/removed contract cannot cause a
+  // later contract to reuse its sequence on the same day.
+  let highestContractSequence = 0;
+  for (const existing of market.contracts ?? []) {
+    const match = /^FWD-\d+-\d+-(\d{4,})$/.exec(existing.id);
+    if (match === null) continue;
+    const sequence = Number(match[1]);
+    if (Number.isSafeInteger(sequence) && sequence > highestContractSequence) {
+      highestContractSequence = sequence;
+    }
+  }
   const id = `FWD-${state.clock.yearIndex}-${state.clock.day}-${String(
-    (market.contracts?.length ?? 0) + 1,
+    highestContractSequence + 1,
   ).padStart(4, '0')}`;
   const storedType: ForwardMarketingContractType =
     type === 'hta' || type === 'basis' || type === 'min_price'
@@ -810,9 +861,54 @@ export function priceHtaContract(
     priceCentsPerUnit: lockedPrice,
     htaPriced: true,
   };
+  // The published HTA lock fee is a real cost of locking the basis, charged
+  // once per contract (the already-priced guard above is the one-shot gate and
+  // the ledger once-key makes a replay idempotent).
+  const lockFeeCents = Math.round(contract.quantity * htaLockFeeCentsPerBu());
+  if (lockFeeCents > 0 && state.finance.cashCents < lockFeeCents) {
+    return {
+      state,
+      code: 'INSUFFICIENT_FUNDS',
+      data: {
+        contractId,
+        requiredCents: lockFeeCents,
+        cashCents: state.finance.cashCents,
+        enablingTool: 'borrow_operating_line',
+      },
+    };
+  }
+  const lockLedger =
+    lockFeeCents > 0
+      ? postLedgerEntry(
+          state.ledger,
+          state.clock,
+          `HTA lock fee ${contractId}`,
+          [
+            {
+              accountId: 'professional_fees',
+              direction: 'debit',
+              amountCents: lockFeeCents,
+            },
+            {
+              accountId: 'cash',
+              direction: 'credit',
+              amountCents: lockFeeCents,
+            },
+          ],
+          `hta-lock-fee:${contractId}`,
+        )
+      : state.ledger;
   return {
     state: {
       ...state,
+      ledger: lockLedger,
+      finance: {
+        ...state.finance,
+        cashCents:
+          lockFeeCents > 0
+            ? accountBalanceCents(lockLedger, 'cash')
+            : state.finance.cashCents,
+      },
       market: {
         ...market,
         contracts: (market.contracts ?? []).map((candidate, candidateIndex) =>
@@ -823,8 +919,8 @@ export function priceHtaContract(
     code: 'OK',
     data:
       decision?.ok === true
-        ? { ...priced, signalRef, appliedValue: decision.appliedValue }
-        : priced,
+        ? { ...priced, signalRef, appliedValue: decision.appliedValue, lockFeeCents }
+        : { ...priced, lockFeeCents },
   };
 }
 
@@ -909,6 +1005,7 @@ export function settleDueForwardContracts(
           amountCents: receivableCents,
         },
       ],
+      `DEFERRED-PAY:${contract.id}`,
     );
     next = {
       ...next,
@@ -1065,6 +1162,7 @@ export function settleDueForwardContracts(
           amountCents: reconciliationCents,
         },
       ],
+      `FORCE-MAJEURE-RECON:${contract.id}`,
     );
     next = {
       ...next,
@@ -1184,10 +1282,7 @@ export function settleDueForwardContracts(
       );
       if (availableQuantity <= 0) continue;
       if (
-        !lienSaleGuard(
-          next.programsState?.applications ?? [],
-          lot.id,
-        ).allowed
+        !lienSaleGuard(next.programsState?.applications ?? [], lot.id).allowed
       ) {
         lienBlockedQuantity += Math.min(remaining, availableQuantity);
         continue;
@@ -1324,9 +1419,6 @@ export function settleDueForwardContracts(
       contract.quantity - excusedQuantity - grossDeliveredQuantity,
     );
     const shortfallQuantity = remainingQuantity <= 1e-8 ? 0 : remainingQuantity;
-    if (shortfallQuantity === 0) {
-      deliveredQuantity = contract.quantity - excusedQuantity;
-    }
     const spotPrice =
       marketPrice(
         next.market ?? createMarketState(),
@@ -1366,49 +1458,22 @@ export function settleDueForwardContracts(
     }
     if (shortfallQuantity > 0) {
       const applications = next.programsState?.applications ?? [];
-      if (!applications.includes(buyerDefaultKey(contract.id))) {
+      // A seller shortfall is the farm's own failure to deliver. It must never
+      // be stamped as a buyer default: that marker drives the receivable
+      // haircut in `settleDueForwardContracts` and would clobber the farm's own
+      // money. Only a real buyer non-payment writes `buyer_default:`.
+      if (!applications.includes(sellerShortfallKey(contract.id))) {
         next = {
           ...next,
           programsState: {
-            applications: [...applications, buyerDefaultKey(contract.id)],
+            applications: [...applications, sellerShortfallKey(contract.id)],
             funds: next.programsState?.funds ?? {},
           },
         };
       }
-      // A seller shortfall worsens the farm's relationship with this buyer,
-      // marks the contract defaulted, and creates a payable lien.
-      const defaultOutcome = forwardDefaultOutcome({
-        quantityBu: shortfallQuantity,
-        contractedPriceCents: contract.priceCentsPerUnit,
-        spotPriceCents: spotPrice,
-        penaltyPct: 0.05,
-      });
-      const prior = next.extendedSystems?.marketSalePaths;
-      const currentStanding =
-        prior?.counterpartyStanding?.[contract.buyer] ?? 70;
-      next = {
-        ...next,
-        extendedSystems: {
-          ...next.extendedSystems,
-          marketSalePaths: {
-            contracts: prior?.contracts ?? 0,
-            ...prior,
-            defaults: (prior?.defaults ?? 0) + 1,
-            counterpartyStanding: {
-              ...(prior?.counterpartyStanding ?? {}),
-              [contract.buyer]: Math.max(
-                0,
-                currentStanding - defaultOutcome.standingHit,
-              ),
-            },
-          },
-        },
-      };
-      next = recordDefaultReputation(
-        next,
-        contract.buyer,
-        defaultOutcome.netLossCents,
-      );
+      // A seller shortfall is the farm's own failure: it marks the contract
+      // defaulted and creates the buyback payable/lien, but it must not dock
+      // the buyer's standing or reputation as if the buyer had defaulted.
       const lienId = `LIEN-${contract.id}`;
       const scheduled = next.scheduled.some((item) => item.id === lienId)
         ? next.scheduled
@@ -1627,9 +1692,15 @@ export function contractCancelOutcome(input: {
       ignoredFeeOverride = true;
     }
   }
+  // A cancel can never monetise the forward premium: the short is bought back
+  // at the greater of the contract price and spot plus the published adder, so
+  // signing at a premium over spot and immediately cancelling is never a gain.
+  const buybackPriceCentsPerUnit = Math.max(
+    input.contractPriceCentsPerUnit,
+    input.spotPriceCentsPerUnit + FORWARD_SHORTFALL_PENALTY_CENTS_PER_UNIT,
+  );
   const buybackCents = Math.round(
-    input.quantity *
-      (input.spotPriceCentsPerUnit + FORWARD_SHORTFALL_PENALTY_CENTS_PER_UNIT),
+    input.quantity * buybackPriceCentsPerUnit,
   );
   const contractedCents = Math.round(
     input.quantity * input.contractPriceCentsPerUnit,
@@ -1638,7 +1709,7 @@ export function contractCancelOutcome(input: {
     buybackCents,
     feeCents,
     netCents: contractedCents - buybackCents - feeCents,
-    detail: `cancelled ${input.quantity} units against spot plus shortfall adder`,
+    detail: `cancelled ${input.quantity} units against max(contract, spot plus shortfall adder)`,
     publishedFeeCents,
     ignoredFeeOverride,
   };

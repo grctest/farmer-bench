@@ -3,10 +3,103 @@
   "domain": "seed_skus",
   "rules": [
     {
-      "id": "seed_skus_rule_1",
-      "description": "Provisional rule for seed_skus",
-      "value": true
+      "id": "seed-corn",
+      "description": "Corn seed (field hybrid) (corn); 1 cents per seeds",
+      "value": "seeds"
+    },
+    {
+      "id": "seed-corn_early",
+      "description": "Corn seed (early RM) (corn_early); 1 cents per seeds",
+      "value": "seeds"
+    },
+    {
+      "id": "seed-soybean",
+      "description": "Soybean seed (soybean); 1 cents per seeds",
+      "value": "seeds"
+    },
+    {
+      "id": "seed-winter_wheat",
+      "description": "Winter wheat seed (winter_wheat); 1 cents per seeds",
+      "value": "seeds"
+    },
+    {
+      "id": "seed-oats",
+      "description": "Oats seed (oats); 45 cents per bu",
+      "value": "bu"
+    },
+    {
+      "id": "seed-sorghum",
+      "description": "Sorghum seed (sorghum); 1 cents per seeds",
+      "value": "seeds"
+    },
+    {
+      "id": "seed-sunflower",
+      "description": "Sunflower seed (sunflower); 1 cents per seeds",
+      "value": "seeds"
+    },
+    {
+      "id": "seed-canola",
+      "description": "Canola seed (canola); 850 cents per lb",
+      "value": "lb"
+    },
+    {
+      "id": "seed-pumpkin",
+      "description": "Pumpkin seed (pumpkin); 4200 cents per lb",
+      "value": "lb"
+    },
+    {
+      "id": "seed-dry_bean",
+      "description": "Dry bean seed (dry_bean); 1 cents per seeds",
+      "value": "seeds"
+    },
+    {
+      "id": "seed-barley",
+      "description": "Barley seed (barley); 50 cents per lb",
+      "value": "lb"
+    },
+    {
+      "id": "seed-potato",
+      "description": "Potato seed pieces (potato); 28 cents per lb",
+      "value": "lb"
+    },
+    {
+      "id": "seed-sugar_beet",
+      "description": "Sugar beet seed (sugar_beet); 1 cents per seeds",
+      "value": "seeds"
+    },
+    {
+      "id": "seed-alfalfa",
+      "description": "Alfalfa seed (alfalfa); 520 cents per lb",
+      "value": "lb"
+    },
+    {
+      "id": "seed-cover_mix",
+      "description": "Cover mix seed (rye/clover/radish) (cover_mix); 95 cents per lb",
+      "value": "lb"
+    },
+    {
+      "id": "seed-cut_flowers",
+      "description": "Annual cut flower seed mix (cut_flowers); 8 cents per seeds",
+      "value": "seeds"
+    },
+    {
+      "id": "seed-sunflower_flowers",
+      "description": "Ornamental sunflower seed (sunflower_flowers); 12 cents per seeds",
+      "value": "seeds"
+    },
+    {
+      "id": "plug-cut_flowers",
+      "description": "Annual cut flower plugs (50-cell tray) (cut_flowers); 45 cents per cell",
+      "value": "cell"
+    },
+    {
+      "id": "plug-sunflower_flowers",
+      "description": "Ornamental sunflower plugs (50-cell tray) (sunflower_flowers); 60 cents per cell",
+      "value": "cell"
     }
   ],
-  "provenance": { "source": "estimate", "confidence": "low" }
+  "provenance": {
+    "source": "estimate",
+    "confidence": "low"
+  }
 }

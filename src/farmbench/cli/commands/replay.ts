@@ -1,6 +1,15 @@
 /** Replays a saved run and checks the regenerated state against its recorded result. */
 
 import { loadCatalogBundle } from '../../catalog/loader.ts';
+import {
+  assertProbeAuthorized,
+  buildProbeDigest,
+  type ProbeCall,
+  type ProbeTickHash,
+  probeDigestsMatch,
+  recordProbeCall,
+  recordProbeTickHash,
+} from '../../engine/authorized-probe.ts';
 import { stateHash } from '../../engine/facade.ts';
 import { gridLiveChecksum } from '../../engine/spatial/grid-tick.ts';
 import {
@@ -20,6 +29,7 @@ import {
   seekCursor,
   stepCursor,
 } from '../../runner/replay-cursor.ts';
+import { stateIdentity } from '../../validity/state-identity.ts';
 import { SingleRunError, withSingleRun } from '../with-single-run.ts';
 
 function strictEqualityRequested(explicit: boolean): boolean {
@@ -213,37 +223,53 @@ export async function runReplayResume(
         }
         const records = readLatestGridSnapshots(store.db, runId);
         const snapshots = store.readSnapshotStates(runId);
-        const resumeAt = snapshots.at(-1);
-        if (resumeAt === undefined) {
+        const newest = snapshots.at(-1);
+        if (newest === undefined) {
           writeError('Run has no committed snapshot to resume from.');
           return 1;
         }
+        // Resolve the exact frame to verify before opening a session: resuming
+        // from the newest snapshot could never replay a target at or before it.
+        let target: (typeof snapshots)[number] | undefined;
+        let targetIndex = -1;
+        if (untilDay !== undefined) {
+          for (let index = snapshots.length - 1; index >= 0; index -= 1) {
+            const entry = snapshots[index];
+            if (entry !== undefined && entry.clock.day <= untilDay) {
+              target = entry;
+              targetIndex = index;
+              break;
+            }
+          }
+          if (target === undefined) {
+            writeError(
+              `replay --resume --until-day ${untilDay} has no committed snapshot at or before that day`,
+            );
+            return 2;
+          }
+        }
+        // Replay from the frame BEFORE the target: resuming at the target
+        // itself would compare it with itself and verify nothing.
+        const resumeIndex =
+          target === undefined
+            ? snapshots.length - 1
+            : Math.max(0, targetIndex - 1);
+        const resumeFrom = snapshots[resumeIndex] ?? newest;
         const catalog = await loadCatalogBundle();
         const session = createSession(
           {
             seed: run.meta.seed,
             catalogHash: run.meta.catalogHash,
             catalog,
-            state: resumeAt.state,
+            state: resumeFrom.state,
           },
           undefined,
           undefined,
           { gridSnapshots: records },
         );
         const restoredChecksum = gridLiveChecksum(session.gridWorld);
-        const target =
-          untilDay === undefined
-            ? undefined
-            : [...snapshots]
-                .reverse()
-                .find((entry) => entry.clock.day <= untilDay);
-        if (untilDay !== undefined && target === undefined) {
-          writeError(
-            `replay --resume --until-day ${untilDay} has no committed snapshot at or before that day`,
-          );
-          return 2;
-        }
         const targetTick = target?.tick ?? run.state.clock.ticks;
+        const replayPerformed = targetTick > resumeFrom.tick;
         let advancedPhases = 0;
         while (
           session.run.state.clock.ticks < targetTick &&
@@ -259,8 +285,13 @@ export async function runReplayResume(
           return 1;
         }
         const resumedStateHash = stateHash(session.run.state);
+        // Compare like with like: both sides are domain-prefixed canonical
+        // hashes. The stored snapshot digest is the raw SHA-256 family and is
+        // exposed separately through `stateIdentity` (F-03 crosswalk).
         const uninterruptedStateHash =
-          target?.stateHash ?? stateHash(run.state);
+          target === undefined
+            ? stateHash(run.state)
+            : stateIdentity(target.state).canonical;
         const equal = resumedStateHash === uninterruptedStateHash;
         const strictEnabled = strictEqualityRequested(strict);
         writeOutput(
@@ -269,7 +300,9 @@ export async function runReplayResume(
               kind: 'run_replay_resume',
               schemaVersion: 1,
               runId,
-              resumeTick: resumeAt.tick,
+              resumeTick: resumeFrom.tick,
+              verifiedTick: targetTick,
+              replayPerformed,
               untilDay: target?.clock.day ?? run.state.clock.day,
               advancedPhases,
               restoredFields: records.map(({ record }) => record.fieldId),
@@ -298,6 +331,119 @@ export async function runReplayResume(
   }
 }
 
+/**
+ * Executed canonical replay-equality probe (F-06). Replays the same persisted
+ * frame twice with no provider, recording every resolved dispatcher call and
+ * committed state hash, then compares the two canonical probe digests. The
+ * `--probe` flag is the operator's explicit authorization for recording.
+ */
+export async function runReplayProbe(
+  dir: string,
+  writeOutput: (text: string) => void,
+  writeError: (text: string) => void,
+): Promise<number> {
+  try {
+    return await withSingleRun(
+      dir,
+      { readonly: true },
+      'replay',
+      async (store, runId) => {
+        assertProbeAuthorized({ authorized: true, scope: 'fixed-seed-replay' });
+        const run = store.readRun(runId);
+        if (run === null) {
+          writeError('Run has no readable state snapshot.');
+          return 1;
+        }
+        const snapshots = store.readSnapshotStates(runId);
+        const resumeFrom = snapshots[0];
+        if (resumeFrom === undefined) {
+          writeError('replay --probe requires a committed snapshot.');
+          return 2;
+        }
+        const targetTick =
+          snapshots[snapshots.length - 1]?.tick ?? resumeFrom.tick;
+        const records = readLatestGridSnapshots(store.db, runId);
+        const catalog = await loadCatalogBundle();
+        const replayOnce = async (): Promise<string> => {
+          const session = createSession(
+            {
+              seed: run.meta.seed,
+              catalogHash: run.meta.catalogHash,
+              catalog,
+              state: resumeFrom.state,
+            },
+            undefined,
+            undefined,
+            { gridSnapshots: records },
+          );
+          let calls: readonly ProbeCall[] = [];
+          let tickHashes: readonly ProbeTickHash[] = [];
+          let advanced = 0;
+          while (
+            session.run.state.clock.ticks < targetTick &&
+            advanced < 100_000
+          ) {
+            const envelope = await invokeTool(session, 'end_phase');
+            advanced += 1;
+            const tick = session.run.state.clock.ticks;
+            calls = recordProbeCall(calls, {
+              tool: 'end_phase',
+              tick,
+              day: session.run.state.clock.day,
+            });
+            tickHashes = recordProbeTickHash(tickHashes, {
+              tick,
+              stateHash: envelope.stateHash || stateHash(session.run.state),
+            });
+          }
+          if (session.run.state.clock.ticks < targetTick) {
+            throw new Error(
+              `replay --probe stopped after ${advanced} phases before tick ${targetTick}`,
+            );
+          }
+          return buildProbeDigest({
+            seed: run.meta.seed,
+            rulesetId: 'realism_v1',
+            calls,
+            tickHashes,
+            terminalHash: stateHash(session.run.state),
+          });
+        };
+        const firstDigest = await replayOnce();
+        const secondDigest = await replayOnce();
+        const equal = probeDigestsMatch(firstDigest, secondDigest);
+        writeOutput(
+          JSON.stringify(
+            {
+              kind: 'run_replay_probe',
+              schemaVersion: 1,
+              runId,
+              scope: 'fixed-seed-replay',
+              resumeTick: resumeFrom.tick,
+              targetTick,
+              firstDigest,
+              secondDigest,
+              equal,
+            },
+            null,
+            2,
+          ),
+        );
+        return equal ? 0 : 1;
+      },
+    );
+  } catch (error) {
+    if (error instanceof SingleRunError) {
+      writeError(error.message);
+      return 1;
+    }
+    writeError(
+      error instanceof Error ? error.message : 'Run replay probe failed.',
+    );
+    return 1;
+  }
+}
+
 /** Run replay. */
 export async function runReplay(
   dir: string,
@@ -320,6 +466,12 @@ export async function runReplay(
       writeOutput,
       writeError,
     );
+  }
+  // `--probe` is accepted alongside `--resume` (the CLI router forwards the
+  // flag); it is the operator's explicit authorization to record and compare
+  // canonical replay digests.
+  if (process.argv.includes('--probe')) {
+    return runReplayProbe(dir, writeOutput, writeError);
   }
   if (options.resume === true) {
     return runReplayResume(

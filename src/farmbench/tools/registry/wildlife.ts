@@ -73,8 +73,8 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
           return { state, code: recorded.code, data: { fieldId } };
         }
         const seamActive =
-          recorded.state.fields.find((item) => item.id === fieldId)?.wildlife !==
-          undefined;
+          recorded.state.fields.find((item) => item.id === fieldId)
+            ?.wildlife !== undefined;
         if (!recorded.recorded) {
           // A zero draw on an unseamed field changes nothing; never charge the
           // scouting fee or claim activation for it.

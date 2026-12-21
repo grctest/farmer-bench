@@ -16,7 +16,7 @@ The calendar constants [[src/farmbench/core/calendar.ts#DAYS_PER_CROP_YEAR]] (36
 
 FarmState is the whole farm; NAV is its value; a basis selects holding or forced-liquidation marks. The valuation factors are retained-value multipliers, so a factor below one is the actual forced-sale discount.
 
-*FarmState* is the aggregate model in [[state-model#Core and extensions]]. *NAV* is net asset value from [[scoring#NAV and outcomes]], computed by [[src/farmbench/engine/scoring.ts#computeNav]]. A *basis* is the valuation rule: holding or forced liquidation. A *haircut* is the forced-sale retained-value factor in [[src/farmbench/engine/scoring.ts#FORCED_LIQUIDATION_HAIRCUTS]] — e.g. inventory 0.85 means a 15% discount, land 0.9, machinery 0.75, structures 0.5, while receivables, prepaid, co-op equity and margin stay at par (1).
+*FarmState* is the aggregate model in [[state-model#Core and extensions]]. *NAV* is net asset value from [[scoring#NAV and outcomes]], computed by [[src/farmbench/engine/scoring.ts#computeNav]]. A *basis* is the valuation rule: holding or forced liquidation. A *haircut* is the forced-sale retained-value factor in [[src/farmbench/engine/scoring.ts#FORCED_LIQUIDATION_HAIRCUTS]] — e.g. inventory 0.85 means a 15% discount, land 0.9, machinery 0.75, structures 0.5, while receivables, prepaid and margin stay at par (1); co-op equity is already valued at its published illiquidity haircut by the pricer, so its forced factor is 1 without being at par.
 
 Holding basis applies every bucket at par; forced liquidation applies the published table and is the authority used for insolvency and NAV comparisons. Do not read a haircut as a percentage to subtract twice: the table already stores the retained fraction a distressed sale realizes.
 

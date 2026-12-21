@@ -61,6 +61,10 @@ const LINES: readonly Entry[] = [
   ['Quantity', /quantity|qty|bushel/i],
   ['Price', /price/i, /basis|discount|net/i],
   ['Basis', /basis/i],
+  ['Grade', /grade/i],
+  ['Moisture', /moisture/i],
+  ['Dockage', /dockage/i],
+  ['Fees', /fee/i],
   ['Discount', /discount|dock/i],
   ['Net', /net/i],
 ];
@@ -223,6 +227,9 @@ export function SettlementDesk({ context, actions, onOpenAction }: DeskProps) {
   const recap = settlementRecap(records, active);
   const rankAction = actions.find(
     (entry) => entry.toolName === 'get_elevator_matrix',
+  );
+  const navAction = actions.find(
+    (entry) => entry.toolName === 'get_nav_breakdown',
   );
   const rankLotKey = rankAction?.propertyKeys.find((entry) =>
     /^(lot_id|lotId|inventory_lot_id)$/.test(entry),
@@ -396,6 +403,27 @@ export function SettlementDesk({ context, actions, onOpenAction }: DeskProps) {
         })}
       </div>
 
+      {tab === 'tickets' ? null : (
+        <div className="rounded border p-2 text-xs">
+          <p>
+            These tabs split one settlement picture: Priority ranks the claims,
+            Recovery values what can pay them, Discharge is the payment order
+            and Recap nets the two. The balance sheet carries the same totals as
+            obligations and resources.
+          </p>
+          {navAction === undefined ? null : (
+            <Button
+              size="sm"
+              variant="outline"
+              className="mt-1"
+              onClick={() => onOpenAction(navAction.id, {})}
+            >
+              Open the balance sheet
+            </Button>
+          )}
+        </div>
+      )}
+
       <div
         id={`settlement-panel-${tab}`}
         role="tabpanel"
@@ -471,20 +499,23 @@ export function SettlementDesk({ context, actions, onOpenAction }: DeskProps) {
                                         selected ===
                                         `${record.kind}:${record.id}`
                                       }
-                                      aria-label={`Select ${record.kind} ${record.id}`}
+                                      aria-label={`Select ${record.label ?? record.kind}`}
+                                      title={row.id}
                                       onClick={() =>
                                         setSelected(
                                           `${record.kind}:${record.id}`,
                                         )
                                       }
-                                      className="fb-focus rounded font-mono hover:bg-muted"
+                                      className="fb-focus rounded hover:bg-muted"
                                     >
-                                      {row.id}
+                                      {record.label ?? row.id}
                                     </button>
                                   )}
                                 </th>
                                 <td className="py-1">
-                                  <Badge variant="outline">{row.status}</Badge>
+                                  <Badge variant="outline">
+                                    {titleCase(row.status)}
+                                  </Badge>
                                 </td>
                                 <td className="py-1 text-right">
                                   {row.dueDay ?? (
@@ -631,20 +662,29 @@ export function SettlementDesk({ context, actions, onOpenAction }: DeskProps) {
             </div>
             <Panel title="Quick actions">
               <div className="flex flex-wrap gap-1.5">
-                {quick.map((action) => (
-                  <Button
-                    key={action.id}
-                    size="sm"
-                    variant="outline"
-                    disabled={!action.available}
-                    title={action.reason ?? action.description}
-                    onClick={() =>
-                      onOpenAction(action.id, prefill(action, active))
-                    }
-                  >
-                    {action.label}
-                  </Button>
-                ))}
+                {quick.map((action) => {
+                  const blockedByMismatch =
+                    verdict?.matches === false &&
+                    /settle/i.test(`${action.id} ${action.toolName}`);
+                  return (
+                    <Button
+                      key={action.id}
+                      size="sm"
+                      variant="outline"
+                      disabled={!action.available || blockedByMismatch}
+                      title={
+                        blockedByMismatch
+                          ? 'The ticket net does not match the posted amount; request a review before settling.'
+                          : (action.reason ?? action.description)
+                      }
+                      onClick={() =>
+                        onOpenAction(action.id, prefill(action, active))
+                      }
+                    >
+                      {action.label}
+                    </Button>
+                  );
+                })}
                 {quick.length === 0 ? (
                   <p className={EMPTY}>
                     No settlement actions are available now.

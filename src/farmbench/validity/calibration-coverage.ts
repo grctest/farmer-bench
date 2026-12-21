@@ -84,6 +84,24 @@ export function summarizeCalibrationSourceCoverage(
   };
 }
 
+/**
+ * Problem lines for a source-band coverage readout; empty when it is complete.
+ * Purpose: the throwing assertion and the release report share one list.
+ */
+export function calibrationSourceBandCoverageProblems(
+  coverage: CalibrationSourceCoverage,
+): readonly string[] {
+  return [
+    ...coverage.missing.map((id) => `missing bands or exclusions: ${id}`),
+    ...coverage.unknownExclusions.map(
+      (id) => `unknown source exclusions: ${id}`,
+    ),
+    ...coverage.redundantExclusions.map(
+      (id) => `excluded sources still have bands: ${id}`,
+    ),
+  ];
+}
+
 /** Fails when any required source constant lacks a band or explicit exclusion. */
 export function assertCalibrationSourceCoverage(
   bands: readonly CalibrationBand[],
@@ -95,22 +113,7 @@ export function assertCalibrationSourceCoverage(
     requiredConstantIds,
     exclusions,
   );
-  const problems: string[] = [];
-  if (coverage.missing.length > 0) {
-    problems.push(
-      `missing bands or exclusions: ${coverage.missing.join(', ')}`,
-    );
-  }
-  if (coverage.unknownExclusions.length > 0) {
-    problems.push(
-      `unknown source exclusions: ${coverage.unknownExclusions.join(', ')}`,
-    );
-  }
-  if (coverage.redundantExclusions.length > 0) {
-    problems.push(
-      `excluded sources still have bands: ${coverage.redundantExclusions.join(', ')}`,
-    );
-  }
+  const problems = calibrationSourceBandCoverageProblems(coverage);
   if (problems.length > 0) {
     throw new TypeError(
       `calibration source coverage is incomplete: ${problems.join('; ')}`,

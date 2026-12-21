@@ -92,9 +92,9 @@ describe('forced-sale disposal honours the lien', () => {
       outlet: 'forced_sale',
       disposal: true,
     });
-    expect(
-      result.state.inventory.some((lot) => lot.id === APPLE_LOT.id),
-    ).toBe(false);
+    expect(result.state.inventory.some((lot) => lot.id === APPLE_LOT.id)).toBe(
+      false,
+    );
     expect(accountBalanceCents(result.state.ledger, 'cash')).toBeLessThan(
       cashBefore,
     );

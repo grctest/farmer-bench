@@ -290,9 +290,9 @@ describe('manure/organic/legume credits in the MRTN band', () => {
     expect(data.rateLbNPerAcre).toBe(
       data.creditedRecommendation.rateLbNPerAcre,
     );
-    expect(
-      data.creditedRecommendation.details.manureLbNPerAcre,
-    ).toBeCloseTo(data.nitrogenCredits.manurePoolLbNPerAcre);
+    expect(data.creditedRecommendation.details.manureLbNPerAcre).toBeCloseTo(
+      data.nitrogenCredits.manurePoolLbNPerAcre,
+    );
   });
 
   test('soybean/cover history reports the one-time residue credit', async () => {

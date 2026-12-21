@@ -242,7 +242,8 @@ function compactPoultryBatches(
       !(batch.phase === 'laying' && batch.birdCount === 0),
   );
   const targetMax =
-    MAX_POULTRY_BATCHES - Math.max(1, Math.min(MAX_POULTRY_BATCHES, roomNeeded));
+    MAX_POULTRY_BATCHES -
+    Math.max(1, Math.min(MAX_POULTRY_BATCHES, roomNeeded));
   const laying = kept.filter((batch) => batch.phase === 'laying');
   if (kept.length <= targetMax || laying.length < 2) return kept;
   const ordinal = (batch: PoultryBatchState): number =>
@@ -482,6 +483,21 @@ export function placeChicks(
   const housing = state.housings?.find((item) => item.id === herd.housingId);
   const noCoop = housing === undefined;
   const housingHint = noCoop ? { enablingTool: 'create_housing' } : {};
+  // The species cap is a published head ceiling, not a housing-only check:
+  // an assigned barn cannot raise it.
+  if (herd.head + batch.hatched > cap) {
+    return {
+      ok: false,
+      state,
+      code: 'HOUSING_FULL',
+      data: {
+        speciesCap: cap,
+        currentHead: herd.head,
+        requested: batch.hatched,
+      },
+      ...housingHint,
+    };
+  }
   if (housing !== undefined) {
     const assigned =
       housingOccupancy(state.housings ?? [], state.livestock).get(housing.id) ??
@@ -490,8 +506,6 @@ export function placeChicks(
     if (!capacity.ok) {
       return { ok: false, state, code: capacity.code };
     }
-  } else if (herd.head + batch.hatched > cap) {
-    return { ok: false, state, code: 'HOUSING_FULL', ...housingHint };
   }
   const batches = [...cycle.batches];
   batches[index] = {
@@ -501,17 +515,24 @@ export function placeChicks(
     placementDay: clock.day,
     shellQualityPct: 96,
   };
-  // A placed cohort starts its age clock at zero. Without this stamp every
-  // age-keyed broiler mechanic (ration phase, brooder assessment, cull class,
-  // growth readout) silently falls back or is skipped on the hatchery path.
+  // A placement adds a cohort; it never resets the age or weight of birds
+  // already on the herd. The aggregate stays a head-weighted mean of the
+  // existing herd and the day-zero chicks, and the age clock keeps the oldest
+  // cohort the Night pass already derives.
+  const placedHead = herd.head + batch.hatched;
+  const existingWeightKg =
+    herd.avgWeightKg ?? weightAtAgeKg(herd.speciesId, herd.daysSinceBirth ?? 0);
   const placed = {
     ...herd,
-    head: herd.head + batch.hatched,
+    head: placedHead,
     poultryCycle: { ...cycle, batches },
     ...(herd.speciesId === 'broiler'
       ? {
-          daysSinceBirth: 0,
-          avgWeightKg: weightAtAgeKg(herd.speciesId, 0),
+          daysSinceBirth: Math.max(herd.daysSinceBirth ?? 0, 0),
+          avgWeightKg:
+            (Math.max(0, existingWeightKg) * herd.head +
+              weightAtAgeKg(herd.speciesId, 0) * batch.hatched) /
+            Math.max(1, placedHead),
         }
       : {}),
   };
@@ -603,12 +624,15 @@ export function startForcedMolt(
   }
   let target: PoultryBatchState | undefined;
   if (batchId === undefined) {
-    if (eligible.length > 1) return { ok: false, state, code: 'BATCH_REQUIRED' };
+    if (eligible.length > 1)
+      return { ok: false, state, code: 'BATCH_REQUIRED' };
     target = eligible[0];
   } else {
     target = cycle.batches.find((batch) => batch.id === batchId);
-    if (target === undefined) return { ok: false, state, code: 'UNKNOWN_BATCH' };
-    if (target.phase !== 'laying') return { ok: false, state, code: 'NOT_READY' };
+    if (target === undefined)
+      return { ok: false, state, code: 'UNKNOWN_BATCH' };
+    if (target.phase !== 'laying')
+      return { ok: false, state, code: 'NOT_READY' };
     if (target.moltDay !== undefined) {
       return { ok: false, state, code: 'ALREADY_MOLTING' };
     }
@@ -788,8 +812,7 @@ export function broodinessSuppressionFor(
     0,
     Math.min(1, perHead / BROODINESS_SATURATION_EGGS_PER_HEAD),
   );
-  const multiplier =
-    1 - BROODINESS_MAX_SUPPRESSION * share;
+  const multiplier = 1 - BROODINESS_MAX_SUPPRESSION * share;
   return Math.max(
     1 - BROODINESS_MAX_SUPPRESSION,
     Math.round(multiplier * 1000) / 1000,

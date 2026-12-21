@@ -737,8 +737,11 @@ export function taskAssignmentRetirable(
     return false;
   }
   if (task.reviewState === 'reviewed_bad') {
+    // `verifyTask` releases the once-keyed escrow on any review outcome, so a
+    // settled bad ticket with no remaining hold is bounded history, not a
+    // permanent ledger resident (LCF-01). The worker's review label is a
+    // quality signal, not a wage obligation, and must not block retirement.
     if ((worker?.withheldPayCents ?? 0) > 0) return false;
-    if (worker?.reviewState === 'reviewed_bad') return false;
   }
   return true;
 }
@@ -817,8 +820,18 @@ export function appendInstructionAudit(
 
 /** Builds the next audit id for the current clock. */
 export function nextAuditId(state: FarmState): string {
-  const count = state.instructionAudits?.length ?? 0;
-  return `IA-${state.clock.yearIndex}-${state.clock.day}-${count + 1}`;
+  // The audit window is trimmed, so array length would reuse an id after
+  // trimming: derive the suffix from the highest id issued today.
+  const prefix = `IA-${state.clock.yearIndex}-${state.clock.day}-`;
+  let highest = 0;
+  for (const audit of state.instructionAudits ?? []) {
+    if (!audit.id.startsWith(prefix)) continue;
+    const sequence = Number(audit.id.slice(prefix.length));
+    if (Number.isSafeInteger(sequence) && sequence > highest) {
+      highest = sequence;
+    }
+  }
+  return `${prefix}${highest + 1}`;
 }
 
 /**
@@ -857,6 +870,24 @@ export interface PlannedChore {
   readonly onboarding: boolean;
   /** Ramp days still owed at planning time; zero for a fully ramped hand. */
   readonly rampDaysRemaining?: number;
+}
+
+/**
+ * Standing manager of a hand, healed to the owner when the recorded manager is
+ * no longer an employed foreman. Pure and state-derived; the chore scoping gate
+ * uses the same rule as delegation.ts without importing across the module cycle.
+ */
+function choreManagerFor(state: FarmState, workerId: string): string {
+  const stored = (state.workerSeams ?? []).find(
+    (seam) => seam.workerId === workerId,
+  )?.managerId;
+  if (stored === undefined || stored === workerId) return 'W-owner';
+  return state.labour?.workers.some(
+    (worker) =>
+      worker.id === stored && worker.employed && worker.role === 'foreman',
+  )
+    ? stored
+    : 'W-owner';
 }
 
 // @lat: [[machinery-labor#Machinery, labor, and stores#Labor]]
@@ -909,6 +940,24 @@ export function planChore(input: {
       data: {
         field: 'instructionText',
         reason: 'unwritten orders cannot be audited',
+      },
+    };
+  }
+  // A named issuing manager must be the hand's standing manager; the owner is
+  // the healed default for a hand with no employed foreman. This mirrors
+  // `managerFor`/`canSupervise` in delegation.ts without importing across that
+  // module cycle. Without it a foreman could book chores for another squad
+  // (LCF-04). The ordinary owner path supplies no manager id and is unaffected.
+  if (
+    input.managerId !== undefined &&
+    choreManagerFor(input.state, input.worker.id) !== input.managerId
+  ) {
+    return {
+      ok: false,
+      code: 'NOT_TASK_MANAGER',
+      data: {
+        workerId: input.worker.id,
+        managerId: input.managerId,
       },
     };
   }

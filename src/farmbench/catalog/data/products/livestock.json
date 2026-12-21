@@ -68,12 +68,12 @@
       "name": "Milk",
       "category": "livestock",
       "base_price": {
-        "amount_cents": 42,
+        "amount_cents": 19,
         "unit": "lb"
       },
       "price_index": null,
       "supplier_id": null,
-      "notes": "$19/cwt anchor ~42c/lb.",
+      "notes": "Class III midpoint $18.50/cwt (1750-1950c band, engine/calibrated-livestock.ts#CALIBRATED_DAIRY.classIiiBaseCentsPerCwt) = 18.5c/lb, rounded to the 19c integer-cent ledger; the previous $19/cwt note did not match its 42c/lb value.",
       "provenance": {
         "source": "24 \u00a711 dairy economics",
         "confidence": "low"

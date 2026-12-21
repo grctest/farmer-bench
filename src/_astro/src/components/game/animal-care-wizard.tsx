@@ -4,6 +4,7 @@ import { ChoreWizard } from '@/components/common/chore-wizard';
 import { PreviewPanel } from '@/components/common/game-flows';
 import { Button } from '@/components/ui/button';
 import { herdChoices, housingChoices } from '@/game/entity-choices';
+import { isSaleAction } from '@/game/herd-plan';
 import { animalPlan } from '@/game/season-plan';
 import type { GameActionView } from '@/game/types';
 import { initialWizard, wizardReducer } from '@/game/wizard';
@@ -29,16 +30,29 @@ export function AnimalCareWizard({
   const housings = housingChoices(context);
   const [herdId, setHerdId] = useState<string | undefined>(herds[0]?.id);
   const [actionId, setActionId] = useState<string | undefined>();
-  const operations = actions.filter(
-    (entry) => entry.verb === 'animals' && entry.available,
-  );
+  // This is a care router: read-only checks and sale verbs do not care for a
+  // herd, and offering them first hides the actual husbandry choices. A
+  // blocked capability stays in the list with its reason instead of vanishing.
+  const operations = actions
+    .filter(
+      (entry) =>
+        entry.verb === 'animals' &&
+        entry.readOnly !== true &&
+        !isSaleAction(entry.id),
+    )
+    .sort(
+      (left, right) =>
+        Number(right.available) - Number(left.available) ||
+        left.label.localeCompare(right.label),
+    );
   const herd = herds.find((entry) => entry.id === herdId);
   const action = operations.find((entry) => entry.id === actionId);
   const plan = animalPlan(herd, action, housings);
-  const canNext = state.step === 0 ? herd !== undefined : action !== undefined;
+  const canNext =
+    state.step === 0 ? herd !== undefined : action?.available === true;
 
   const confirm = (): void => {
-    if (action === undefined) return;
+    if (action === undefined || !action.available) return;
     if (herd === undefined && action.targetEntity === 'herd') return;
     onOpenAction(
       action.id,
@@ -110,8 +124,7 @@ export function AnimalCareWizard({
                     onClick={() => setHerdId(entry.id)}
                     className="flex w-full flex-wrap items-baseline gap-2 rounded px-2 py-1 text-left text-xs hover:bg-muted aria-pressed:bg-muted"
                   >
-                    <span className="font-mono">{entry.id}</span>
-                    <span>{entry.species ?? 'herd'}</span>
+                    <span>{entry.species ?? 'Herd'}</span>
                     {entry.head === undefined ? null : (
                       <span className="tabular-nums">{entry.head} head</span>
                     )}
@@ -143,17 +156,21 @@ export function AnimalCareWizard({
                   size="sm"
                   variant={entry.id === action?.id ? 'default' : 'outline'}
                   aria-pressed={entry.id === action?.id}
-                  title={entry.description}
+                  disabled={!entry.available}
+                  title={entry.reason ?? entry.description}
                   onClick={() => setActionId(entry.id)}
                 >
                   {entry.label}
+                  {entry.available ? null : ' · locked'}
                 </Button>
               ))}
             </div>
           )}
           {action === undefined ? null : (
             <p className="text-[11px] text-muted-foreground">
-              {action.description}
+              {action.available
+                ? action.description
+                : (action.reason ?? action.description)}
             </p>
           )}
         </div>

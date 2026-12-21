@@ -15,11 +15,11 @@ import {
 import {
   activateWorkOrder,
   assertCoverageInvariants,
+  type CoverageRun,
   createWorkOrder,
   reserveWorkOrder,
   WORK_ORDER_MASK_CELL_CAP,
   WORK_ORDER_MASK_RUN_CAP,
-  type CoverageRun,
   type WorkOrderState,
 } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import type { EventState } from '../../../src/farmbench/engine/state/record-state.ts';
@@ -206,14 +206,14 @@ describe('preemption candidate selection', () => {
     const incoming = proposedOrder('HIGH', 9);
     const result = preemptQueuedOrder([low, incoming], incoming, 1, 0);
     expect(result?.preemptedIds).toEqual(['LOW-OP']);
-    expect(
-      result?.orders.find((order) => order.id === 'LOW-OP'),
-    ).toMatchObject({
-      status: 'queued',
-      machineId: null,
-      operatorId: null,
-      stale: true,
-    });
+    expect(result?.orders.find((order) => order.id === 'LOW-OP')).toMatchObject(
+      {
+        status: 'queued',
+        machineId: null,
+        operatorId: null,
+        stale: true,
+      },
+    );
   });
 
   test('never preempts equal or higher priority active work', () => {

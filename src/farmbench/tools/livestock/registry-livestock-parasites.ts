@@ -311,7 +311,27 @@ export function handleParasiteActions(
   }
 
   if (action === 'housing_check') {
-    // Lice/mange/mite check at housing: the winter itch audit.
+    // Lice/mange/mite check at housing: the winter itch audit. The persisted
+    // day stamp is the once-per-day authority; a repeated call must not post
+    // another +0.5 health from the same check (engine/care.ts pattern).
+    const priorProgramme = herd.parasiteProgramme;
+    if (
+      priorProgramme?.housingCheckYearIndex === state.clock.yearIndex &&
+      priorProgramme.housingCheckDay === state.clock.day
+    ) {
+      return {
+        state,
+        code: 'ALREADY_TESTED',
+        data: {
+          herdId,
+          housingCheckYearIndex: state.clock.yearIndex,
+          housingCheckDay: state.clock.day,
+          reason:
+            'housing check already recorded today; health credit posted once',
+          enablingTool: 'manage_livestock action:programme_status',
+        },
+      };
+    }
     const livestock = [...state.livestock];
     livestock[index] = {
       ...herd,

@@ -204,7 +204,7 @@ describe('FL-02 / FL-03 — feedlot grade and purchase weight', () => {
     expect(FEEDLOT_PURCHASE_WEIGHT_KG).toBe(380);
     const bought = buyLivestock(
       buildStartingState(catalog),
-      { species: 'beef_feedlot', head: 60 },
+      { species: 'feedlot', head: 60 },
       { catalog },
     );
     expect(bought.code).toBe('OK');

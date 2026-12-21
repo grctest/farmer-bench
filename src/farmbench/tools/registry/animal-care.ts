@@ -35,6 +35,7 @@ import {
   TANK_TEMP_TARGET_C,
 } from '../../engine/dairy-operations.ts';
 import { validateRegisteredToolReference } from '../../engine/enabling-tool-integrity.ts';
+import { incidentGradeWriteDownShare } from '../../engine/grazing.ts';
 import { vaccineEfficacy } from '../../engine/herd-work.ts';
 import {
   recordOperatorHoursWorked,
@@ -87,6 +88,7 @@ import {
   applyLateSaleDiscountCents,
   beefCarcassGradeForHerd,
   calfCullGrade,
+  dressingShareFor,
   meatChickenGrade,
   sheepCarcassGradeForHerd,
   swineCarcassGradeForHerd,
@@ -957,9 +959,20 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             data: { herdId, tracking: false },
           };
         }
-        const seeded =
-          herd.conditionScoreHistory ??
-          (herd.conditionScore === undefined ? [] : [herd.conditionScore]);
+        // An opening or bought herd has no stored condition score yet: seed
+        // from health so tracking does not start empty (and reads "steady").
+        const seeded = herd.conditionScoreHistory ?? [
+          Math.max(
+            1,
+            Math.min(
+              5,
+              herd.conditionScore ??
+                conditionScoreFromHealth(
+                  Math.max(0, Math.min(100, herd.healthPct ?? 100)),
+                ),
+            ),
+          ),
+        ];
         livestock[index] = { ...herd, conditionScoreHistory: seeded };
         return {
           state: { ...state, livestock },
@@ -1161,7 +1174,8 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
       prerequisite: 'livestock',
       description:
         'Consume cull/processing head and mint a catalog-priced inventory lot (spent-hens, meat-chicken, lamb, pork, graded-carcass, cull-cow or beef-calf) that sell_product accepts. Prices are catalog-derived; caller price marks are ignored. Cash is booked at sale, not at processing.',
-      invoke: (state, args, context) => {
+      invoke: (inputState, args, context) => {
+        let state = inputState;
         const input = asRecord(args);
         const herdId = stringArg(input, 'herdId');
         const herd = state.livestock.find(
@@ -1186,10 +1200,17 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const requestedProduct = stringArg(input, 'product');
+        // A herd holding weaned calves defaults to the weaned sale product,
+        // not the cull product: the cull fallback would bypass the wean gate.
+        const weanedProductId = weanedSaleProductId(herd.speciesId);
+        const hasWeanedHead =
+          Number.isSafeInteger(herd.weanedHead) && (herd.weanedHead ?? 0) > 0;
         const productId =
           requestedProduct.length > 0
             ? requestedProduct
-            : (CULL_PRODUCT_BY_SPECIES[herd.speciesId] ?? '');
+            : hasWeanedHead && weanedProductId !== null
+              ? weanedProductId
+              : (CULL_PRODUCT_BY_SPECIES[herd.speciesId] ?? '');
         const animal = context?.catalog?.animals.animals.find(
           (candidate) => candidate.id === herd.speciesId,
         );
@@ -1215,7 +1236,6 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
           'grade',
           'avgWeightKg',
         ].filter((key) => input[key] !== undefined);
-        const weanedProductId = weanedSaleProductId(herd.speciesId);
         const isWeanedSaleProduct = productId === weanedProductId;
         const weanedHeadProcessed = isWeanedSaleProduct
           ? Math.min(
@@ -1312,6 +1332,9 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        // A cleared gate can still have posted a standstill-evasion fine:
+        // carry its returned state so the fine is not silently dropped.
+        state = gate.state;
         if (herd.speciesId === 'feedlot' && productId === 'graded-carcass') {
           const readiness = cullClassForHerd(herd);
           if (readiness.cullClass === 'not_ready') {
@@ -1328,22 +1351,6 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
               },
             };
           }
-        }
-        const amounts = livestockProductLotAmounts({
-          basePriceCents: product.base_price.amount_cents,
-          basePriceUnit: product.base_price.unit,
-          headCount,
-          ...(herd.avgWeightKg === undefined
-            ? {}
-            : { avgWeightKg: herd.avgWeightKg }),
-          defaultWeightKg: DEFAULT_CULL_WEIGHT_KG[herd.speciesId] ?? 0,
-        });
-        if (amounts === null) {
-          return {
-            state,
-            code: 'VALIDATION_ERROR',
-            data: { productId, headCount, reason: 'no catalog price basis' },
-          };
         }
         const activeGenetics = (state.genetics?.records ?? []).filter(
           (record) => record.herdId === herdId && record.status === 'active',
@@ -1398,6 +1405,31 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
                 : productId === 'lamb'
                   ? sheepCarcassGradeForHerd(herd)
                   : cullGrade;
+        // The minted lot is priced with the resolved, state-derived grade so
+        // the carried book value matches the quality stamped on the lot below.
+        // A caller grade/weight label never reaches this calculation.
+        const amounts = livestockProductLotAmounts({
+          basePriceCents: product.base_price.amount_cents,
+          basePriceUnit: product.base_price.unit,
+          headCount,
+          ...(herd.avgWeightKg === undefined
+            ? {}
+            : { avgWeightKg: herd.avgWeightKg }),
+          defaultWeightKg: DEFAULT_CULL_WEIGHT_KG[herd.speciesId] ?? 0,
+          grade,
+          // Persisted fire/spill incident damage docks the minted lot once,
+          // using the grazing authority shared with the Night write-down.
+          gradeWriteDownShare: incidentGradeWriteDownShare(herd),
+          // One carcass basis: a meat lot is dressed weight, not live pounds.
+          dressingShare: dressingShareFor(herd.speciesId),
+        });
+        if (amounts === null) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { productId, headCount, reason: 'no catalog price basis' },
+          };
+        }
         // Carry the processing-time quality on the lot: the sale outlet must
         // not recover a premium by forgetting the herd it came from.
         const processingQuality = {

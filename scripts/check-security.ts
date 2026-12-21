@@ -51,7 +51,12 @@ export async function auditSecurity(
       onlyFiles: true,
     })) {
       const relativePath = `${directory}/${path}`;
-      if (SKIP_PREFIXES.some((prefix) => relativePath.startsWith(prefix))) {
+      // Vendored dependency trees are never committed; their bundled
+      // certificates, type globals and README examples are not farm secrets.
+      if (
+        relativePath.includes('node_modules/') ||
+        SKIP_PREFIXES.some((prefix) => relativePath.startsWith(prefix))
+      ) {
         continue;
       }
       if (!/\.(?:ts|json|md|txt|env|yml|yaml)$/i.test(relativePath)) continue;

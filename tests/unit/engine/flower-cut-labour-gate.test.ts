@@ -226,12 +226,7 @@ describe('flower-cut labour gate', () => {
     const postings = cutPostings(settled);
     expect(postings).toHaveLength(1);
     expect(postings[0]?.key).toBe(
-      flowerCutPostingKey(
-        'cut_flowers',
-        state.clock.yearIndex,
-        1,
-        field.id,
-      ),
+      flowerCutPostingKey('cut_flowers', state.clock.yearIndex, 1, field.id),
     );
     // Replaying from the same input state dedupes on the field-scoped key
     // instead of minting a second lot or a second posting.

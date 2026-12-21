@@ -7,8 +7,8 @@ import {
   pestWeatherInputFor,
   quarterlyCropGdd,
 } from '../../../src/farmbench/engine/agronomy.ts';
-import { rotationWeedPressure } from '../../../src/farmbench/engine/crop-quality.ts';
 import { applyFieldOperationCompletion } from '../../../src/farmbench/engine/crop-operations.ts';
+import { rotationWeedPressure } from '../../../src/farmbench/engine/crop-quality.ts';
 import { cropWeatherStress } from '../../../src/farmbench/engine/crop-zones.ts';
 import type { CropStand } from '../../../src/farmbench/engine/phenology.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
@@ -295,20 +295,25 @@ describe('weed passes disclose booked injury', () => {
       readonly seedbank: number;
     },
   ): FarmState {
-    return withField(base, fieldId, (candidate) => ({
-      ...candidate,
-      weedSeedbank: input.seedbank,
-      cropStand: sampleStand({ stage: input.stage }) as NonNullable<
-        FarmState['fields'][number]['cropStand']
-      >,
-      zones: [
-        {
-          id: 'Z-01',
-          acres: candidate.acres,
-          rowSpacingM: input.rowSpacingM,
-        },
-      ] as unknown as FarmState['fields'][number]['zones'],
-    } as FarmState['fields'][number]));
+    return withField(
+      base,
+      fieldId,
+      (candidate) =>
+        ({
+          ...candidate,
+          weedSeedbank: input.seedbank,
+          cropStand: sampleStand({ stage: input.stage }) as NonNullable<
+            FarmState['fields'][number]['cropStand']
+          >,
+          zones: [
+            {
+              id: 'Z-01',
+              acres: candidate.acres,
+              rowSpacingM: input.rowSpacingM,
+            },
+          ] as unknown as FarmState['fields'][number]['zones'],
+        }) as FarmState['fields'][number],
+    );
   }
 
   test('a late pass through tight rows books injury and says why', () => {

@@ -94,6 +94,29 @@ function powerExportLienBlock(
   };
 }
 
+/**
+ * MEX-04: site-scoped lien gate for annual contracted settlement. The engine
+ * `settleEnergyContracts` is the authority; this mirrors its decision so the
+ * agent is told which pledged site blocked the call before any cash moves.
+ */
+function energySettlementLienBlock(
+  state: Parameters<typeof settleEnergyContracts>[0],
+): Record<string, unknown> | null {
+  const applications = state.programsState?.applications ?? [];
+  const sites = (state.extendedSystems?.diversified?.energySites ?? []).filter(
+    (site) => site.lastSettledYearIndex !== state.clock.yearIndex,
+  );
+  const blocked = sites
+    .map((site) => ({ site, check: lienSaleGuard(applications, site.id) }))
+    .find(({ check }) => !check.allowed);
+  if (blocked === undefined) return null;
+  return {
+    siteId: blocked.site.id,
+    reason: blocked.check.reason ?? 'pledged collateral needs a lien release',
+    enablingTool: blocked.check.enablingTool ?? 'pay_off_lien',
+  };
+}
+
 /** One metered-export settlement handler shared by the canonical name and its alias. */
 function settlePowerExportTool(
   state: Parameters<typeof powerExportQuoteCents>[0],
@@ -265,6 +288,14 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
       description:
         'Collect one year of contracted solar/wind revenue for all converted fields; each site settles at most once per year.',
       invoke: (state) => {
+        const lienBlock = energySettlementLienBlock(state);
+        if (lienBlock !== null) {
+          return {
+            state,
+            code: 'SALE_REQUIRES_LIEN_RELEASE',
+            data: lienBlock,
+          };
+        }
         const observedWeather = (day: number) =>
           regimeWeatherForDay(state, day);
         const seasonSolarMj = energySeasonSolarMjTotal(

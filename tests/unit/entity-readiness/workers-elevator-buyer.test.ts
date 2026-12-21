@@ -1,8 +1,8 @@
 /** Elevator-buyer entity-readiness regressions (EB-01..EB-12). */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
-import { clockAtTick, PHASES } from '../../../src/farmbench/engine/clock.ts';
 import { getBuyerStanding } from '../../../src/farmbench/engine/buyer-standing.ts';
+import { clockAtTick, PHASES } from '../../../src/farmbench/engine/clock.ts';
 import {
   advanceCompetitorArenaState,
   createCompetitorArenaState,

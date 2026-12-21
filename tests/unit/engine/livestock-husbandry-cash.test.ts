@@ -209,7 +209,9 @@ describe('Realized livestock losses reach the observation and NAV', () => {
       yearIndex: base.clock.yearIndex,
       day: hotDay,
     });
-    const clock = clockAtTick((base.clock.yearIndex * 365 + hotDay - 1) * 4 + 3);
+    const clock = clockAtTick(
+      (base.clock.yearIndex * 365 + hotDay - 1) * 4 + 3,
+    );
     const preparedHerd = {
       ...(base.livestock[0] as NonNullable<(typeof base.livestock)[number]>),
       paddockId: 'P-1',

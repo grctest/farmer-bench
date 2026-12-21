@@ -410,7 +410,6 @@ describe('qualification and fatigue', () => {
             fatigue: 95,
             sleepDebt: 0,
             stress: 0,
-            health: 100,
             consecutiveWorkDays: 0,
           },
         },
@@ -444,7 +443,6 @@ describe('qualification and fatigue', () => {
 });
 
 describe('Night controls', () => {
-
   test('end_phase cannot advance past the declared horizon', async () => {
     const run = await createRun({ seed: 'p2-horizon' });
     const session = createSession(run, undefined, undefined, {

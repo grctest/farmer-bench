@@ -2,6 +2,7 @@ import { NotPublished, StatusCard } from '@/components/common/game-ui';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import type { DisasterDeskView } from '@/game/desk-views';
+import { toolLabel } from '@/game/tool-labels';
 import { money } from '@/lib/format';
 import type { DeskProps } from './desk-types';
 
@@ -56,7 +57,9 @@ export function RecoveryLedger({
           <li key={source.source} className="flex flex-wrap gap-2">
             <span className="capitalize">{source.source}</span>
             <Cents value={source.postedCents} />
-            <span className={MUTED}>via {source.enablingTool}</span>
+            <span className={MUTED}>
+              via {toolLabel(source.enablingTool)}
+            </span>
           </li>
         ))}
       </ul>
@@ -237,7 +240,7 @@ export function DisasterBoard({ view }: { view: DisasterDeskView }) {
               {view.events.length === 1 ? '' : 's'}
             </Badge>
             <span className={`text-[11px] font-normal ${MUTED}`}>
-              next read: {view.enablingTool}
+              next read: {toolLabel(view.enablingTool)}
             </span>
           </CardTitle>
         </CardHeader>
@@ -277,7 +280,7 @@ export function DisasterBoard({ view }: { view: DisasterDeskView }) {
               <span>Documents {aid.requiredDocuments.join(', ')}</span>
               <span className={MUTED}>
                 {aid.filedEvents} filed event{aid.filedEvents === 1 ? '' : 's'}{' '}
-                · via {aid.enablingTool}
+                · via {toolLabel(aid.enablingTool)}
               </span>
             </p>
           ))}

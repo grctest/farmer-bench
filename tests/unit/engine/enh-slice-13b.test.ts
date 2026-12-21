@@ -1,11 +1,11 @@
 /** Machinery slice round 2: calibration notices, auction listing integrity, sale echoes and quote labels. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
-import { createMachinerySystem } from '../../../src/farmbench/engine/machinery-system.ts';
 import {
   auctionRealisedGrossCents,
   fullConditionValueCents,
 } from '../../../src/farmbench/engine/machinery.ts';
+import { createMachinerySystem } from '../../../src/farmbench/engine/machinery-system.ts';
 import { planOperation } from '../../../src/farmbench/engine/physics.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { createWorkOrder } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
@@ -131,7 +131,8 @@ describe('machine auction listing integrity', () => {
     expect(forged.code).toBe('OK');
     expect(dataOf(forged)['ignoredArgs']).toEqual(['priceCents']);
     const nextMachine = forged.state.machinery.machines[0];
-    if (nextMachine === undefined) throw new Error('missing machine after sale');
+    if (nextMachine === undefined)
+      throw new Error('missing machine after sale');
     const plain = invoke('sell_machine', forged.state, {
       machineId: nextMachine.machineId,
     });
@@ -302,6 +303,6 @@ describe('repair quote labels distinguish published from charged', () => {
     expect(data['chargedQuoteBasis']).toBe('current_resale');
     expect(data['publishedQuoteBasis']).toBe('full_condition');
     expect(data['chargedQuoteCents']).toBe(data['costCents']);
-    expect(data['quoteNote']).toContain('NAV-consistent');
+    expect(data['quoteNote']).toContain('settlement authority');
   });
 });

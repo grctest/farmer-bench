@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useVirtualizer } from 'react-window';
+import { api } from '@/api/client';
 import { $runs, type RunsFilter, runsFilter } from '@/api/queries';
 import type { RunsPage } from '@/api/types.ts';
 import { withErrorBoundary } from '@/components/common/error-boundary';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { useResource } from '@/hooks/use-resource';
 import { useStore } from '@/hooks/use-store';
 import { money, shortTime } from '@/lib/format';
 import {
@@ -18,6 +20,99 @@ import { RunDetail } from './RunDetail';
 // @lat: [[web-client#Web client#Islands and pages#Runs list screen]]
 function setQuery(query: RunQuery): void {
   window.history.pushState(null, '', `/runs?${serializeRunQuery(query)}`);
+}
+
+/**
+ * The season leaderboard the API already serves. It is fetched only when the
+ * player asks for a season, so typing in the filter never fires a request per
+ * keystroke, and every number keeps its published basis.
+ */
+function SeasonLeaderboard({ seasonId }: { seasonId: string }) {
+  const board = useResource(
+    () => api.getSeasonLeaderboard(seasonId),
+    [seasonId],
+  );
+  if (board.loading) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        Loading the season leaderboard…
+      </p>
+    );
+  }
+  if (board.error !== undefined) {
+    return (
+      <p className="text-sm text-destructive">
+        {board.error instanceof Error
+          ? board.error.message
+          : String(board.error)}
+      </p>
+    );
+  }
+  const view = board.data;
+  if (view === undefined) return null;
+  return (
+    <section aria-label="Season leaderboard" className="rounded-lg border">
+      <header className="flex flex-wrap items-baseline justify-between gap-2 border-b px-3 py-2">
+        <h2 className="text-sm font-semibold">Season leaderboard</h2>
+        <span className="text-xs text-muted-foreground">
+          {view.seasonId}
+          {view.basis === undefined ? '' : ` · ${view.basis}`}
+        </span>
+      </header>
+      {!view.available ? (
+        <p className="px-3 py-2 text-sm text-muted-foreground">
+          {view.reason ?? 'This season has no leaderboard yet.'}
+        </p>
+      ) : view.entries.length === 0 ? (
+        <p className="px-3 py-2 text-sm text-muted-foreground">
+          No ranked runs in this season yet.
+        </p>
+      ) : (
+        <table className="w-full text-sm">
+          <caption className="sr-only">
+            Ranked runs for season {view.seasonId}
+          </caption>
+          <thead className="text-left text-xs uppercase text-muted-foreground">
+            <tr>
+              <th className="px-3 py-1.5">Rank</th>
+              <th className="px-3 py-1.5">Provider / model</th>
+              <th className="px-3 py-1.5 text-right">Runs</th>
+              <th className="px-3 py-1.5 text-right">Median NAV</th>
+              <th className="px-3 py-1.5 text-right">Range</th>
+            </tr>
+          </thead>
+          <tbody>
+            {view.entries.map((entry) => (
+              <tr
+                key={`${entry.provider}/${entry.modelKey}`}
+                className="border-t"
+              >
+                <td className="px-3 py-1.5 tabular-nums">{entry.rank}</td>
+                <td className="px-3 py-1.5">
+                  {entry.provider}/{entry.modelKey}
+                  {entry.smallSample ? (
+                    <span className="ml-1 text-xs text-warning">
+                      small sample
+                    </span>
+                  ) : null}
+                </td>
+                <td className="px-3 py-1.5 text-right tabular-nums">
+                  {entry.runCount}
+                </td>
+                <td className="px-3 py-1.5 text-right tabular-nums">
+                  {money(entry.medianTerminalNavCents)}
+                </td>
+                <td className="px-3 py-1.5 text-right tabular-nums">
+                  {money(entry.minTerminalNavCents)}-
+                  {money(entry.maxTerminalNavCents)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  );
 }
 
 const RUN_ROW_HEIGHT = 41;
@@ -181,6 +276,7 @@ function RunsTable({
 
 function RunsScreenInner() {
   const [query, setLocalQuery] = useState<RunQuery>({});
+  const [boardSeason, setBoardSeason] = useState<string | undefined>();
   const filter = useStore(runsFilter);
   const runs = useStore($runs);
 
@@ -262,6 +358,14 @@ function RunsScreenInner() {
             value={filter.seasonId}
             onChange={(event) => update({ seasonId: event.target.value })}
           />
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={filter.seasonId === ''}
+            onClick={() => setBoardSeason(filter.seasonId)}
+          >
+            Leaderboard
+          </Button>
         </div>
       </div>
 
@@ -278,6 +382,10 @@ function RunsScreenInner() {
         loading={runs.loading}
         onOpen={openRun}
       />
+
+      {boardSeason === undefined ? null : (
+        <SeasonLeaderboard seasonId={boardSeason} />
+      )}
 
       <div className="flex items-center justify-between text-sm">
         <span className="text-muted-foreground">

@@ -1,3 +1,4 @@
+// @lat: [[unit-engine#Engine unit tests#husbandry pen cleaning]]
 /** The pen-cleaning alert advertises a manage_livestock action that must dispatch. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';

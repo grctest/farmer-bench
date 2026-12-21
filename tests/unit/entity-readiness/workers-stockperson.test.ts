@@ -167,7 +167,7 @@ describe('SP-04 drench uses persisted FEC readings', () => {
     const forged = invoke('manage_herd_work', scheduled.state, {
       action: 'drench',
       sessionId: dataOf(scheduled)['id'],
-      product: 'ivermectin',
+      product: 'wormer',
       fecEpg: 9999,
     });
     expect(forged.code).toBe('OK');
@@ -176,7 +176,7 @@ describe('SP-04 drench uses persisted FEC readings', () => {
     const clean = invoke('manage_herd_work', scheduled.state, {
       action: 'drench',
       sessionId: dataOf(scheduled)['id'],
-      product: 'ivermectin',
+      product: 'wormer',
     });
     expect(dataOf(forged)['efficacy']).toBe(dataOf(clean)['efficacy']);
   });
@@ -190,7 +190,7 @@ describe('SP-04 drench uses persisted FEC readings', () => {
     const result = invoke('manage_herd_work', scheduled.state, {
       action: 'drench',
       sessionId: dataOf(scheduled)['id'],
-      product: 'ivermectin',
+      product: 'wormer',
       fecEpg: 9999,
     });
     expect(result.code).toBe('PRECONDITION_FAILED');

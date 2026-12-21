@@ -1,5 +1,6 @@
 // @lat: [[compliance-trade#Compliance and trade integrity#Compliance filings]]
 // @intentional-unwired: compliance helpers are public API for reports/tests only; no per-tick consumer by design.
+import { RMA_DEADLINES, rmaDeadlineRunDay } from './calibrated-finance.ts';
 /** Applies recurring compliance checks and penalties to the simulation state. */
 /** Calculates the financial penalty for unresolved compliance failures. */
 export function compliancePenaltyCents(
@@ -64,7 +65,11 @@ export const COMPLIANCE_FILING_REQUIREMENTS: readonly ComplianceFilingRequiremen
     {
       id: 'insurance_sales_closing',
       name: 'Insurance sales closing and production report',
-      dueDay: 15,
+      // F16-07 / PP-06 / F70-4: one sales-closing authority. The RMA deadline is
+      // Jan-based, so the due day is its run-day conversion; enroll_insurance
+      // files this marker at enrollment, and coverageVoidForFilings reads the
+      // same run day.
+      dueDay: rmaDeadlineRunDay(RMA_DEADLINES.salesClosingDay),
       dailyPenaltyCents: 0,
       penaltyCapCents: 0,
       reputationHit: -2,

@@ -7,8 +7,8 @@ import {
   nightAutoVerify,
   ORG_OWNER_ID,
 } from '../../../src/farmbench/engine/delegation.ts';
-import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import type { WorkerState } from '../../../src/farmbench/engine/labor.ts';
+import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { TaskAssignmentState } from '../../../src/farmbench/engine/state/foundation-seams.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
@@ -124,6 +124,8 @@ describe('delegation policy projection', () => {
       autoVerifiedTaskIds: ['TASK-SETTLED'],
       outcomes: { autoVerified: 1, reviewedOk: 0, reviewedBad: 0 },
     });
-    expect(buildObservation(withLimit, { seed: SEED }).readiness.delegationPolicies).toEqual(rows);
+    expect(
+      buildObservation(withLimit, { seed: SEED }).readiness.delegationPolicies,
+    ).toEqual(rows);
   });
 });

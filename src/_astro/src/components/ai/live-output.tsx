@@ -5,6 +5,7 @@ import { LogPanel } from '@/components/ai/log-panel';
 import { ErrorState } from '@/components/common/states';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { toolCategory } from '@/game/language';
 import {
   Card,
   CardContent,
@@ -52,6 +53,72 @@ function jobDuration(job: JobView): string {
   return seconds < 60
     ? `${seconds}s`
     : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+}
+
+/** Domains the AI cockpit can show from the log it already streams. */
+type ActivityDomain = 'crops' | 'herd' | 'flock' | 'money' | 'other';
+
+const DOMAIN_WORD: Record<ActivityDomain, string> = {
+  crops: 'Crops and fields',
+  herd: 'Herd',
+  flock: 'Flock and poultry',
+  money: 'Market and money',
+  other: 'Other work',
+};
+
+/** Classifies streamed text only; no engine call and no invented activity. */
+function domainOf(text: string): ActivityDomain {
+  if (/flock|poultry|egg|hen|hatch|layer|broiler|bee|apiary|hive/i.test(text)) {
+    return 'flock';
+  }
+  const category = toolCategory(text);
+  if (category === 'crops' || category === 'animals' || category === 'money') {
+    return category;
+  }
+  return 'other';
+}
+
+/**
+ * Shared active-domain render for the cockpit. It groups the log lines the job
+ * already emitted, so herd/flock/crop work is visible beside the job timeline
+ * without reaching into the engine or guessing activity that was not streamed.
+ */
+function DomainActivity({ logs }: { logs: readonly LogLine[] }): ReactElement {
+  const grouped = new Map<ActivityDomain, string[]>();
+  for (const line of logs) {
+    const domain = domainOf(line.line);
+    const rows = grouped.get(domain) ?? [];
+    rows.push(line.line);
+    grouped.set(domain, rows);
+  }
+  const domains = [...grouped.entries()].filter(
+    ([domain]) => domain !== 'other' || grouped.size === 1,
+  );
+  return (
+    <section aria-label="Active domains" className="space-y-1">
+      <h4 className="text-xs font-medium">Active domains in this job</h4>
+      {domains.length === 0 ? (
+        <p className="text-xs text-muted-foreground">
+          No domain activity published in the log yet.
+        </p>
+      ) : (
+        <ul className="flex flex-wrap gap-1.5 text-[11px]">
+          {domains.map(([domain, rows]) => (
+            <li
+              key={domain}
+              className="rounded border px-1.5 py-0.5"
+              title={rows[rows.length - 1]}
+            >
+              <span className="font-medium">{DOMAIN_WORD[domain]}</span>{' '}
+              <span className="tabular-nums text-muted-foreground">
+                {rows.length} log line{rows.length === 1 ? '' : 's'}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
 }
 
 export interface LiveOutputProps {
@@ -137,6 +204,7 @@ export function LiveOutput({
             )}
           </div>
         )}
+        <DomainActivity logs={logs} />
         <div className="flex items-center gap-2">
           <select
             aria-label="Output view"
@@ -164,9 +232,12 @@ export function LiveOutput({
               <li className="text-muted-foreground">Waiting for events…</li>
             ) : (
               timeline.map((entry) => (
-                <li key={entry.id} className="flex gap-2">
-                  <span className="w-16 shrink-0 text-muted-foreground">
+                <li key={entry.id} className="flex flex-wrap gap-x-2 gap-y-0.5">
+                  <span className="w-14 shrink-0 text-muted-foreground">
                     {new Date(entry.at).toLocaleTimeString()}
+                  </span>
+                  <span className="shrink-0 rounded border px-1 text-[10px] text-muted-foreground">
+                    {DOMAIN_WORD[domainOf(entry.text)]}
                   </span>
                   <span
                     className={
@@ -177,6 +248,11 @@ export function LiveOutput({
                           : ''
                     }
                   >
+                    {entry.tone === 'info'
+                      ? ''
+                      : entry.tone === 'ok'
+                        ? 'Success · '
+                        : 'Error · '}
                     {entry.text}
                   </span>
                 </li>

@@ -59,6 +59,29 @@ function sprayWarningForLabelReason(
     .otherwise(() => reason.toLowerCase());
 }
 
+/**
+ * Applicator certification is a persisted fact, never a caller attestation.
+ * Purpose: an empty id is never certified, and `W-owner` counts only when state
+ * actually carries a certified owner record — a caller cannot claim owner
+ * status to apply a restricted-use product. Owner: tools work-order label
+ * checks. Sync: reads the same `worker.certifications` seam the activation and
+ * scheduler gates use.
+ */
+export function applicatorCertifiedFor(
+  state: FarmState,
+  operatorId: string,
+): boolean {
+  if (operatorId.length === 0) return false;
+  const certifications = state.labour?.workers.find(
+    (worker) => worker.id === operatorId,
+  )?.certifications;
+  if (certifications === undefined) return false;
+  return (
+    certifications.includes('sprayer_applicator') ||
+    certifications.includes('wps_handler')
+  );
+}
+
 // @lat: [[tool-domains#Tool domains#Work-order tools]]
 /** Evaluates every spray label cut and returns the flagged state plus warnings. */
 export function applySprayLabelChecks(input: {
@@ -109,16 +132,10 @@ export function applySprayLabelChecks(input: {
     weather.precipMm === 0 &&
     weather.tMaxC - weather.tMinC >= 12;
   const productLabel = protectionProductLabel(input.productId, label);
-  const operatorWorker =
-    input.operatorId.length === 0
-      ? undefined
-      : input.state.labour?.workers.find(
-          (worker) => worker.id === input.operatorId,
-        );
-  const applicatorCertified =
-    input.operatorId.length === 0 || input.operatorId === 'W-owner'
-      ? true
-      : operatorWorker?.certifications?.includes('sprayer_applicator') === true;
+  const applicatorCertified = applicatorCertifiedFor(
+    input.state,
+    input.operatorId,
+  );
   const towards = nearestSensitiveNeighbour(input.state);
   const bearingDeg =
     towards === undefined
@@ -360,16 +377,10 @@ export function checkZoneSprayBlocks(input: {
     weather.windMs < 1.2 &&
     weather.precipMm === 0 &&
     weather.tMaxC - weather.tMinC >= 12;
-  const operatorWorker =
-    input.operatorId.length === 0
-      ? undefined
-      : input.state.labour?.workers.find(
-          (worker) => worker.id === input.operatorId,
-        );
-  const applicatorCertified =
-    input.operatorId.length === 0 || input.operatorId === 'W-owner'
-      ? true
-      : operatorWorker?.certifications?.includes('sprayer_applicator') === true;
+  const applicatorCertified = applicatorCertifiedFor(
+    input.state,
+    input.operatorId,
+  );
   const towards = nearestSensitiveNeighbour(input.state);
   const bearingDeg =
     towards === undefined

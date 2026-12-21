@@ -3,8 +3,8 @@
  * stone endowment, grazing ignoredArgs, and renewal standing from rent conduct.
  */
 import { describe, expect, test } from 'bun:test';
-import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   createLeaseAgreement,
@@ -48,9 +48,8 @@ async function listedLots(
 ): Promise<readonly ListedLot[]> {
   const listed = await invokeTool(session, 'get_land_auctions', {});
   expect(listed.code).toBe('OK');
-  return (
-    listed.data as { landAuctions: { lots: readonly ListedLot[] } }
-  ).landAuctions.lots;
+  return (listed.data as { landAuctions: { lots: readonly ListedLot[] } })
+    .landAuctions.lots;
 }
 
 describe('acquired-field stone endowment', () => {
@@ -115,7 +114,9 @@ describe('land-auction honesty', () => {
     expect(earlyRent?.isOpen).toBe(false);
     expect(earlyRent?.status).not.toBe('open');
 
-    const inWindow = await listedLots(await sessionAtDay('slice16-window', 255));
+    const inWindow = await listedLots(
+      await sessionAtDay('slice16-window', 255),
+    );
     const openRent = inWindow.find(
       (lot) => lot.id === 'auction_hill_quarter_rent',
     );
@@ -263,7 +264,10 @@ describe('renewal standing follows rent conduct', () => {
     };
   }
 
-  function withMarkers(state: FarmState, markers: readonly string[]): FarmState {
+  function withMarkers(
+    state: FarmState,
+    markers: readonly string[],
+  ): FarmState {
     return {
       ...state,
       programsState: {

@@ -1,7 +1,10 @@
 /**
  * Zone/pen observation readers: pure reads over zone/pen truth. A state without
- * zones, cohorts or a grid gets empty slices, so its observations are
- * byte-identical with this module present or absent.
+ * zones, cohorts or a grid gets empty slices. The legacy shapes are additive
+ * except where persisted truth exists without zone detail: a treated herd with
+ * no tracked individuals still raises WITHDRAWAL_ACTIVE, and a work order with
+ * coverage still yields a doneAcres slice, so those observations are not
+ * byte-identical with this module absent.
  */
 import type { AlertObservation } from '../observe.ts';
 import type {
@@ -17,6 +20,11 @@ declare module '../observe.ts' {
     readonly causeChain?: readonly string[];
     /** Zone alert type, preserved beside the message text. */
     readonly zoneAlertType?: string;
+    /**
+     * The zone alert's own severity word (`critical`/`warn`/`info`), preserved
+     * beside the translated generic severity so "warn" is not lost as "medium".
+     */
+    readonly nativeSeverity?: string;
   }
 }
 
@@ -56,6 +64,7 @@ export function zoneBriefingAlerts(state: FarmState): AlertObservation[] {
     requires: alert.requires,
     causeChain: [...alert.causeChain],
     zoneAlertType: alert.type,
+    nativeSeverity: alert.severity,
     ...(alert.enablingTool === undefined
       ? {}
       : { enablingTool: alert.enablingTool }),
@@ -64,6 +73,8 @@ export function zoneBriefingAlerts(state: FarmState): AlertObservation[] {
       causeChain: [...alert.causeChain],
       ...(alert.zoneId === undefined ? {} : { zoneId: alert.zoneId }),
       ...(alert.fieldId === undefined ? {} : { fieldId: alert.fieldId }),
+      ...(alert.herdId === undefined ? {} : { herdId: alert.herdId }),
+      ...(alert.cohortId === undefined ? {} : { cohortId: alert.cohortId }),
     },
   }));
 }
@@ -145,5 +156,5 @@ export function quietDayHint(state: FarmState): string | null {
     (alert) => alert.severity === 'warn' || alert.severity === 'critical',
   );
   if (noisy) return null;
-  return 'Quiet day: no scheduled events, running work orders or near-term deadlines.';
+  return 'Quiet day for zone, work-order and near-term deadline checks: no running work orders, near-term deadlines or zone/pen stress alerts.';
 }

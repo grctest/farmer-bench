@@ -1,2 +1,2 @@
-v6:8b7dc6db83697a6a81f98bebf5ef6f4547a95ca2
-{"path":"src/_astro/src/components/game/animal-care-wizard.tsx","symbols":[{"name":"AnimalCareWizard","kind":"function","startLine":12,"endLine":163,"signature":"function AnimalCareWizard({"}],"timings":{"readMs":2.158001999996486,"hashMs":0.08555999999953201,"cacheReadMs":2.3732030000028317,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.9912760000006529}}
+v6:c4a169d4232d422a7db89b40402cbfe70d8c1362
+{"path":"src/_astro/src/components/game/animal-care-wizard.tsx","symbols":[{"name":"AnimalCareWizard","kind":"function","startLine":13,"endLine":180,"signature":"function AnimalCareWizard({"}],"timings":{"readMs":3.3461390000302345,"hashMs":0.038929999980609864,"cacheReadMs":1.9936200000229292,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.073372000013478}}

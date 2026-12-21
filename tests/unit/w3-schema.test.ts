@@ -10,11 +10,32 @@ import {
   toolArgSchema,
 } from '../../src/farmbench/tools/input-schema-fallbacks.ts';
 import { exportToolSchemas } from '../../src/farmbench/tools/registry.ts';
+import { TOOL_ARG_ALIASES } from '../../src/farmbench/tools/registry-types.ts';
 
 // @lat: [[unit#Unit test suite#w3-schema]]
 const providerSchemas = new Map(
   exportToolSchemas().map((entry) => [entry.name, entry] as const),
 );
+
+/**
+ * True when a surface carries `key` under either spelling. The provider
+ * projection collapses an alias pair to one canonical spelling, so parity is a
+ * question about the concept, not one spelling.
+ */
+function hasArg(
+  keys: readonly string[] | Record<string, unknown>,
+  key: string,
+): boolean {
+  const has = Array.isArray(keys)
+    ? (candidate: string) => keys.includes(candidate)
+    : (candidate: string) => Object.hasOwn(keys, candidate);
+  if (has(key)) return true;
+  const camel = TOOL_ARG_ALIASES[key];
+  if (camel !== undefined && has(camel)) return true;
+  return Object.entries(TOOL_ARG_ALIASES).some(
+    ([snake, camel]) => camel === key && has(snake),
+  );
+}
 
 /** Every load-bearing handler arg cited by the touched v4 findings. */
 const TOUCHED_TOOL_ARGS: Readonly<Record<string, readonly string[]>> = {
@@ -39,7 +60,15 @@ const TOUCHED_TOOL_ARGS: Readonly<Record<string, readonly string[]>> = {
     'head',
     'headCount',
   ],
-  buy_livestock: ['sires', 'dams', 'epds', 'ancestors', 'maxPairs', 'herdId'],
+  buy_livestock: [
+    'species',
+    'head',
+    'housing',
+    'housingId',
+    'lactating',
+    'lactationDay',
+    'daysBred',
+  ],
   get_genetics: ['sires', 'dams', 'epds', 'ancestors', 'maxPairs', 'limit'],
   schedule_sync_protocol: ['donorId', 'recipientId', 'semenSku'],
   transfer_embryo: ['donorId', 'recipientId'],
@@ -84,18 +113,17 @@ describe('v4 schema-arg cluster parity', () => {
             (entry as readonly string[]).includes(key),
           `${tool}:advertised:${key}`,
         ).toBe(true);
-        expect(fallbackArgKeysFor(tool), `${tool}:fallback:${key}`).toContain(
-          key,
-        );
+        expect(
+          hasArg(fallbackArgKeysFor(tool), key),
+          `${tool}:fallback:${key}`,
+        ).toBe(true);
         const schema = providerSchemas.get(tool);
         if (schema === undefined) continue;
         const properties = (schema.inputSchema['properties'] ?? {}) as Record<
           string,
           unknown
         >;
-        expect(Object.hasOwn(properties, key), `${tool}:schema:${key}`).toBe(
-          true,
-        );
+        expect(hasArg(properties, key), `${tool}:schema:${key}`).toBe(true);
       }
     }
   });

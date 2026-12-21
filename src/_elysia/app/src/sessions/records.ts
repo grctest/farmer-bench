@@ -1,4 +1,5 @@
 import type { UnknownRecord } from 'type-fest';
+import { listNonCropPolicies } from '../../../../farmbench/engine/non-crop-insurance.ts';
 import type { FarmState } from '../benchmark.ts';
 
 // @lat: [[operator-dashboard#Operator dashboard#Human sessions and autonomy#Records and leaderboard#Entity records]]
@@ -10,6 +11,8 @@ export interface EntityRecord {
   readonly fields?: Readonly<Record<string, string | number | boolean>>;
   readonly links?: readonly string[];
   readonly carriers?: readonly { field: string; targetId: string }[];
+  /** Bounded scalar values from nested blocks, linked to their child record. */
+  readonly nested?: readonly { field: string; value: string | number | boolean; recordId?: string }[];
 }
 
 const MAX_RECORDS = 800;
@@ -164,8 +167,51 @@ function labelOf(record: UnknownRecord): string | undefined {
   return undefined;
 }
 
-const MAX_FIELDS = 14;
+// Named views need a full receipt/decision line set, not a 14-key truncation
+// that silently drops the quoted and settled values a player must compare.
+const MAX_FIELDS = 40;
 const MAX_LINKS = 12;
+const MAX_NESTED_FIELDS = 24;
+const MAX_NESTED_DEPTH = 3;
+
+/**
+ * Fields that must survive any cap because they carry named decision and
+ * receipt lines (quote vs settlement, cap outcome, gate reason).
+ */
+const PRIORITY_FIELD_KEYS: ReadonlySet<string> = new Set([
+  'replantQuote',
+  'bestNet',
+  'capOutcome',
+  'replantCostCentsPerAcre',
+  'netBenefitCentsPerAcre',
+  'recoveredValueCentsPerAcre',
+  'recommendation',
+  'feasible',
+  'before',
+  'after',
+  'settled',
+  'estimate',
+  'posted',
+  'netCents',
+  'netQuoteCents',
+  'quoteCents',
+  'postedCents',
+  'settledCents',
+  'priceCentsPerUnit',
+  'strikeCentsPerUnit',
+  'decision',
+  'reason',
+  'code',
+  'status',
+  'stage',
+  'day',
+  'dueDay',
+  'stamp',
+  'fieldId',
+  'herdId',
+  'cropId',
+  'acres',
+]);
 
 function linksOf(record: UnknownRecord, id: string): string[] | undefined {
   const links: string[] = [];
@@ -217,7 +263,14 @@ function fieldsOf(
   record: UnknownRecord,
 ): Record<string, string | number | boolean> | undefined {
   const fields: Record<string, string | number | boolean> = {};
-  for (const [key, value] of Object.entries(record)) {
+  const entries = Object.entries(record);
+  // Named fields first, so a high-cardinality record cannot push the receipt
+  // and decision lines past the cap.
+  const ordered = [
+    ...entries.filter(([key]) => PRIORITY_FIELD_KEYS.has(key)),
+    ...entries.filter(([key]) => !PRIORITY_FIELD_KEYS.has(key)),
+  ];
+  for (const [key, value] of ordered) {
     if (Object.keys(fields).length >= MAX_FIELDS) break;
     if (typeof value === 'string') {
       if (value.length === 0 || value.length > 120) continue;
@@ -229,6 +282,69 @@ function fieldsOf(
     }
   }
   return Object.keys(fields).length === 0 ? undefined : fields;
+}
+
+/**
+ * Scalar values inside nested blocks, kept with their dotted path and the id
+ * of the child record that carries them. A nested `replant.quoteCents` now
+ * reaches the screen even when the parent record has no such top-level key.
+ */
+function nestedOf(
+  record: UnknownRecord,
+  kind: string,
+  parentId: string,
+): NonNullable<EntityRecord['nested']> | undefined {
+  const nested: {
+    field: string;
+    value: string | number | boolean;
+    recordId?: string;
+  }[] = [];
+  const visit = (value: unknown, path: string, depth: number): void => {
+    if (nested.length >= MAX_NESTED_FIELDS || depth > MAX_NESTED_DEPTH) return;
+    if (value === null || value === undefined) return;
+    if (typeof value === 'string') {
+      if (value.length > 0 && value.length <= 120) {
+        nested.push({ field: path, value });
+      }
+      return;
+    }
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      nested.push({ field: path, value });
+      return;
+    }
+    if (typeof value === 'boolean') {
+      nested.push({ field: path, value });
+      return;
+    }
+    if (typeof value !== 'object') return;
+    if (Array.isArray(value)) {
+      for (const [index, item] of value.slice(0, MAX_NESTED_FIELDS).entries()) {
+        visit(item, `${path}.${index}`, depth + 1);
+      }
+      return;
+    }
+    const child = value as UnknownRecord;
+    const childId = idOf(child, childKind(path.split('.').at(-1) ?? kind, kind), parentId);
+    for (const [key, entry] of Object.entries(child)) {
+      if (SKIP_KEYS.has(key) || /seed/i.test(key)) continue;
+      visit(entry, `${path}.${key}`, depth + 1);
+    }
+    if (childId !== undefined && childId !== parentId) {
+      for (const item of nested) {
+        if (item.field.startsWith(`${path}.`) && item.recordId === undefined) {
+          item.recordId = childId;
+        }
+      }
+    }
+  };
+  for (const [key, value] of Object.entries(record)) {
+    if (SKIP_KEYS.has(key) || /seed/i.test(key)) continue;
+    if (value === null || value === undefined || typeof value !== 'object') {
+      continue;
+    }
+    visit(value, key, 1);
+  }
+  return nested.length === 0 ? undefined : nested;
 }
 
 function detailOf(record: UnknownRecord): string | undefined {
@@ -278,6 +394,7 @@ export function collectEntityRecords(state: FarmState): EntityRecord[] {
         const fields = fieldsOf(record);
         const links = linksOf(record, id);
         const carriers = carriersOf(record, id);
+        const nested = nestedOf(record, kind, id);
         out.push({
           kind,
           id,
@@ -286,6 +403,7 @@ export function collectEntityRecords(state: FarmState): EntityRecord[] {
           ...(fields === undefined ? {} : { fields }),
           ...(links === undefined ? {} : { links }),
           ...(carriers === undefined ? {} : { carriers }),
+          ...(nested === undefined ? {} : { nested }),
         });
       }
     }
@@ -298,6 +416,30 @@ export function collectEntityRecords(state: FarmState): EntityRecord[] {
   };
 
   walk(state, 'farm', 0);
+  // Non-crop asset policies are stored as encoded strings in the applications
+  // seam, which the object walker cannot see; decode them with the engine's own
+  // authority so each policy is one record instead of an invisible count.
+  for (const policy of listNonCropPolicies(
+    state.programsState?.applications ?? [],
+  )) {
+    if (out.length >= MAX_RECORDS) break;
+    const key = `nonCropPolicy:${policy.policyId}`;
+    if (seenIds.has(key)) continue;
+    seenIds.add(key);
+    out.push({
+      kind: 'nonCropPolicy',
+      id: policy.policyId,
+      label: policy.policyId,
+      fields: {
+        sumInsuredCents: policy.sumInsuredCents,
+        rate: policy.rate,
+        renewalDay: policy.renewalDay,
+        deductibleCents: policy.deductibleCents,
+        carriedCents: policy.carriedCents,
+        requiredCents: policy.requiredCents,
+      },
+    });
+  }
   return out.sort((left, right) =>
     left.kind === right.kind
       ? left.id.localeCompare(right.id)

@@ -283,14 +283,23 @@ describe('PP4-09 late new-machine orders are refused before cash moves', () => {
     const deltaCents = targetCashCents - run.state.finance.cashCents;
     const ledger =
       deltaCents > 0
-        ? postLedgerEntry(run.state.ledger, run.state.clock, 'Test capitalisation', [
-            { accountId: 'cash', direction: 'debit', amountCents: deltaCents },
-            {
-              accountId: 'owner_equity',
-              direction: 'credit',
-              amountCents: deltaCents,
-            },
-          ])
+        ? postLedgerEntry(
+            run.state.ledger,
+            run.state.clock,
+            'Test capitalisation',
+            [
+              {
+                accountId: 'cash',
+                direction: 'debit',
+                amountCents: deltaCents,
+              },
+              {
+                accountId: 'owner_equity',
+                direction: 'credit',
+                amountCents: deltaCents,
+              },
+            ],
+          )
         : run.state.ledger;
     const state: State = {
       ...run.state,

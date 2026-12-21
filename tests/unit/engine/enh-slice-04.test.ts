@@ -62,9 +62,7 @@ function withLiquidHerd(state: FarmState, manureKg: number): FarmState {
 
 function withFirstField(
   state: FarmState,
-  patch: (
-    field: FarmState['fields'][number],
-  ) => FarmState['fields'][number],
+  patch: (field: FarmState['fields'][number]) => FarmState['fields'][number],
 ): FarmState {
   return {
     ...state,

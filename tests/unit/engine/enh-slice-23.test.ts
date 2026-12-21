@@ -234,9 +234,7 @@ describe('information value pricing', () => {
     expect(result.code).toBe('OK');
     const rows = scoutingPrices(result);
     expect(rows.map((row) => row.fieldId)).toEqual(
-      sized.fields
-        .filter((field) => field.acres > 0)
-        .map((field) => field.id),
+      sized.fields.filter((field) => field.acres > 0).map((field) => field.id),
     );
     expect(
       rows.find((row) => row.fieldId === target.id)?.costCentsPerVisit,

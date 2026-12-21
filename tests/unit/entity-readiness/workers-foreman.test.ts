@@ -1,8 +1,8 @@
 /** Acceptance regressions for the foreman entity-readiness fixes (FW-01..FW-09). */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { delegateWorkOrder } from '../../../src/farmbench/engine/delegation.ts';
 import {
-  delegateWorkOrder,
   FATIGUE_RECOVERY_PER_NIGHT,
   failedReviewWithholdingCents,
   settleWorkerPay,

@@ -12,6 +12,7 @@ import {
   foremanCanAssign,
   ORG_OWNER_ID,
   OWNER_SPAN_OF_CONTROL,
+  orgChart,
 } from '../../engine/delegation.ts';
 import type { WorkerState } from '../../engine/labor.ts';
 import { ownerHoursStatusForState } from '../../engine/labor-system.ts';
@@ -101,6 +102,26 @@ export const URGENCY_HIRE_PREMIUM_CENTS = 5_000;
 /** Clamps a morale value to its published 0..100 band. */
 function clampMorale(morale: number): number {
   return Math.max(0, Math.min(100, Math.round(morale)));
+}
+
+/**
+ * On-call overtime is priced from the stored wage of the reserved hands, never
+ * a caller number. The reserve records a head count rather than an id, so the
+ * highest employed hand's wage is the fail-closed ceiling (cover is never
+ * cheaper than any hand the bond could draw); the published 2,000c fallback
+ * applies only when no hand is employed.
+ */
+function onCallWageCents(state: FarmState): number {
+  const wages = (state.labour?.workers ?? [])
+    .filter(
+      (worker) =>
+        worker.employed &&
+        worker.id !== ORG_OWNER_ID &&
+        Number.isSafeInteger(worker.hourlyWageCents) &&
+        worker.hourlyWageCents > 0,
+    )
+    .map((worker) => worker.hourlyWageCents);
+  return wages.length === 0 ? 2000 : Math.max(...wages);
 }
 
 /** Chore kinds whose advertised domain effect needs a resolvable target. */
@@ -357,10 +378,12 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
         // Hire-market depth is seeded by the run and the crop-year week. A
         // caller may name a pool slot with `index`; when no explicit skill is
         // declared the candidate's quality binds instead of a perfect hire.
+        // The season phase is a state-derived clock fact, never a caller price
+        // lever: a requested phase is discarded and echoed in `ignoredArgs`.
         const clockDerivedSeasonPhase = onboardingPhaseForDay(state.clock.day);
         const requestedSeasonPhase =
           stringArg(input, 'seasonPhase') || stringArg(input, 'season_phase');
-        const seasonPhase = requestedSeasonPhase || clockDerivedSeasonPhase;
+        const seasonPhase = clockDerivedSeasonPhase;
         if (seasonPhase.length > 32) {
           return {
             state,
@@ -395,33 +418,31 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
                 marketWeek,
                 marketIndex,
               );
-        // A declared skill must stay inside the seeded market's band for the week, and a
-        // named candidate binds its own skill; the discarded value is echoed as `ignoredArgs`.
-        const declaredSkillRaw = input['skill'];
+        // The seeded market ceiling binds every hire, indexed or bare: a named
+        // candidate brings its own skill, a bare hire defaults to the week's
+        // best candidate, and a declared skill is clamped to the same ceiling.
+        // A discarded override is echoed as `ignoredArgs`.
         const marketSkillCeiling =
-          declaredSkillRaw === undefined
-            ? undefined
-            : marketCandidate !== undefined
-              ? marketCandidate.skill
-              : Math.max(
-                  ...Array.from(
-                    { length: marketPoolSize },
-                    (_, slot) =>
-                      hireMarketCandidate(
-                        marketSeed,
-                        seasonPhase,
-                        marketWeek,
-                        slot,
-                      ).skill,
-                  ),
-                );
-        const requestedSkill = numberArg(input, 'skill', 1);
+          marketCandidate !== undefined
+            ? marketCandidate.skill
+            : Math.max(
+                ...Array.from(
+                  { length: marketPoolSize },
+                  (_, slot) =>
+                    hireMarketCandidate(
+                      marketSeed,
+                      seasonPhase,
+                      marketWeek,
+                      slot,
+                    ).skill,
+                ),
+              );
+        const declaredSkillRaw = input['skill'];
+        const requestedSkill = numberArg(input, 'skill', marketSkillCeiling);
         const skill =
           marketCandidate !== undefined && declaredSkillRaw === undefined
             ? marketCandidate.skill
-            : marketSkillCeiling === undefined
-              ? requestedSkill
-              : Math.min(requestedSkill, marketSkillCeiling);
+            : Math.min(requestedSkill, marketSkillCeiling);
         if (!Number.isFinite(skill) || skill < 0.3 || skill > 2) {
           return {
             state,
@@ -544,29 +565,11 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           marketCandidate === undefined
             ? requestedReliability
             : Math.min(requestedReliability, marketCandidate.reliabilityScore);
-        const marketNoShowFloor =
-          marketCandidate === undefined
-            ? undefined
-            : 1 - marketCandidate.reliabilityScore;
-        const noShowRaw =
-          input['noShowProb'] ?? input['no_show_prob'] ?? 1 - reliabilityScore;
-        const requestedNoShow =
-          typeof noShowRaw === 'number' ? noShowRaw : 1 - reliabilityScore;
-        if (
-          !Number.isFinite(requestedNoShow) ||
-          requestedNoShow < 0 ||
-          requestedNoShow > 0.4
-        ) {
-          return {
-            state,
-            code: 'VALIDATION_ERROR',
-            data: { noShowProb: requestedNoShow, range: [0, 0.4] },
-          };
-        }
-        const noShowProb =
-          marketNoShowFloor === undefined
-            ? requestedNoShow
-            : Math.max(requestedNoShow, marketNoShowFloor);
+        // No-show odds are the exact complement of the hired reliability, never
+        // an independent caller term: a hand cannot promise high reliability and
+        // low absence risk at once. Caller values are discarded and echoed.
+        const noShowRaw = input['noShowProb'] ?? input['no_show_prob'];
+        const noShowProb = 1 - reliabilityScore;
         const escalationContact =
           stringArg(input, 'escalationContact') ||
           stringArg(input, 'escalation_contact');
@@ -666,8 +669,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
             ? {}
             : { cdlExemptMiles: ignoredCdlExemptMiles }),
           ...(marketWageAskOverridden ? { hourlyWageCents: wage } : {}),
-          ...(marketSkillCeiling !== undefined &&
-          requestedSkill > marketSkillCeiling
+          ...(requestedSkill > marketSkillCeiling
             ? { skill: requestedSkill }
             : {}),
           ...(marketCandidate !== undefined &&
@@ -675,10 +677,8 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           requestedReliability > marketCandidate.reliabilityScore
             ? { reliabilityScore: requestedReliability }
             : {}),
-          ...(marketNoShowFloor !== undefined &&
-          typeof noShowRaw === 'number' &&
-          requestedNoShow < marketNoShowFloor
-            ? { noShowProb: requestedNoShow }
+          ...(noShowRaw !== undefined && noShowRaw !== noShowProb
+            ? { noShowProb: noShowRaw }
             : {}),
         };
         const ledger = postLedgerEntry(
@@ -899,10 +899,12 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
         'Read the seeded weekly hire-market pool: candidate count and each candidate skill, reliability and wage ask. Pass an index to hire_worker without an explicit skill to hire that candidate.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
+        // The market week is a state-derived clock fact: a requested season
+        // phase cannot reshape the pool and is echoed back as ignored.
         const clockDerivedSeasonPhase = onboardingPhaseForDay(state.clock.day);
         const requestedSeasonPhase =
           stringArg(input, 'seasonPhase') || stringArg(input, 'season_phase');
-        const seasonPhase = requestedSeasonPhase || clockDerivedSeasonPhase;
+        const seasonPhase = clockDerivedSeasonPhase;
         if (seasonPhase.length > 32) {
           return {
             state,
@@ -1121,7 +1123,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
         externalLaborAllowed(state) &&
         (state.labour?.workers.some((worker) => worker.employed) ?? false),
       description:
-        'Assign a one-off chore (night_check, lambing_watch, scouting_transect, water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, spray, spray_guard, harvest_support, fence_patrol, ditch_mowing, lane_culvert_check) with worker, duration, target and stop rule. Binds real hours, fatigue and pay; one-off chores share the worker daily 1.5x shift-hour cap with scheduled work. Vague instructions cost 1.5x hours and unsupervised night stock work fails closed. A foreman may re-delegate only allowlisted chores (water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, fence_patrol, ditch_mowing, lane_culvert_check); other chores need the owner (FOREMAN_NOT_AUTHORISED). Available only after the first hire.',
+        'Assign a one-off chore (night_check, lambing_watch, scouting_transect, water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, spray, spray_guard, harvest_support, fence_patrol, ditch_mowing, lane_culvert_check) with worker, duration, target and stop rule. Pass manager_id (or managerId) to issue as a foreman; a named foreman may only direct their own standing reports (NOT_TASK_MANAGER) and the owner is exempt. Binds real hours, fatigue and pay; one-off chores share the worker daily 1.5x shift-hour cap with scheduled work. Vague instructions cost 1.5x hours and unsupervised night stock work fails closed. A foreman may re-delegate only allowlisted chores (water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, fence_patrol, ditch_mowing, lane_culvert_check); other chores need the owner (FOREMAN_NOT_AUTHORISED). Available only after the first hire.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const kind = stringArg(input, 'kind') || stringArg(input, 'task');
@@ -1197,6 +1199,24 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           stringArgAny(input, 'managerId', 'manager_id') || ORG_OWNER_ID;
         if (managerId !== ORG_OWNER_ID && !canSupervise(state, managerId)) {
           return { state, code: 'MANAGER_NOT_FOREMAN', data: { managerId } };
+        }
+        // LCF-04: a named foreman may only issue chores to their own standing
+        // reports; the owner is exempt. The org chart carries the healed
+        // `managerFor` verdict so a stale seam cannot widen a squad's reach.
+        // This scoping check runs before the allowlist/spend checks.
+        const scopingManagerId =
+          orgChart(state).find((node) => node.workerId === worker.id)
+            ?.managerId ?? ORG_OWNER_ID;
+        if (managerId !== ORG_OWNER_ID && scopingManagerId !== managerId) {
+          return {
+            state,
+            code: 'NOT_TASK_MANAGER',
+            data: {
+              workerId: worker.id,
+              managerId,
+              required: scopingManagerId,
+            },
+          };
         }
         if (managerId !== ORG_OWNER_ID && !foremanCanAssign(kind)) {
           return {
@@ -1593,7 +1613,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
       action: 'emergency',
       phase: 'M/A/E',
       description:
-        'Resolve a night emergency (night_calving, burst_pipe, cooler_failure) against the tick-level reserve. Covered emergencies post overtime from the bond; uncovered ones cost stock, dumped product or a repair bill.',
+        'Resolve a night emergency (night_calving, burst_pipe, cooler_failure) against the tick-level reserve. Overtime is priced from the stored on-call wage and the published per-kind hours; caller wage/hours are ignored and echoed. Covered emergencies post overtime from the bond; uncovered ones cost stock, dumped product or a repair bill.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const kind = stringArg(input, 'kind');
@@ -1605,30 +1625,18 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const emergency = kind as NightEmergencyKind;
-        const wageCentsPerHour = numberArg(
-          input,
-          'wageCentsPerHour',
-          numberArg(input, 'wage_cents_per_hour', 2000),
-        );
-        if (!Number.isSafeInteger(wageCentsPerHour) || wageCentsPerHour <= 0) {
-          return {
-            state,
-            code: 'VALIDATION_ERROR',
-            data: { wageCentsPerHour },
-          };
-        }
-        const hoursNeeded = numberArg(
-          input,
-          'hoursNeeded',
-          numberArg(input, 'hours_needed', NIGHT_EMERGENCY_HOURS[emergency]),
-        );
-        if (!Number.isFinite(hoursNeeded) || hoursNeeded <= 0) {
-          return {
-            state,
-            code: 'VALIDATION_ERROR',
-            data: { hoursNeeded },
-          };
-        }
+        // Wage and hours are state/engine authorities: the stored on-call wage
+        // and the published per-kind hours. Caller pricing is discarded and
+        // echoed in `ignoredArgs`, so cover cannot be bought for a token wage.
+        const callerWage =
+          input['wageCentsPerHour'] ?? input['wage_cents_per_hour'];
+        const callerHours = input['hoursNeeded'] ?? input['hours_needed'];
+        const wageCentsPerHour = onCallWageCents(state);
+        const hoursNeeded = NIGHT_EMERGENCY_HOURS[emergency];
+        const ignoredEmergencyArgs: Record<string, unknown> = {
+          ...(callerWage === undefined ? {} : { wageCentsPerHour: callerWage }),
+          ...(callerHours === undefined ? {} : { hoursNeeded: callerHours }),
+        };
         const herdId =
           stringArg(input, 'herdId') || stringArg(input, 'herd_id');
         const outcome = resolveNightEmergency({
@@ -1692,6 +1700,11 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
               covered: true,
               costCents: outcome.costCents,
               bondAfterCents: outcome.bondAfterCents,
+              wageCentsPerHour,
+              hoursNeeded,
+              ...(Object.keys(ignoredEmergencyArgs).length > 0
+                ? { ignoredArgs: ignoredEmergencyArgs }
+                : {}),
             },
           };
         }
@@ -1855,6 +1868,11 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
             taskCoverFactor: lossCoverFactor,
             productLostUnits: outcome.productLostUnits,
             repairBillCents: outcome.repairBillCents,
+            wageCentsPerHour,
+            hoursNeeded,
+            ...(Object.keys(ignoredEmergencyArgs).length > 0
+              ? { ignoredArgs: ignoredEmergencyArgs }
+              : {}),
           },
         };
       },
@@ -1940,8 +1958,8 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
       action: 'bonus',
       phase: 'M/A/E',
       description:
-        'Pay a retention bonus and/or grant a raise: cash bonus posts to the ledger now, the raise lifts the wage, and both lift morale so good hands stay through the peak.',
-      invoke: (state, args) => {
+        'Pay a retention bonus and/or grant a raise: cash bonus posts to the ledger now, the raise lifts the wage within the published band, and both lift morale so good hands stay through the peak.',
+      invoke: (state, args, context) => {
         const input = asRecord(args);
         const workerId =
           stringArg(input, 'workerId') || stringArg(input, 'worker_id');
@@ -2011,6 +2029,20 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           newWageCents = raised.newWageCents;
           moraleGain += raised.moraleGain;
         }
+        // The hire form enforces the published wage band; the one post-hire
+        // raise path must honour the same authority instead of pushing a hand
+        // above the band. Clamp to the catalog row, never to a caller value.
+        const bands = context?.catalog?.labour?.wage_bands;
+        const bandKey =
+          ROLE_WAGE_BAND[worker.role as WorkerRole] ?? worker.role;
+        const band = bands?.find((candidate) => candidate.skill === bandKey);
+        const requestedWageCents = newWageCents;
+        if (band !== undefined) {
+          newWageCents = Math.min(
+            band.max_cents_per_hour,
+            Math.max(band.min_cents_per_hour, newWageCents),
+          );
+        }
         const ledger =
           bonusCents > 0
             ? postLedgerEntry(
@@ -2071,6 +2103,16 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
             bonusCents,
             raisePct,
             newWageCents,
+            requestedWageCents,
+            bandClamped: requestedWageCents !== newWageCents,
+            ...(band === undefined
+              ? {}
+              : {
+                  wageBandCents: {
+                    min: band.min_cents_per_hour,
+                    max: band.max_cents_per_hour,
+                  },
+                }),
             morale: updatedWorker.morale ?? 75,
             moraleGain,
             costCents: bonusCents,

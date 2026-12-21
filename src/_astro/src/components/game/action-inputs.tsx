@@ -734,14 +734,14 @@ function NumberControl({
           type="button"
           size="icon-sm"
           variant="outline"
-          className="size-10 sm:size-7"
+          className="size-11 sm:size-7"
           aria-label={`Decrease ${input.label}`}
           onClick={() => nudge(-1)}
         >
           −
         </Button>
         <input
-          type="number"
+          type="text"
           inputMode="decimal"
           aria-label={input.label}
           aria-invalid={error !== undefined}
@@ -772,7 +772,7 @@ function NumberControl({
           type="button"
           size="icon-sm"
           variant="outline"
-          className="size-10 sm:size-7"
+          className="size-11 sm:size-7"
           aria-label={`Increase ${input.label}`}
           onClick={() => nudge(1)}
         >

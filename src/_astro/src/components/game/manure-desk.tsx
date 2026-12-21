@@ -8,8 +8,10 @@ import { Input } from '@/components/ui/input';
 import { manureDesk } from '@/game/desk-views';
 import { asRecord, summaryOf } from '@/game/format.ts';
 import {
+  COMPOST_CURE_DAYS,
   COMPOST_TURN_INTERVAL_DAYS,
   COMPOST_TURNS_REQUIRED,
+  compostStatus,
   fillWord,
   massStrip,
   mmpMeter,
@@ -34,6 +36,8 @@ const WASTE_DUTY =
 const LABEL =
   'mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground';
 const MUTED = 'text-muted-foreground';
+/** Mirrors src/farmbench/engine/manure-storage.ts:COMPOST_FINISHED_SHARE. */
+const COMPOST_FINISHED_SHARE_PCT = 55;
 
 type Scalar = string | number | boolean;
 type Labelled = { readonly label: string; readonly value: Scalar };
@@ -72,6 +76,18 @@ const toneFor = (pct: number): Tone =>
   pct >= 90 ? 'danger' : pct >= 75 ? 'warning' : 'success';
 const num = (v: unknown): number | undefined =>
   typeof v === 'number' && Number.isFinite(v) ? v : undefined;
+
+/**
+ * `daysToFull` is a real estimate only below the engine sentinel:
+ * manure-storage.ts returns 365 when no daily inflow is known, so 365 is
+ * printed as "no forecast", never as a forecast.
+ */
+const DAYS_TO_FULL_SENTINEL = 365;
+function daysToFullText(days: number): string {
+  return days >= DAYS_TO_FULL_SENTINEL
+    ? 'no forecast - the engine returns its 365-day sentinel when daily inflow is unknown'
+    : `${days} days (estimate)`;
+}
 
 function numeric(value: Scalar | undefined): number | undefined {
   return typeof value === 'string' && value.trim() !== ''
@@ -270,7 +286,7 @@ function FacilityCard({
         {facility.capacityKg.toLocaleString()} kg · {facility.fillPct}% -{' '}
         {fillWord(facility.fillPct)}
       </p>
-      <p>Full in {facility.daysToFull} days (estimate).</p>
+      <p>Full in {daysToFullText(facility.daysToFull)}.</p>
       <p>{money(facility.overflowFineCents)} fine if it spills.</p>
       <p className={MUTED}>
         Freeboard {facility.freeboardKg.toLocaleString()} kg ({freeboardPct}% of
@@ -469,12 +485,14 @@ function StoragePanel({
 
 function CompostPanel({
   hub,
+  records,
   actions,
   open,
   today,
   todayYearIndex,
 }: {
   hub: ManureView | undefined;
+  records: readonly EntityRecordView[];
   actions: readonly GameActionView[];
   open: DeskProps['onOpenAction'];
   today: number;
@@ -483,6 +501,7 @@ function CompostPanel({
   const turnAction = actions.find(
     (action) => action.toolName === 'manage_manure',
   );
+  const status = compostStatus(records);
   const todayOrdinal = todayYearIndex * 365 + today;
   if (hub === undefined) {
     return (
@@ -502,6 +521,15 @@ function CompostPanel({
   const ready = hub.windrows.filter((windrow) => windrow.stage === 'ready');
   return (
     <div className="space-y-2">
+      <p className={`text-xs ${MUTED}`}>
+        The ritual: {COMPOST_TURNS_REQUIRED} turns, {COMPOST_TURN_INTERVAL_DAYS}{' '}
+        days apart, then {COMPOST_CURE_DAYS} days of cure. About{' '}
+        {COMPOST_FINISHED_SHARE_PCT}% of the feedstock mass comes back as
+        finished compost.
+        {status?.cap === undefined
+          ? ''
+          : ` Windrow cap: ${status.cap}${status.windrows === undefined ? '' : ` (${status.windrows} in use)`}.`}
+      </p>
       <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
         {hub.windrows.map((windrow) => {
           const daysSinceTurn = Math.max(
@@ -551,10 +579,11 @@ function CompostPanel({
                   : `${Math.min(windrow.ageDays, windrow.cureTargetDays)}/${windrow.cureTargetDays} days`}
               </p>
               <p className={MUTED}>
-                Feedstock {windrow.feedstockKg.toLocaleString()} kg ·{' '}
-                {windrow.finishedKg > 0
-                  ? `finished ${windrow.finishedKg.toLocaleString()} kg`
-                  : 'finished kg: not published until cured'}
+                Feedstock {windrow.feedstockKg.toLocaleString()} kg · finished{' '}
+                {windrow.finishedKg.toLocaleString()} kg
+                {windrow.cured
+                  ? ' (cured)'
+                  : ` (curing: ${windrow.stage === 'turning' ? 'cure starts after the last turn' : `${Math.min(windrow.ageDays, windrow.cureTargetDays)}/${windrow.cureTargetDays} days`})`}
               </p>
               {windrow.stage === 'ready' ? null : (
                 <p className={turnDue ? 'text-warning' : MUTED}>
@@ -1257,7 +1286,7 @@ export function ManureDesk({
                 {first.id} is {fillWord(first.fillPct)}.
               </span>{' '}
               {money(first.overflowFineCents)} fine if it spills; full in{' '}
-              {first.daysToFull} days (estimate).
+              {daysToFullText(first.daysToFull)}.
             </p>
             {manureAction === undefined ? null : (
               <Button
@@ -1319,6 +1348,7 @@ export function ManureDesk({
         ) : tab === 'compost' ? (
           <CompostPanel
             hub={hub}
+            records={context.records}
             actions={actions}
             open={open}
             today={context.session.day}

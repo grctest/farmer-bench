@@ -130,7 +130,12 @@ export type HygieneResult =
   | {
       readonly ok: true;
       readonly state: FarmState;
-      readonly data: { readonly id: string; readonly costCents: number };
+      readonly data: {
+        readonly id: string;
+        readonly costCents: number;
+        /** True when the machine was already clean and nothing was charged. */
+        readonly alreadyClean?: boolean;
+      };
     }
   | { readonly ok: false; readonly code: string };
 
@@ -593,6 +598,24 @@ export function cleanSprayer(
   );
   if (current === undefined || index === undefined || index < 0) {
     return { ok: false, code: 'NOT_FOUND' };
+  }
+  const record = current.machines[index] as SprayerResidueRecord;
+  const contamination = current.contaminationByMachine?.[machineId] ?? {};
+  const hasContamination = Object.values(contamination).some(
+    (value) => Number.isFinite(value) && value > 0,
+  );
+  // An already-clean sprayer has no tank residue and no field contamination:
+  // charging the full cleanout for a no-op would price work that did not happen.
+  if (
+    record.residueProductId === undefined &&
+    record.residueMode === undefined &&
+    !hasContamination
+  ) {
+    return {
+      ok: true,
+      state,
+      data: { id: machineId, costCents: 0, alreadyClean: true },
+    };
   }
   if (state.finance.cashCents < CLEANOUT_COST_CENTS) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };

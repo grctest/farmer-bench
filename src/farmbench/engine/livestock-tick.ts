@@ -78,6 +78,7 @@ import {
 } from './livestock-detail-tick.ts';
 import {
   advanceHerdDisease,
+  herdSharesWaterWith,
   neighbourIntroductionMultiplier,
 } from './livestock-disease.ts';
 import { dairyPeakYieldKgForHerd } from './livestock-genetics.ts';
@@ -108,9 +109,10 @@ import {
   applyMineralTick,
   applyNightlyCopperDose,
   assessCopperPoisoning,
-  colostrumMortalityInputs,
   COLOSTRUM_LITRES_PER_CALF,
+  colostrumMortalityInputs,
   recordHerdBirth,
+  resetColostrumForYear,
   topUpWinterReserve,
 } from './livestock-nutrition.ts';
 import {
@@ -159,7 +161,10 @@ const PARASITE_CONSEQUENCE_MORTALITY_SHARE = 0.0001;
 const WITHIN_HERD_MORTALITY_CAP = 0.0005;
 
 /** Bounded nightly mortality share contributed by within-herd prevalence. */
-function withinHerdMortalityFor(prevalencePct: number, severity: number): number {
+function withinHerdMortalityFor(
+  prevalencePct: number,
+  severity: number,
+): number {
   const boundedPct = Number.isFinite(prevalencePct)
     ? Math.max(0, Math.min(100, prevalencePct))
     : 0;
@@ -535,8 +540,7 @@ function finalizeHerdTick(input: {
     (herd.feedReserveKg ?? 0) + winterTopUpKg - updated.feedReserveKg,
   );
   const feedConsumedKg =
-    reserveFeedConsumedKg * feedQuality +
-    pastureFeedKgPerHead * feedHeadCount;
+    reserveFeedConsumedKg * feedQuality + pastureFeedKgPerHead * feedHeadCount;
   const ratio = growthRatio;
   const cap = CAP_WEIGHT_KG[herd.speciesId];
   // An unweighed herd starts from its age-structured curve weight rather than
@@ -807,9 +811,7 @@ export function advanceHerdForTick(
         herd.lastFarrowingYearIndex !== undefined &&
         herd.lastFarrowingDay !== undefined
       ) {
-        stamps.push(
-          herd.lastFarrowingYearIndex * 365 + herd.lastFarrowingDay,
-        );
+        stamps.push(herd.lastFarrowingYearIndex * 365 + herd.lastFarrowingDay);
       }
       return stamps.length === 0 ? undefined : Math.max(...stamps);
     })();
@@ -1146,6 +1148,9 @@ export function advanceHerdForTick(
             phase: context.completedClock.phase,
             densityRatio,
             ranging,
+            // State-derived only: two live herds on one paddock share the
+            // trough, so the contact factor now has a live authority.
+            sharedWater: herdSharesWaterWith(herd, state.livestock),
             currentTick: context.completedClock.ticks,
             // A10: the predation hygiene multiplier times the bounded
             // seed-derived neighbour pressure (floor 1, cap 2 overall);
@@ -1187,10 +1192,7 @@ export function advanceHerdForTick(
       // aggregate prevalence. With no aggregate disease yet, a bounded
       // prevalence-only disease lets the single health/mortality path price an
       // exposed bird; `quarantined:false` invents no sale block.
-      const prevalencePct = Math.max(
-        0,
-        Math.min(100, headSeirPrevalencePct),
-      );
+      const prevalencePct = Math.max(0, Math.min(100, headSeirPrevalencePct));
       activeDisease =
         activeDisease === undefined
           ? {
@@ -1206,8 +1208,7 @@ export function advanceHerdForTick(
           : { ...activeDisease, withinHerdPrevalencePct: prevalencePct };
     }
     const priorPrevalencePct = herd.disease?.withinHerdPrevalencePct ?? 0;
-    const withinHerdPrevalencePct =
-      activeDisease?.withinHerdPrevalencePct ?? 0;
+    const withinHerdPrevalencePct = activeDisease?.withinHerdPrevalencePct ?? 0;
     const withinHerdMortality =
       night && withinHerdSpread && withinHerdPrevalencePct > 0
         ? withinHerdMortalityFor(
@@ -1259,7 +1260,11 @@ export function advanceHerdForTick(
     // seeds one clinical case and each outstanding withdrawal course lifts herd
     // SCC (capped) before components are derived, so the collected lot's grade
     // and settlement multiplier price the exposure. Dump gates unchanged.
-    if (night && herd.speciesId === 'dairy_cow' && activeDisease !== undefined) {
+    if (
+      night &&
+      herd.speciesId === 'dairy_cow' &&
+      activeDisease !== undefined
+    ) {
       if (
         activeDisease.pathogen === 'mastitis' ||
         activeDisease.pathogen === 'high_path_ai'
@@ -1271,9 +1276,7 @@ export function advanceHerdForTick(
     if (night && herd.speciesId === 'dairy_cow') {
       let treatedCourses = 0;
       for (const treatment of herd.treatments ?? []) {
-        if (
-          !isWithdrawalComplete(treatment, context.completedClock.ticks)
-        ) {
+        if (!isWithdrawalComplete(treatment, context.completedClock.ticks)) {
           treatedCourses += 1;
         }
       }
@@ -1610,6 +1613,12 @@ export function advanceHerdForTick(
       clock: context.completedClock,
       parlorCondition,
     });
+    // Only herds that already carry a colostrum record get a reset; introducing
+    // an empty record on every other herd would change state shape needlessly.
+    const rolledColostrum =
+      herd.colostrum === undefined
+        ? undefined
+        : resetColostrumForYear(herd.colostrum, context.completedClock);
     const updated = tick.updateLivestock(
       {
         ...herd,
@@ -1626,6 +1635,12 @@ export function advanceHerdForTick(
         productUnits: herd.productUnits ?? 0,
         manureKg: herd.manureKg ?? 0,
         conditionScore,
+        // Clear stale newborn coverage at the year rollover on every tick, not
+        // only on the next birth, so a no-birth year cannot carry last year's
+        // colostrum cover into the new year's mortality pricing.
+        ...(rolledColostrum === undefined
+          ? {}
+          : { colostrum: rolledColostrum }),
       },
       {
         feedKgPerHead:
@@ -1686,17 +1701,21 @@ export function advanceHerdForTick(
       winterTopUpCents,
     });
     ledger = finalized.ledger;
-    if (night && herd.speciesId === 'swine' && headAfterFox > 0) {
+    // Every species with positive head accrues manure at Night and pays the
+    // same published per-head handling wage. Bounded, once-keyed per herd-night
+    // so a Night re-run cannot book a second labour debit.
+    if (night && headAfterFox > 0) {
       const handlingCents = MANURE_HANDLING_CENTS_PER_HEAD_DAY * headAfterFox;
       if (
         Number.isSafeInteger(handlingCents) &&
         handlingCents > 0 &&
         tick.state.finance.cashCents >= handlingCents
       ) {
+        const manureOnceKey = `MANURE-HANDLING:${herd.id}:${context.completedClock.yearIndex}-${context.completedClock.day}`;
         ledger = postLedgerEntry(
           ledger,
           context.completedClock,
-          `Swine manure handling: ${herd.id}`,
+          `Manure handling: ${herd.id} (${herd.speciesId})`,
           [
             {
               accountId: 'labor',
@@ -1709,6 +1728,7 @@ export function advanceHerdForTick(
               amountCents: handlingCents,
             },
           ],
+          manureOnceKey,
         );
       }
     }
@@ -1991,7 +2011,7 @@ export function advanceHerdForTick(
           message:
             `${herd.id} fed from contaminated lot ${exposure.materialLotId} ` +
             `(${exposure.pathogen}): episode ${key} pending confirmation; ` +
-            `sale blocked until cleared`,
+            'sale blocked until cleared',
         });
       }
     }

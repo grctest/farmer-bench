@@ -237,7 +237,7 @@ describe('sheep F6/N1 herd-work', () => {
     const drenched = tool(
       'manage_herd_work',
       tested.state,
-      { action: 'drench', sessionId: drenchSessionId, product: 'ivermectin' },
+      { action: 'drench', sessionId: drenchSessionId, product: 'wormer' },
       context,
     );
     expect(drenched.code).toBe('OK');

@@ -38,6 +38,8 @@ interface PollinationOffer {
   readonly endDay: number;
   readonly feeCentsPerHive: number;
   readonly maxHives: number;
+  readonly counterpartyId?: string;
+  readonly counterpartyName?: string;
   readonly fieldId?: string;
   readonly cropId?: string;
   readonly settlementRisk: string;
@@ -165,6 +167,20 @@ function pollinationOffers(
       !reserved.has(entry.colony.id),
   ).length;
   if (maxHives === 0) return [];
+  // The farm is the beekeeper in this market: it rents its own colonies out.
+  // The district beekeeper neighbour is the named counterparty on every offer
+  // (and on the accepted contract) so `inspect_contracts` says who is on the
+  // other side instead of leaving the identity implicit.
+  const beekeeperNeighbour = state.neighbours?.find(
+    (neighbour) => neighbour.kind === 'beekeeper',
+  );
+  const counterparty =
+    beekeeperNeighbour === undefined
+      ? {}
+      : {
+          counterpartyId: beekeeperNeighbour.id,
+          counterpartyName: beekeeperNeighbour.name,
+        };
   const bidFactor =
     seed.length > 0
       ? 0.9 + uniform(seed, 'apiary', yearIndex, 'pollination-bid', 0) * 0.2
@@ -181,6 +197,7 @@ function pollinationOffers(
       endDay: window.endDay,
       feeCentsPerHive,
       maxHives,
+      ...counterparty,
       fieldId: window.fieldId,
       cropId: window.cropId,
       acres: window.acres,
@@ -199,6 +216,7 @@ function pollinationOffers(
       endDay,
       feeCentsPerHive,
       maxHives,
+      ...counterparty,
       ...(calendarBloom ? { observationOnly: true } : {}),
       settlementRisk: apiaryBloomActive(today)
         ? 'calendar bloom fallback'
@@ -270,15 +288,20 @@ export function manageApiaryContracts(
         data: { contractId, reason: 'pollination contract is already settled' },
       };
     }
-    if (
-      state.clock.yearIndex !== contract.yearIndex ||
-      state.clock.day >= contract.endDay
-    ) {
+    // A contract for a later year is cancellable now: it reserves colonies
+    // without any work having started. Only an elapsed (or current, ended)
+    // window refuses.
+    const windowStarted =
+      contract.yearIndex < state.clock.yearIndex ||
+      (contract.yearIndex === state.clock.yearIndex &&
+        state.clock.day >= contract.endDay);
+    if (windowStarted) {
       return {
         state,
         code: 'POLLINATION_WINDOW_ELAPSED',
         data: {
           contractId,
+          yearIndex: contract.yearIndex,
           startDay: contract.startDay,
           endDay: contract.endDay,
         },
@@ -348,10 +371,12 @@ export function manageApiaryContracts(
     const hiveCount = numberArg(input, 'hiveCount');
     const fieldId = stringArg(input, 'fieldId');
     const cropId = stringArg(input, 'cropId');
+    // `fieldId` is the accept binding target, not a filter: filtering here
+    // would hide a field-less calendar offer that the caller wants to bind.
     const currentOffers = pollinationOffers(
       state,
       context,
-      fieldId === '' ? undefined : fieldId,
+      undefined,
       cropId === '' ? undefined : cropId,
     );
     const offer = currentOffers.find(
@@ -425,6 +450,29 @@ export function manageApiaryContracts(
         data: { hiveCount, maxHives: offer.maxHives },
       };
     }
+    // A contract with no field binding can never deliver pollination: the
+    // accept `fieldId` is a binding target, not only an offer filter.
+    const requestedFieldId = fieldId === '' ? undefined : fieldId;
+    const bindingFieldId = offer.fieldId ?? requestedFieldId;
+    if (bindingFieldId === undefined) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: {
+          offerId: offer.offerId,
+          reason:
+            'this offer names no field; pass fieldId so the colonies can deliver pollination',
+          enablingTool: 'get_fields',
+        },
+      };
+    }
+    if (!state.fields.some((field) => field.id === bindingFieldId)) {
+      return {
+        state,
+        code: 'UNKNOWN_FIELD',
+        data: { fieldId: bindingFieldId, enablingTool: 'get_fields' },
+      };
+    }
     const reserved = new Set(
       (state.apiaryContracts ?? [])
         .filter(
@@ -490,6 +538,12 @@ export function manageApiaryContracts(
       status: 'accepted',
       direction: 'rent-out',
       settlementRisk: offer.settlementRisk,
+      ...(offer.counterpartyId === undefined
+        ? {}
+        : { counterpartyId: offer.counterpartyId }),
+      ...(offer.counterpartyName === undefined
+        ? {}
+        : { counterpartyName: offer.counterpartyName }),
       feePosted: true,
       feeDepositCents,
       ...(offer.acres === undefined ? {} : { acres: offer.acres }),
@@ -499,22 +553,21 @@ export function manageApiaryContracts(
             requiredHives: offer.requiredHives,
             coverageShortfall: Math.max(0, offer.requiredHives - hiveCount),
           }),
-      ...(offer.fieldId === undefined ? {} : { fieldId: offer.fieldId }),
+      fieldId: bindingFieldId,
       ...(offer.cropId === undefined ? {} : { cropId: offer.cropId }),
     };
     // A rented colony must be briefed onto the contracted field at signing;
     // otherwise settlement pays for a service no crop ever received (HF-6).
     const seams = [...(state.apiarySeams ?? [])];
     for (const colonyId of colonyIds) {
-      if (offer.fieldId === undefined) continue;
       const index = seams.findIndex((seam) => seam.colonyId === colonyId);
       if (index >= 0) {
         seams[index] = {
           ...(seams[index] as (typeof seams)[number]),
-          fieldId: offer.fieldId,
+          fieldId: bindingFieldId,
         };
       } else {
-        seams.push({ colonyId, fieldId: offer.fieldId });
+        seams.push({ colonyId, fieldId: bindingFieldId });
       }
     }
     const deposit =

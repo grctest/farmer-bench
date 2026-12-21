@@ -127,6 +127,7 @@ export interface ApiaryBuyerStandingState {
   readonly deliveredContracts?: number;
   readonly missedContracts?: number;
   readonly residueViolations?: number;
+  readonly forcedTreatmentPenalty?: number;
   readonly yearsTrading?: number;
   readonly lastUpdateYearIndex?: number;
   readonly lastUpdateDay?: number;
@@ -137,24 +138,36 @@ export function derivedApiaryBuyerStanding(
   state: FarmState,
 ): ApiaryBuyerStandingState {
   const contracts = state.apiaryContracts ?? [];
+  // A settled contract only counts as delivered when pollination was actually
+  // delivered; a booking-only settlement must not raise standing.
   const deliveredContracts = contracts.filter(
-    (contract) => contract.status === 'settled',
+    (contract) =>
+      contract.status === 'settled' && contract.pollinationDelivered === true,
   ).length;
+  const todayOrdinal = state.clock.yearIndex * 365 + state.clock.day;
   const missedContracts = contracts.filter(
     (contract) =>
-      contract.status === 'accepted' &&
-      contract.yearIndex === state.clock.yearIndex &&
-      contract.endDay < state.clock.day,
+      contract.pollinationDelivered !== true &&
+      contract.yearIndex * 365 + contract.endDay < todayOrdinal,
   ).length;
   const residueViolations = state.apiary.filter(
     (entry) => entry.colony.chemicalResidueViolation === true,
   ).length;
+  // Forced-treatment hits live on the seam; the derivation owns the standing
+  // record, so it must read them or they vanish on the next settlement.
+  const forcedTreatmentPenalty = (state.apiarySeams ?? []).reduce(
+    (total, seam) => total + Math.max(0, seam.forcedTreatmentPenalty ?? 0),
+    0,
+  );
   const yearsTrading = state.clock.yearIndex + 1;
   const standing = buyerStanding({
     deliveredContracts,
     missedContracts,
     residueViolations,
     yearsTrading,
+    ...(forcedTreatmentPenalty === 0
+      ? {}
+      : { standingPenalty: forcedTreatmentPenalty }),
   });
   return {
     ...standing,
@@ -162,6 +175,7 @@ export function derivedApiaryBuyerStanding(
     missedContracts,
     residueViolations,
     yearsTrading,
+    ...(forcedTreatmentPenalty === 0 ? {} : { forcedTreatmentPenalty }),
     lastUpdateYearIndex: state.clock.yearIndex,
     lastUpdateDay: state.clock.day,
   };
@@ -571,8 +585,7 @@ export function isFloristProgramme(programmeId: string | undefined): boolean {
 /** True when a persisted lot/field variety marker denotes a corn_early hybrid. */
 export function isCornEarlyVariety(variety: string | undefined): boolean {
   return (
-    typeof variety === 'string' &&
-    variety.toLowerCase().includes('corn_early')
+    typeof variety === 'string' && variety.toLowerCase().includes('corn_early')
   );
 }
 
@@ -893,6 +906,10 @@ export const SPECIALTY_PROGRAMME_TERMS: readonly SpecialtyProgrammeTerms[] = [
       'grade_certificate',
     ],
     approvedSkuIds: [],
+    // Fresh-market programme for pumpkins only; the unit is the pound the
+    // premium is quoted in (1 cent/lb on a 4 cent/lb catalog lot).
+    allowedCropIds: ['pumpkin'],
+    unit: 'lb',
     // Applied per lot unit at settlement: 1 cent/lb on a 4 cent/lb catalog
     // lot, not a bushel premium. Provisional (estimate/low); the mechanics are
     // the identity gates and document requirements, not a calibrated price.
@@ -952,6 +969,7 @@ export const SPECIALTY_PROGRAMME_TERMS: readonly SpecialtyProgrammeTerms[] = [
     // Applied per lot unit at settlement: cents per cwt on the catalog 1,200
     // cents/cwt base, not a bushel premium. Provisional (estimate/low); the
     // contract mechanics and identity gates are the authority, not a quote.
+    unit: 'cwt',
     premiumCentsPerBu: 25,
     deliveryDay: DEFAULT_SPECIALTY_DELIVERY_DAY,
     premiumText:

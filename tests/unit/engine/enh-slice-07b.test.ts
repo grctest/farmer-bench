@@ -8,6 +8,7 @@ import {
   getBuyerStanding,
   resolveBuyerStandingKey,
 } from '../../../src/farmbench/engine/buyer-standing.ts';
+import { assertLedgerBalanced } from '../../../src/farmbench/engine/ledger.ts';
 import {
   advanceMarketRhythmNight,
   enableMarketRhythm,
@@ -20,7 +21,6 @@ import {
   marketPrice,
   stepMarketPrices,
 } from '../../../src/farmbench/engine/markets.ts';
-import { assertLedgerBalanced } from '../../../src/farmbench/engine/ledger.ts';
 import { processorReputationKey } from '../../../src/farmbench/engine/reputation.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
@@ -186,7 +186,8 @@ describe('market reports persist their step', () => {
     });
     const after = advanceMarketRhythmNight(optedIn, optedIn.clock, seed);
     const reportedMarket = after.market;
-    if (reportedMarket === undefined) throw new Error('missing reported market');
+    if (reportedMarket === undefined)
+      throw new Error('missing reported market');
     expect(
       after.extendedSystems?.marketRhythm?.appliedReportBps?.[
         'supply_demand@0'
@@ -203,8 +204,20 @@ describe('market reports persist their step', () => {
     // The next evening close must retain the (mean-reverting) step instead of
     // discarding it: both runs share seed, day and crops, so the only
     // difference is the persisted base.
-    const actualNext = stepMarketPrices(reportedMarket, seed, 251, 'evening', 0);
-    const counterfactualNext = stepMarketPrices(market, seed, 251, 'evening', 0);
+    const actualNext = stepMarketPrices(
+      reportedMarket,
+      seed,
+      251,
+      'evening',
+      0,
+    );
+    const counterfactualNext = stepMarketPrices(
+      market,
+      seed,
+      251,
+      'evening',
+      0,
+    );
     const actual = actualNext.pricesCents['corn'] ?? 0;
     const counterfactual = counterfactualNext.pricesCents['corn'] ?? 0;
     expect(actual).not.toBe(counterfactual);

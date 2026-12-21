@@ -8,6 +8,8 @@ Each domain exports an `OrderedToolDefinition[]` whose entries carry a fractiona
 
 ## Registry groups
 
+[[src/farmbench/tools/settlement-guard.ts]] is the one lot-settlement guard every secondary sell/settle/donate/processing outlet calls, composing the existing hold, quarantine, byproduct, lien and consent authorities so an auxiliary outlet cannot skip a check the primary path enforces.
+
 Domain entry arrays are spread into one canonical ordered registry.
 
 [[src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries]] covers planting, spraying, and harvest, [[src/farmbench/tools/registry/markets.ts#marketsToolEntries]] covers sales, and [[src/farmbench/tools/registry/finance.ts#financeToolEntries]] covers credit and payments. [[src/farmbench/tools/registry/machinery.ts#machineryToolEntries]], [[src/farmbench/tools/registry/labor.ts#laborToolEntries]], and [[src/farmbench/tools/registry/observe.ts#observeToolEntries]] round out the common groups. [[src/farmbench/tools/registry.ts#listTools]] and [[src/farmbench/tools/registry.ts#toolsForPhase]] expose the assembled registry, [[src/farmbench/tools/registry.ts#toolAcceptsDryRun]] checks preview support, and [[src/farmbench/tools/registry.ts#TOOL_SCHEMA_VERSION]] with [[src/farmbench/tools/registry.ts#PLACEHOLDER_TOOL_NAMES]] pin schema identity and exclude placeholders.

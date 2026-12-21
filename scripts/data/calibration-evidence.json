@@ -3,7 +3,7 @@
   "scope": "Story County, Iowa; operator-supplied 2024/2025 and 2026 baselines",
   "notice": "Operator-supplied calibration values. No URL retrieval is performed or recorded.",
   "evidenceKind": "operator-dataset",
-  "contentHash": "7086791c66521f73016de63ead223e41d34b5e8758c4ce2c837521b28da1bc2f",
+  "contentHash": "ea23b9a4b3cdabd76ea5c23a083825dad9816d8f9a4e93a0836dc8410f0bae34",
   "datasets": {
     "ames-weather-anchor": {
       "sourceId": "ames-weather-anchor",
@@ -19,18 +19,114 @@
         "et0MmPerDay": 3.2
       },
       "monthly": [
-        { "month": 1, "tMaxC": -1.7, "tMinC": -10.6, "precipMm": 23.6, "wetDays": 5.8, "solarMj": 6.8, "et0Mm": 0.8 },
-        { "month": 2, "tMaxC": 0.8, "tMinC": -8.3, "precipMm": 31.0, "wetDays": 6.1, "solarMj": 10.2, "et0Mm": 1.2 },
-        { "month": 3, "tMaxC": 8.2, "tMinC": -2.4, "precipMm": 53.8, "wetDays": 8.2, "solarMj": 14.5, "et0Mm": 2.4 },
-        { "month": 4, "tMaxC": 16.1, "tMinC": 4.1, "precipMm": 97.5, "wetDays": 10.8, "solarMj": 18.2, "et0Mm": 3.8 },
-        { "month": 5, "tMaxC": 22.1, "tMinC": 10.6, "precipMm": 123.4, "wetDays": 12.4, "solarMj": 21.6, "et0Mm": 4.9 },
-        { "month": 6, "tMaxC": 27.2, "tMinC": 16.1, "precipMm": 134.1, "wetDays": 11.2, "solarMj": 24.1, "et0Mm": 5.8 },
-        { "month": 7, "tMaxC": 29.1, "tMinC": 18.1, "precipMm": 112.3, "wetDays": 9.4, "solarMj": 24.8, "et0Mm": 6.1 },
-        { "month": 8, "tMaxC": 27.9, "tMinC": 16.9, "precipMm": 114.8, "wetDays": 9.1, "solarMj": 21.5, "et0Mm": 5.2 },
-        { "month": 9, "tMaxC": 24.4, "tMinC": 11.8, "precipMm": 88.9, "wetDays": 8.1, "solarMj": 16.8, "et0Mm": 3.7 },
-        { "month": 10, "tMaxC": 16.9, "tMinC": 5.0, "precipMm": 67.3, "wetDays": 7.9, "solarMj": 11.8, "et0Mm": 2.3 },
-        { "month": 11, "tMaxC": 8.2, "tMinC": -2.1, "precipMm": 47.8, "wetDays": 6.5, "solarMj": 7.4, "et0Mm": 1.1 },
-        { "month": 12, "tMaxC": 0.8, "tMinC": -7.9, "precipMm": 34.3, "wetDays": 6.2, "solarMj": 5.6, "et0Mm": 0.7 }
+        {
+          "month": 1,
+          "tMaxC": -1.7,
+          "tMinC": -10.6,
+          "precipMm": 23.6,
+          "wetDays": 5.8,
+          "solarMj": 6.8,
+          "et0Mm": 0.8
+        },
+        {
+          "month": 2,
+          "tMaxC": 0.8,
+          "tMinC": -8.3,
+          "precipMm": 31.0,
+          "wetDays": 6.1,
+          "solarMj": 10.2,
+          "et0Mm": 1.2
+        },
+        {
+          "month": 3,
+          "tMaxC": 8.2,
+          "tMinC": -2.4,
+          "precipMm": 53.8,
+          "wetDays": 8.2,
+          "solarMj": 14.5,
+          "et0Mm": 2.4
+        },
+        {
+          "month": 4,
+          "tMaxC": 16.1,
+          "tMinC": 4.1,
+          "precipMm": 97.5,
+          "wetDays": 10.8,
+          "solarMj": 18.2,
+          "et0Mm": 3.8
+        },
+        {
+          "month": 5,
+          "tMaxC": 22.1,
+          "tMinC": 10.6,
+          "precipMm": 123.4,
+          "wetDays": 12.4,
+          "solarMj": 21.6,
+          "et0Mm": 4.9
+        },
+        {
+          "month": 6,
+          "tMaxC": 27.2,
+          "tMinC": 16.1,
+          "precipMm": 134.1,
+          "wetDays": 11.2,
+          "solarMj": 24.1,
+          "et0Mm": 5.8
+        },
+        {
+          "month": 7,
+          "tMaxC": 29.1,
+          "tMinC": 18.1,
+          "precipMm": 112.3,
+          "wetDays": 9.4,
+          "solarMj": 24.8,
+          "et0Mm": 6.1
+        },
+        {
+          "month": 8,
+          "tMaxC": 27.9,
+          "tMinC": 16.9,
+          "precipMm": 114.8,
+          "wetDays": 9.1,
+          "solarMj": 21.5,
+          "et0Mm": 5.2
+        },
+        {
+          "month": 9,
+          "tMaxC": 24.4,
+          "tMinC": 11.8,
+          "precipMm": 88.9,
+          "wetDays": 8.1,
+          "solarMj": 16.8,
+          "et0Mm": 3.7
+        },
+        {
+          "month": 10,
+          "tMaxC": 16.9,
+          "tMinC": 5.0,
+          "precipMm": 67.3,
+          "wetDays": 7.9,
+          "solarMj": 11.8,
+          "et0Mm": 2.3
+        },
+        {
+          "month": 11,
+          "tMaxC": 8.2,
+          "tMinC": -2.1,
+          "precipMm": 47.8,
+          "wetDays": 6.5,
+          "solarMj": 7.4,
+          "et0Mm": 1.1
+        },
+        {
+          "month": 12,
+          "tMaxC": 0.8,
+          "tMinC": -7.9,
+          "precipMm": 34.3,
+          "wetDays": 6.2,
+          "solarMj": 5.6,
+          "et0Mm": 0.7
+        }
       ]
     },
     "forecast-central-80-coverage": {
@@ -39,7 +135,7 @@
       "halfWidths": [
         { "day": 1, "tempC": 1.3, "precipPod": 0.85, "precipFar": 0.15 },
         { "day": 3, "tempC": 2.0, "precipPod": 0.78, "precipFar": 0.22 },
-        { "day": 5, "tempC": 2.9, "precipPod": 0.68, "precipFar": 0.30 },
+        { "day": 5, "tempC": 2.9, "precipPod": 0.68, "precipFar": 0.3 },
         { "day": 7, "tempC": 3.7, "precipPod": 0.58, "precipFar": 0.38 }
       ]
     },
@@ -79,23 +175,23 @@
     },
     "soil-denitrification-wfps-threshold": {
       "sourceId": "soil-denitrification-wfps-threshold",
-      "onsetWfps": [0.60, 0.65],
+      "onsetWfps": [0.6, 0.65],
       "negligibleLossRatePerDay": 0.002,
-      "triggerWfps": 0.80,
+      "triggerWfps": 0.8,
       "triggerSoilTempC": 10.0,
       "lossCoefficientPerDayAtTrigger": 0.025,
-      "lossCoefficientPerDayAtSaturation": 0.050
+      "lossCoefficientPerDayAtSaturation": 0.05
     },
     "corn-field-drydown-pct-per-day": {
       "sourceId": "corn-field-drydown-pct-per-day",
       "publication": "ISU Extension PM 1563, Corn Drying and Storage",
       "warmVpdKpaMin": 1.2,
-      "warmRatePctPerDay": [0.50, 0.75],
+      "warmRatePctPerDay": [0.5, 0.75],
       "moderateVpdKpa": [0.5, 1.2],
       "moderateRatePctPerDay": [0.25, 0.45],
       "coolTempCMax": 10.0,
       "coolVpdKpaMax": 0.4,
-      "coolRatePctPerDay": [0.10, 0.20],
+      "coolRatePctPerDay": [0.1, 0.2],
       "emcFloorPct": [17.0, 19.0]
     },
     "soybean-field-drydown-pct-per-day": {
@@ -103,10 +199,10 @@
       "publication": "ISU Extension PM 1563 / Crop Management",
       "dryRhPctMax": 55,
       "dryVpdKpaMin": 1.2,
-      "dryRatePctPerDay": [1.50, 3.00],
+      "dryRatePctPerDay": [1.5, 3.0],
       "dryTargetMoisturePct": [10, 12],
       "normalRhPct": [55, 75],
-      "normalRatePctPerDay": [0.60, 1.20],
+      "normalRatePctPerDay": [0.6, 1.2],
       "rewetRhPctMin": 85,
       "rewetGainPctPerDay": [1.5, 2.5],
       "rewetEmcPct": [19, 20]
@@ -133,20 +229,64 @@
         "preventedPlantPct": 60
       },
       "enterpriseUnit": [
-        { "coveragePct": 65, "subsidyPct": 80, "cornCentsAc": 415, "soyCentsAc": 265 },
-        { "coveragePct": 75, "subsidyPct": 77, "cornCentsAc": 765, "soyCentsAc": 505 },
-        { "coveragePct": 80, "subsidyPct": 68, "cornCentsAc": 1285, "soyCentsAc": 870 },
-        { "coveragePct": 85, "subsidyPct": 53, "cornCentsAc": 2375, "soyCentsAc": 1525 }
+        {
+          "coveragePct": 65,
+          "subsidyPct": 80,
+          "cornCentsAc": 415,
+          "soyCentsAc": 265
+        },
+        {
+          "coveragePct": 75,
+          "subsidyPct": 77,
+          "cornCentsAc": 765,
+          "soyCentsAc": 505
+        },
+        {
+          "coveragePct": 80,
+          "subsidyPct": 68,
+          "cornCentsAc": 1285,
+          "soyCentsAc": 870
+        },
+        {
+          "coveragePct": 85,
+          "subsidyPct": 53,
+          "cornCentsAc": 2375,
+          "soyCentsAc": 1525
+        }
       ]
     },
     "fsa-2026-reference-prices": {
       "sourceId": "fsa-2026-reference-prices",
       "publication": "USDA FSA 2026 ARC/PLC notice; enrollment deadline Dec 11 2026",
       "commodities": [
-        { "crop": "corn", "statutoryCentsBu": 410, "effectiveCentsBu": 442, "arcBenchmarkCentsBu": 503, "loanRateCentsBu": 242 },
-        { "crop": "soybeans", "statutoryCentsBu": 1000, "effectiveCentsBu": 1071, "arcBenchmarkCentsBu": 1217, "loanRateCentsBu": 682 },
-        { "crop": "wheat", "statutoryCentsBu": 635, "effectiveCentsBu": 635, "arcBenchmarkCentsBu": 698, "loanRateCentsBu": 372 },
-        { "crop": "oats", "statutoryCentsBu": 240, "effectiveCentsBu": 240, "arcBenchmarkCentsBu": 240, "loanRateCentsBu": 200 }
+        {
+          "crop": "corn",
+          "statutoryCentsBu": 410,
+          "effectiveCentsBu": 442,
+          "arcBenchmarkCentsBu": 503,
+          "loanRateCentsBu": 242
+        },
+        {
+          "crop": "soybeans",
+          "statutoryCentsBu": 1000,
+          "effectiveCentsBu": 1071,
+          "arcBenchmarkCentsBu": 1217,
+          "loanRateCentsBu": 682
+        },
+        {
+          "crop": "wheat",
+          "statutoryCentsBu": 635,
+          "effectiveCentsBu": 635,
+          "arcBenchmarkCentsBu": 698,
+          "loanRateCentsBu": 372
+        },
+        {
+          "crop": "oats",
+          "statutoryCentsBu": 240,
+          "effectiveCentsBu": 240,
+          "arcBenchmarkCentsBu": 240,
+          "loanRateCentsBu": 200
+        }
       ],
       "plcBaseAcresPct": 85,
       "arcTriggerPctOfBenchmark": 90,
@@ -211,7 +351,10 @@
       "cornCombiningCentsAc": { "value": 4700, "range": [2500, 8000] },
       "soyCombiningCentsAc": { "value": 4820, "range": [2400, 8000] },
       "completeHarvestCentsAc": 8200,
-      "continuousFlowDryingCentsPerPointBu": { "value": 5.5, "range": [2.5, 8.0] }
+      "continuousFlowDryingCentsPerPointBu": {
+        "value": 5.5,
+        "range": [2.5, 8.0]
+      }
     },
     "manure-winter-spread-rules": {
       "sourceId": "manure-winter-spread-rules",
@@ -233,7 +376,7 @@
       "azimuthToleranceDeg": 15,
       "lengthKm": [8.0, 25.0],
       "widthKm": [1.2, 3.5],
-      "coreWidthShare": 0.30,
+      "coreWidthShare": 0.3,
       "coreDefoliationPct": [60, 100],
       "fringeDefoliationPct": [10, 60]
     }

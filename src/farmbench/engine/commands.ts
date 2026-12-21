@@ -104,4 +104,3 @@ export function executeCommand<Input, Data>(
     },
   };
 }
-

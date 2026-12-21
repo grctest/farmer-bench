@@ -1,10 +1,11 @@
 /** open_option expiry: the contract series prices the premium; caller dates cannot extend it. */
-import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
+
 import { describe, expect, test } from 'bun:test';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
-  optionContractExpirySeries,
   type OptionExpirySeries,
+  optionContractExpirySeries,
 } from '../../../src/farmbench/engine/options.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
@@ -80,12 +81,7 @@ describe('open_option expiry', () => {
     const { run, context, series } = await optionRun(
       'enh-option-expiry-listed',
     );
-    const implicit = invoke(
-      'open_option',
-      run.state,
-      optionArgs(),
-      context,
-    );
+    const implicit = invoke('open_option', run.state, optionArgs(), context);
     expect(implicit.code).toBe('OK');
     const explicit = invoke(
       'open_option',

@@ -1,5 +1,9 @@
 /** Coordinates managed run creation, enumeration, inspection, and archive lifecycle. */
+import { access } from 'node:fs/promises';
+import { join } from 'node:path';
+import { canonicalStringify } from '../core/canonical.ts';
 import type { FarmOutcome, FarmScoreBreakdown } from '../engine/scoring.ts';
+import { scoreFarmRun } from '../engine/scoring.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import type { ConductProfile } from '../runner/conduct.ts';
 import {
@@ -13,6 +17,8 @@ import {
   writeRunResultRecord,
 } from '../runner/results.ts';
 import type { StewardshipReport } from '../runner/stewardship.ts';
+import { verifyRunArchiveManifest } from './archive.ts';
+import { PersistedDataError } from './persisted-json.ts';
 import {
   acquireRunLock,
   createRunDirectory,
@@ -23,6 +29,7 @@ import {
   runDirectoryPath,
   runResultFilePath,
 } from './run-directory.ts';
+import { verifyRunManifest } from './run-manifest.ts';
 import {
   openRunStore,
   type RunStoreReader,
@@ -122,35 +129,36 @@ export async function createManagedRun(
   let closed = false;
   let storeClosed = false;
   let lockReleased = false;
-  let closePromise: Promise<void> | undefined;
+  const closeState: { attempt?: Promise<void> } = {};
   const close = async (): Promise<void> => {
     if (closed) return;
-    if (closePromise !== undefined) return closePromise;
-    closePromise = (async (): Promise<void> => {
-      let closeError: unknown;
+    const pending = closeState.attempt;
+    if (pending !== undefined) return pending;
+    const attempt = (async (): Promise<void> => {
+      // The lock guards the run directory while the store is open. Release it
+      // only after `store.close()` succeeds; if the store cannot be closed we
+      // keep the lock held and reject, so no other process can open a store
+      // that is still dirty. A later close() retry re-attempts both steps.
       if (!storeClosed) {
-        try {
-          store.close();
-          storeClosed = true;
-        } catch (error) {
-          closeError = error;
-        }
+        await store.close();
+        storeClosed = true;
       }
       if (!lockReleased) {
-        try {
-          await lock.release();
-          lockReleased = true;
-        } catch (error) {
-          if (closeError === undefined) closeError = error;
-        }
+        await lock.release();
+        lockReleased = true;
       }
-      if (closeError !== undefined) throw closeError;
       closed = true;
     })();
+    // Publish the in-flight attempt so concurrent callers share it. The plain
+    // assignment form is rejected by both the floating-promise and
+    // assign-in-expression gates, so it is recorded on a holder object.
+    Object.assign(closeState, { attempt });
     try {
-      await closePromise;
+      await attempt;
     } finally {
-      if (!closed) closePromise = undefined;
+      // A failed close keeps the lock held; clearing the slot lets a later
+      // call retry both steps.
+      if (!closed) delete closeState.attempt;
     }
   };
   return {
@@ -277,17 +285,79 @@ export async function reconcileManagedRunResult(
   const directory = runDirectoryPath(options.dataDir, identity);
   const store = openRunStore(`${directory}/run.sqlite`, { readonly: true });
   try {
+    const run = store.readRun(identity.runId);
+    if (run === null) {
+      throw new PersistedDataError(
+        'INVALID_PERSISTED_DATA',
+        `Run ${identity.runId} has no persisted state to reconcile`,
+      );
+    }
+    const openingState = store.readOpeningState(identity.runId);
+    if (openingState === null) {
+      throw new PersistedDataError(
+        'INVALID_PERSISTED_DATA',
+        `Run ${identity.runId} has no immutable opening state to replay`,
+      );
+    }
     const score = store.readRunScore(identity.runId);
     if (score === null) {
       throw new Error(
         `Run ${identity.runId} has no persisted score to reconcile`,
       );
     }
+    // Replay the opening and terminal states instead of republishing a card
+    // that is merely arithmetically self-consistent. `parsePersistedScore`
+    // cannot tell a doctored but balanced card from a real one.
+    const replayed = scoreFarmRun(openingState, run.state, score.outcome);
+    if (canonicalStringify(replayed) !== canonicalStringify(score)) {
+      throw new PersistedDataError(
+        'INVALID_PERSISTED_DATA',
+        `Run ${identity.runId} persisted score does not match a replay of its opening and terminal states`,
+      );
+    }
+    // When local evidence exists it must verify too: a rewritten manifest or
+    // archive must never be republished as a fresh score card.
+    if (await pathExists(join(directory, 'manifest.json'))) {
+      const manifestOk = await verifyRunManifest(
+        directory,
+        identity.runId,
+        run.state,
+        run.meta.catalogHash,
+      );
+      if (!manifestOk) {
+        throw new PersistedDataError(
+          'INVALID_PERSISTED_DATA',
+          `Run ${identity.runId} manifest does not verify against its terminal state`,
+        );
+      }
+    }
+    if (await pathExists(join(directory, 'archive.json'))) {
+      const archiveOk = await verifyRunArchiveManifest(
+        directory,
+        identity.runId,
+      );
+      if (!archiveOk) {
+        throw new PersistedDataError(
+          'INVALID_PERSISTED_DATA',
+          `Run ${identity.runId} archive does not verify against its recorded entries`,
+        );
+      }
+    }
     const record = createRunResultRecord(identity, score);
     await writeRunResultRecord(options.dataDir, record);
     return record;
   } finally {
     store.close();
+  }
+}
+
+/** True when a path exists; used to verify optional local evidence. */
+async function pathExists(path: string): Promise<boolean> {
+  try {
+    await access(path);
+    return true;
+  } catch {
+    return false;
   }
 }
 

@@ -154,6 +154,9 @@ function disasterRecoveryRoomCents(
   for (const eventId of eventIds) {
     if (!disasterEventActiveOnDay(state, eventId, lossDay)) continue;
     const filing = aidFilingFor(state, eventId, yearIndex);
+    // claim_prevented_planting posts its indemnity cents into this same
+    // per-event recovery marker at filing, so a PP payment consumes room here
+    // instead of stacking on top of the event's crop indemnity / disaster aid.
     const aidPosted =
       state.programsState?.funds?.[
         disasterRecoveryKey(eventId, undefined, yearIndex)
@@ -189,6 +192,11 @@ export function insuranceSettlementNight(
   }
   let next = state;
   const updatedPolicies = [...(next.insurance?.policies ?? [])];
+  // F16-04 / PP-03 / F70-2: the measured shortfall is one farm-level quantity
+  // per crop-year. Even if duplicate crop policies were enrolled before the
+  // one-per-crop-year gate existed, only the first in-year policy may settle;
+  // later ones are consumed with a notice instead of re-paying the shortfall.
+  const settledCropYears = new Set<string>();
   for (let pi = 0; pi < updatedPolicies.length; pi += 1) {
     const policy = updatedPolicies[pi];
     if (
@@ -314,6 +322,35 @@ export function insuranceSettlementNight(
       };
       continue;
     }
+    const cropYearKey = `${cropId}:${clock.yearIndex}`;
+    if (settledCropYears.has(cropYearKey)) {
+      // The crop-year shortfall was already allocated to the first eligible
+      // policy. Paying a second policy on the same acres would mint the
+      // guarantee a second time; consume it with an observable notice.
+      updatedPolicies[pi] = {
+        ...policy,
+        settledYear: clock.yearIndex,
+        settledCents: 0,
+      };
+      next = {
+        ...next,
+        notices: [
+          ...next.notices,
+          {
+            id: `NOTICE-INS-CROP-YEAR-ONCE-${policy.policyId}-${clock.yearIndex}`,
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code: 'INSURANCE_CROP_YEAR_ONCE',
+            message: `Duplicate ${cropId} policy ${policy.policyId}: crop-year indemnity already settled`,
+          },
+        ],
+      };
+      continue;
+    }
+    // The first in-year policy owns this crop-year's one settlement, even if
+    // its own indemnity later resolves to zero.
+    settledCropYears.add(cropYearKey);
     const indemnity = indemnityCentsFromPolicy(next, policy);
     if (indemnity <= 0) {
       updatedPolicies[pi] = {

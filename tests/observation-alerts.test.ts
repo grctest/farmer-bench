@@ -7,6 +7,7 @@ import {
   herdDecisionProjection,
   labourComplianceObservation,
   labourReserveObservation,
+  storageAerationAlerts,
   valueAddedAlerts,
 } from '../src/farmbench/engine/observe-alerts.ts';
 import {
@@ -42,6 +43,38 @@ function tail(state: FarmState) {
     buildObservationContext(state, options),
   );
 }
+
+describe('storage aeration alerts', () => {
+  test('a stored wet lot raises an aeration alert naming manage_storage', () => {
+    const base = starter();
+    const stored = {
+      id: 'L-AERATE',
+      productId: 'corn',
+      quantity: 100,
+      unit: 'bu',
+      valueCents: 100_000,
+      // Above any plausible equilibrium, so the alert does not depend on the draw.
+      moisturePct: 40,
+      storageStructureId: 'grain_bin_hopper',
+    } as FarmState['inventory'][number];
+    const alerts = storageAerationAlerts(
+      { ...base, inventory: [...base.inventory, stored] },
+      'aeration-alert',
+    );
+    const alert = alerts.find(
+      (candidate) => candidate.id === 'storage:aeration:L-AERATE',
+    );
+    expect(alert).toBeDefined();
+    expect(alert?.enablingTool).toBe('manage_storage');
+    const { storageStructureId: _unstored, ...notStored } = stored;
+    expect(
+      storageAerationAlerts(
+        { ...base, inventory: [...base.inventory, notStored] },
+        'aeration-alert',
+      ).some((candidate) => candidate.id === 'storage:aeration:L-AERATE'),
+    ).toBe(false);
+  });
+});
 
 describe('observation rows and alerts with enabling tools', () => {
   test('layer row publishes live egg accrual and a collect_eggs enabling id', () => {

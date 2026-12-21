@@ -449,9 +449,7 @@ export function advanceHerdDetail(
           );
         });
       const selectedDeadIds = new Set(
-        candidates
-          .slice(0, remainingDeaths)
-          .map(({ animal }) => animal.id),
+        candidates.slice(0, remainingDeaths).map(({ animal }) => animal.id),
       );
       deadIds.push(...[...selectedDeadIds].sort(compareCodeUnits));
       animals = animals.map((animal) => {

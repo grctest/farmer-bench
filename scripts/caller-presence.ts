@@ -28,20 +28,53 @@ interface DeclaredHelper {
 }
 
 const DECLARED: readonly DeclaredHelper[] = [
-  { symbol: 'feedConversionAtWeight', file: 'src/farmbench/engine/livestock-growth.ts' },
-  { symbol: 'speciesStageReport', file: 'src/farmbench/engine/livestock-growth.ts' },
+  {
+    symbol: 'feedConversionAtWeight',
+    file: 'src/farmbench/engine/livestock-growth.ts',
+  },
+  {
+    symbol: 'speciesStageReport',
+    file: 'src/farmbench/engine/livestock-growth.ts',
+  },
   { symbol: 'gainPerKgFeed', file: 'src/farmbench/engine/livestock-ration.ts' },
-  { symbol: 'herdRationStatus', file: 'src/farmbench/engine/livestock-ration.ts' },
-  { symbol: 'meatChickenGrade', file: 'src/farmbench/engine/livestock-processing.ts' },
+  {
+    symbol: 'herdRationStatus',
+    file: 'src/farmbench/engine/livestock-ration.ts',
+  },
+  {
+    symbol: 'meatChickenGrade',
+    file: 'src/farmbench/engine/livestock-processing.ts',
+  },
   { symbol: 'fishGrade', file: 'src/farmbench/engine/animal-enterprises.ts' },
   { symbol: 'sellFish', file: 'src/farmbench/engine/animal-enterprises.ts' },
-  { symbol: 'harvestFishPond', file: 'src/farmbench/engine/animal-enterprises.ts' },
-  { symbol: 'buyerChannelGate', file: 'src/farmbench/engine/apiary-quality.ts' },
-  { symbol: 'lotConsumptionBlock', file: 'src/farmbench/engine/food-safety.ts' },
-  { symbol: 'livestockSaleGate', file: 'src/farmbench/engine/livestock-sale-gate.ts' },
-  { symbol: 'advanceHerdForTick', file: 'src/farmbench/engine/livestock-tick.ts' },
-  { symbol: 'settleMortality', file: 'src/farmbench/engine/livestock-tick-helpers.ts' },
-  { symbol: 'herdDecisionProjection', file: 'src/farmbench/engine/observe-alerts.ts' },
+  {
+    symbol: 'harvestFishPond',
+    file: 'src/farmbench/engine/animal-enterprises.ts',
+  },
+  {
+    symbol: 'buyerChannelGate',
+    file: 'src/farmbench/engine/apiary-quality.ts',
+  },
+  {
+    symbol: 'lotConsumptionBlock',
+    file: 'src/farmbench/engine/food-safety.ts',
+  },
+  {
+    symbol: 'livestockSaleGate',
+    file: 'src/farmbench/engine/livestock-sale-gate.ts',
+  },
+  {
+    symbol: 'advanceHerdForTick',
+    file: 'src/farmbench/engine/livestock-tick.ts',
+  },
+  {
+    symbol: 'settleMortality',
+    file: 'src/farmbench/engine/livestock-tick-helpers.ts',
+  },
+  {
+    symbol: 'herdDecisionProjection',
+    file: 'src/farmbench/engine/observe-alerts.ts',
+  },
   { symbol: 'effectiveGradeForLot', file: 'src/farmbench/engine/drying.ts' },
 ];
 
@@ -88,7 +121,9 @@ const productionFiles = [...walk(SRC), ...walk(join(ROOT, 'scripts'))].filter(
 const tokens = new Map(
   productionFiles.map((file) => [
     file,
-    new Set(readFileSync(file, 'utf8').match(/[A-Za-z_$][A-Za-z0-9_$]*/g) ?? []),
+    new Set(
+      readFileSync(file, 'utf8').match(/[A-Za-z_$][A-Za-z0-9_$]*/g) ?? [],
+    ),
   ]),
 );
 
@@ -113,30 +148,47 @@ for (const declared of DECLARED) {
   }
   const callers = productionFiles.filter(
     (candidate) =>
-      candidate !== definingAbs && tokens.get(candidate)?.has(declared.symbol) === true,
+      candidate !== definingAbs &&
+      tokens.get(candidate)?.has(declared.symbol) === true,
   );
   const key = `${declared.file}:${declared.symbol}`;
   if (callers.length === 0) {
     orphans.push({ key, advisory: ADVISORY.has(key) });
   } else {
-    const kinds = [...new Set(callers.map((file) => callerKind(relative(ROOT, file).replaceAll('\\', '/'))))];
+    const kinds = [
+      ...new Set(
+        callers.map((file) =>
+          callerKind(relative(ROOT, file).replaceAll('\\', '/')),
+        ),
+      ),
+    ];
     const examples = callers
       .slice(0, 5)
       .map((file) => relative(ROOT, file).replaceAll('\\', '/'));
-    console.log(`ok ${key} <- ${callers.length} caller(s) [${kinds.join(', ')}] e.g. ${examples.join(', ')}`);
+    console.log(
+      `ok ${key} <- ${callers.length} caller(s) [${kinds.join(', ')}] e.g. ${examples.join(', ')}`,
+    );
   }
 }
 
 if (orphans.length === 0) {
-  console.log(`Caller-presence check passed (${DECLARED.length} declared helpers).`);
+  console.log(
+    `Caller-presence check passed (${DECLARED.length} declared helpers).`,
+  );
 } else {
   for (const orphan of orphans) {
-    console.error(`${orphan.advisory ? 'advisory' : 'orphan'} helper has no live caller: ${orphan.key}`);
+    console.error(
+      `${orphan.advisory ? 'advisory' : 'orphan'} helper has no live caller: ${orphan.key}`,
+    );
   }
   if (orphans.some((orphan) => !orphan.advisory)) {
-    console.error('Wire the helper into a production caller or add it to the advisory allowlist.');
+    console.error(
+      'Wire the helper into a production caller or add it to the advisory allowlist.',
+    );
     process.exit(1);
   } else {
-    console.log(`Caller-presence check passed with ${orphans.length} advisory orphan(s).`);
+    console.log(
+      `Caller-presence check passed with ${orphans.length} advisory orphan(s).`,
+    );
   }
 }

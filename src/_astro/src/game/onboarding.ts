@@ -13,6 +13,7 @@ export const ONBOARDING_CARD: OnboardingCard = {
   title: 'You run the farm',
   body: 'Pick one chore at a time and the farm crew does the heavy lifting. There is no wrong first move - the farm tells you what it needs.',
   bullets: [
+    'Day 1 starts in the morning - press Next phase to begin when you are ready.',
     'Start with the recommended chore in the action dock.',
     'Each chore uses one round; the pips in the top bar show what is left.',
     'Press Next phase when the work is done, or Rest to skip ahead.',

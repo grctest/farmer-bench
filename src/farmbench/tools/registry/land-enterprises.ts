@@ -57,7 +57,20 @@ export const landEnterpriseToolEntries: readonly OrderedToolDefinition[] = [
                 ...landEnterpriseStatusView(result.state),
               },
             }
-          : { state, code: result.code, data: { fieldId, kind } };
+          : {
+              state,
+              code: result.code,
+              data: {
+                fieldId,
+                kind,
+                // A tenure refusal must tell the player how to become
+                // eligible: own the parcel or take a lease on it.
+                enablingTool:
+                  result.code === 'PRECONDITION_FAILED'
+                    ? 'create_lease'
+                    : undefined,
+              },
+            };
       },
     },
   },

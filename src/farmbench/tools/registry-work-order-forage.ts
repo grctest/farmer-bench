@@ -19,6 +19,7 @@ import {
 } from '../engine/forage.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import { dailyWeather } from '../engine/weather.ts';
+import { schemaWithExtraArgs } from './registry/schema-extras.ts';
 import {
   asRecord,
   numberArg,
@@ -42,6 +43,21 @@ export const forageToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Forage harvest and feed: schedule a mow/rake/bale work order, test a baled lot with a delayed noisy result, set winter head-day cover for livestock that eat hay/silage (usable inventory counts; Night buys only a deficit), or read inventory and cover days.',
+      inputSchema: schemaWithExtraArgs('manage_forage', 'field_work', {
+        action: { type: 'string' },
+        operation: { type: 'string' },
+        fieldId: { type: 'string' },
+        field_id: { type: 'string' },
+        cropId: { type: 'string' },
+        crop_id: { type: 'string' },
+        forage: { type: 'string' },
+        acres: { type: 'number', minimum: 0 },
+        storageId: { type: 'string' },
+        lotId: { type: 'string' },
+        targetHeadDays: { type: 'number', minimum: 0 },
+        note: { type: 'string' },
+        budget: { type: 'number', minimum: 0 },
+      }),
       invoke: (
         state: FarmState,
         args: unknown,
@@ -275,7 +291,7 @@ export const forageToolEntries: readonly OrderedToolDefinition[] = [
               code: 'OK' as const,
               data: {
                 windrows: projectForageWindrows(
-                  current?.fields ?? [],
+                  activeFields,
                   forecast,
                   state.clock.yearIndex * 365 + state.clock.day,
                 ).map((windrow) => ({

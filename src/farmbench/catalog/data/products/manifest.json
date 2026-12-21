@@ -10,8 +10,7 @@
     "housing",
     "livestock",
     "seed",
-    "soil_amendment",
-    "utility"
+    "soil_amendment"
   ],
   "price_indices": [
     {

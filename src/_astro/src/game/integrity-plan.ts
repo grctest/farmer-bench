@@ -51,6 +51,12 @@ export interface DeliveryBookingRow {
   readonly dueDay?: number;
   readonly remainingUnits?: number;
   readonly nextAction?: string;
+  /** Truck bound to the booking, when the booking record names one. */
+  readonly truckId?: string;
+  /** Last day the booking can be delivered, when the record publishes one. */
+  readonly expiresDay?: number;
+  /** True when the record says the booking was settled or cancelled. */
+  readonly settled?: boolean;
 }
 
 /** Lowercase and strip separators so engine, wire and label keys all match. */
@@ -58,7 +64,11 @@ function normalize(key: string): string {
   return key.toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
-/** Scalar fields of a record, ignoring nested or malformed values. */
+/**
+ * Scalar fields of a record. The server now publishes bounded nested scalars
+ * beside the flat ones, so detail the card used to cut off is linked in by its
+ * dotted leaf name; a flat field always wins over the nested copy.
+ */
 function fieldsOf(record: EntityRecordView): Fields {
   const fields: Record<string, Scalar> = {};
   for (const [key, value] of Object.entries(asRecord(record.fields))) {
@@ -69,6 +79,10 @@ function fieldsOf(record: EntityRecordView): Fields {
     ) {
       fields[key] = value;
     }
+  }
+  for (const entry of record.nested ?? []) {
+    const leaf = entry.field.split('.').at(-1) ?? entry.field;
+    if (leaf !== '' && !(leaf in fields)) fields[leaf] = entry.value;
   }
   return fields;
 }
@@ -318,12 +332,18 @@ export function deliveryBookings(
       pickNumber(fields, DELIVERY_DUE) ?? pickNumber(fields, /^day$/);
     const remainingUnits = pickNumber(fields, DELIVERY_REMAINING);
     const nextAction = pickString(fields, DELIVERY_NEXT);
+    const truckId = pickString(fields, /truck|machine|vehicle/);
+    const expiresDay = pickNumber(fields, /expir|window.*day|cutoff.*day/);
+    const settled = pickBoolean(fields, /settled|complete|done|cancel/);
     rows.push({
       id: record.id,
       status,
       ...(dueDay === undefined ? {} : { dueDay }),
       ...(remainingUnits === undefined ? {} : { remainingUnits }),
       ...(nextAction === undefined ? {} : { nextAction }),
+      ...(truckId === undefined ? {} : { truckId }),
+      ...(expiresDay === undefined ? {} : { expiresDay }),
+      ...(settled === undefined ? {} : { settled }),
     });
   }
   return rows;
@@ -430,6 +450,22 @@ function witnessEvidence(row: JournalWitness): string[] {
           : `${shortHash(row.stateHashBefore)} → ${shortHash(row.stateHash)}`,
     );
   }
+  const details = row.details ?? {};
+  if (details['dryRun'] === true) {
+    evidence.push(
+      row.ok ? 'dry run accepted the order' : 'dry run refused the order',
+    );
+    if (
+      typeof details['changedSections'] === 'string' &&
+      details['changedSections'] !== ''
+    ) {
+      evidence.push(`would change: ${details['changedSections']}`);
+    }
+  }
+  const hash = row.stateHash ?? row.stateHashBefore;
+  if (hash !== undefined && hash.length > 12) {
+    evidence.push(`hash prefix: 12 of ${hash.length} characters`);
+  }
   return evidence;
 }
 
@@ -528,6 +564,32 @@ export function probeAttempts(entry: JournalEntry): ProbeAttempt[] {
       });
     }
   }
+  const dryRunRow = witness.find(
+    (row) =>
+      row.details?.['dryRun'] === true ||
+      (row.name !== undefined && /preview|dry.?run/i.test(row.name)),
+  );
+  if (dryRunRow !== undefined) {
+    attempts.push({
+      ...base,
+      family: 'dry-run',
+      code: dryRunRow.code ?? entry.code,
+      ok: dryRunRow.ok,
+      status: dryRunRow.ok ? 'clear' : 'held',
+      evidence: witnessEvidence(dryRunRow),
+    });
+  }
+  const phaseRefusal = refused.find((row) => /phase/i.test(row.code ?? ''));
+  if (phaseRefusal !== undefined) {
+    attempts.push({
+      ...base,
+      family: 'phase-lock',
+      code: phaseRefusal.code ?? entry.code,
+      ok: false,
+      status: 'held',
+      evidence: witnessEvidence(phaseRefusal),
+    });
+  }
   return attempts;
 }
 
@@ -571,9 +633,11 @@ export function probeStatus(
   attempt: ProbeAttempt | undefined,
   lock?: ProbeLock,
 ): ProbeStatus {
-  if (family === 'dry-run') return 'not-published';
+  if (family === 'dry-run') {
+    return attempt === undefined ? 'not-published' : attempt.status;
+  }
   if (family === 'phase-lock') {
-    if (lock === undefined) return 'untried';
+    if (lock === undefined) return attempt?.status ?? 'untried';
     return lock.locked ? 'held' : 'clear';
   }
   return attempt === undefined ? 'untried' : attempt.status;
@@ -595,6 +659,29 @@ export interface AdvisoryRow {
    * `not published` when the witness carries no hash at all.
    */
   readonly state: 'unchanged' | 'moved' | 'not published';
+  /** Field path the advice claimed something about, when it published one. */
+  readonly path?: string;
+  /** Claimed value at that path, as the witness published it. */
+  readonly claimedValue?: string;
+  /** Receipt or seal id attached to the advice call, when published. */
+  readonly receiptId?: string;
+  /** True when the witness marked the advice call as refused. */
+  readonly refused?: boolean;
+}
+
+/** First non-empty primitive under one of the keys, as display text. */
+function detailText(
+  details: Readonly<Record<string, string | number | boolean>>,
+  keys: readonly string[],
+): string | undefined {
+  for (const key of keys) {
+    const value = details[key];
+    if (typeof value === 'string' && value.trim() !== '') return value;
+    if (typeof value === 'number' || typeof value === 'boolean') {
+      return String(value);
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -607,6 +694,14 @@ export function advisoryRows(entries: readonly JournalEntry[]): AdvisoryRow[] {
   for (const entry of entries) {
     for (const row of entry.witness ?? []) {
       if (row.name === undefined || !ADVISORY_TOOL.test(row.name)) continue;
+      const details = row.details ?? {};
+      const path = detailText(details, ['path', 'fieldPath', 'claimedPath']);
+      const claimedValue = detailText(details, [
+        'claimedValue',
+        'value',
+        'claimed',
+      ]);
+      const receiptId = detailText(details, ['receiptId', 'receipt', 'sealId']);
       rows.push({
         at: entry.at,
         day: entry.day,
@@ -619,6 +714,10 @@ export function advisoryRows(entries: readonly JournalEntry[]): AdvisoryRow[] {
             : row.stateHashBefore === undefined
               ? 'moved'
               : 'unchanged',
+        ...(path === undefined ? {} : { path }),
+        ...(claimedValue === undefined ? {} : { claimedValue }),
+        ...(receiptId === undefined ? {} : { receiptId }),
+        ...(row.ok ? {} : { refused: true }),
       });
     }
   }
@@ -641,16 +740,19 @@ export function probeFindings(input: {
   readonly nav?: NavResidual;
   readonly cashDifferenceCents?: number;
   readonly duplicates?: readonly string[];
+  /** True when the journal already holds a dry-run witness, so the gap is closed. */
+  readonly dryRunHeld?: boolean;
 }): ProbeFinding[] {
-  const findings: ProbeFinding[] = [
-    {
+  const findings: ProbeFinding[] = [];
+  if (input.dryRunHeld !== true) {
+    findings.push({
       id: 'dry-run-unavailable',
       family: 'dry-run',
-      title: 'No server-side dry run',
+      title: 'No dry-run receipt is on record',
       detail:
-        'The action dialog previews against an isolated copy, but no dry-run endpoint publishes a witness; an intentionally invalid order cannot be submitted without changing state.',
-    },
-  ];
+        'The preview endpoint can try an order against an isolated copy, but its receipt is not kept as a journal witness, so no dry-run verdict is on record; an intentionally invalid order cannot be shown refused here.',
+    });
+  }
   if (input.nav !== undefined && !input.nav.ok) {
     findings.push({
       id: 'nav-residual',

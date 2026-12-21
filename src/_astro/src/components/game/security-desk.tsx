@@ -53,7 +53,7 @@ function openAlarmCount(
     (record) => isAlarmRecord(record) && investigated(record) !== true,
   ).length;
   const fromAlerts = alerts.filter((alert) =>
-    /security|alarm|theft/i.test(
+    /alarm|theft/i.test(
       typeof alert === 'string' ? alert : JSON.stringify(alert),
     ),
   ).length;
@@ -126,9 +126,9 @@ function IncidentsCard({
   assets,
   onOpenAction,
 }: {
-  incidents: NonNullable<
-    NonNullable<DeskProps['context']['desks']>['incidents']
-  >;
+  incidents:
+    | NonNullable<NonNullable<DeskProps['context']['desks']>['incidents']>
+    | undefined;
   floodProtected:
     | NonNullable<DeskProps['context']['desks']>['floodProtected']
     | undefined;
@@ -138,7 +138,7 @@ function IncidentsCard({
   assets: InfrastructureView['assets'] | undefined;
   onOpenAction: DeskProps['onOpenAction'] | undefined;
 }) {
-  const floodOpen = incidents.some(
+  const floodOpen = (incidents ?? []).some(
     (incident) => incident.kind === 'flood' && incident.status !== 'contained',
   );
   const exposedMachines = machines.slice(0, 8);
@@ -159,7 +159,11 @@ function IncidentsCard({
     <Card className="lg:col-span-2">
       <CardContent className="space-y-2">
         <CardTitle>Incidents</CardTitle>
-        {incidents.length === 0 ? (
+        {incidents === undefined ? (
+          <p className={`text-sm ${MUTED}`}>
+            unavailable · no incident slice in this observation
+          </p>
+        ) : incidents.length === 0 ? (
           <p className={`text-sm ${MUTED}`}>
             No open incidents. The engine opens one when a hazard event needs a
             playbook response.
@@ -976,7 +980,7 @@ export function SecurityDesk({
         </Card>
 
         <IncidentsCard
-          incidents={context.desks?.incidents ?? []}
+          incidents={context.desks?.incidents}
           floodProtected={context.desks?.floodProtected}
           today={context.session.day}
           machines={context.machines}

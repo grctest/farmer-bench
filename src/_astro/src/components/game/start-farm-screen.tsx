@@ -41,11 +41,13 @@ export function StartFarmScreen({
   const [days, setDays] = useState('365');
   const [seed, setSeed] = useState('');
   const [blindSeed, setBlindSeed] = useState(false);
+  const [practice, setPractice] = useState(false);
   const start = (): void => {
     onStart(
       {
         mode: 'manual',
         participant,
+        ...(practice ? { practice: true } : {}),
         ...(seed.trim() === '' ? {} : { seed: seed.trim() }),
         ...(days.trim() === '' ? {} : { days: Number(days) }),
         ...(blindSeed ? { blindSeed: true } : {}),
@@ -134,6 +136,10 @@ export function StartFarmScreen({
                     value={seed}
                     onChange={(event) => setSeed(event.target.value)}
                   />
+                  <p className="mt-1 text-[11px] text-muted-foreground">
+                    Any text is a valid seed; leave it blank for the default.
+                    Reuse a seed to replay the same starting conditions.
+                  </p>
                 </div>
                 <label className="flex items-center gap-2 text-sm">
                   <input
@@ -142,6 +148,14 @@ export function StartFarmScreen({
                     onChange={(event) => setBlindSeed(event.target.checked)}
                   />
                   Blind seed
+                </label>
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={practice}
+                    onChange={(event) => setPractice(event.target.checked)}
+                  />
+                  Practice (unranked)
                 </label>
               </div>
             </details>

@@ -56,7 +56,7 @@ test.describe(prompt.title, () => {
     await expect(identity).toBeVisible();
     await expect(identity.getByText(/policy hash/i)).toBeVisible();
     await expect(identity.getByText(/policy version/i)).toBeVisible();
-    await expect(identity.getByText('farmbench-scoring-v3')).toBeVisible();
+    await expect(identity.getByText('farmbench-scoring-v4')).toBeVisible();
     await expect(
       identity.getByText(/forced liquidation haircut/i),
     ).toBeVisible();
@@ -168,7 +168,7 @@ test.describe(prompt.title, () => {
     const identity = office.getByRole('region', { name: 'Scoring identity' });
     await expect(identity).toBeVisible();
     await expect(identity.getByText(/policy version/i)).toBeVisible();
-    await expect(identity.getByText('farmbench-scoring-v3')).toBeVisible();
+    await expect(identity.getByText('farmbench-scoring-v4')).toBeVisible();
     await expect(identity.getByText(/changes the sealed identity/i)).toBeVisible();
     await expect(identity.getByText(/forced liquidation haircut/i)).toBeVisible();
     await expect(identity.getByText(/holding haircut/i)).toBeVisible();

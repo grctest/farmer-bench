@@ -268,9 +268,9 @@ describe('FSA settlement notices', () => {
       },
       state.clock,
     );
-    expect(
-      funded.notices.some((notice) => notice.code === 'FSA_PAYMENT'),
-    ).toBe(true);
+    expect(funded.notices.some((notice) => notice.code === 'FSA_PAYMENT')).toBe(
+      true,
+    );
     expect(
       funded.notices.some((notice) => notice.code === 'FSA_BENCHMARK_MISSING'),
     ).toBe(false);
@@ -288,9 +288,7 @@ describe('program document closure authority', () => {
     expect(result.code).toBe('MISSING_DOCUMENT');
     const applications = result.state.programsState?.applications ?? [];
     expect(
-      applications.some((entry) =>
-        entry.startsWith('program_docs_closed:fsa'),
-      ),
+      applications.some((entry) => entry.startsWith('program_docs_closed:fsa')),
     ).toBe(false);
   });
 

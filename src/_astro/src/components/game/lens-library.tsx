@@ -124,7 +124,11 @@ function LensCard({ entry }: { entry: LensEvidenceView['entries'][number] }) {
             {' - the named seam is not what is priced.'}
           </p>
         )}
-        <ul className="space-y-1">
+        <ul
+          className="space-y-1"
+          aria-label="Lens verdicts"
+          aria-live="polite"
+        >
           {entry.verdicts.map((verdict) => (
             <VerdictRow key={verdict.id} verdict={verdict} />
           ))}

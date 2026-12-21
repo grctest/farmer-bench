@@ -130,6 +130,32 @@ export function WeatherCard({ weather }: { weather: WeatherView | undefined }) {
               <div className="text-muted-foreground tabular-nums">
                 {day.precipMm.toFixed(1)}mm
               </div>
+              <div className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                {day.basis === 'settled'
+                  ? 'settled'
+                  : day.basis === 'engine-band'
+                    ? 'engine band'
+                    : 'seeded outlook'}
+              </div>
+              {day.band?.tMinC === undefined &&
+              day.band?.tMaxC === undefined &&
+              day.band?.precipMm === undefined ? (
+                <div className="text-[10px] text-muted-foreground">
+                  uncertainty not published
+                </div>
+              ) : (
+                <div className="text-[10px] text-muted-foreground">
+                  {day.band?.tMaxC === undefined
+                    ? ''
+                    : `high ${Math.round(day.band.tMaxC.p10)}-${Math.round(day.band.tMaxC.p90)}° `}
+                  {day.band?.tMinC === undefined
+                    ? ''
+                    : `low ${Math.round(day.band.tMinC.p10)}-${Math.round(day.band.tMinC.p90)}° `}
+                  {day.band?.precipMm === undefined
+                    ? ''
+                    : `rain ${day.band.precipMm.p10.toFixed(1)}-${day.band.precipMm.p90.toFixed(1)}mm`}
+                </div>
+              )}
             </div>
           ))}
         </div>

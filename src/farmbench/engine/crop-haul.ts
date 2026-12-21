@@ -21,7 +21,10 @@ import { ELEVATOR_RECEIVING_STRUCTURE_ID } from './state/invariants.ts';
 import type { MachineState } from './state/land-state.ts';
 import type { InventoryLotState } from './state/storage-state.ts';
 import type { FarmState, WasteSpillRecordState } from './state/types.ts';
-import { storagePestBuyerGate } from './storage-logistics.ts';
+import {
+  type AerationEquilibriumStamp,
+  storagePestBuyerGate,
+} from './storage-logistics.ts';
 
 /** Upper bound on retained trailer-bed cleanout records. */
 export const MAX_TRAILER_BED_RECORDS = 24;
@@ -345,6 +348,7 @@ type HauledGrainLot = InventoryLotState & {
   // Storage-quality facts declared by the storage-logistics augmentation.
   heatDamageShare?: number;
   aerationEquilibriumTargetPct?: number;
+  aerationEquilibriumStamp?: AerationEquilibriumStamp;
 };
 
 /** Published axle count used to turn a truck load into a per-axle weight. */
@@ -608,6 +612,9 @@ export function applyHaulWorkOrder(
       : {
           aerationEquilibriumTargetPct: source.aerationEquilibriumTargetPct,
         }),
+    ...(source.aerationEquilibriumStamp === undefined
+      ? {}
+      : { aerationEquilibriumStamp: source.aerationEquilibriumStamp }),
     ...(lot.donRiskPct === undefined ? {} : { donRiskPct: lot.donRiskPct }),
     ...(lot.fusariumRejected === undefined
       ? {}

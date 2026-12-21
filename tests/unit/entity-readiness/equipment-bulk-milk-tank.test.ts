@@ -5,8 +5,8 @@ import eventsCatalog from '../../../src/farmbench/catalog/data/events/events.jso
   type: 'json',
 };
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
-import { clockAtTick, PHASES } from '../../../src/farmbench/engine/clock.ts';
 import { CALIBRATION_KINDS } from '../../../src/farmbench/engine/calibration.ts';
+import { clockAtTick, PHASES } from '../../../src/farmbench/engine/clock.ts';
 import {
   BULK_TANK_CAPACITY_L,
   bulkTankCoolerCapacityCPerTick,
@@ -424,7 +424,9 @@ describe('BT-05 maintenance quote equals the nightly charge', () => {
           condition,
           engineHours: MACHINE_SERVICE_INTERVAL_HOURS + 1,
         }),
-        clock: clockAtTick((baseState().clock.ticks - (baseState().clock.ticks % 4)) + 3),
+        clock: clockAtTick(
+          baseState().clock.ticks - (baseState().clock.ticks % 4) + 3,
+        ),
       };
       const scheduled = invoke('schedule_maintenance', state, {
         machineId: TANK_ID,
@@ -434,7 +436,9 @@ describe('BT-05 maintenance quote equals the nightly charge', () => {
       expect(quoted).toBe(machineMaintenanceCostCents(tankOf(state)));
       const before = debitsOf(state, 'repairs');
       const after = createMachinerySystem().run(scheduled.state, {
-        completedClock: clockAtTick(state.clock.ticks - (state.clock.ticks % 4) + 3),
+        completedClock: clockAtTick(
+          state.clock.ticks - (state.clock.ticks % 4) + 3,
+        ),
         seed: SEED,
       });
       expect(debitsOf(after, 'repairs') - before).toBe(quoted);

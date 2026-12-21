@@ -392,7 +392,9 @@ describe('FB-SP-04 leased kit cannot be sold or kept past expiry', () => {
     });
     expect(sold.code).toBe('OK');
     const night = createMachinerySystem().run(bought.state, {
-      completedClock: clockAtTick(state.clock.ticks - (state.clock.ticks % 4) + 3),
+      completedClock: clockAtTick(
+        state.clock.ticks - (state.clock.ticks % 4) + 3,
+      ),
       seed: '7',
     });
     expect(night.machinery.machines.some((m) => m.machineId === SPRAY_ID)).toBe(

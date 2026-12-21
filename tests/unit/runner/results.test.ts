@@ -51,6 +51,20 @@ function result(
   );
 }
 
+/** Adds the forced NAV basis a publishable board requires. */
+function withForcedBasis<T extends ReturnType<typeof result>>(record: T): T {
+  return {
+    ...record,
+    score: {
+      ...record.score,
+      terminalBases: {
+        holding: record.score.terminal,
+        forced: record.score.terminal,
+      },
+    },
+  };
+}
+
 /** Score. */
 function score(
   terminalNavCents: number,
@@ -251,24 +265,31 @@ describe('leaderboard results', () => {
   test('persists immutable score cards and exports a leaderboard from disk', async () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'farmbench-results-'));
     try {
-      const first = result('model', 'run-1', 100);
-      const second = result('model', 'run-2', 200, 'provider_failure');
-      const third = result('model', 'run-3', 300);
-      const records = [first, second, third];
+      const first = withForcedBasis(result('model', 'run-1', 100));
+      const second = withForcedBasis(
+        result('model', 'run-2', 200, 'provider_failure'),
+      );
+      const third = withForcedBasis(result('model', 'run-3', 300));
+      // A publishable board needs the minimum ranked sample per model.
+      const extras = [4, 5, 6, 7].map((n) =>
+        withForcedBasis(result('model', `run-${n}`, n * 100)),
+      );
+      const records = [first, second, third, ...extras];
       const firstPath = await writeRunResultRecord(dataDir, first);
       expect(await readFile(firstPath, 'utf8')).not.toContain('"seed"');
       expect(await writeRunResultRecord(dataDir, first)).toBe(firstPath);
       await expect(
         writeRunResultRecord(dataDir, result('model', 'run-1', 101)),
-      ).rejects.toThrow(/Conflicting run result/);
-      await writeRunResultRecord(dataDir, second);
+      ).rejects.toThrow(/Conflicting run result/);      await writeRunResultRecord(dataDir, second);
       await writeRunResultRecord(dataDir, third);
+      for (const extra of extras) await writeRunResultRecord(dataDir, extra);
 
       expect(await loadRunResultRecords(dataDir, 'season-1')).toEqual(records);
       const leaderboard = await exportLeaderboard(dataDir, 'season-1');
       expect(leaderboard).toEqual(
         buildLeaderboard(
           records.filter((record) => record.excludedFromRanking !== true),
+          { basis: 'forced', publication: true },
         ),
       );
       expect(await exportLeaderboard(dataDir, 'season-1')).toEqual(leaderboard);

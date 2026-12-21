@@ -117,7 +117,9 @@ export function splitGate(
     blockers.push('syrup reserve is below 5 kg');
   }
   if (entry.lastSplitTick !== undefined && entry.lastSplitTick > ticks) {
-    blockers.push('colony is inside split recovery');
+    blockers.push(
+      `colony is inside split recovery until day ${clockAtTick(entry.lastSplitTick).day}`,
+    );
   }
   const { day } = clockAtTick(ticks);
   const recoveryDays = rules?.requeening_recovery_days ?? SPLIT_RECOVERY_DAYS;

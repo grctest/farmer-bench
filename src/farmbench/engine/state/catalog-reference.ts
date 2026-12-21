@@ -1,5 +1,5 @@
 /** Proves that persisted farm state holds catalog identity without embedding catalog objects. */
-import { canonicalHash } from '../../core/canonical.ts';
+import { canonicalHash, isHashExemptMetadata } from '../../core/canonical.ts';
 
 // @lat: [[state-seams#State seams#Catalog references]]
 /** Returns every object reachable from a value, excluding primitives. */
@@ -305,7 +305,14 @@ export function detachCatalogReferences<T>(state: T, catalog: unknown): T {
     if (!changed) return value;
     for (const key of Object.getOwnPropertyNames(record)) {
       const descriptor = Object.getOwnPropertyDescriptor(record, key);
-      if (descriptor !== undefined && !descriptor.enumerable) {
+      // Declared hash-exempt metadata belongs to the original object only;
+      // copying it to a fresh object would make it undeclared hidden state
+      // (and canonical hashing rejects that).
+      if (
+        descriptor !== undefined &&
+        !descriptor.enumerable &&
+        !isHashExemptMetadata(record, key)
+      ) {
         Object.defineProperty(result, key, descriptor);
       }
     }

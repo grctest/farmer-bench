@@ -103,7 +103,6 @@ describe('bin-entry dust/fire risk uses the catalog profile', () => {
       binDustFireRisk(corn, 25),
     );
   });
-
 });
 
 describe('bin dust/fire settles both value and bushel loss', () => {
@@ -175,9 +174,7 @@ describe('denied bin entry is a notice, not an incident charge', () => {
     );
     expect(result.state.finance.cashCents).toBe(before.finance.cashCents);
     expect(
-      result.state.notices.some(
-        (notice) => notice.code === 'BIN_ENTRY_DENIED',
-      ),
+      result.state.notices.some((notice) => notice.code === 'BIN_ENTRY_DENIED'),
     ).toBe(true);
   });
 

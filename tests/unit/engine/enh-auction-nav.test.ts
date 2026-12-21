@@ -1,7 +1,7 @@
 /** Acceptance: a won sale lot books NAV at the cash paid, never the catalog mark. */
 import { describe, expect, test } from 'bun:test';
-import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
+import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   parcelClosingCostsCents,
   parcelSaleQuoteCents,

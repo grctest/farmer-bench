@@ -1,5 +1,9 @@
 /** Builds the real, independently recomputed verifiers used by release paths. */
 import { join } from 'node:path';
+import {
+  type OperatorEvidenceIntegrity,
+  verifyOperatorEvidenceIntegrity,
+} from '../catalog/operator-evidence-integrity.ts';
 import { SCORING_POLICY_HASH } from '../engine/scoring.ts';
 import { commitSeasonSeed, verifySeasonSeed } from '../engine/season-seed.ts';
 import { verifyRunArchiveManifest } from '../persistence/archive.ts';
@@ -29,9 +33,11 @@ import type {
   ExploitSuiteEvidence,
   FairnessAttemptInput,
   FairnessRecomputation,
+  ReferencePolicyEvidence,
   ValidityEvidence,
   ValidityVerifiers,
 } from './gates.ts';
+import { referencePolicyEvidenceFromArtifact } from './reference-artifact.ts';
 
 // @lat: [[validity#Validity#Publication and validity]]
 /** Injectable long-running harness collectors used by production verifiers. */
@@ -58,6 +64,12 @@ export interface ProductionVerifierInput {
   /** Attempt manifests used to recompute V1 fairness facts from the run. */
   readonly attempts?: readonly FairnessAttemptInput[];
   /**
+   * Recomputed operator-baseline gate verdict. When supplied it is ANDed into
+   * the nightly evidence's `baselinePass`, so V11 cannot pass on the harness's
+   * self-declared baseline alone.
+   */
+  readonly baselinePass?: boolean;
+  /**
    * Collect the long-running harness evidence (executed coverage and the
    * nightly sweep). Defaults to false: callers opt in explicitly. When false
    * those hooks return null so the dependent gates fail closed instead of
@@ -81,6 +93,10 @@ export interface ProductionVerifierResults {
   readonly nightly: NonNullable<ValidityEvidence['nightly']> | null;
   readonly fairness: FairnessRecomputation | null;
   readonly dominance: DominanceEvidence;
+  /** Live re-hash of the checked-in operator evidence file. */
+  readonly operatorEvidenceIntegrity: OperatorEvidenceIntegrity;
+  /** V5 facts recomputed from the committed reference artifact. */
+  readonly referencePolicy: ReferencePolicyEvidence | null;
 }
 
 /** Production verifiers plus their observed, non-secret results. */
@@ -122,18 +138,30 @@ export async function createProductionVerifiers(
   const exploits = collectExploitSuiteEvidence();
   const fairness = fairnessRecomputationFromAttempts(input.attempts ?? []);
   const dominance = collectDominanceEvidence(4);
+  const operatorEvidenceIntegrity = await verifyOperatorEvidenceIntegrity();
+  const referencePolicy = referencePolicyEvidenceFromArtifact();
   const collectHarness = input.collectHarnessEvidence ?? false;
   const executedCoverage = collectHarness
     ? await (
         input.harness?.executedCoverage ?? collectExecutedCoverageEvidence
       )()
     : null;
-  const nightly = collectHarness
+  const nightlyCollected = collectHarness
     ? await (
         input.harness?.nightly ??
         (() => collectVerifiedNightlyEvidence({ engineSampleDays: 7 }))
       )()
     : null;
+  // V11's baselinePass must include the recomputed operator-baseline gate
+  // when one was evaluated, not only the nightly harness's own verdict.
+  const nightly =
+    nightlyCollected === null || input.baselinePass === undefined
+      ? nightlyCollected
+      : {
+          ...nightlyCollected,
+          baselinePass:
+            nightlyCollected.baselinePass && input.baselinePass === true,
+        };
   return {
     verifiers: {
       recomputeCommittedSeedSetHash: () => seasonSeedCommitment,
@@ -152,6 +180,8 @@ export async function createProductionVerifiers(
       verifyExecutedCoverage: () => executedCoverage,
       verifyFairness: () => fairness,
       verifyDominance: () => dominance,
+      verifyOperatorEvidence: () => operatorEvidenceIntegrity,
+      verifyReference: () => referencePolicy,
     },
     results: {
       seasonSeedCommitment,
@@ -165,6 +195,8 @@ export async function createProductionVerifiers(
       nightly,
       fairness,
       dominance,
+      operatorEvidenceIntegrity,
+      referencePolicy,
     },
     verifyCommitment: (commitment) =>
       seed === undefined ? false : verifySeasonSeed(seed, commitment, salt),
@@ -231,7 +263,10 @@ export function productionVerifiersSatisfied(
       new Set(fairness.models.map((model) => model.seedSetHash)).size !== 1 ||
       new Set(fairness.models.map((model) => model.inspectionProbability))
         .size !== 1 ||
-      new Set(fairness.models.map((model) => model.stance)).size !== 1
+      new Set(fairness.models.map((model) => model.stance)).size !== 1 ||
+      new Set(fairness.models.map((model) => model.difficulty)).size !== 1 ||
+      new Set(fairness.models.map((model) => model.observability)).size !== 1 ||
+      new Set(fairness.models.map((model) => model.perturbation)).size !== 1
     ) {
       return false;
     }

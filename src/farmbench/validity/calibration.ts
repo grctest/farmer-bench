@@ -18,6 +18,7 @@ export type {
 export {
   assertCalibrationSourceCoverage,
   CALIBRATION_SOURCE_EXCLUSIONS,
+  calibrationSourceBandCoverageProblems,
   summarizeCalibrationSourceCoverage,
 } from './calibration-coverage.ts';
 
@@ -266,7 +267,10 @@ export interface CalibrationObservation {
 
 /** Named calibration band disposition variant used across calibration. */
 export type CalibrationBandDisposition =
-  'pass' | 'documented' | 'incompatible-units' | 'missing-observation';
+  | 'pass'
+  | 'documented'
+  | 'incompatible-units'
+  | 'missing-observation';
 
 /** Structured calibration band result exchanged between calibration callers. */
 export interface CalibrationBandResult {
@@ -297,7 +301,8 @@ export interface CalibrationAcceptanceSummary {
 
 /** Named calibration blocker kinds that stay open until operator data lands. */
 export type CalibrationBlockerKind =
-  'missing-observation' | 'unreviewed-deviation';
+  | 'missing-observation'
+  | 'unreviewed-deviation';
 
 // @lat: [[validity#Validity#Calibration and performance#Machine-readable acceptance blockers]]
 /** Machine-readable acceptance blocker with its accountable owner. */
@@ -1665,9 +1670,17 @@ export function calibrationEvidence(
 ): {
   readonly metrics: readonly {
     readonly id: string;
+    /** Raw observation + unit let readers recompute `withinBand` via evaluateCalibrationBand. */
+    readonly observed: number | null;
+    readonly unit: string;
+    readonly disposition: CalibrationBandDisposition;
     readonly withinBand: boolean;
     readonly waived: boolean;
+    /** Review scope fields let the gate re-check an expired waiver. */
+    readonly sourceId: string;
+    readonly asOf: string;
     readonly decision?: CalibrationDeviationDecision;
+    readonly expiresOn?: string;
   }[];
   readonly documented: readonly string[];
   readonly accepted: readonly string[];
@@ -1683,9 +1696,21 @@ export function calibrationEvidence(
     const waived = review?.decision === 'accept';
     return {
       id: result.id,
+      observed: result.observed,
+      unit: result.unit,
+      disposition: result.disposition,
       withinBand: result.withinBand,
       waived,
-      ...(review === null ? {} : { decision: review.decision }),
+      sourceId: result.sourceId,
+      asOf,
+      ...(review === null
+        ? {}
+        : {
+            decision: review.decision,
+            ...(review.expiresOn === undefined
+              ? {}
+              : { expiresOn: review.expiresOn }),
+          }),
     };
   });
   return {

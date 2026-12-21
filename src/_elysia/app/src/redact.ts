@@ -6,6 +6,7 @@ import type {
   Leaderboard,
   RunResultRecord,
 } from './benchmark.ts';
+import { PERTURBATION_PROFILES } from '../../../farmbench/runner/perturbation.ts';
 import type {
   CatalogView,
   ConfigView,
@@ -131,6 +132,13 @@ export function manifestView(manifest: ManifestLike): RunManifestView {
     ...(manifest.perturbationProfile === undefined
       ? {}
       : { perturbationProfile: manifest.perturbationProfile }),
+    perturbationProfiles: Object.values(PERTURBATION_PROFILES).map(
+      (profile) => ({
+        id: profile.id,
+        description: profile.description,
+        areaUnit: profile.areaUnit,
+      }),
+    ),
   };
 }
 

@@ -152,9 +152,7 @@ describe('option settlement realized result', () => {
     });
     expect(exercised.cashCents).toBe(300_000);
     expect(exercised.realizedCents).toBe(300_000 - premiumTotalCents);
-    expect(exercised.position.realizedCents).toBe(
-      300_000 - premiumTotalCents,
-    );
+    expect(exercised.position.realizedCents).toBe(300_000 - premiumTotalCents);
     const expired = settleOptionPosition({
       position: long,
       underlyingPriceCents: 450,
@@ -363,9 +361,9 @@ describe('forward roll and blocked delivery', () => {
     );
     expect(lockedAfter?.priceCentsPerUnit).toBe(400);
     expect(lockedAfter?.htaPriced).toBe(true);
-    expect(
-      (rolled.data as { htaPriceLocked?: boolean }).htaPriceLocked,
-    ).toBe(true);
+    expect((rolled.data as { htaPriceLocked?: boolean }).htaPriceLocked).toBe(
+      true,
+    );
     expect((rolled.data as { priceDeltaCents?: number }).priceDeltaCents).toBe(
       0,
     );

@@ -131,7 +131,7 @@ describe('GH-01 disposal clears every protected-structure seam', () => {
     expect(() => assertStateInvariants(sale.state)).not.toThrow();
   });
 
-  test('disable action clears the seams without a sale', async () => {
+  test('disable action stops the climate loop and keeps the cover', async () => {
     const built = buildGreenhouse(await base());
     const enabledState = enable(built.state, built.fieldId);
     const result = disableGreenhouseClimate(enabledState, built.fieldId);
@@ -139,7 +139,11 @@ describe('GH-01 disposal clears every protected-structure seam', () => {
     expect(greenhouseFor(result.state, built.fieldId)).toBeUndefined();
     expect(
       result.state.extendedSystems?.protectedStructures ?? [],
-    ).toHaveLength(0);
+    ).toHaveLength(1);
+    expect(
+      result.state.fields.find((item) => item.id === built.fieldId)
+        ?.protectedStructure,
+    ).toBeDefined();
   });
 
   test('in-use and unknown sales still fail without mutating the seams', async () => {
@@ -441,7 +445,7 @@ describe('GH-04 sticky-card scouting is consumed', () => {
     const alert = greenhouseAlerts(scouted).find(
       (item) => item.id === `greenhouse:pest:${built.fieldId}`,
     );
-    expect(alert?.enablingTool).toBe('manage_greenhouse action=beneficials');
+    expect(alert?.enablingTool).toBe('manage_greenhouse action=scout');
     const status = invoke(
       findTool(greenhouseToolEntries, 'manage_greenhouse'),
       scouted,
@@ -449,7 +453,7 @@ describe('GH-04 sticky-card scouting is consumed', () => {
     );
     const row = (status.data as { fields: readonly { nextTool?: string }[] })
       .fields[0];
-    expect(row?.nextTool).toBe('manage_greenhouse action=beneficials');
+    expect(row?.nextTool).toBe('manage_greenhouse action=scout');
   });
 
   test('missing seam, cooldown and zero count fail closed', async () => {

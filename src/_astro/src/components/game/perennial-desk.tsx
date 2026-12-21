@@ -548,15 +548,17 @@ export function PerennialDesk({ context, actions, onOpenAction }: DeskProps) {
               const bearing =
                 bearingLine !== undefined &&
                 bearingLine.value.startsWith('Bearing');
-              const harvest = actions.find((action) =>
-                /harvest/i.test(`${action.toolName} ${action.label}`),
+              const byTool = (tool: string, pattern: RegExp) =>
+                actions.find((action) => action.toolName === tool) ??
+                actions.find((action) =>
+                  pattern.test(`${action.toolName} ${action.label}`),
+                );
+              const harvest = byTool(
+                'harvest_perennial_block',
+                /harvest/i,
               );
-              const prune = actions.find((action) =>
-                /prune/i.test(`${action.toolName} ${action.label}`),
-              );
-              const thin = actions.find((action) =>
-                /thin/i.test(`${action.toolName} ${action.label}`),
-              );
+              const prune = byTool('prune_perennial_block', /prune/i);
+              const thin = byTool('thin_perennial_fruit', /thin/i);
               const blockAction = (
                 action: GameActionView | undefined,
                 label: string,
@@ -629,7 +631,7 @@ export function PerennialDesk({ context, actions, onOpenAction }: DeskProps) {
                       'Harvest',
                       bearing
                         ? undefined
-                        : `${bearingLine?.value ?? 'Not bearing yet'} - first fruit in year 4 or later; this run may end before it.`,
+                        : `${bearingLine?.value ?? 'Not bearing yet'} - the run may end before this block bears; the payback alert names the horizon.`,
                     )}
                   </div>
                 </div>

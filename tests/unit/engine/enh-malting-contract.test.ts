@@ -71,6 +71,7 @@ async function maltingSession(
   const base = run.state;
   const field = base.fields[0];
   if (field === undefined) throw new TypeError('no field in opening state');
+  const machineId = base.machinery.machines[0]?.machineId ?? 'M-001';
   const seedLot: Lot = {
     id: 'L-SEED-MALT',
     productId: 'seed-barley',
@@ -85,7 +86,7 @@ async function maltingSession(
     operation: 'plant',
     fieldId: field.id,
     acres: field.acres,
-    machineId: 'M-MALT',
+    machineId,
     operatorId: null,
     priority: 0,
     createdTick: 0,
@@ -146,7 +147,7 @@ async function maltingSession(
         sprayerHygiene: {
           machines: [
             {
-              machineId: 'M-MALT',
+              machineId,
               lastCleanoutYearIndex: base.clock.yearIndex,
               lastCleanoutDay: base.clock.day,
             },
@@ -188,9 +189,7 @@ describe('malting contract settlement requires a signed contract', () => {
     expect(data.maltingPriceCentsPerBu).toBeGreaterThan(
       data.feedPriceCentsPerBu,
     );
-    expect(data.maltingSettlementCents).toBe(
-      data.maltingPriceCentsPerBu * 100,
-    );
+    expect(data.maltingSettlementCents).toBe(data.maltingPriceCentsPerBu * 100);
     expect(data.payableCents).toBe(data.maltingSettlementCents);
     expect(data.ignoredArgs).toEqual(
       expect.arrayContaining(['malting', 'proteinPct']),
@@ -228,11 +227,10 @@ describe('malting contract settlement requires a signed contract', () => {
 
     // The same lot without the caller flag pays the same ordinary amount.
     const plain = await maltingSession('enh-malting-no-contract', false);
-    const plainSettled = await invokeTool(
-      plain,
-      'settle_specialty_contract',
-      { lotId: 'LOT-MALT', quantity: 100 },
-    );
+    const plainSettled = await invokeTool(plain, 'settle_specialty_contract', {
+      lotId: 'LOT-MALT',
+      quantity: 100,
+    });
     expect(plainSettled.code).toBe('OK');
     expect(data.payableCents).toBe(
       (plainSettled.data as { payableCents: number }).payableCents,

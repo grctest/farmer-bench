@@ -1,19 +1,26 @@
+import { useState } from 'react';
 import type { TurnContext } from '@/api/types.ts';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { asRecord } from '@/game/format.ts';
+import { herdCareRows } from '@/game/herd-plan';
 import {
   humanDomain,
   humanToolName,
   toolDisplayName,
 } from '@/game/tool-labels.ts';
-import { money } from '@/lib/format';
+import { money, titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types';
 
 // @lat: [[web-client#Web client#Components#Farm desk]]
 /** Where one "Needs you" row came from, so the queue never blurs feeds. */
-export type NeedsYouSource = 'work order' | 'deadline' | 'alert' | 'notice';
+export type NeedsYouSource =
+  | 'work order'
+  | 'deadline'
+  | 'alert'
+  | 'herd care'
+  | 'notice';
 
 export interface NeedsYouRow {
   readonly id: string;
@@ -35,6 +42,48 @@ function number(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value)
     ? value
     : undefined;
+}
+
+/**
+ * The plain tool a published enabling tool refers to. Engine verbs arrive as
+ * `manage_greenhouse action=enable`, while the action catalog is keyed by
+ * `manage_greenhouse`; the argument is not part of the tool's identity.
+ */
+export function plainToolName(tool: string): string {
+  const [head] = tool.trim().split(/\s+/);
+  return head?.split('=')[0] ?? tool;
+}
+
+/** A player label for a linked entity: its record label, never a bare id. */
+function entityLabel(
+  context: TurnContext,
+  kind: string,
+  id: string,
+): string {
+  if (kind === 'herd') {
+    const herd = (context.herds ?? []).find((entry) => entry.id === id);
+    if (herd !== undefined) return `${titleCase(herd.speciesId)} herd`;
+  }
+  const record = (context.records ?? [])
+    .map(asRecord)
+    .find((entry) => entry['kind'] === kind && entry['id'] === id);
+  const label = record === undefined ? undefined : text(record['label']);
+  return label ?? titleCase(kind.replaceAll('_', ' '));
+}
+
+/** Severity ranks alerts above ordinary deadlines; an index is the fallback. */
+const ALERT_SEVERITY_URGENCY: Readonly<Record<string, number>> = {
+  critical: -20,
+  high: 10,
+  medium: 25,
+  warning: 25,
+  low: 40,
+  info: 60,
+};
+
+function alertUrgency(severity: string | undefined, index: number): number {
+  if (severity === undefined) return 200 + index;
+  return ALERT_SEVERITY_URGENCY[severity] ?? 200 + index;
 }
 
 /**
@@ -121,48 +170,108 @@ export function needsYouRows(context: TurnContext): NeedsYouRow[] {
         : { tool: text(entry['enablingTool']) }),
     });
   });
-  const alertRowsByTool = new Map<
-    string,
-    { readonly index: number; count: number; readonly baseDetail: string }
-  >();
   context.alerts.forEach((raw, index) => {
     const entry = asRecord(raw);
     const message = text(entry['message']) ?? 'Alert';
     const id = text(entry['id']) ?? `alert-${index}`;
     const kind = text(entry['kind']);
     const tool = text(entry['enablingTool']);
-    if (tool !== undefined) {
-      const existing = alertRowsByTool.get(tool);
-      if (existing !== undefined) {
-        const row = rows[existing.index];
-        if (row !== undefined) {
-          existing.count += 1;
-          rows[existing.index] = {
-            ...row,
-            detail: `${existing.baseDetail} · +${existing.count - 1} more`,
-          };
-        }
-        return;
-      }
-    }
-    const detail = text(entry['severity']) ?? 'severity not published';
-    if (tool !== undefined) {
-      alertRowsByTool.set(tool, {
-        index: rows.length,
-        count: 1,
-        baseDetail: detail,
-      });
-    }
+    const severity = text(entry['severity']);
     rows.push({
       id: `alert:${id}`,
       source: 'alert',
       label: message,
-      detail,
-      urgency: 200 + index,
-      ...(tool === undefined ? {} : { tool }),
+      detail: severity ?? 'severity not reported',
+      urgency: alertUrgency(severity, index),
+      ...(tool === undefined ? {} : { tool: plainToolName(tool) }),
       ...(kind === undefined ? {} : { entity: { kind, id } }),
     });
   });
+  for (const care of herdCareRows(context.desks?.readiness)) {
+    const herd = (context.herds ?? []).find(
+      (entry) => entry.id === care.herdId,
+    );
+    const herdLabel =
+      herd === undefined
+        ? 'Herd'
+        : `${titleCase(herd.speciesId)} herd · ${herd.head} head`;
+    const shared = {
+      source: 'herd care' as const,
+      ...(care.dueDay === undefined ? {} : { due: `due day ${care.dueDay}` }),
+      ...(care.enablingTool === undefined
+        ? {}
+        : { tool: plainToolName(care.enablingTool) }),
+      entity: { kind: 'herd', id: care.herdId },
+    };
+    const clocks = [
+      ...care.due.map((chore) => ({
+        key: `chore:${chore}`,
+        label: `care · ${chore}`,
+        detail: care.neglected ? 'overdue' : 'due today',
+        urgency: care.neglected ? -30 : 0,
+      })),
+      ...(care.disease === undefined
+        ? []
+        : [
+            {
+              key: 'disease',
+              label: `illness · ${care.disease.pathogen}`,
+              detail: `severity ${care.disease.severity}${care.disease.quarantined ? ' · quarantined' : ''}`,
+              urgency: -40,
+            },
+          ]),
+      ...(care.withdrawalTicks > 0
+        ? [
+            {
+              key: 'withdrawal',
+              label: 'treatment withdrawal',
+              detail: `${care.withdrawalTicks} tick${care.withdrawalTicks === 1 ? '' : 's'} left`,
+              urgency: 20,
+            },
+          ]
+        : []),
+      ...(care.beddingAgeDays === undefined
+        ? []
+        : [
+            {
+              key: 'bedding',
+              label: 'bedding',
+              detail: `${care.beddingAgeDays}d old`,
+              urgency: 60,
+            },
+          ]),
+      ...(care.housingHeadroom === undefined
+        ? []
+        : [
+            {
+              key: 'housing',
+              label: 'housing headroom',
+              detail: `${care.housingHeadroom} head`,
+              urgency: 80,
+            },
+          ]),
+    ];
+    if (clocks.length === 0) {
+      clocks.push({
+        key: 'summary',
+        label: 'herd care',
+        detail:
+          care.blockedCapabilities.length === 0
+            ? 'no chore named'
+            : `blocked: ${care.blockedCapabilities.join(', ')}`,
+        urgency: 100,
+      });
+    }
+    for (const clock of clocks) {
+      rows.push({
+        ...shared,
+        id: `herd-care:${care.herdId}:${clock.key}`,
+        label: `${herdLabel} · ${clock.label}`,
+        detail: clock.detail,
+        urgency: clock.urgency,
+      });
+    }
+  }
   (context.notices ?? []).forEach((notice, index) => {
     if (notice.enablingTool === undefined) return;
     rows.push({
@@ -306,10 +415,17 @@ export function opportunityGroups(
   cards: NonNullable<TurnContext['opportunities']>,
   tools: readonly { readonly name: string; readonly domain: string }[],
 ): OpportunityGroup[] {
-  const domainByTool = new Map(tools.map((tool) => [tool.name, tool.domain]));
+  const domainByTool = new Map(
+    tools.map((tool) => [plainToolName(tool.name), tool.domain]),
+  );
   const groups = new Map<string, OpportunityGroup['cards'][number][]>();
   for (const card of cards) {
-    const domain = domainByTool.get(card.tool) ?? 'other';
+    const domain =
+      domainByTool.get(
+        plainToolName(card.enablingTool ?? card.tool),
+      ) ??
+      domainByTool.get(plainToolName(card.tool)) ??
+      'other';
     const bucket = groups.get(domain);
     if (bucket === undefined) {
       groups.set(domain, [card]);
@@ -317,10 +433,13 @@ export function opportunityGroups(
       bucket.push(card);
     }
   }
-  return [...groups].map(([domain, grouped]) => ({
-    domain,
-    cards: grouped,
-  }));
+  return [...groups]
+    .map(([domain, grouped]) => ({ domain, cards: grouped }))
+    .sort(
+      (left, right) =>
+        (left.cards[0]?.rank ?? Number.MAX_SAFE_INTEGER) -
+        (right.cards[0]?.rank ?? Number.MAX_SAFE_INTEGER),
+    );
 }
 
 /**
@@ -356,11 +475,32 @@ export function OpportunityBoard({
   onOpenTool?: (tool: string) => void;
 }) {
   const board = opportunityBoardState(context);
+  const [domainFilter, setDomainFilter] = useState<string | undefined>();
+  const [sort, setSort] = useState<'rank' | 'domain'>('rank');
+  const [showAll, setShowAll] = useState(false);
   if (board.cards.length === 0 && board.candidates === undefined) return null;
   const availableTools = new Set(
     actions
       .filter((action) => action.available)
       .map((action) => action.toolName),
+  );
+  const groups = (
+    sort === 'rank'
+      ? board.groups
+      : [...board.groups].sort((left, right) =>
+          left.domain.localeCompare(right.domain),
+        )
+  )
+    .filter((group) => domainFilter === undefined || group.domain === domainFilter)
+    .map((group) => ({
+      ...group,
+      cards: showAll ? group.cards : group.cards.slice(0, 8),
+    }));
+  const coverage = context.desks?.domainCoverage?.rows ?? [];
+  const quietDomains = coverage.filter(
+    (row) =>
+      row.active &&
+      !board.groups.some((group) => group.domain === row.domain),
   );
   return (
     <Card>
@@ -371,16 +511,69 @@ export function OpportunityBoard({
             Ranked by the engine's own relevance order
           </p>
         </div>
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+          <span className="text-muted-foreground">Domain</span>
+          <Button
+            size="sm"
+            variant={domainFilter === undefined ? 'secondary' : 'outline'}
+            className="min-h-11 px-2 text-xs"
+            aria-pressed={domainFilter === undefined}
+            onClick={() => setDomainFilter(undefined)}
+          >
+            All
+          </Button>
+          {board.groups.map((group) => (
+            <Button
+              key={group.domain}
+              size="sm"
+              variant={domainFilter === group.domain ? 'secondary' : 'outline'}
+              className="min-h-11 px-2 text-xs"
+              aria-pressed={domainFilter === group.domain}
+              onClick={() => setDomainFilter(group.domain)}
+            >
+              {humanDomain(group.domain)} ({group.cards.length})
+            </Button>
+          ))}
+          <label className="ml-1 flex min-h-11 items-center gap-1">
+            <span className="text-muted-foreground">Order</span>
+            <select
+              className="fb-focus min-h-11 rounded border bg-background px-1.5 text-xs"
+              value={sort}
+              onChange={(event) =>
+                setSort(event.target.value === 'domain' ? 'domain' : 'rank')
+              }
+            >
+              <option value="rank">Engine rank</option>
+              <option value="domain">Domain name</option>
+            </select>
+          </label>
+          <label className="flex min-h-11 items-center gap-1">
+            <input
+              type="checkbox"
+              checked={showAll}
+              onChange={(event) => setShowAll(event.target.checked)}
+            />
+            Show every card in the slice
+          </label>
+        </div>
         {board.cards.length === 0 ? (
           <p className="text-xs text-muted-foreground">
-            No lever is available right now. A domain that activates later in
-            the season brings new offers; which domain is quiet is not
-            published.
+            {(board.candidates ?? 0) > 0
+              ? `The engine counts ${board.candidates} available lever(s), but this slice is empty. Open the full candidate report instead of assuming none exist.`
+              : 'No lever is available right now. A domain that activates later in the season brings new offers.'}
+          </p>
+        ) : groups.length === 0 ? (
+          <p className="text-xs text-muted-foreground">
+            No card matches that domain filter.
           </p>
         ) : (
           <div className="space-y-2">
-            {board.groups.map((group) => (
-              <section key={group.domain} aria-label={group.domain}>
+            {groups.map((group) => (
+              <section
+                key={group.domain}
+                aria-label={group.domain}
+                className="motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 motion-reduce:animate-none"
+              >
                 <h4 className="mb-1 flex items-baseline gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                   {humanDomain(group.domain)}
                   <Badge variant="secondary" className="tabular-nums">
@@ -389,11 +582,14 @@ export function OpportunityBoard({
                 </h4>
                 <ul className="space-y-1">
                   {group.cards.map((card) => {
-                    const tool = card.enablingTool ?? card.tool;
+                    const tool = plainToolName(
+                      card.enablingTool ?? card.tool,
+                    );
                     return (
                       <li
                         key={card.id}
                         className="space-y-0.5 rounded border px-2 py-1 text-xs"
+                        title={card.tool}
                       >
                         <div className="flex flex-wrap items-baseline gap-1.5">
                           <Badge variant="outline" className="tabular-nums">
@@ -410,7 +606,8 @@ export function OpportunityBoard({
                             Why this card?
                           </summary>
                           <p>
-                            Trigger: {card.requires}. Engine tool: {tool}.
+                            Trigger: {card.requires}. Pursuing tool:{' '}
+                            {toolDisplayName(actions, tool)}.
                             Value, effort, distance and expiry are not reported
                             by the observation, so no estimate is invented here.
                           </p>
@@ -420,8 +617,9 @@ export function OpportunityBoard({
                           <Button
                             size="sm"
                             variant="outline"
-                            className="h-6 px-2 text-xs"
+                            className="min-h-11 px-3 text-xs"
                             title={tool}
+                            aria-label={`Pursue ${card.label} with ${toolDisplayName(actions, tool)}`}
                             onClick={() => onOpenTool(tool)}
                           >
                             Pursue · {toolDisplayName(actions, tool)}
@@ -435,6 +633,20 @@ export function OpportunityBoard({
             ))}
           </div>
         )}
+        {quietDomains.length === 0 ? null : (
+          <ul className="space-y-0.5 text-[11px] text-muted-foreground">
+            {quietDomains.map((row) => (
+              <li key={row.domain}>
+                {humanDomain(row.domain)} is active but has no lever in this
+                slice today
+                {row.opportunities === 0
+                  ? ` (${row.tools} tool${row.tools === 1 ? '' : 's'} tagged)`
+                  : ` (${row.opportunities} in the engine's report)`}
+                . {row.note}
+              </li>
+            ))}
+          </ul>
+        )}
         <p className="text-[11px] text-muted-foreground">
           {board.mismatch
             ? 'The board shows more cards than the engine counts as available - report this. '
@@ -444,8 +656,11 @@ export function OpportunityBoard({
           available lever(s) in {board.groups.length} domain group(s)
           {board.catalog === undefined
             ? ''
-            : ` from ${board.catalog} catalogued`}{' '}
-          · open get_profit_levers for the full candidate report.
+            : ` from ${board.catalog} catalogued`}
+          {' · '}
+          <span title="open get_profit_levers">
+            open the full candidate report for the rest.
+          </span>
         </p>
         <p className="text-[11px] text-muted-foreground">
           Expiry and per-card values are not published - a lever carries its
@@ -479,12 +694,122 @@ export function FarmDesk({
       .filter((action) => action.available)
       .map((action) => action.toolName),
   );
+  const actionByTool = new Map(
+    actions.map((action) => [action.toolName, action] as const),
+  );
   const domains = context.domains ?? [];
+  const coverage = context.desks?.domainCoverage?.rows ?? [];
+  const careRows = herdCareRows(context.desks?.readiness);
+  const structures = context.desks?.infrastructure?.structures ?? [];
+  const assets = context.desks?.infrastructure?.assets ?? [];
+  const estate = [
+    ...structures.map((structure) => ({
+      id: structure.id,
+      label: structure.coldStore === true ? 'Cold store' : 'Structure',
+      condition: structure.condition,
+      valueCents: structure.resaleValueCents,
+      note: [
+        structure.stormDamagePct > 0
+          ? `storm damage ${structure.stormDamagePct}%`
+          : undefined,
+        structure.floodProtected ? 'flood protected' : 'not flood protected',
+        structure.cause === null ? undefined : structure.cause,
+      ]
+        .filter((entry): entry is string => entry !== undefined)
+        .join(' · '),
+      tool: structure.enablingTool,
+    })),
+    ...assets.map((asset) => ({
+      id: asset.id,
+      label: titleCase(asset.kind.replaceAll('_', ' ')),
+      condition: asset.conditionPct,
+      valueCents: undefined,
+      note: [
+        asset.failed ? 'failed' : undefined,
+        `service due day ${asset.dueDay}`,
+      ]
+        .filter((entry): entry is string => entry !== undefined)
+        .join(' · '),
+      tool: undefined,
+    })),
+  ].sort(
+    (left, right) =>
+      left.condition - right.condition ||
+      (right.valueCents ?? 0) - (left.valueCents ?? 0),
+  );
+  const [seeAllDomains, setSeeAllDomains] = useState(false);
+
+  const renderRow = (row: NeedsYouRow) => {
+    const tool = row.tool === undefined ? undefined : plainToolName(row.tool);
+    const action = tool === undefined ? undefined : actionByTool.get(tool);
+    const available = tool !== undefined && availableTools.has(tool);
+    return (
+      <li
+        key={row.id}
+        className="flex flex-wrap items-baseline gap-1.5 rounded border px-2 py-1 text-xs"
+      >
+        <Badge variant="outline">{row.source}</Badge>
+        <span className="min-w-0 flex-1">{row.label}</span>
+        {row.due === undefined ? null : (
+          <span className="text-[11px] text-muted-foreground">{row.due}</span>
+        )}
+        <span className="text-[11px] text-muted-foreground">{row.detail}</span>
+        {row.entity === undefined || onOpenRecord === undefined ? null : (
+          <button
+            type="button"
+            onClick={() =>
+              row.entity === undefined
+                ? undefined
+                : onOpenRecord(row.entity.kind, row.entity.id)
+            }
+            title={`${row.entity.kind}: ${row.entity.id}`}
+            className="fb-focus min-h-11 rounded-full border px-2 text-[11px] hover:bg-muted"
+          >
+            {entityLabel(context, row.entity.kind, row.entity.id)}
+          </button>
+        )}
+        {tool === undefined || onOpenTool === undefined ? null : available ? (
+          <Button
+            size="sm"
+            variant="outline"
+            className="min-h-11 px-2 text-xs"
+            onClick={() => onOpenTool(tool)}
+          >
+            {toolDisplayName(actions, tool)}
+          </Button>
+        ) : (
+          <>
+            <Button
+              size="sm"
+              variant="outline"
+              className="min-h-11 px-2 text-xs"
+              disabled
+              title={
+                action?.reason ??
+                'This verb is not in the current action list.'
+              }
+            >
+              {toolDisplayName(actions, tool)} · blocked
+            </Button>
+            <span className="w-full text-[11px] text-muted-foreground">
+              {action?.reason ??
+                'The engine did not offer this verb in the current phase.'}
+            </span>
+          </>
+        )}
+      </li>
+    );
+  };
+
   return (
     <Card>
       <CardHeader className="flex flex-row items-start justify-between gap-2">
         <div>
           <CardTitle>Farm desk</CardTitle>
+          <p className="text-xs text-muted-foreground">
+            Day {context.session.day} · {context.session.phase} ·{' '}
+            {money(context.finance.cashCents)} cash
+          </p>
           <p className="text-xs text-muted-foreground">
             What needs you, what is moving, what it costs.
           </p>
@@ -500,6 +825,16 @@ export function FarmDesk({
         </span>
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
+        {freshness.stale ? (
+          <p
+            role="status"
+            className="rounded border border-warning/60 bg-warning/10 px-2 py-1 text-xs text-warning"
+          >
+            This view is a cached snapshot: the farm moved after it was built.
+            Values below are from day {context.builtAt?.day ?? '?'} and may be
+            out of date - refresh before deciding.
+          </p>
+        ) : null}
         <div>
           <h3 className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
             Needs you ({allRows.length})
@@ -510,77 +845,87 @@ export function FarmDesk({
               check the journal notices.
             </p>
           ) : (
-            <ul className="space-y-1">
-              {rows.map((row) => (
-                <li
-                  key={row.id}
-                  className="flex flex-wrap items-baseline gap-1.5 rounded border px-2 py-1 text-xs"
-                >
-                  <Badge variant="outline">{row.source}</Badge>
-                  <span className="min-w-0 flex-1">{row.label}</span>
-                  {row.due === undefined ? null : (
-                    <span className="text-[11px] text-muted-foreground">
-                      {row.due}
-                    </span>
-                  )}
-                  <span className="text-[11px] text-muted-foreground">
-                    {row.detail}
-                  </span>
-                  {row.entity === undefined ||
-                  onOpenRecord === undefined ? null : (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        row.entity === undefined
-                          ? undefined
-                          : onOpenRecord(row.entity.kind, row.entity.id)
-                      }
-                      className="fb-focus rounded-full border px-1.5 py-0.5 text-[11px] hover:bg-muted"
-                    >
-                      {row.entity.kind}: {row.entity.id}
-                    </button>
-                  )}
-                  {row.tool === undefined ||
-                  onOpenTool === undefined ||
-                  !availableTools.has(row.tool) ? null : (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-6 px-2 text-xs"
-                      title={row.tool}
-                      onClick={() => {
-                        if (row.tool !== undefined) onOpenTool(row.tool);
-                      }}
-                    >
-                      {toolDisplayName(actions, row.tool)}
-                    </Button>
-                  )}
-                </li>
-              ))}
-            </ul>
+            <ul className="space-y-1">{rows.map(renderRow)}</ul>
           )}
           {moreRows.length === 0 ? null : (
             <details className="mt-1">
               <summary className="cursor-pointer text-xs text-muted-foreground">
                 {moreRows.length} more waiting
               </summary>
-              <ul className="mt-1 space-y-1">
-                {moreRows.map((row) => (
-                  <li
-                    key={row.id}
-                    className="flex flex-wrap items-baseline gap-1.5 rounded border px-2 py-1 text-xs"
-                  >
-                    <Badge variant="outline">{row.source}</Badge>
-                    <span className="min-w-0 flex-1">{row.label}</span>
-                    <span className="text-[11px] text-muted-foreground">
-                      {row.detail}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+              <ul className="mt-1 space-y-1">{moreRows.map(renderRow)}</ul>
             </details>
           )}
         </div>
+
+        {careRows.length === 0 ? null : (
+          <div>
+            <h3 className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+              Herd care readiness
+            </h3>
+            <ul className="space-y-1 text-xs">
+              {careRows.map((care) => {
+                const herd = (context.herds ?? []).find(
+                  (entry) => entry.id === care.herdId,
+                );
+                return (
+                  <li
+                    key={care.herdId}
+                    className="flex flex-wrap items-baseline gap-1.5 rounded border px-2 py-1"
+                  >
+                    <span className="font-medium">
+                      {herd === undefined
+                        ? 'Herd'
+                        : `${titleCase(herd.speciesId)} herd · ${herd.head} head`}
+                    </span>
+                    {care.due.length === 0 ? null : (
+                      <Badge
+                        variant={care.neglected ? 'destructive' : 'secondary'}
+                      >
+                        {care.neglected ? 'overdue' : 'due today'}:{' '}
+                        {care.due.join(', ')}
+                      </Badge>
+                    )}
+                    {care.disease === undefined ? null : (
+                      <Badge variant="destructive">
+                        {care.disease.pathogen} · severity {care.disease.severity}
+                        {care.disease.quarantined ? ' · quarantined' : ''}
+                      </Badge>
+                    )}
+                    {care.dueDay === undefined ? null : (
+                      <span className="text-[11px] text-muted-foreground">
+                        due day {care.dueDay}
+                      </span>
+                    )}
+                    {care.withdrawalTicks > 0 ? (
+                      <span className="text-[11px] text-muted-foreground">
+                        withdrawal {care.withdrawalTicks} tick
+                        {care.withdrawalTicks === 1 ? '' : 's'}
+                      </span>
+                    ) : null}
+                    {care.beddingAgeDays === undefined ? null : (
+                      <span className="text-[11px] text-muted-foreground">
+                        bedding {care.beddingAgeDays}d old
+                      </span>
+                    )}
+                    {care.housingHeadroom === undefined ? null : (
+                      <span className="text-[11px] text-muted-foreground">
+                        housing headroom {care.housingHeadroom}
+                      </span>
+                    )}
+                    {care.blockedCapabilities.length === 0 ? null : (
+                      <span className="w-full text-[11px] text-muted-foreground">
+                        blocked: {care.blockedCapabilities.join(', ')}
+                        {care.alternatives.length === 0
+                          ? ''
+                          : ` · instead: ${care.alternatives.join(', ')}`}
+                      </span>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
 
         <div>
           <h3 className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
@@ -596,7 +941,14 @@ export function FarmDesk({
                 <dd
                   className={`text-right tabular-nums ${cashClass(row.state)}`}
                 >
-                  {row.value ?? row.detail ?? 'not published'}
+                  {row.value === undefined
+                    ? (row.detail ?? 'not published')
+                    : row.value}
+                  {row.value === undefined || row.detail === undefined ? null : (
+                    <span className="block text-[10px] font-normal text-muted-foreground">
+                      {row.detail}
+                    </span>
+                  )}
                 </dd>
               </div>
             ))}
@@ -621,16 +973,63 @@ export function FarmDesk({
 
         <details>
           <summary className="cursor-pointer text-xs text-muted-foreground">
-            Active domains ({domains.length})
+            Domains
+            {coverage.length > 0
+              ? ` (${coverage.filter((row) => row.active).length} active of ${coverage.length})`
+              : ` (${domains.length} active)`}
           </summary>
-          {domains.length === 0 ? (
+          {coverage.length > 0 ? (
+            <div className="mt-1 space-y-1">
+              <div
+                className={`flex flex-wrap gap-1 ${seeAllDomains ? '' : 'max-h-28 overflow-hidden'}`}
+              >
+                {coverage.map((row) => (
+                  <Badge
+                    key={row.domain}
+                    variant={row.active ? 'secondary' : 'outline'}
+                    className="min-h-11 items-center"
+                    title={`${row.domain} · ${row.state}`}
+                  >
+                    {humanDomain(row.domain)} ·{' '}
+                    {row.active
+                      ? row.state === 'missing'
+                        ? 'active, state missing'
+                        : 'active'
+                      : 'inactive'}
+                  </Badge>
+                ))}
+              </div>
+              {coverage.length <= 8 ? null : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="min-h-11 px-2 text-xs"
+                  onClick={() => setSeeAllDomains((shown) => !shown)}
+                >
+                  {seeAllDomains
+                    ? 'Show fewer domains'
+                    : `See all ${coverage.length} domains`}
+                </Button>
+              )}
+              <p className="text-[11px] text-muted-foreground">
+                Inactive domains are listed as inactive, not omitted. State
+                missing means the enterprise is active but its expected state
+                was not found.
+              </p>
+            </div>
+          ) : domains.length === 0 ? (
             <p className="mt-1 text-xs text-muted-foreground">
               Domains not published.
             </p>
           ) : (
             <div className="mt-1 flex flex-wrap gap-1">
               {domains.map((domain) => (
-                <Badge key={domain} variant="secondary" title={domain}>
+                <Badge
+                  key={domain}
+                  variant="secondary"
+                  className="min-h-11 items-center"
+                  title={domain}
+                >
                   {humanDomain(domain)}
                 </Badge>
               ))}
@@ -642,24 +1041,84 @@ export function FarmDesk({
           )}
         </details>
 
+        {estate.length === 0 ? null : (
+          <details>
+            <summary className="cursor-pointer text-xs text-muted-foreground">
+              Estate ({estate.length}) · most damaged first
+            </summary>
+            <ul className="mt-1 space-y-0.5 text-xs">
+              {estate.map((entry) => (
+                <li
+                  key={`${entry.label}-${entry.id}`}
+                  className="flex flex-wrap items-baseline gap-1.5"
+                >
+                  <span className="min-w-0 flex-1">
+                    {entry.label}{' '}
+                    <span className="text-muted-foreground">
+                      · {entry.condition}% condition
+                    </span>
+                  </span>
+                  {entry.valueCents === undefined ? null : (
+                    <span className="tabular-nums">
+                      {money(entry.valueCents)} resale
+                    </span>
+                  )}
+                  <span className="w-full text-[11px] text-muted-foreground">
+                    {entry.note}
+                    {entry.tool === undefined
+                      ? ''
+                      : ` · ${toolDisplayName(actions, plainToolName(entry.tool))}`}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+
         {(context.pendingInputs ?? []).length === 0 ? null : (
           <div>
             <h3 className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
               Inputs on the way
             </h3>
             <ul className="space-y-0.5 text-xs">
-              {(context.pendingInputs ?? []).map((input) => (
-                <li
-                  key={`${input.productId}-${input.dueYearIndex}-${input.dueDay}`}
-                  className="flex flex-wrap justify-between gap-2"
-                >
-                  <span className="font-mono">{input.productId}</span>
-                  <span className="tabular-nums">{input.quantity}</span>
-                  <span className="text-muted-foreground">
-                    due day {input.dueDay}
-                  </span>
-                </li>
-              ))}
+              {(context.pendingInputs ?? []).map((input) => {
+                const product = (context.products ?? [])
+                  .map(asRecord)
+                  .find(
+                    (entry) =>
+                      (entry['productId'] ?? entry['id']) === input.productId,
+                  );
+                const name =
+                  product === undefined
+                    ? undefined
+                    : text(product['name']);
+                const unit =
+                  product === undefined ? undefined : text(product['unit']);
+                return (
+                  <li
+                    key={`${input.productId}-${input.dueYearIndex}-${input.dueDay}`}
+                    className="flex flex-wrap justify-between gap-2"
+                  >
+                    <span title={input.productId}>
+                      {name ?? titleCase(input.productId.replaceAll('_', ' '))}
+                    </span>
+                    <span className="tabular-nums">
+                      {input.quantity}
+                      {unit === undefined ? (
+                        <span className="text-muted-foreground">
+                          {' '}
+                          · unit not published
+                        </span>
+                      ) : (
+                        ` ${unit}`
+                      )}
+                    </span>
+                    <span className="text-muted-foreground">
+                      due day {input.dueDay} · year {input.dueYearIndex}
+                    </span>
+                  </li>
+                );
+              })}
             </ul>
           </div>
         )}

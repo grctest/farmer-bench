@@ -502,8 +502,7 @@ describe('lime capability and incorporation', () => {
     }
     expect(limeEffect.hopperLoads).toBe(
       Math.ceil(
-        ((2 * (state.fields[0]?.acres ?? 0)) / LIME_HOPPER_CAPACITY_KG) *
-          1000,
+        ((2 * (state.fields[0]?.acres ?? 0)) / LIME_HOPPER_CAPACITY_KG) * 1000,
       ),
     );
     const completed = {

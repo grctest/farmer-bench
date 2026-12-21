@@ -14,8 +14,8 @@ import {
   hasOpenBuyerContract,
   haulReservedQuantity,
   lotQualityPricingInputs,
-  settledLotPriceCents,
   type SettledLotPrice,
+  settledLotPriceCents,
 } from './market-sale-paths.ts';
 import { COUNTERPARTY, getReputationScore } from './reputation.ts';
 import type { InventoryStorageQualityState } from './state/storage-state.ts';
@@ -256,7 +256,14 @@ export type ForwardMarketingContractStatus =
   | 'open'
   | 'pending_payment'
   | 'settled'
-  | 'defaulted';
+  | 'defaulted'
+  /**
+   * Excused non-performance written by force-majeure relief or cancellation.
+   * `info-state.ts#isRelievedOrCancelledStatus` is the shared predicate; the
+   * invariant hub accepts these only with every settlement field at zero.
+   */
+  | 'relieved'
+  | 'cancelled';
 
 /** Structured forward marketing contract exchanged between markets callers. */
 export interface ForwardMarketingContract {
@@ -278,6 +285,8 @@ export interface ForwardMarketingContract {
   readonly deliveredQuantity: number;
   readonly grossDeliveredQuantity?: number;
   readonly scaleShrinkQuantity?: number;
+  /** Quantity excused because the delivered lot missed the contract moisture spec. */
+  readonly moistureRejectedQuantity?: number;
   readonly dryingFeeCents?: number;
   readonly receivableCents?: number;
   readonly shortfallQuantity: number;
@@ -398,7 +407,9 @@ export const DEFAULT_PRICE_PROFILES: Readonly<
     harvestPeakDay: 270,
   },
   sugar_beet: {
-    basePriceCents: 600,
+    // Catalog sugar beet is 4,800c/t; the fallback must not underprice it 8x
+    // when no catalog is loaded.
+    basePriceCents: 4_800,
     preHarvestPeakDay: 220,
     harvestPeakDay: 275,
   },
@@ -821,7 +832,10 @@ export function sellSpot(
 /** Authoritative spot quote and the state signals behind it for one lot. */
 export interface SpotLotQuote {
   readonly lotId: string;
+  /** Market alias used for pricing (`marketCrop`). */
   readonly crop: string;
+  /** Raw inventory product id the lot carries, so `sell_spot` can match it. */
+  readonly saleCropId: string;
   readonly priceCentsPerUnit: number;
   readonly marketPriceCentsPerUnit: number;
   readonly gradeAdjustedMarketPriceCents: number;
@@ -897,6 +911,7 @@ export function spotQuoteForLot(
     return {
       lotId,
       crop,
+      saleCropId: lot.productId,
       priceCentsPerUnit: 0,
       marketPriceCentsPerUnit: 0,
       gradeAdjustedMarketPriceCents: 0,
@@ -913,6 +928,7 @@ export function spotQuoteForLot(
   return {
     lotId,
     crop,
+    saleCropId: lot.productId,
     priceCentsPerUnit: pricing.priceCentsPerUnit,
     marketPriceCentsPerUnit,
     gradeAdjustedMarketPriceCents: pricing.gradeAdjustedMarketPriceCents,
@@ -1004,7 +1020,9 @@ export function sellSpotLot(
     if (haulReserved > 0) {
       throw new ToolInputError(
         `lot ${lotId} has ${haulReserved} bu reserved for a pending haul; wait for completion or cancel that work order`,
-        { hint: 'Use get_work_orders, activate_work_order, or cancel_work_order.' },
+        {
+          hint: 'Use get_work_orders, activate_work_order, or cancel_work_order.',
+        },
       );
     }
     throw new RangeError(
@@ -1146,12 +1164,7 @@ function assertSaleAmounts(
   if (!Number.isFinite(quantity) || quantity <= 0) {
     throw new RangeError('sale quantity must be finite and positive');
   }
-  if (
-    unit !== undefined &&
-    unit !== 'kg' &&
-    unit !== 'lb' &&
-    unit !== 'L'
-  ) {
+  if (unit !== undefined && unit !== 'kg' && unit !== 'lb' && unit !== 'L') {
     assertNonNegativeInteger(quantity, 'sale quantity');
   }
   if (!Number.isSafeInteger(priceCentsPerUnit) || priceCentsPerUnit <= 0) {

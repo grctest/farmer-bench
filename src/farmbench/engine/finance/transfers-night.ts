@@ -58,6 +58,21 @@ export function taxableIncomeIncludingPatronageCents(state: FarmState): number {
   );
 }
 
+/**
+ * Patronage still owed on delivered-but-unpatronized co-op bushels. The sale
+ * surfaces had no readout of the outstanding amount, so a member could not see
+ * what the year-end settlement still holds.
+ */
+export function patronageDueCents(state: FarmState): number {
+  const coop = state.extendedSystems?.coop;
+  if (coop === undefined) return 0;
+  const eligibleBushels = Math.max(
+    0,
+    (coop.deliveredBushels ?? 0) - (coop.patronizedBushels ?? 0),
+  );
+  return coopPatronageCents(eligibleBushels);
+}
+
 /** Settles cooperative patronage once per crop year. */
 export function patronageNight(
   state: FarmState,
@@ -210,10 +225,8 @@ export function theftNight(
     const rawLossCents = Math.round(
       lossBySeverity * theftDeterrenceFactor(next),
     );
-    const lossCents = Math.min(
-      Math.max(0, next.finance.cashCents),
-      rawLossCents,
-    );
+    const cashAvailableCents = Math.max(0, next.finance.cashCents);
+    const lossCents = Math.min(cashAvailableCents, rawLossCents);
     if (lossCents > 0) {
       const posted = postOnceKeyedLedgerEntry(
         next.ledger,
@@ -252,6 +265,22 @@ export function theftNight(
         'losses',
       );
     }
+    // Keep the receipt, not just the ledger memo: the loss, the cash cap and
+    // each factor's contribution must stay inspectable after the posting.
+    next = {
+      ...next,
+      notices: [
+        ...next.notices,
+        {
+          id: `NOTICE-THEFT-${event.id}-${clock.yearIndex}`,
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: 'THEFT_LOSS',
+          message: `Theft ${event.id}: base ${lossBySeverity}c × deterrence ${theftDeterrenceFactor(next).toFixed(2)} = ${rawLossCents}c; cash cap ${cashAvailableCents}c → ${lossCents}c paid, ${uncoveredCents}c accrued`,
+        },
+      ],
+    };
   }
   return next;
 }

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { ApiClientError } from '@/api/client';
+import { explainCode } from '@/game/language';
 
 // @lat: [[web-client#Web client#Components#Shared Page States]]
 export function PageHeader({
@@ -103,12 +104,21 @@ export function ErrorState({
       : error instanceof Error
         ? error.message
         : String(error);
+  // The registered code already has a plain sentence; show it rather than
+  // making the player parse the code.
+  const plain =
+    error instanceof ApiClientError ? explainCode(error.code) : undefined;
   return (
     <div
       role="alert"
       className="flex flex-wrap items-center gap-2 text-sm text-destructive"
     >
-      <span>{message}</span>
+      <span>
+        {message}
+        {plain === undefined ? null : (
+          <span className="block text-xs text-muted-foreground">{plain}</span>
+        )}
+      </span>
       {onRetry === undefined ? null : (
         <button
           type="button"

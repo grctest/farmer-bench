@@ -6,15 +6,21 @@
  */
 import { uniqueNoticeId } from '../core/ids.ts';
 import { uniform } from '../core/rng.ts';
-import { MAX_BENEFICIAL_RELEASES_PER_FIELD } from './beneficials.ts';
+import {
+  BENEFICIAL_PROFILES,
+  type BeneficialId,
+  beneficialTargetsCrop,
+  MAX_BENEFICIAL_RELEASES_PER_FIELD,
+} from './beneficials.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import {
-  clearProtectedStructureSeams,
   PROTECTED_STRUCTURES,
+  protectedStructureConditionFactor,
+  syncProtectedStructureConditions,
 } from './protected-cultivation.ts';
 import type { FarmState } from './state/types.ts';
-import { dailyWeather } from './weather.ts';
+import { dailyWeather, weatherForStateRead } from './weather.ts';
 
 // @lat: [[crops#Crops and soil#Greenhouse climate and IPM]]
 /** Nightly energy cost by climate mode. */
@@ -39,6 +45,8 @@ export const GREENHOUSE_FAULT_DURATION_DAYS = 7;
 export const GREENHOUSE_SERVICE_COST_CENTS = 2_500;
 /** Notice code when a Night's greenhouse energy bill cannot be paid from cash. */
 export const GREENHOUSE_ENERGY_UNPAID_CODE = 'GREENHOUSE_ENERGY_UNPAID';
+/** Notice code when a failed protected structure stops its climate loop. */
+export const PROTECTED_STRUCTURE_FAILED_CODE = 'PROTECTED_STRUCTURE_FAILED';
 /** Days a greenhouse biological-control release remains active. */
 export const GREENHOUSE_BENEFICIAL_PERSISTENCE_DAYS = 28;
 
@@ -134,9 +142,9 @@ export function enableGreenhouseClimate(
 }
 
 /**
- * Disposes of the protected cover and its climate seam on one field, so a removed
- * asset cannot keep yielding protected quality or drawing nightly energy. Matched by
- * field id; a field without one is untouched.
+ * Stops the climate loop on one field while keeping the purchased cover
+ * installed for a later enable. Matched by field id; a field without either
+ * seam is untouched.
  */
 export function disableGreenhouseClimate(
   state: FarmState,
@@ -150,10 +158,21 @@ export function disableGreenhouseClimate(
   if (installed === undefined && field.greenhouseClimate === undefined) {
     return { ok: false, state, code: 'NOT_FOUND' };
   }
+  // Disabling stops the climate loop; it does not demolish the purchased
+  // cover. The structure stays installed (and NAV-bearing) for a later enable.
+  const fields = state.fields.map((candidate) => {
+    if (candidate.id !== fieldId) return candidate;
+    const { greenhouseClimate: _climate, ...rest } = candidate;
+    void _climate;
+    return rest;
+  });
   return {
     ok: true,
-    state: clearProtectedStructureSeams(state, installed?.id ?? ''),
-    data: { id: fieldId, costCents: 0 },
+    state: { ...state, fields },
+    data: {
+      id: fieldId,
+      costCents: 0,
+    },
   };
 }
 
@@ -423,20 +442,51 @@ function postGreenhouseFaultResidual(
   };
 }
 
+/** Appends one failed-structure notice per field and Night. */
+function appendProtectedFailureNotice(
+  state: FarmState,
+  clock: SimClock,
+  fieldId: string,
+): FarmState {
+  const id = `NOTICE-${PROTECTED_STRUCTURE_FAILED_CODE}-${clock.yearIndex}-${clock.day}-${fieldId}`;
+  if (state.notices.some((notice) => notice.id === id)) return state;
+  return {
+    ...state,
+    notices: [
+      ...state.notices,
+      {
+        id: uniqueNoticeId(id, state.notices),
+        day: clock.day,
+        yearIndex: clock.yearIndex,
+        phase: clock.phase,
+        code: PROTECTED_STRUCTURE_FAILED_CODE,
+        message: `Protected structure on ${fieldId} has failed; climate loop stopped until repair_structure restores it`,
+        enablingTool: 'repair_structure',
+      },
+    ],
+  };
+}
+
 export function advanceGreenhouseNight(
   state: FarmState,
   clock: SimClock,
   seed: string,
 ): FarmState {
-  let next = state;
+  let next = syncProtectedStructureConditions(state);
   const ordinal = clock.yearIndex * 365 + clock.day;
   const climateFieldIds = new Set<string>();
-  for (const field of state.fields) {
+  for (const field of next.fields) {
     const climate = field.greenhouseClimate;
     if (climate === undefined) continue;
     climateFieldIds.add(field.id);
-    const beneficialReleaseRecords =
-      activeGreenhouseBeneficialReleases(climate, clock);
+    if (protectedStructureConditionFactor(field) <= 0) {
+      next = appendProtectedFailureNotice(next, clock, field.id);
+      continue;
+    }
+    const beneficialReleaseRecords = activeGreenhouseBeneficialReleases(
+      climate,
+      clock,
+    );
     let fault = climate.fault;
     let autoCleared = false;
     if (fault !== undefined && ordinal > fault.untilDay) {
@@ -465,7 +515,13 @@ export function advanceGreenhouseNight(
       }
     }
     const faulted = fault !== undefined;
-    const weather = dailyWeather(seed, clock.day);
+    const weather =
+      weatherForStateRead({
+        seed,
+        climate: state.climate,
+        yearIndex: clock.yearIndex,
+        day: clock.day,
+      }) ?? dailyWeather(seed, clock.day);
     const outside = (weather.tMinC + weather.tMaxC) / 2;
     const inside = faulted
       ? outside + 3
@@ -521,8 +577,17 @@ export function advanceGreenhouseNight(
       posting.memo === 'Protected-structure energy',
   );
   if (!aggregatedEnergyPostedThisNight) {
-    for (const structure of state.extendedSystems?.protectedStructures ?? []) {
+    for (const structure of next.extendedSystems?.protectedStructures ?? []) {
       if (climateFieldIds.has(structure.fieldId)) continue;
+      const field = next.fields.find(
+        (candidate) => candidate.id === structure.fieldId,
+      );
+      if (
+        field !== undefined &&
+        protectedStructureConditionFactor(field) <= 0
+      ) {
+        continue;
+      }
       next = chargeGreenhouseEnergyOrNotice(
         next,
         clock,
@@ -539,12 +604,20 @@ export function advanceGreenhouseNight(
 export function activeGreenhouseBeneficialReleases(
   climate: NonNullable<FarmState['fields'][number]['greenhouseClimate']>,
   clock: SimClock,
-): readonly { readonly releasedOrdinal: number; readonly expiresOrdinal: number }[] {
+): readonly {
+  readonly releasedOrdinal: number;
+  readonly expiresOrdinal: number;
+}[] {
   const ordinal = clock.yearIndex * 365 + clock.day;
   const records =
     climate.beneficialReleaseRecords ??
     Array.from(
-      { length: Math.min(MAX_BENEFICIAL_RELEASES_PER_FIELD, climate.beneficialReleases) },
+      {
+        length: Math.min(
+          MAX_BENEFICIAL_RELEASES_PER_FIELD,
+          climate.beneficialReleases,
+        ),
+      },
       () => ({
         releasedOrdinal: ordinal,
         expiresOrdinal: ordinal + GREENHOUSE_BENEFICIAL_PERSISTENCE_DAYS,
@@ -589,13 +662,15 @@ export function scoutGreenhouse(
     MAX_STICKY_COUNT,
     Math.floor(noise * MAX_STICKY_COUNT * (0.5 + pressure)),
   );
-  const next = chargeGreenhouseEnergy(
+  const charge = chargeGreenhouseEnergyOrNotice(
     state,
     clock,
     `Greenhouse scouting: ${fieldId}`,
     GREENHOUSE_SCOUT_COST_CENTS,
+    `scouting:${fieldId}`,
   );
-  const charged = next.finance.cashCents < state.finance.cashCents;
+  const next = charge.state;
+  const charged = charge.paid;
   return {
     ok: true,
     state: withClimate(next, fieldId, {
@@ -702,6 +777,31 @@ export function serviceGreenhouseClimate(
   };
 }
 
+/**
+ * True when a beneficial guild targets at least one crop grown on the field,
+ * so an IPM recommendation never points at an incompatible release.
+ */
+export function fieldHasBeneficialTarget(
+  field: FarmState['fields'][number],
+): boolean {
+  const cropIds = new Set(
+    [
+      field.cropStand?.cropId,
+      ...(field.zones ?? []).flatMap((zone) => [
+        zone.cropId,
+        zone.cropStand?.cropId,
+      ]),
+    ].filter((id): id is string => typeof id === 'string' && id.length > 0),
+  );
+  if (cropIds.size === 0) return false;
+  return (Object.keys(BENEFICIAL_PROFILES) as BeneficialId[]).some(
+    (beneficialId) =>
+      [...cropIds].some((cropId) =>
+        beneficialTargetsCrop(beneficialId, cropId),
+      ),
+  );
+}
+
 /** Alerts for controller faults, pests, high humidity or overdue scouting. */
 export function greenhouseAlerts(state: FarmState): readonly {
   readonly id: string;
@@ -720,12 +820,22 @@ export function greenhouseAlerts(state: FarmState): readonly {
   for (const field of state.fields) {
     const climate = field.greenhouseClimate;
     if (climate === undefined) continue;
+    if (protectedStructureConditionFactor(field) <= 0) {
+      alerts.push({
+        id: `greenhouse:structure:${field.id}`,
+        kind: 'event',
+        message: `Protected structure on ${field.id} has failed; repair it to restore climate and protected yield`,
+        severity: 'high',
+        enablingTool: 'repair_structure',
+      });
+    }
     if (climate.humidityPct > MOLD_HUMIDITY_THRESHOLD) {
       alerts.push({
         id: `greenhouse:humidity:${field.id}`,
         kind: 'event',
         message: `High humidity under cover on ${field.id}`,
         severity: 'medium',
+        enablingTool: 'manage_greenhouse action=climate',
       });
     }
     const fault = activeFault(climate, climateOrdinal(state));
@@ -739,12 +849,17 @@ export function greenhouseAlerts(state: FarmState): readonly {
       });
     }
     if (climate.stickyCount >= STICKY_PEST_ALERT_THRESHOLD) {
+      const canRelease = fieldHasBeneficialTarget(field);
       alerts.push({
         id: `greenhouse:pest:${field.id}`,
         kind: 'event',
-        message: `High sticky-card count on ${field.id}; use manage_greenhouse action=beneficials`,
+        message: canRelease
+          ? `High sticky-card count on ${field.id}; use manage_greenhouse action=beneficials`
+          : `High sticky-card count on ${field.id}; no beneficial guild targets this crop - scout and adjust climate`,
         severity: 'medium',
-        enablingTool: 'manage_greenhouse action=beneficials',
+        enablingTool: canRelease
+          ? 'manage_greenhouse action=beneficials'
+          : 'manage_greenhouse action=scout',
       });
     }
     const sinceScout =
@@ -757,6 +872,7 @@ export function greenhouseAlerts(state: FarmState): readonly {
         kind: 'event',
         message: `Sticky cards due on ${field.id}`,
         severity: 'low',
+        enablingTool: 'manage_greenhouse action=scout',
       });
     }
   }

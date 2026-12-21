@@ -53,6 +53,7 @@ import {
   orderStandstill,
   REPORTABLE_PATHOGENS,
   REPORTABLE_STANDSTILL_DAYS,
+  recordDiseaseControlZone,
   standstillStatus,
 } from '../../engine/livestock-reportable.ts';
 import { postEvasionFine } from '../../engine/livestock-sale-gate.ts';
@@ -483,24 +484,27 @@ function reportDiseaseFollowup(
   livestock[index] = order.herd;
   return {
     state: recordChainAudit(
-      {
-        ...state,
-        livestock,
-        notices: [
-          ...state.notices,
-          {
-            id: uniqueNoticeId(
-              `NOTICE-STANDSTILL-${herd.id}-${state.clock.yearIndex}-${state.clock.day}`,
-              state.notices,
-            ),
-            day: state.clock.day,
-            yearIndex: state.clock.yearIndex,
-            phase: state.clock.phase,
-            code: 'STANDSTILL_ORDER',
-            message: `${herd.id} placed under standstill for ${pathogen}`,
-          },
-        ],
-      },
+      recordDiseaseControlZone(
+        {
+          ...state,
+          livestock,
+          notices: [
+            ...state.notices,
+            {
+              id: uniqueNoticeId(
+                `NOTICE-STANDSTILL-${herd.id}-${state.clock.yearIndex}-${state.clock.day}`,
+                state.notices,
+              ),
+              day: state.clock.day,
+              yearIndex: state.clock.yearIndex,
+              phase: state.clock.phase,
+              code: 'STANDSTILL_ORDER',
+              message: `${herd.id} placed under standstill for ${pathogen}`,
+            },
+          ],
+        },
+        order.herd,
+      ),
       {
         chainId: 'livestock-herd',
         dutyId: 'health',

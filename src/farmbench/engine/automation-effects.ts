@@ -43,10 +43,7 @@ import {
   postOnceKeyedLedgerEntry,
 } from './ledger.ts';
 import { feedSafetyAssay, isLotQuarantined } from './livestock-depth.ts';
-import {
-  manureStorageFor,
-  removeManureFromPool,
-} from './manure-storage.ts';
+import { manureStorageFor, removeManureFromPool } from './manure-storage.ts';
 import { collectableEggUnits } from './poultry.ts';
 import type { FarmState } from './state/types.ts';
 import { weatherForStateRead } from './weather.ts';

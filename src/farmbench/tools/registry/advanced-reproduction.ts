@@ -95,19 +95,34 @@ export const advancedReproductionToolEntries: readonly OrderedToolDefinition[] =
         readOnly: true,
         description:
           'Report synchronisation protocols, embryo transfers and pending timed AI. Read-only.',
-        invoke: (state) => ({
-          state,
-          code: 'OK',
-          data: {
-            herds: state.livestock
-              .filter((herd) => herd.advancedReproduction !== undefined)
-              .map((herd) => ({
+        invoke: (state, args) => {
+          const input = asRecord(args);
+          const herdId = stringArgAny(input, 'herdId', 'herd_id');
+          const rawLimit = input['limit'];
+          const limit =
+            typeof rawLimit === 'number' && Number.isFinite(rawLimit)
+              ? Math.max(0, Math.floor(rawLimit))
+              : undefined;
+          const herds = state.livestock.filter(
+            (herd) =>
+              herd.advancedReproduction !== undefined &&
+              (herdId === '' || herd.id === herdId),
+          );
+          const paged = limit === undefined ? herds : herds.slice(0, limit);
+          return {
+            state,
+            code: 'OK',
+            data: {
+              herds: paged.map((herd) => ({
                 herdId: herd.id,
                 ...herd.advancedReproduction,
               })),
-            pending: advancedReproductionAlerts(state).length,
-          },
-        }),
+              total: herds.length,
+              ...(herdId === '' ? {} : { herdId }),
+              pending: advancedReproductionAlerts(state).length,
+            },
+          };
+        },
       },
     },
   ];

@@ -13,8 +13,11 @@ import {
   competitorArenaSummary,
   competitorBookedUnits,
   competitorJitter,
+  competitorMarketReturnBps,
   competitorOpeningEconomics,
   createCompetitorArenaState,
+  NPC_ANNUAL_NAV_RETURN_BAND_BPS,
+  NPC_MARKET_RETURN_BAND_BPS,
   publicCompetitorRows,
 } from '../../../src/farmbench/engine/competitor-arena.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
@@ -27,6 +30,7 @@ import type { LedgerState } from '../../../src/farmbench/engine/ledger.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
+  advanceCompetitorArena,
   clearSharedMarket,
   createCompetitorArena,
   relativeNavRanking,
@@ -139,6 +143,27 @@ describe('competitor arena is engine-reported', () => {
     expect(competitorArenaSummary(undefined).contractorSource).toBe(
       'seeded_regional_market',
     );
+  });
+
+  test('runner preview NAV equals the engine tick NAV', () => {
+    const seed = 'arena-parity';
+    const day = 2;
+    const ticked = advanceCompetitorArenaState(
+      withArena(seed),
+      arenaCatalog,
+      clockAtTick((day - 1) * 4),
+    );
+    const preview = advanceCompetitorArena(
+      createCompetitorArena(arenaCatalog, seed),
+      { day },
+    );
+    for (const competitor of preview.competitors) {
+      const engineRow = (ticked.competitors?.competitors ?? []).find(
+        (row) => row.id === competitor.id,
+      );
+      expect(engineRow?.navCents).toBe(competitor.navCents);
+      expect(engineRow?.cashCents).toBe(competitor.cashCents);
+    }
   });
 
   test('relative NAV rows publish the arena NAV unchanged', () => {
@@ -304,5 +329,70 @@ describe('neighbour bids and reserve are engine-derived', () => {
         neighbours,
       }).reason,
     ).toBe('OUTBID');
+  });
+});
+
+// @lat: [[events-markets#Markets and risks#Supply shocks and competitors]]
+describe('NO-17 NPC NAV has an economic downside path', () => {
+  test('the market term is symmetric, bounded and zero without a market', () => {
+    expect(competitorMarketReturnBps(undefined)).toBe(0);
+    const down = competitorMarketReturnBps({
+      pricesCents: { corn: 400 },
+      basePricesCents: { corn: 500 },
+    });
+    const up = competitorMarketReturnBps({
+      pricesCents: { corn: 600 },
+      basePricesCents: { corn: 500 },
+    });
+    expect(down).toBeLessThan(0);
+    expect(up).toBeGreaterThan(0);
+    expect(down).toBeGreaterThanOrEqual(-NPC_MARKET_RETURN_BAND_BPS);
+    expect(up).toBeLessThanOrEqual(NPC_MARKET_RETURN_BAND_BPS);
+  });
+
+  test('a fixed seed produces a down day and stays inside the registered annual band', () => {
+    let state = withArena('arena-downside');
+    const opening = (state.competitors?.competitors ?? []).map(
+      (row) => row.navCents ?? 0,
+    );
+    let previous = [...opening];
+    let downDays = 0;
+    const basePrices = state.market?.pricesCents ?? { corn: 500 };
+    for (let day = 2; day <= 366; day += 1) {
+      // A deterministic market cycle around the base close: half the year
+      // trades above it, half below, so the NPC return is not one-directional.
+      const swing = Math.sin((day / 365) * Math.PI * 2) * 0.12;
+      state = {
+        ...state,
+        clock: clockAtTick((day - 1) * 4),
+        market: {
+          pricesCents: Object.fromEntries(
+            Object.entries(basePrices).map(([id, price]) => [
+              id,
+              Math.max(1, Math.round(price * (1 + swing))),
+            ]),
+          ),
+          basePricesCents: basePrices,
+        },
+      };
+      state = advanceCompetitorArenaState(state, arenaCatalog, state.clock);
+      const navs = (state.competitors?.competitors ?? []).map(
+        (row) => row.navCents ?? 0,
+      );
+      downDays += navs.filter((nav, index) => nav < (previous[index] ?? nav))
+        .length;
+      previous = navs;
+    }
+    expect(downDays).toBeGreaterThan(0);
+    for (let index = 0; index < previous.length; index += 1) {
+      const start = opening[index] ?? 0;
+      const end = previous[index] ?? 0;
+      const annualBps =
+        start === 0 ? 0 : Math.round(((end - start) / start) * 10_000);
+      expect(annualBps).toBeGreaterThanOrEqual(
+        NPC_ANNUAL_NAV_RETURN_BAND_BPS.min,
+      );
+      expect(annualBps).toBeLessThanOrEqual(NPC_ANNUAL_NAV_RETURN_BAND_BPS.max);
+    }
   });
 });

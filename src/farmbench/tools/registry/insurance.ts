@@ -1,4 +1,5 @@
 /** Defines agent tools for creating and managing crop and asset insurance. */
+import { runDayFromJanDayOfYear } from '../../core/calendar.ts';
 import { errorMessage } from '../../core/errors.ts';
 import { uniqueNoticeId } from '../../core/ids.ts';
 import {
@@ -8,6 +9,10 @@ import {
   rmaPreventedPlantingFactor,
 } from '../../engine/calibrated-finance.ts';
 import { clockAtTick } from '../../engine/clock.ts';
+import {
+  disasterRecoveryKey,
+  farmAcreageForAid,
+} from '../../engine/disaster-aid.ts';
 import {
   ignoredLotOutletArgs,
   type RefusedLotDisposal,
@@ -59,6 +64,9 @@ import {
   hasInsuredAsset,
   isNonCropClaimSettled,
   type NonCropLossEvidence,
+  nonCropAnnualCapCents,
+  nonCropAnnualPaidCents,
+  nonCropAnnualPaidKey,
   nonCropAssetClass,
   nonCropClaimCountKey,
   nonCropLapsedYear,
@@ -165,6 +173,54 @@ function nonCropObservedLoss(
     lossDay: observed.day,
     lossYearIndex: observed.yearIndex,
   };
+}
+
+/**
+ * Acreage authority for a crop policy. F16-03 / PP-01 / F70-1: only persisted
+ * fields can bound a policy. `farmAcreageForAid` is the shared farmland
+ * derivation used by disaster aid; an explicit field set tightens the bound to
+ * those fields, and an id that is not in state is refused rather than counted.
+ */
+function insuredAcresAuthority(
+  state: FarmState,
+  fieldIds: readonly string[],
+): {
+  readonly eligibleAcres: number;
+  readonly knownFieldIds: readonly string[];
+  readonly unknownFieldIds: readonly string[];
+} {
+  const byId = new Map(state.fields.map((field) => [field.id, field]));
+  const unique = [...new Set(fieldIds)];
+  const knownFieldIds = unique.filter((id) => byId.has(id));
+  const unknownFieldIds = unique.filter((id) => !byId.has(id));
+  const eligibleAcres =
+    knownFieldIds.length > 0
+      ? knownFieldIds.reduce(
+          (total, id) => total + Math.max(0, byId.get(id)?.acres ?? 0),
+          0,
+        )
+      : farmAcreageForAid(state);
+  return { eligibleAcres, knownFieldIds, unknownFieldIds };
+}
+
+/**
+ * Prevented-planting acres encumbering one crop year. F16-05 / PP-02: exposed
+ * so field-work and harvest writers can refuse to plant or harvest acres that
+ * already collected a prevented-planting indemnity. The marker is written by
+ * `claim_prevented_planting` and is additive state, never a caller input.
+ */
+export function preventedPlantingEncumbranceAcresForCrop(
+  state: FarmState,
+  crop: string,
+  yearIndex: number,
+): number {
+  const acres =
+    state.programsState?.funds?.[
+      preventedPlantingCumulativeKey(crop, yearIndex)
+    ];
+  return typeof acres === 'number' && Number.isFinite(acres) && acres > 0
+    ? acres
+    : 0;
 }
 
 // @lat: [[tool-catalog#Tool catalog#Money and risk#Insurance, leases, and programs]]
@@ -318,14 +374,82 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             (rate) => Math.round(rate.coverageLevel * 100) === coveragePct,
           )?.subsidy ?? 0.48;
         const insuredAcres = numberArg(input, 'insuredAcres', 0);
-        if (!Number.isFinite(insuredAcres) || insuredAcres < 0) {
+        if (!Number.isFinite(insuredAcres) || insuredAcres <= 0) {
           return {
             state,
             code: 'VALIDATION_ERROR',
-            data: { insuredAcres },
+            data: { insuredAcres, reason: 'insured acres must be positive' },
+          };
+        }
+        // F16-03 / PP-01 / F70-1: the caller cannot mint insured acres. Only
+        // persisted fields bound the policy; unknown ids are refused and the
+        // farm-level `farmAcreageForAid` derivation is the default ceiling.
+        const rawFields = Array.isArray(input['fields'])
+          ? (input['fields'] as unknown[])
+          : [];
+        const requestedFields = rawFields.filter(
+          (value): value is string =>
+            typeof value === 'string' && value.length > 0,
+        );
+        const authority = insuredAcresAuthority(state, requestedFields);
+        if (authority.unknownFieldIds.length > 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              reason: 'insurance fields must exist in field state',
+              unknownFieldIds: authority.unknownFieldIds,
+              enablingTool: 'get_fields',
+            },
+          };
+        }
+        if (insuredAcres > authority.eligibleAcres) {
+          return {
+            state,
+            code: 'INVALID_ACRES',
+            data: {
+              insuredAcres,
+              eligibleAcres: authority.eligibleAcres,
+              fieldIds: authority.knownFieldIds,
+              reason:
+                'insured acres exceed the acres the farm actually carries',
+              enablingTool: 'get_fields',
+            },
+          };
+        }
+        // F16-04 / PP-03 / F70-2: at most one active crop policy per crop year.
+        // Without this, N policies on the same acres each collect the full
+        // shortfall at year-end settlement.
+        const cropYearPolicies = (state.insurance?.policies ?? []).filter(
+          (candidate) =>
+            (candidate.cropId ?? 'corn') === cropId &&
+            candidate.status !== 'cancelled' &&
+            candidate.settledYear !== state.clock.yearIndex &&
+            (candidate.coverageYearIndex ?? state.clock.yearIndex) ===
+              state.clock.yearIndex,
+        );
+        if (cropYearPolicies.length > 0) {
+          const existing = cropYearPolicies[0];
+          return {
+            state,
+            code: 'ALREADY_FILED',
+            data: {
+              cropId,
+              yearIndex: state.clock.yearIndex,
+              policyId: existing?.policyId ?? null,
+              reason: 'one active crop policy per crop year',
+              enablingTool: 'enroll_insurance',
+              enablingArgs:
+                existing === undefined
+                  ? undefined
+                  : { action: 'cancel', policyId: existing.policyId },
+            },
           };
         }
         const currentDay = state.clock.day;
+        // Authority: RMA_INSURANCE_DEADLINES.salesClosingDay is derived from
+        // RMA_DEADLINES.salesClosingDay; compliance-system now uses the same
+        // day and enrollment files the sales-closing marker below.
         if (currentDay > RMA_INSURANCE_DEADLINES.salesClosingDay) {
           return {
             state,
@@ -375,9 +499,7 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             stringArg(input, 'unitStructure') === 'enterprise'
               ? 'enterprise'
               : 'basic',
-          fields: Array.isArray(input['fields'])
-            ? (input['fields'] as string[])
-            : [],
+          fields: authority.knownFieldIds,
           insuredAcres,
           aph,
           projectedPriceCents: profile.projectedPriceCentsPerBu,
@@ -401,10 +523,44 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             : {}),
         };
         const policies = [...(state.insurance?.policies ?? []), enrolled];
+        // F16-07 / PP-06 / F70-4: selling coverage is the filing event. Write
+        // the same `filed:insurance_sales_closing:<day>` marker `file_report`
+        // writes, so a policy sold inside the RMA window cannot be voided by a
+        // requirement no insurance surface told the agent to satisfy. The
+        // marker is never backdated and never overrides an earlier real filing.
+        const priorApplications = state.programsState?.applications ?? [];
+        const salesClosingMarker = `filed:insurance_sales_closing:${currentDay}`;
+        const applications = priorApplications.some((entry) =>
+          entry.startsWith('filed:insurance_sales_closing:'),
+        )
+          ? priorApplications
+          : [...priorApplications, salesClosingMarker];
         return {
-          state: { ...state, insurance: { policies } },
+          state: {
+            ...state,
+            insurance: { policies },
+            programsState: {
+              applications,
+              funds: state.programsState?.funds ?? {},
+            },
+          },
           code: 'OK',
-          data: { ...enrolled, ignoredArgs },
+          data: {
+            ...enrolled,
+            ...(enrolled.finalPlantingDay === undefined
+              ? {}
+              : {
+                  finalPlantingRunDay: runDayFromJanDayOfYear(
+                    enrolled.finalPlantingDay,
+                  ),
+                }),
+            eligibleAcres: authority.eligibleAcres,
+            salesClosingMarker: applications.includes(salesClosingMarker)
+              ? salesClosingMarker
+              : null,
+            salesClosingDueDay: RMA_INSURANCE_DEADLINES.salesClosingDay,
+            ignoredArgs,
+          },
         };
       },
     },
@@ -728,9 +884,14 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const eventStart = clockAtTick(event.startTick);
+        // The policy stores the Jan-based RMA date; the event is a run day.
+        const policyFinalPlantingRunDay =
+          policy.finalPlantingDay === undefined
+            ? undefined
+            : runDayFromJanDayOfYear(policy.finalPlantingDay);
         if (
-          policy.finalPlantingDay !== undefined &&
-          eventStart.day > policy.finalPlantingDay
+          policyFinalPlantingRunDay !== undefined &&
+          eventStart.day > policyFinalPlantingRunDay
         ) {
           return {
             state,
@@ -740,6 +901,7 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
               eventId,
               eventStartDay: eventStart.day,
               finalPlantingDay: policy.finalPlantingDay,
+              finalPlantingRunDay: policyFinalPlantingRunDay,
               reason: 'event began after the final planting day',
             },
           };
@@ -791,7 +953,23 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             data: { policyId, eventId, crop },
           };
         }
-        if (acres > report.filedAcres || acres > policy.insuredAcres) {
+        const yearIndex = state.clock.yearIndex;
+        // F16-03 / PP-01 / F70-1: re-check the multiplier against real
+        // farmland at filing as well as at settlement. `filedAcres` and
+        // `insuredAcres` were earlier caller inputs and cannot be authority on
+        // their own; an explicit policy field set tightens the ceiling.
+        const farmEligibleAcres = farmAcreageForAid(state);
+        const policyFieldIds = (policy.fields ?? []).filter((id) =>
+          state.fields.some((field) => field.id === id),
+        );
+        const authority = insuredAcresAuthority(state, policyFieldIds);
+        const maxClaimAcres = Math.min(
+          report.filedAcres,
+          policy.insuredAcres,
+          farmEligibleAcres,
+          authority.eligibleAcres,
+        );
+        if (acres > maxClaimAcres) {
           return {
             state,
             code: 'INVALID_ACRES',
@@ -799,10 +977,15 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
               acres,
               filedAcres: report.filedAcres,
               insuredAcres: policy.insuredAcres,
+              farmEligibleAcres,
+              fieldEligibleAcres: authority.eligibleAcres,
+              maxClaimAcres,
+              reason:
+                'claimed acres exceed the acres the farm actually carries',
+              enablingTool: 'get_fields',
             },
           };
         }
-        const yearIndex = state.clock.yearIndex;
         const blocked = preventedPlantingAcresBlock(state, crop, yearIndex);
         if (blocked !== null) {
           return {
@@ -869,6 +1052,8 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
           Math.min(
             report.filedAcres - claimedAcres,
             policy.insuredAcres - policyClaimedAcres,
+            farmEligibleAcres - claimedAcres,
+            authority.eligibleAcres - claimedAcres,
           ),
         );
         if (acres > remainingAcres) {
@@ -886,10 +1071,30 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        // F16-05 / PP-02: never settle on the filing day. The final planting
+        // day is a Jan-based RMA date, so convert it before comparing to run
+        // days; the item settles no earlier than the day after that window
+        // (and always at least one day after filing). Until then the acres are
+        // an encumbrance (`pp_claimed:` / `pp_acres:`) on this crop year.
+        const finalPlantingRunDay =
+          policy.finalPlantingDay === undefined
+            ? 0
+            : runDayFromJanDayOfYear(policy.finalPlantingDay);
+        const settlementDay = Math.min(
+          365,
+          Math.max(state.clock.day + 1, finalPlantingRunDay + 1),
+        );
+        // A claim filed on the last day cannot be deferred inside this crop
+        // year; push it to the next year so it never pays on the filing Night.
+        const settlementYearIndex =
+          settlementDay <= state.clock.day ? yearIndex + 1 : yearIndex;
+        const recoveryKey = disasterRecoveryKey(eventId, undefined, yearIndex);
+        const priorRecoveryCents =
+          state.programsState?.funds?.[recoveryKey] ?? 0;
         const item = {
           id: itemId,
-          dueDay: state.clock.day,
-          dueYearIndex: state.clock.yearIndex,
+          dueDay: settlementDay,
+          dueYearIndex: settlementYearIndex,
           kind: PREVENTED_PLANTING_KIND,
           amountCents: indemnity,
           productId: crop,
@@ -908,6 +1113,14 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
                 [acresKey]: acres,
                 [cumulativeKey]: claimedAcres + acres,
                 [policyAcresKey]: policyClaimedAcres + acres,
+                // PP cents join the shared per-event recovery ceiling. A
+                // dropped claim stays conservative (the room is still held)
+                // rather than minting an unaccounted indemnity.
+                [recoveryKey]:
+                  (Number.isSafeInteger(priorRecoveryCents) &&
+                  priorRecoveryCents > 0
+                    ? priorRecoveryCents
+                    : 0) + Math.round(indemnity),
               },
             },
           },
@@ -925,10 +1138,15 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             guaranteeCentsPerAcre,
             factor,
             finalPlantingDay: policy.finalPlantingDay,
+            finalPlantingRunDay,
+            settlementDay,
+            settlementYearIndex,
+            encumberedAcres: claimedAcres + acres,
             harvestPriceCentsPerBu: policy.harvestPriceCentsPerBu,
             dec10CutoffDay,
             forceMajeurePolicy: insuranceForceMajeurePolicyText(),
             indemnityCents: indemnity,
+            recoveryKey,
             scheduledId: item.id,
             ignoredArgs: ['guaranteeCentsPerAcre', 'factor'].filter((name) =>
               Object.hasOwn(input, name),
@@ -1006,13 +1224,18 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        // F16-08: anchor the 60-day evidence window to the authoritative
+        // denial day, not the loss day. The engine owns the 60-day and evidence
+        // gates; this tool supplies the denial-anchored coordinate so a claim
+        // denied at the day-365 Night cannot already be past its window.
+        const denialAbsoluteDay = denial.yearIndex * 365 + denial.day;
         let decision: ReturnType<typeof insuranceAppealDecision>;
         try {
           decision = insuranceAppealDecision({
             deniedCents: denial.deniedCents,
             denied: denial.deniedCents > 0,
-            lossDay: denial.yearIndex * 365 + denial.lossDay,
-            denialDay: denial.yearIndex * 365 + denial.day,
+            lossDay: denialAbsoluteDay,
+            denialDay: denialAbsoluteDay,
             appealDay: state.clock.yearIndex * 365 + state.clock.day,
             evidenceComplete: claimDocumentsFiledForCrop(
               state,
@@ -1044,6 +1267,8 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             data: {
               ...decision,
               deniedCents: denial.deniedCents,
+              windowBasis: 'denial_day',
+              denialDay: denialAbsoluteDay,
               ignoredArgs,
               ...appealPolicy,
             },
@@ -1094,6 +1319,8 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
           data: {
             ...decision,
             deniedCents: denial.deniedCents,
+            windowBasis: 'denial_day',
+            denialDay: denialAbsoluteDay,
             policyId,
             claimId: denial.claimId,
             ignoredArgs,
@@ -1189,6 +1416,15 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
           resolved.evidence.reference,
           state.clock.yearIndex,
         );
+        // F16-06: annual aggregate is state-derived and applies to quotes as
+        // well as payments, so the disclosed quote cannot promise a payout the
+        // claim boundary will refuse.
+        const annualCapCents = nonCropAnnualCapCents(policy);
+        const annualPaidCents = nonCropAnnualPaidCents(
+          state.programsState?.funds,
+          policyId,
+          state.clock.yearIndex,
+        );
         const payout = claimPayoutCents(lossCents, {
           noticeMet,
           policyActive: active,
@@ -1197,6 +1433,8 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
           deductibleCents: policy.deductibleCents,
           sumInsuredCents: policy.sumInsuredCents,
           alreadySettled,
+          annualCapCents,
+          annualPaidCents,
         });
         const claimKey = nonCropClaimCountKey(policyId);
         const claimCount = Math.max(
@@ -1234,6 +1472,9 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
                 : 1,
             alreadySettled,
             settledKey,
+            annualCapCents,
+            annualPaidCents,
+            annualRemainingCents: Math.max(0, annualCapCents - annualPaidCents),
             // Kept for callers that only ask about the raw coinsurance split.
             coinsurancePayoutCents: coinsurancePayoutCents(
               lossCents,
@@ -1574,6 +1815,15 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             reEnrolledYearIndex: nonCropReEnrolledYear(applications, policyId),
           },
         );
+        // F16-06: per-policy annual aggregate, keyed by policy and crop year,
+        // checked at the indemnity boundary and stamped with the payment.
+        const annualCapCents = nonCropAnnualCapCents(policy);
+        const annualPaidCents = nonCropAnnualPaidCents(
+          state.programsState?.funds,
+          policyId,
+          state.clock.yearIndex,
+        );
+        const annualKey = nonCropAnnualPaidKey(policyId, state.clock.yearIndex);
         const payout = claimPayoutCents(lossCents, {
           noticeMet,
           policyActive: active,
@@ -1583,6 +1833,8 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
           }),
           deductibleCents: policy.deductibleCents,
           sumInsuredCents: policy.sumInsuredCents,
+          annualCapCents,
+          annualPaidCents,
         });
         if (payout <= 0) {
           return {
@@ -1598,9 +1850,13 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
               ...(callerLossDay === undefined ? {} : { callerLossDay }),
               policyActive: active,
               noticeDays: CLAIM_NOTICE_DAYS,
+              annualCapCents,
+              annualPaidCents,
               reason: !active
                 ? 'policy lapsed; re-enrol before claiming'
-                : 'notice window missed or deductible exceeds the loss',
+                : annualPaidCents >= annualCapCents
+                  ? 'annual aggregate exhausted for this policy year'
+                  : 'notice window missed, incident contained, or deductible exceeds the loss',
               ignoredArgs,
             },
           };
@@ -1641,6 +1897,7 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
                 ...(state.programsState?.funds ?? {}),
                 [claimKey]: (state.programsState?.funds?.[claimKey] ?? 0) + 1,
                 [settledKey]: 1,
+                [annualKey]: annualPaidCents + payout,
               },
             },
             notices: [
@@ -1669,6 +1926,12 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             lossSource: resolved.evidence.source,
             lossReference: resolved.evidence.reference,
             documentedLossCents: resolved.evidence.lossCents,
+            annualCapCents,
+            annualPaidCents: annualPaidCents + payout,
+            annualRemainingCents: Math.max(
+              0,
+              annualCapCents - annualPaidCents - payout,
+            ),
             ignoredArgs: [
               ...ignoredArgs,
               ...(resolved.clamped ? ['lossCents'] : []),

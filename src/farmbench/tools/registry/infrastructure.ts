@@ -232,6 +232,9 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
                   registered,
                   GENERATOR_REGISTRATION_KW,
                   GENERATOR_REGISTRATION_FUEL_L,
+                  // kW and fuel only: the transfer switch is its own
+                  // automation asset, never a side effect of registration.
+                  { grantAutoTransfer: false },
                 )
               : registered;
           const asset = next.extendedSystems?.infrastructure?.assets.at(-1);
@@ -496,7 +499,10 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
             ),
             floodProtected: structure.floodProtected === true,
             cause: structure.cause ?? null,
-            enablingTool: 'repair_structure',
+            enablingTool:
+              structure.condition >= 100
+                ? 'sell_structure'
+                : 'repair_structure',
           })),
         },
       }),
@@ -859,8 +865,7 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
           },
           payForSandbags: {
             type: 'boolean',
-            description:
-              'Pay for sandbagging when no flood window is active.',
+            description: 'Pay for sandbagging when no flood window is active.',
           },
         },
       },
@@ -957,6 +962,7 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'operations',
       action: 'get_drainage_status',
       phase: '*',
+      readOnly: true,
       description:
         "Read tile installation, condition, effective drainage capacity, blowout state and today's storm-driven blowout probability per field.",
       invoke: (state, args, context) => {
@@ -975,7 +981,13 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
           rainMm = 0;
           windMs = 0;
         }
-        const fieldId = stringArg(asRecord(args), 'fieldId');
+        const fieldId = stringArgAny(asRecord(args), 'fieldId', 'field_id');
+        if (
+          fieldId.length > 0 &&
+          !state.fields.some((field) => field.id === fieldId)
+        ) {
+          return { state, code: 'NOT_FOUND', data: { fieldId } };
+        }
         return {
           state,
           code: 'OK',
@@ -983,12 +995,21 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
             rainMm,
             windMs,
             fields: state.fields
-              .filter((field) => field.drainage !== undefined)
               .filter((field) => fieldId.length === 0 || field.id === fieldId)
               .map((field) => {
                 const drainage = field.drainage;
-                if (drainage === undefined)
-                  return { fieldId: field.id, tileInstalled: false };
+                if (drainage === undefined) {
+                  // An uninstalled field is a real row, not an omission.
+                  return {
+                    fieldId: field.id,
+                    tileInstalled: false,
+                    tileBlowout: false,
+                    tileConditionPct: 0,
+                    effectiveDrainageMmPerDay: 0,
+                    blowoutProbability: 0,
+                    enablingTool: 'install_tile',
+                  };
+                }
                 return {
                   fieldId: field.id,
                   tileInstalled: drainage.tileInstalled,
@@ -1030,7 +1051,7 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
                     ? 'install_tile'
                     : drainage.tileBlowout
                       ? 'repair_tile'
-                      : 'manage_water',
+                      : 'manage_water_ops',
                 };
               }),
           },
@@ -1134,6 +1155,68 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
               fields[index]?.drainage ?? field.drainage,
             ),
           },
+        };
+      },
+    },
+  },
+  {
+    order: 61,
+    tool: {
+      name: 'dispose_infrastructure_asset',
+      domain: 'operations',
+      action: 'dispose_infrastructure_asset',
+      phase: 'M/A/E',
+      description:
+        'Retire a registered infrastructure asset that has no outlet through a structure sale. Refused while a live structure links to the asset (sell it first); removal posts no cash and drops the asset from its NAV sub-bucket.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: { assetId: { type: 'string' } },
+        required: ['assetId'],
+      },
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const assetId = stringArg(input, 'assetId');
+        if (assetId.length === 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { field: 'assetId' },
+          };
+        }
+        const assets = state.extendedSystems?.infrastructure?.assets ?? [];
+        const asset = assets.find((candidate) => candidate.id === assetId);
+        if (asset === undefined) {
+          return { state, code: 'UNKNOWN_ID', data: { assetId } };
+        }
+        const linked = state.structures.find(
+          (structure) => structure.infrastructureAssetId === assetId,
+        );
+        if (linked !== undefined) {
+          return {
+            state,
+            code: 'PRECONDITION_FAILED',
+            data: {
+              assetId,
+              reason: 'asset is linked to a live structure',
+              enablingTool: 'sell_structure',
+              enablingArgs: { structureId: linked.id },
+            },
+          };
+        }
+        return {
+          state: {
+            ...state,
+            extendedSystems: {
+              ...state.extendedSystems,
+              infrastructure: {
+                ...state.extendedSystems?.infrastructure,
+                assets: assets.filter((candidate) => candidate.id !== assetId),
+              },
+            },
+          },
+          code: 'OK',
+          data: { assetId, assetKind: asset.kind, disposed: true },
         };
       },
     },

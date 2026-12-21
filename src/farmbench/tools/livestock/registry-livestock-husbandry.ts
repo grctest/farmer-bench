@@ -38,6 +38,7 @@ import {
 import {
   assessTreatmentPrecision,
   TREATMENT_PRODUCT_RULES,
+  vetScriptFor,
 } from '../../engine/livestock-husbandry.ts';
 import { appendHerdMovement } from '../../engine/livestock-movements.ts';
 import {
@@ -882,6 +883,9 @@ function assistBirthLivestock(
       healthPct: Math.max(0, (herd.healthPct ?? 100) - damHealthPenalty),
       daysSinceBirth: 0,
       ...(calfLost ? {} : { newbornHead: 1 }),
+      // An embryo-transfer pregnancy ends at this birth: drop the donor stamp
+      // so later calves of this dam are not attributed to the donor.
+      embryoDonorGenetics: undefined,
       breeding: {
         status: 'open' as const,
         daysBred: 0,
@@ -1010,8 +1014,13 @@ function treatLivestock(
     'durationDays',
     numberArg(input, 'duration_days', Number.NaN),
   );
-  const vetScriptId =
-    stringArg(input, 'vetScriptId') || stringArg(input, 'vet_script_id');
+  // Restricted products require a live vet script resolved from persisted
+  // state, never a caller-attested id. The caller keys are echoed as ignored so
+  // a forged script cannot clear the gate.
+  const ignoredVetScriptArgs = ['vetScriptId', 'vet_script_id'].filter(
+    (key) => input[key] !== undefined,
+  );
+  const vetScriptId = vetScriptFor(state, herd.id, 'vet_visit')?.id ?? '';
   const requestedWithdrawal = numberArg(input, 'withdrawalTicks', -1);
   const weightKg =
     herd.avgWeightKg ??
@@ -1033,6 +1042,10 @@ function treatLivestock(
     ...(requestedWithdrawal >= 0
       ? { requestedWithdrawalTicks: requestedWithdrawal }
       : {}),
+    // The engine re-verifies the script against persisted state; the tool's
+    // resolved id is only an input to that check, never an authority.
+    state,
+    herdId,
   });
   if (!precision.allowed) {
     return {
@@ -1175,6 +1188,9 @@ function treatLivestock(
       ...(scope.cohortId === undefined ? {} : { cohortId: scope.cohortId }),
       ...(scopedAnimalIds === undefined ? {} : { animalIds: scopedAnimalIds }),
       ...(scope.tag === undefined ? {} : { tag: scope.tag }),
+      ...(ignoredVetScriptArgs.length === 0
+        ? {}
+        : { ignoredArgs: ignoredVetScriptArgs }),
     },
   };
 }
@@ -1543,6 +1559,9 @@ function parturitionLivestock(
       head: herd.head + litter,
       daysSinceBirth: 0,
       newbornHead: litter,
+      // The ET pregnancy is over: clear the donor stamp so it cannot leak
+      // into the dam's next, naturally-sired calf.
+      embryoDonorGenetics: undefined,
       breeding: { status: 'open', daysBred: 0, species: breeding.species },
       ...(herd.speciesId === 'dairy_cow'
         ? { lactationDay: 0, mastitis: 0, scc: 80, missedMilkings: 0 }

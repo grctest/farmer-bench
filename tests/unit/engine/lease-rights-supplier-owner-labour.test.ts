@@ -93,8 +93,6 @@ describe('owner labour remains unpriced', () => {
     expect(ownerWorkOutcome(12)).toEqual({
       hoursWorked: 12,
       costCents: 0,
-      retired: false,
-      deceased: false,
     });
     expect(() => ownerLaborCostCents(-1)).toThrow(RangeError);
   });

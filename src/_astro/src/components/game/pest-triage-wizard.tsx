@@ -203,6 +203,9 @@ export function PestTriageWizard({
       `Repeated modes (${resistanceTop.modes.join(', ')}) select for resistance; rotate chemistry.`,
     );
   }
+  notes.push(
+    'Withdrawal, re-entry and non-target safety are not published for this control; read the product label before spraying.',
+  );
 
   const action = bestAction(actions);
   const confirm =
@@ -241,7 +244,10 @@ export function PestTriageWizard({
     });
   }
   if (selected !== undefined) {
-    lines.push({ label: 'Problem', value: `${selected.group} ${selected.id}` });
+    lines.push({
+      label: 'Problem',
+      value: `${selected.group} ${selected.label ?? selected.id}`,
+    });
   }
   lines.push({
     label: 'Threshold',
@@ -425,12 +431,7 @@ export function PestTriageWizard({
                               onClick={() => setRecordKey(key)}
                               className="flex w-full flex-wrap items-baseline gap-2 rounded px-2 py-1 text-left text-xs hover:bg-muted aria-pressed:bg-muted"
                             >
-                              <span className="font-mono">{entry.id}</span>
-                              {entry.label === undefined ? null : (
-                                <span className="text-muted-foreground">
-                                  {entry.label}
-                                </span>
-                              )}
+                              <span>{entry.label ?? entry.id}</span>
                               {pressure === undefined ? null : (
                                 <span className="ml-auto tabular-nums">
                                   {titleCase(pressure[0])}{' '}

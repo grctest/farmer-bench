@@ -16,6 +16,7 @@ import {
   unevenEmergencePenaltyPct,
   winterisationDue,
 } from '../../../src/farmbench/engine/calibration.ts';
+import { createLaborSystem } from '../../../src/farmbench/engine/labor-system.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import {
   assetDebtHaircutPct,

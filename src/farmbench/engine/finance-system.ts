@@ -10,9 +10,6 @@ import {
   statusNoticesNight,
 } from './finance/compliance-night.ts';
 import {
-  structuresWearNight,
-} from './finance/structure-wear-night.ts';
-import {
   insuranceBillingNight,
   insuranceSettlementNight,
 } from './finance/insurance-night.ts';
@@ -37,6 +34,7 @@ import {
   upkeepReserveNight,
 } from './finance/obligations-night.ts';
 import { payrollPenaltyNight } from './finance/payroll-night.ts';
+import { structuresWearNight } from './finance/structure-wear-night.ts';
 import { taxAuditNight } from './finance/tax-audit-night.ts';
 import {
   crpRentalNight,

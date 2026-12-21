@@ -55,6 +55,12 @@ const BROODER_TEMP_MIN_C = 24;
 const BROODER_TEMP_MAX_C = 35;
 /** Health penalty applied when the brooder is out of band. */
 const BROODER_HEALTH_PENALTY = 1;
+/** Brooder setpoint curve. Kept in lockstep with `livestock-ration.ts#assessBrooder`,
+ * which calls anything below `target - 3` cold; a chore that stamps a lower
+ * temperature converts a healthy flock into a nightly cold-brooder loss. */
+export function brooderTargetTempC(ageDays: number): number {
+  return Math.max(BROODER_TEMP_MIN_C, 33 - Math.floor(ageDays / 7) * 3);
+}
 /** Days a guardian walk keeps full freshness; efficacy decays to zero after this. */
 const GUARDIAN_WALK_FRESH_DAYS = 30;
 /** Health floor for any deterrence; full efficacy is reached at +30 points. */
@@ -330,10 +336,7 @@ export function performSpeciesChore(
     choreId,
   )
     .with('check_brooder', () => {
-      const brooderTempC = Math.max(
-        20,
-        33 - Math.min(10, herd.daysSinceBirth ?? 0),
-      );
+      const brooderTempC = brooderTargetTempC(herd.daysSinceBirth ?? 0);
       patch.brooderTempC = brooderTempC;
       tickPatch = { brooderTempC };
       patch.lastBrooderCheckYearIndex = clock.yearIndex;

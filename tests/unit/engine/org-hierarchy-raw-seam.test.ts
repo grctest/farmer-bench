@@ -1,8 +1,6 @@
 /** The org-hierarchy invariant validates the persisted seam, not the healed view. */
 import { describe, expect, test } from 'bun:test';
-import {
-  assertOrgHierarchy,
-} from '../../../src/farmbench/engine/delegation.ts';
+import { assertOrgHierarchy } from '../../../src/farmbench/engine/delegation.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import type { ToolSession } from '../../../src/farmbench/runner/dispatcher.ts';
 import {

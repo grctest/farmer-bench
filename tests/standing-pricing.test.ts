@@ -10,7 +10,10 @@ import {
   DEFAULT_PRIME_PCT,
 } from '../src/farmbench/engine/credit.ts';
 import { interestAccrualNight } from '../src/farmbench/engine/finance/lending-night.ts';
-import { accrueInterest } from '../src/farmbench/engine/finance.ts';
+import {
+  accrueInterest,
+  borrowOperatingLine,
+} from '../src/farmbench/engine/finance.ts';
 import { buildSalesObservationSlices } from '../src/farmbench/engine/observe-views.ts';
 import {
   adjustReputation,
@@ -259,17 +262,26 @@ describe('T03-04 standing pricing', () => {
     expect([...new Set(owners)].sort()).toEqual(
       catalog.competitors.competitors.map((entry) => entry.id).sort(),
     );
-    expect(arena.elevatorSlots?.[0]?.bookedUnits).toBe(5_000);
+    // Pooled NPC demand is capped below capacity to keep the farm's share.
+    expect(arena.elevatorSlots?.[0]?.bookedUnits).toBe(4_000);
+    expect(arena.elevatorSlots?.[0]?.bookedUnits).toBeLessThan(
+      arena.elevatorSlots?.[0]?.capacityUnits ?? 0,
+    );
   });
 
   test('lender reputation terms price interest with a neutral no-op', () => {
     const clock = clockAtTick(0);
-    const state: FarmState = {
+    const opening: FarmState = {
       ...baseState(),
       clock,
-      finance: { ...baseState().finance, debtCents: 10_000_000 },
       programsState: { applications: [], funds: {} },
     };
+    // A real draw keeps debt and the operating-line ledger consistent; a
+    // fabricated debtCents alone fails the debt/ledger invariant.
+    const state: FarmState = borrowOperatingLine(
+      opening,
+      opening.finance.operatingLineCents,
+    );
     const ctx = { clock, seed: SEED, inspectionProbability: 0.1 };
     const neutralBps = Math.round(
       (DEFAULT_PRIME_PCT + creditRateSpreadPct('B')) * 100,

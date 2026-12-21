@@ -12,6 +12,54 @@ const catalog = await loadCatalogBundle();
 
 // @lat: [[unit-runner#Runner unit tests#apiary pollination contracts]]
 describe('apiary pollination contracts', () => {
+  test('offers and accepted contracts name the beekeeper neighbour counterparty', () => {
+    const initial = buildStartingState(catalog);
+    const established = manageBees(
+      initial,
+      { action: 'establish' },
+      { catalog },
+    );
+    const context = { catalog };
+    const listed = manageApiaryContracts(
+      established.state,
+      { action: 'offers' },
+      context,
+    );
+    const offer = (
+      listed.data as {
+        offers: { counterpartyId?: string; counterpartyName?: string }[];
+      }
+    ).offers[0];
+    expect(offer?.counterpartyId).toBe('neighbour-apiary');
+    expect(offer?.counterpartyName).toBe('Willow Creek Apiary');
+    const accepted = manageApiaryContracts(
+      established.state,
+      {
+        action: 'accept_contract',
+        offerId: 'POLL-0-60-240',
+        hiveCount: 1,
+        fieldId: established.state.fields[0]?.id,
+      },
+      context,
+    );
+    expect(accepted.code).toBe('OK');
+    const inspected = manageApiaryContracts(
+      accepted.state,
+      { action: 'inspect_contracts' },
+      context,
+    );
+    expect(
+      (
+        inspected.data as {
+          contracts: { counterpartyId?: string; counterpartyName?: string }[];
+        }
+      ).contracts[0],
+    ).toMatchObject({
+      counterpartyId: 'neighbour-apiary',
+      counterpartyName: 'Willow Creek Apiary',
+    });
+  });
+
   test('lists a catalog-priced seasonal offer and accepts only available hives', () => {
     const initial = buildStartingState(catalog);
     const established = manageBees(
@@ -48,9 +96,21 @@ describe('apiary pollination contracts', () => {
     expect(tooMany.code).toBe('OVER_CAPACITY');
     expect(tooMany.state).toBe(established.state);
 
-    const accepted = manageApiaryContracts(
+    const targetFieldId = established.state.fields[0]?.id ?? 'F-001';
+    const unbound = manageApiaryContracts(
       established.state,
       { action: 'accept_contract', offerId: 'POLL-0-60-240', hiveCount: 1 },
+      context,
+    );
+    expect(unbound.code).toBe('VALIDATION_ERROR');
+    const accepted = manageApiaryContracts(
+      established.state,
+      {
+        action: 'accept_contract',
+        offerId: 'POLL-0-60-240',
+        hiveCount: 1,
+        fieldId: targetFieldId,
+      },
       context,
     );
     expect(accepted.code).toBe('OK');
@@ -59,6 +119,7 @@ describe('apiary pollination contracts', () => {
       feeCentsPerHive: 7_750,
       colonyIds: ['B-001'],
       status: 'accepted',
+      fieldId: targetFieldId,
     });
     assertStateInvariants(accepted.state);
     const splitBlocked = manageBees(

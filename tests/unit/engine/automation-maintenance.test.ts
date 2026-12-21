@@ -19,7 +19,8 @@ import { findTool } from '../../../src/farmbench/tools/registry.ts';
 const catalog = await loadCatalogBundle();
 
 const ASSET_ID = 'AUTO-MAINT-1';
-const ANNUAL_CENTS = AUTOMATION_ASSET_PROFILES.auto_feeder.annualMaintenanceCents;
+const ANNUAL_CENTS =
+  AUTOMATION_ASSET_PROFILES.auto_feeder.annualMaintenanceCents;
 
 function baseState(): FarmState {
   return buildStartingState(catalog);
@@ -92,7 +93,10 @@ describe('automation maintenance', () => {
       2 * ANNUAL_CENTS,
     );
 
-    const charged = chargeAutomationAnnualMaintenance(repairedTwice.state, clock);
+    const charged = chargeAutomationAnnualMaintenance(
+      repairedTwice.state,
+      clock,
+    );
     const postings = charged.ledger.postings.filter((posting) =>
       posting.memo.includes('Automation annual maintenance'),
     );
@@ -123,7 +127,9 @@ describe('automation maintenance', () => {
   test('the service tool delegates the guard and reports the pro-rated price', () => {
     const healthy = withAsset(baseState(), 100);
     const cashBefore = healthy.finance.cashCents;
-    const refused = invoke('service_automation', healthy, { assetId: ASSET_ID });
+    const refused = invoke('service_automation', healthy, {
+      assetId: ASSET_ID,
+    });
     expect(refused.code).toBe('PRECONDITION_FAILED');
     expect((refused.data as { reason?: string }).reason).toBe(
       'NO_REPAIR_NEEDED',

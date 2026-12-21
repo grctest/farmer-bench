@@ -17,12 +17,12 @@ import {
   detachCatalogReferences,
   sharedCatalogReferences,
 } from '../../../src/farmbench/engine/state/catalog-reference.ts';
-import { findTool } from '../../../src/farmbench/tools/registry.ts';
-import type { ToolDefinition } from '../../../src/farmbench/tools/registry-types.ts';
 import {
   createSession,
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
+import { findTool } from '../../../src/farmbench/tools/registry.ts';
+import type { ToolDefinition } from '../../../src/farmbench/tools/registry-types.ts';
 
 // @lat: [[unit-runner#Runner unit tests#commit-catalog-guard]]
 /** Temporarily swaps one registered tool's handler, restoring it afterwards. */
@@ -101,15 +101,19 @@ describe('per-call commit catalog guard', () => {
 
     await withStubHandler(
       'get_observation',
-      (state) => ({ state: { ...state, soilSamples: crop }, code: 'OK', data: {} }),
+      (state) => ({
+        state: { ...state, soilSamples: crop },
+        code: 'OK',
+        data: {},
+      }),
       async () => {
         const result = await invokeTool(session, 'get_observation');
         expect(result.ok).toBe(false);
         if (result.ok) throw new Error('expected the catalog guard to reject');
         expect(result.code).toBe('VALIDATION_ERROR');
-        expect(String((result.data as Record<string, unknown>)['message'])).toMatch(
-          /farm state embeds/,
-        );
+        expect(
+          String((result.data as Record<string, unknown>)['message']),
+        ).toMatch(/farm state embeds/);
         expect(session.run.state).toBe(before);
       },
     );

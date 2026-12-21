@@ -88,6 +88,7 @@ const COMMUNITY_COUNTERPARTY_ARG_KEYS: Readonly<
  * generated table recorded only one spelling; every key is read by a handler.
  */
 const CROSSFIX_HANDLER_ARG_KEYS: Readonly<Record<string, readonly string[]>> = {
+  manage_livestock: ['herdId', 'method'],
   buy_water_right: ['sourceId', 'source_id', 'source'],
   test_well: ['wellId', 'well_id', 'fieldId', 'field_id'],
   buy_livestock: ['speciesId'],
@@ -260,6 +261,7 @@ const MARKETING_CONTRACT_HANDLER_ARG_KEYS: Readonly<
   Record<string, readonly string[]>
 > = {
   sign_marketing_contract: ['signalRef'],
+  price_hta: ['signalRef', 'signal_ref'],
 };
 
 /**
@@ -279,6 +281,26 @@ const SHARED_MARKET_HANDLER_ARG_KEYS: Readonly<
   get_shared_market: ['service', 'contractorService', 'contractor_service'],
 };
 
+/**
+ * Pickup-booking arguments read by the livestock sale and processing handlers.
+ * `schedulePickup` and `pickupYearIndex` are handler reads with no generated
+ * schema entry, so they are declared here to keep the provider surface closed
+ * over what the handlers actually accept.
+ */
+const PROCESSOR_PICKUP_HANDLER_ARG_KEYS: Readonly<
+  Record<string, readonly string[]>
+> = {
+  sell_product: [
+    'schedulePickup',
+    'schedule_pickup',
+    'pickupDay',
+    'pickup_day',
+    'pickupYearIndex',
+    'pickup_year_index',
+  ],
+  send_to_processing: ['pickupYearIndex', 'pickup_year_index'],
+};
+
 const HANDLER_ARG_KEY_MAPS: readonly Readonly<
   Record<string, readonly string[]>
 >[] = [
@@ -291,6 +313,7 @@ const HANDLER_ARG_KEY_MAPS: readonly Readonly<
   VALUE_ADDED_HANDLER_ARG_KEYS,
   DIVERSIFICATION_HANDLER_ARG_KEYS,
   SHARED_MARKET_HANDLER_ARG_KEYS,
+  PROCESSOR_PICKUP_HANDLER_ARG_KEYS,
 ];
 
 /** Observed closed argument surface per tool. */
@@ -363,6 +386,108 @@ export interface AuditedToolArg {
 export const AUDITED_TOOL_ARG_KEYS: Readonly<
   Record<string, readonly AuditedToolArg[]>
 > = {
+  repay_operating_line: [
+    {
+      keys: ['amount'],
+      disposition: 'honoured',
+      evidence:
+        'registry/finance.ts repay_operating_line reads amount as the cents fallback',
+    },
+  ],
+  coop_capital_call: [
+    {
+      keys: ['defer'],
+      disposition: 'honoured',
+      evidence:
+        'registry/finance.ts coop_capital_call defers the call with defer:true',
+    },
+  ],
+  recalibrate_sensor: [
+    {
+      keys: ['sensor_id'],
+      disposition: 'honoured',
+      evidence:
+        'registry/machinery-repair.ts recalibrate_sensor reads sensor_id via stringArgAny',
+    },
+  ],
+  accept_custom_job: [
+    {
+      keys: ['work_order_id'],
+      disposition: 'honoured',
+      evidence:
+        'registry/market-channels.ts accept_custom_job reads work_order_id via stringArgAny',
+    },
+  ],
+  amend_limit_order: [
+    {
+      keys: ['expiresDay', 'expiresYearIndex'],
+      disposition: 'honoured',
+      evidence:
+        'registry/markets.ts amend_limit_order resolves both through the shared resolveLimitExpiry and writes dueDay/dueYearIndex on the resting row',
+    },
+  ],
+  settle_elevator: [
+    {
+      keys: ['enforceDelivery'],
+      disposition: 'honoured',
+      evidence:
+        'registry/logistics.ts settle_elevator reads input.enforceDelivery into the delivery-window gate (market-system.ts)',
+    },
+  ],
+  set_field_microclimate: [
+    {
+      keys: ['locationM', 'latitudeDeg'],
+      disposition: 'honoured',
+      evidence:
+        'registry/quotes.ts setFieldMicroclimate persists the bounded locationM and latitudeDeg on the field microclimate profile',
+    },
+  ],
+  sign_specialty_contract: [
+    {
+      keys: ['programme', 'program'],
+      disposition: 'honoured',
+      evidence:
+        'registry/markets-specialty.ts sign_specialty_contract reads programme/program aliases',
+    },
+    {
+      keys: ['quantity'],
+      disposition: 'honoured',
+      evidence:
+        'registry/markets-specialty.ts sign_specialty_contract reads quantity as the committed delivery volume',
+    },
+  ],
+  submit_forecast: [
+    {
+      keys: ['p10', 'p90'],
+      disposition: 'honoured',
+      evidence:
+        'registry/info-economy.ts submit_forecast reads input.p10/p90 into the forecast interval',
+    },
+  ],
+  file_acreage_report: [
+    {
+      keys: ['programId'],
+      disposition: 'honoured',
+      evidence:
+        'registry/finance.ts file_acreage_report reads programId to scope the report',
+    },
+  ],
+  assign_task: [
+    {
+      keys: ['operator'],
+      disposition: 'honoured',
+      evidence:
+        'registry/labor.ts assign_task reads the operator alias for workerId',
+    },
+  ],
+  get_specialty_terms: [
+    {
+      keys: ['programme'],
+      disposition: 'honoured',
+      evidence:
+        'registry/markets-specialty.ts get_specialty_terms reads programme aliases',
+    },
+  ],
   irrigate_field: [
     {
       keys: ['zones', 'zoneIds', 'zone_ids', 'zoneAcres', 'zone_acres'],
@@ -784,6 +909,7 @@ export const PRICE_ARGS_USED_BY_TOOL: Readonly<
   Record<string, readonly string[]>
 > = {
   place_limit_order: ['priceCents'],
+  amend_limit_order: ['priceCents'],
   make_negotiation_offer: ['priceCents'],
   record_arc_benchmark: ['price'],
   open_option: ['underlyingPriceCents'],
@@ -1176,6 +1302,10 @@ export const ALL_TOOL_ARG_KEYS: readonly string[] = [
     'requiredAttachmentId',
     'ticketId',
     'doc',
+    'programme_id',
+    'lactating',
+    'lactationDay',
+    'daysBred',
     'documentId',
     'advisoryOnly',
     'enforcePayback',

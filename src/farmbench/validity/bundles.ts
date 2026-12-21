@@ -79,6 +79,9 @@ export interface AdapterDrift {
   readonly rulesChanged: boolean;
   readonly catalogsChanged: boolean;
   readonly scoringChanged: boolean;
+  readonly rulesetChanged: boolean;
+  readonly detailChanged: boolean;
+  readonly cellChanged: boolean;
   readonly requiresNewEntry: boolean;
 }
 
@@ -98,6 +101,11 @@ export function detectAdapterDrift(
   const rulesChanged = left.rulesHash !== right.rulesHash;
   const catalogsChanged = left.catalogHash !== right.catalogHash;
   const scoringChanged = left.scoringHash !== right.scoringHash;
+  // Fidelity and grid resolution change the simulation itself, so a mixed
+  // pair cannot occupy one leaderboard entry even if the coarse hashes match.
+  const rulesetChanged = left.rulesetId !== right.rulesetId;
+  const detailChanged = left.livestockDetail !== right.livestockDetail;
+  const cellChanged = left.spatialCellM !== right.spatialCellM;
   return {
     providerChanged,
     modelChanged,
@@ -105,13 +113,19 @@ export function detectAdapterDrift(
     rulesChanged,
     catalogsChanged,
     scoringChanged,
+    rulesetChanged,
+    detailChanged,
+    cellChanged,
     requiresNewEntry:
       providerChanged ||
       modelChanged ||
       settingsChanged ||
       rulesChanged ||
       catalogsChanged ||
-      scoringChanged,
+      scoringChanged ||
+      rulesetChanged ||
+      detailChanged ||
+      cellChanged,
   };
 }
 

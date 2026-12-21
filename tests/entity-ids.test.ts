@@ -133,7 +133,8 @@ describe('monotonic entity ids', () => {
   test('cancelled transplant planting restores its reserved batch', async () => {
     const { state, fieldId } = withNursery(await base());
     const raised = raiseTransplants(state, fieldId, 'pumpkin', 10, state.clock);
-    if (!raised.ok || raised.batch === undefined) throw new Error('raise failed');
+    if (!raised.ok || raised.batch === undefined)
+      throw new Error('raise failed');
     const readyClock = {
       ...state.clock,
       yearIndex: raised.batch.readyYearIndex,
@@ -180,17 +181,13 @@ describe('monotonic entity ids', () => {
   test('in-flight batches retain a slot in the nursery record cap', async () => {
     const { state, fieldId } = withNursery(await base());
     const raised = raiseTransplants(state, fieldId, 'pumpkin', 10, state.clock);
-    if (!raised.ok || raised.batch === undefined) throw new Error('raise failed');
-    const used = useTransplantBatch(
-      raised.state,
-      fieldId,
-      raised.batch.id,
-      {
-        ...state.clock,
-        yearIndex: raised.batch.readyYearIndex,
-        day: raised.batch.readyDay,
-      },
-    );
+    if (!raised.ok || raised.batch === undefined)
+      throw new Error('raise failed');
+    const used = useTransplantBatch(raised.state, fieldId, raised.batch.id, {
+      ...state.clock,
+      yearIndex: raised.batch.readyYearIndex,
+      day: raised.batch.readyDay,
+    });
     if (!used.ok) throw new Error('use failed');
     const order = {
       id: 'WO-transplant-reserve',
@@ -208,7 +205,13 @@ describe('monotonic entity ids', () => {
       workOrders: [...used.state.workOrders, order],
     };
     for (let index = 0; index < 11; index += 1) {
-      const next = raiseTransplants(filled, fieldId, 'pumpkin', 10, state.clock);
+      const next = raiseTransplants(
+        filled,
+        fieldId,
+        'pumpkin',
+        10,
+        state.clock,
+      );
       if (!next.ok) throw new Error('expected reserved batch capacity');
       filled = next.state;
     }

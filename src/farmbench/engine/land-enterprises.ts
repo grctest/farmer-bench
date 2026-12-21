@@ -194,6 +194,31 @@ function firstDutyDueDay(dutyDueDay: number, enrolledDay: number): number {
   return Math.min(365, enrolledDay + Math.max(1, dutyDueDay - 1));
 }
 
+/**
+ * A field may only earn land-enterprise rent while its tenure is real. F52R-2:
+ * `terminate_lease` leaves the parcel and field behind, so a bare `leased`
+ * parcel label would otherwise let a terminated lease's field enroll for
+ * immediate cash. Owned parcels, or parcels with a live, not-lapsed agreement,
+ * are the only admissible tenure.
+ */
+function hasActiveLandTenure(
+  state: FarmState,
+  field: FarmState['fields'][number],
+  clock: SimClock,
+): boolean {
+  const parcel = state.land.parcels.find(
+    (candidate) => candidate.parcelId === field.parcelId,
+  );
+  if (parcel !== undefined && parcel.tenure === 'owned') return true;
+  return (state.leases?.agreements ?? []).some(
+    (lease) =>
+      !lease.terminated &&
+      lease.parcelId === field.parcelId &&
+      (lease.renewalYearIndex === undefined ||
+        lease.renewalYearIndex >= clock.yearIndex),
+  );
+}
+
 /** Enrolls field acres for one year and books the annual payment. */
 export function enrollLandEnterprise(
   state: FarmState,
@@ -207,6 +232,12 @@ export function enrollLandEnterprise(
   const swept = sweepExpiredLandEnterprises(state, clock);
   const field = swept.fields.find((candidate) => candidate.id === fieldId);
   if (field === undefined) return { ok: false, code: 'UNKNOWN_FIELD' };
+  // F52R-2: no rent from ground the farm no longer controls. The tool handler
+  // surfaces this registered code; see the handoff for naming an enabling tool
+  // (`create_lease` / `buy_land`) on the registry side.
+  if (!hasActiveLandTenure(swept, field, clock)) {
+    return { ok: false, code: 'PRECONDITION_FAILED' };
+  }
   if (!Number.isFinite(acres) || acres <= 0 || acres > field.acres) {
     return { ok: false, code: 'VALIDATION_ERROR' };
   }

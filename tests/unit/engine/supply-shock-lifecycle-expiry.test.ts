@@ -10,13 +10,13 @@ import {
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { advanceFinancialLifecycles } from '../../../src/farmbench/engine/financial-lifecycle.ts';
 import { placeInputOrder } from '../../../src/farmbench/engine/input-market.ts';
-import { postWorkOrderCosts } from '../../../src/farmbench/engine/scheduler/index.ts';
 import {
   accountBalanceCents,
   assertLedgerBalanced,
 } from '../../../src/farmbench/engine/ledger.ts';
 import { createMarketSystem } from '../../../src/farmbench/engine/market-system.ts';
 import { createNegotiationSession } from '../../../src/farmbench/engine/negotiation.ts';
+import { postWorkOrderCosts } from '../../../src/farmbench/engine/scheduler/index.ts';
 import type {
   FarmState,
   LandAuctionLotState,

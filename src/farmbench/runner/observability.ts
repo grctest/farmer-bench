@@ -84,13 +84,9 @@ function scaled(value: number, key: string, magnitude: number): number {
 }
 
 function observationKey(observation: Observation, level: ObservabilityLevel) {
-  return [
-    level,
-    observation.date.yearIndex,
-    observation.date.runDay,
-    observation.date.phase,
-    observation.tick,
-  ].join(':');
+  // Deliberately excludes phase/tick: a record's perturbation must not change
+  // four times a day, or every phase reads as a delta change.
+  return [level, observation.date.yearIndex, observation.date.runDay].join(':');
 }
 
 /** Transform fields. */
@@ -150,11 +146,13 @@ function transformHerds(
 
 function withoutRecord<T extends { readonly id: string }>(
   records: readonly T[],
-  baseKey: string,
+  seed: string,
   level: ObservabilityLevel,
 ): readonly T[] {
+  // Stable per-record draw: seed + level + id only. It deliberately excludes
+  // tick/phase so a record does not flicker in and out four times a day.
   return records.filter(
-    (record) => unitDraw(`${baseKey}:missing:${level}:${record.id}`) >= 0.2,
+    (record) => unitDraw(`${seed}:${level}:missing:${record.id}`) >= 0.2,
   );
 }
 
@@ -213,6 +211,13 @@ export function applyObservability(
   if (level === 'delayed') {
     const currentAbsoluteDay =
       observation.date.yearIndex * 365 + observation.date.runDay;
+    const visibleAlerts = observation.alerts.filter(
+      (alert) =>
+        alert.expiresAtTick === undefined ||
+        alert.expiresAtTick <= observation.tick,
+    );
+    const withheldActiveAlerts =
+      observation.alerts.length - visibleAlerts.length;
     return {
       ...observation,
       notices: observation.notices.filter(
@@ -220,39 +225,66 @@ export function applyObservability(
       ),
       activity: {
         ...observation.activity,
+        transcript: [],
         postings: [],
         events: [],
       },
-      alerts: observation.alerts.filter(
-        (alert) =>
-          alert.expiresAtTick === undefined ||
-          alert.expiresAtTick <= observation.tick,
-      ),
+      alerts: visibleAlerts,
       observability: {
         level,
         reportKey,
         notes: [
           'Current-day postings and events are withheld until the next day close.',
           'Current-day notices are delayed by one day; earlier records remain complete.',
+          ...(withheldActiveAlerts === 0
+            ? []
+            : [
+                `${withheldActiveAlerts} active time-limited alert(s) are withheld at the 'delayed' level until their expiry tick; do not read this report as an all-clear.`,
+              ]),
         ],
       },
     };
   }
 
-  const fields = withoutRecord(observation.fields, baseKey, level);
-  const herds = withoutRecord(observation.herds, baseKey, level);
+  const fields = withoutRecord(observation.fields, seed, level);
+  const herds = withoutRecord(observation.herds, seed, level);
   const workOrders = withoutRecord(
     observation.workOrders,
-    baseKey,
+    seed,
     level,
   ) as readonly WorkOrderObservation[];
-  const notices = withoutRecord(observation.notices, baseKey, level);
+  const notices = withoutRecord(observation.notices, seed, level);
+  const alerts = withoutRecord(observation.alerts, seed, level);
+  const deadlines = withoutRecord(observation.deadlines, seed, level);
   const omitted =
     observation.fields.length -
     fields.length +
     (observation.herds.length - herds.length) +
     (observation.workOrders.length - workOrders.length) +
     (observation.notices.length - notices.length);
+  // Dependent views must describe what is actually shown: a herd-care row,
+  // parlour row or advisory id for an omitted herd/field is a contradiction.
+  const keptHerdIds = new Set(herds.map((herd) => herd.id));
+  const keptFieldIds = new Set(fields.map((field) => field.id));
+  const advisoryProjection =
+    observation.advisoryProjection === undefined
+      ? undefined
+      : {
+          ...observation.advisoryProjection,
+          fieldIds: observation.advisoryProjection.fieldIds.filter((id) =>
+            keptFieldIds.has(id),
+          ),
+          herdIds: observation.advisoryProjection.herdIds.filter((id) =>
+            keptHerdIds.has(id),
+          ),
+          forecastFieldIds:
+            observation.advisoryProjection.forecastFieldIds.filter((id) =>
+              keptFieldIds.has(id),
+            ),
+        };
+  const parlourCrew = observation.parlourCrew?.filter((row) =>
+    keptHerdIds.has(row.herdId),
+  );
   return {
     ...observation,
     fields,
@@ -262,13 +294,27 @@ export function applyObservability(
     workOrderIds: workOrders.map((order) => order.id),
     workOrderCount: workOrders.length,
     notices,
-    noticeCount: notices.length,
+    // The original count stays authoritative; the shown count is separate so
+    // an omission can never look like fewer notices existed.
+    noticesShown: notices.length,
+    alerts,
+    deadlines,
+    readiness: {
+      ...observation.readiness,
+      herdCare: observation.readiness.herdCare.filter((row) =>
+        keptHerdIds.has(row.herdId),
+      ),
+    },
+    ...(advisoryProjection === undefined ? {} : { advisoryProjection }),
+    ...(parlourCrew === undefined ? {} : { parlourCrew }),
     observability: {
       level,
       reportKey,
       notes: [
         `${omitted} record(s) are missing from this report at the '${level}' level.`,
         'Missing records are deliberately omitted rather than silently truncated; use history tools to recover retained records.',
+        `noticeCount (${observation.noticeCount}) is the count before omission; noticesShown (${notices.length}) is the projected view.`,
+        'Aggregate scheduler capacity and actionable-notice counts come from the unfiltered run; the record lists above are the projected view.',
       ],
     },
   };
@@ -361,17 +407,45 @@ export function applyAgentObservability(
   const level = options.level ?? 'full';
   if (level === 'full') return value;
   const seed = options.seed ?? 'observability';
-  return projectValue(value, {
+  const currentAbsoluteDay =
+    typeof options.currentDay === 'number' &&
+    typeof options.currentYearIndex === 'number'
+      ? options.currentYearIndex * OBSERVABILITY_DAYS_PER_YEAR +
+        options.currentDay
+      : undefined;
+  const omitted = { count: 0 };
+  const projected = projectValue(value, {
     level,
     seed,
     currentDay: options.currentDay,
     currentYearIndex: options.currentYearIndex,
+    currentAbsoluteDay,
     key: 'root',
-    omitted: { count: 0 },
+    omitted,
     noisyScalars: options.noisyScalars ?? false,
     keyMode: options.keyMode ?? 'legacy',
     protectedKeys: options.protectedKeys ?? [],
   });
+  // A bare root array has no object to carry the metadata block, so wrap it:
+  // the agent must be able to tell a projected list from a complete one.
+  if (Array.isArray(projected)) {
+    return {
+      items: projected,
+      observability: {
+        level,
+        reportKey: observabilityReportKey({ level, seed }),
+        notes: [
+          'Read data was projected through the run observability level.',
+          ...(omitted.count > 0
+            ? [
+                'Omitted records are excluded from this view; the items list is the projected view.',
+              ]
+            : []),
+        ],
+      },
+    };
+  }
+  return projected;
 }
 
 interface ProjectionContext {
@@ -379,6 +453,8 @@ interface ProjectionContext {
   readonly seed: string;
   readonly currentDay: number | undefined;
   readonly currentYearIndex: number | undefined;
+  /** Absolute current ordinal; records dated at or after it are withheld at `delayed`. */
+  readonly currentAbsoluteDay: number | undefined;
   readonly key: string;
   readonly omitted: { count: number };
   readonly noisyScalars: boolean;
@@ -386,7 +462,29 @@ interface ProjectionContext {
   readonly protectedKeys: readonly string[];
 }
 
+const OBSERVABILITY_DAYS_PER_YEAR = 365;
 const DEFAULT_SCALAR_NOISE_MAGNITUDE = 0.05;
+
+/** Absolute ordinal of a record carrying an explicit date, when resolvable.
+ * A missing year defaults to the session year only when the record has an
+ * explicit day; undated records are never treated as current. */
+function recordAbsoluteDay(
+  value: unknown,
+  context: ProjectionContext,
+): number | undefined {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return undefined;
+  }
+  const record = value as UnknownRecord;
+  const day = record['day'] ?? record['runDay'];
+  if (typeof day !== 'number' || !Number.isFinite(day)) return undefined;
+  const rawYear = record['yearIndex'];
+  const yearIndex = rawYear === undefined ? context.currentYearIndex : rawYear;
+  if (typeof yearIndex !== 'number' || !Number.isFinite(yearIndex)) {
+    return undefined;
+  }
+  return yearIndex * OBSERVABILITY_DAYS_PER_YEAR + day;
+}
 
 function projectionLeafKey(context: ProjectionContext): string {
   if (context.keyMode === 'legacy') return context.key;
@@ -404,14 +502,28 @@ function projectValue(value: unknown, context: ProjectionContext): unknown {
     );
     const leaf = projectionLeafKey(context);
     if (
+      context.level === 'delayed' &&
+      context.currentAbsoluteDay !== undefined
+    ) {
+      // Date-based predicate at every depth (not only under CURRENT_DAY_KEYS):
+      // a today/future-dated record must not leak through a root-array read.
+      const current = context.currentAbsoluteDay;
+      projected = projected.filter((entry) => {
+        const absoluteDay = recordAbsoluteDay(entry, context);
+        return absoluteDay === undefined || absoluteDay < current;
+      });
+    }
+    if (
       context.level === 'missing' &&
-      MISSING_RECORD_KEYS.has(leaf) &&
+      (leaf === 'root' || MISSING_RECORD_KEYS.has(leaf)) &&
       !context.protectedKeys.includes(leaf)
     ) {
       const before = projected.length;
       projected = projected.filter((entry, index) => {
         const id = recordId(entry, index);
-        return unitDraw(`${context.seed}:${context.key}:missing:${id}`) >= 0.2;
+        return (
+          unitDraw(`${context.seed}:${context.level}:missing:${id}`) >= 0.2
+        );
       });
       context.omitted.count += before - projected.length;
     }
@@ -437,6 +549,10 @@ function projectValue(value: unknown, context: ProjectionContext): unknown {
   const record = value as UnknownRecord;
   const next: Record<string, unknown> = {};
   for (const [key, entry] of Object.entries(record)) {
+    if (context.level === 'delayed' && key === 'transcript') {
+      next[key] = [];
+      continue;
+    }
     if (context.level === 'delayed' && CURRENT_DAY_KEYS.has(key)) {
       next[key] = withoutCurrentDay(entry, context);
       continue;
@@ -458,6 +574,17 @@ function projectValue(value: unknown, context: ProjectionContext): unknown {
       key: context.keyMode === 'unified' ? `${context.key}:${key}` : key,
     });
   }
+  // Reconcile paged containers after a missing-level omission: never claim
+  // more rows than the projected view actually returns.
+  if (
+    context.level === 'missing' &&
+    Array.isArray(record['items']) &&
+    Array.isArray(next['items']) &&
+    next['items'].length !== record['items'].length
+  ) {
+    next['total'] = next['items'].length;
+    next['nextCursor'] = null;
+  }
   // Do not add metadata to atomic/domain records; add only at the top level.
   if (context.key === 'root') {
     const notes = [
@@ -465,11 +592,15 @@ function projectValue(value: unknown, context: ProjectionContext): unknown {
     ];
     if (context.omitted.count > 0) {
       notes.push(
-        'Omitted records are excluded from this view; sibling totals remain as originally reported.',
+        'Omitted records are excluded from this view; paged totals are reconciled to the rows shown.',
       );
     }
     next['observability'] = {
       level: context.level,
+      reportKey: observabilityReportKey({
+        level: context.level,
+        seed: context.seed,
+      }),
       notes,
     };
   }
@@ -503,12 +634,10 @@ function isCurrentDayRecord(
   if (Array.isArray(value)) {
     return value.some((entry) => isCurrentDayRecord(entry, context));
   }
-  if (value === null || typeof value !== 'object') return false;
-  const record = value as UnknownRecord;
-  const day = record['day'];
-  const yearIndex = record['yearIndex'];
+  const absoluteDay = recordAbsoluteDay(value, context);
   return (
-    day === context.currentDay &&
-    (yearIndex === undefined || yearIndex === context.currentYearIndex)
+    absoluteDay !== undefined &&
+    context.currentAbsoluteDay !== undefined &&
+    absoluteDay >= context.currentAbsoluteDay
   );
 }

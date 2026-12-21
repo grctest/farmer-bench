@@ -32,7 +32,6 @@ import {
   SAMPLE_GRADE_MYCOTOXIN_THRESHOLD,
 } from '../../engine/drying.ts';
 import {
-  applyReputationTermsToSettlement,
   assertLotSaleable,
   BIN_GRADE_LADDER,
   binGradeAfterMixing,
@@ -45,9 +44,7 @@ import {
   type ElevatorBuyerOffer,
   type ElevatorBuyerTerms,
   elevatorBuyerAlternatives,
-  elevatorDryingFeeCents,
   elevatorQueueCost,
-  elevatorScaleShrink,
   elevatorSettlementTicketId,
   freightCostCents,
   INSPECTION_DEFECT_DOCKAGE_SHARE,
@@ -66,7 +63,6 @@ import { lotBinTemperatureC } from '../../engine/food-safety.ts';
 import { moistureSettlementPreview } from '../../engine/harvest.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleStatusForLot } from '../../engine/lender.ts';
-import { gradedLotSettlementBlock } from '../../engine/value-added-processing.ts';
 import {
   cropShareReservedQuantity,
   gradeDiscountFromPriceCents,
@@ -76,10 +72,11 @@ import {
   MALTING_FEED_DISCOUNT_CENTS_PER_BU,
   MALTING_PREMIUM_CENTS_PER_BU,
   settledLotPriceCents,
+  wetLotSettlementAdjustment,
 } from '../../engine/market-sale-paths.ts';
 import {
   deliveryEnforcementEnabled,
-  deliveryMissKey,
+  nextMonotonicSequence,
 } from '../../engine/market-system.ts';
 import {
   createMarketState,
@@ -93,6 +90,7 @@ import {
 } from '../../engine/specialty-contracts.ts';
 import type { MachineState } from '../../engine/state/land-state.ts';
 import type { FarmState } from '../../engine/state/types.ts';
+import { gradedLotSettlementBlock } from '../../engine/value-added-processing.ts';
 import {
   asRecord,
   numberArg,
@@ -105,6 +103,16 @@ import {
   activateOperationWorkOrder,
   createOperationWorkOrder,
 } from '../registry-work-orders.ts';
+import { lotSettlementGuard } from '../settlement-guard.ts';
+
+/** Midpoint of a published catalog grain-handling band (never a caller mark). */
+function catalogRangeMidpoint(
+  range: { readonly min: number; readonly max: number } | null | undefined,
+): number | null {
+  return range === null || range === undefined
+    ? null
+    : (range.min + range.max) / 2;
+}
 
 // @lat: [[marketing-channels#Marketing channels#Elevator and freight]]
 /** Provisional daily receiving capacity (bu/day) per elevator destination. */
@@ -153,6 +161,8 @@ export function remainingReceivingBu(
   dest: string,
   catalog?: ToolInvocationContext['catalog'],
 ): number {
+  // Same three charges as the booking gate (`schedule_delivery` /
+  // `scheduleHaulBooking`): capacity - farm bookings - NPC arena queue.
   return Math.max(
     0,
     receivingCapacityBu(catalog, dest) -
@@ -161,7 +171,8 @@ export function remainingReceivingBu(
         canonicalDeliveryDest(dest),
         state.clock.day,
         state.clock.yearIndex,
-      ),
+      ) -
+      competitorQueueBuForDay(state, state.clock.day, dest),
   );
 }
 
@@ -279,11 +290,27 @@ export function effectiveDeliveryEnforcement(
   return deliveryEnforcementEnabled(state, override);
 }
 
+/** Receiving keys served by the one shared NPC elevator arena. */
+const SHARED_ELEVATOR_RECEIVING_KEYS: ReadonlySet<string> = new Set([
+  'elevator',
+  'spot_elevator',
+]);
+
 /** Competitor arena bookings occupying the shared receiving day (in bushels). */
 export function competitorQueueBuForDay(
   state: Parameters<typeof createOperationWorkOrder>[0],
   day: number,
+  dest?: string,
 ): number {
+  // The arena models one shared elevator: its queue belongs to that receiving
+  // band, never to a processor/co-op/feed-mill/CSA band that has its own
+  // buyer and capacity.
+  if (
+    dest !== undefined &&
+    !SHARED_ELEVATOR_RECEIVING_KEYS.has(canonicalDeliveryDest(dest))
+  ) {
+    return 0;
+  }
   const slots = state.competitors?.elevatorSlots ?? [];
   return slots
     .filter((slot) => slot.day === day)
@@ -311,7 +338,7 @@ function withFarmSlotReservation(
       ? {
           ...slot,
           farmBookedUnits: Math.min(
-            slot.capacityUnits,
+            Math.max(0, slot.capacityUnits - slot.bookedUnits),
             (slot.farmBookedUnits ?? 0) + bushels,
           ),
         }
@@ -572,12 +599,19 @@ function unifiedReceivingQueue(
   };
 }
 
-/** Allocates a scheduled id that never collides after bookings are consumed. */
+/**
+ * Allocates a scheduled id that never collides after bookings are consumed.
+ * The high-water scan is the engine's monotonic authority (the same helper
+ * behind `nextScheduledRowId`), so a consumed booking cannot recycle its id.
+ */
 function nextDeliveryId(
   state: Parameters<typeof createOperationWorkOrder>[0],
 ): string {
   const used = new Set(state.scheduled.map((item) => item.id));
-  let sequence = state.scheduled.length + 1;
+  let sequence = nextMonotonicSequence(
+    'DELIVERY-',
+    state.scheduled.map((item) => item.id),
+  );
   let id = `DELIVERY-${sequence}`;
   while (used.has(id)) {
     sequence += 1;
@@ -674,7 +708,7 @@ export function scheduleHaulBooking(
     };
   }
   const booked = bookedDeliveryBu(state, bookingDest, dueDay, dueYearIndex);
-  const npcBooked = competitorQueueBuForDay(state, dueDay);
+  const npcBooked = competitorQueueBuForDay(state, dueDay, bookingDest);
   const capacityBu = receivingCapacityBu(context?.catalog, bookingDest);
   if (booked + npcBooked + bushels > capacityBu + 1e-9) {
     return {
@@ -796,6 +830,22 @@ const getElevatorMatrix: OrderedToolDefinition = {
     description:
       'Read-only elevator matrix: rank haul destinations by net revenue for a lot or crop/quantity, then print each buyer’s own remaining receiving capacity (bu/day) plus the chosen buyer’s realized price, queue wait/idle cost and settlement dockage lines before the truck rolls.',
     readOnly: true,
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        action: { type: 'string' },
+        lotId: { type: 'string' },
+        lot_id: { type: 'string' },
+        crop: { type: 'string' },
+        quantity: { type: 'number' },
+        bushels: { type: 'number' },
+        quantityBu: { type: 'number' },
+        quantity_bu: { type: 'number' },
+        dest: { type: 'string' },
+        destination: { type: 'string' },
+      },
+    },
     invoke: (state, args, context) => {
       const input = asRecord(args);
       const lotId = stringArgAny(input, 'lotId', 'lot_id');
@@ -1344,7 +1394,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             ? state.clock.yearIndex + 1
             : state.clock.yearIndex;
         const already = bookedDeliveryBu(state, dest, dueDay, dueYearIndex);
-        const npcBooked = competitorQueueBuForDay(state, dueDay);
+        const npcBooked = competitorQueueBuForDay(state, dueDay, dest);
         const capacityBu = receivingCapacityBu(context?.catalog, dest);
         if (already + npcBooked + bushels > capacityBu + 1e-9) {
           let nextAvailableDay: number | null = null;
@@ -1354,7 +1404,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
               dueDay - 1 + offset >= 365 ? dueYearIndex + 1 : dueYearIndex;
             if (
               bookedDeliveryBu(state, dest, day, year) +
-                competitorQueueBuForDay(state, day) +
+                competitorQueueBuForDay(state, day, dest) +
                 bushels <=
               capacityBu + 1e-9
             ) {
@@ -1545,6 +1595,24 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        // Secondary-outlet parity: moisture, lien and the graded shelf-life
+        // hold are checked above; the shared guard adds the byproduct
+        // non-sale authority so an input lot cannot settle as elevator grain.
+        const settlementBlock = lotSettlementGuard({
+          state,
+          lots: [lot],
+          foodSafety: false,
+          graded: false,
+          lien: false,
+          consent: false,
+        });
+        if (settlementBlock !== null) {
+          return {
+            state,
+            code: settlementBlock.code,
+            data: { lotId, ...settlementBlock },
+          };
+        }
         const cropId = lot.productId;
         const market = state.market ?? createMarketState();
         const marketCrop = cropId === 'corn_early' ? 'corn' : cropId;
@@ -1645,40 +1713,34 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
         // the same drying twice; an undried wet lot pays the elevator rate.
         const paidDryingValue = (lot as { dryingFeePaidCents?: unknown })
           .dryingFeePaidCents;
-        const dryingFeeAlreadyPaidCents =
+        const paidDryingCents =
           typeof paidDryingValue === 'number' &&
-          Number.isFinite(paidDryingValue) &&
-          paidDryingValue > 0
-            ? Math.round(paidDryingValue)
-            : 0;
-        const rawDryingFeeCents =
-          moisturePct !== null &&
-          typeof dryingGate === 'number' &&
-          moisturePct > dryingGate
-            ? elevatorDryingFeeCents(quantity, moisturePct, dryingGate, 8)
-            : 0;
-        const dryingFeeCents = Math.max(
-          0,
-          rawDryingFeeCents - dryingFeeAlreadyPaidCents,
-        );
+          Number.isFinite(paidDryingValue)
+            ? paidDryingValue
+            : null;
         const shrinkRate =
           handlingProfile?.elevator_shrink_pct_per_moisture_point;
-        const settlement =
-          moisturePct !== null && typeof dryingGate === 'number'
-            ? elevatorScaleShrink(
-                quantity,
-                moisturePct,
-                dryingGate,
-                shrinkRate === null || shrinkRate === undefined
-                  ? null
-                  : (shrinkRate.min + shrinkRate.max) / 2,
-              )
-            : {
-                grossQuantityBu: quantity,
-                paidQuantityBu: quantity,
-                shrinkQuantityBu: 0,
-                shrinkPct: 0,
-              };
+        // One wet-lot authority for every outlet: fee and shrink come from the
+        // published catalog profile, the already-paid credit is capped once,
+        // and an outlet without a drying service posts zero (never 8c invented).
+        const wet = wetLotSettlementAdjustment({
+          quantity,
+          moisturePct,
+          dryingGatePct: dryingGate ?? null,
+          dryingFeeCentsPerBuPerPoint: catalogRangeMidpoint(
+            handlingProfile?.elevator_drying_fee_cents_per_bu_per_point,
+          ),
+          shrinkPctPerMoisturePoint: catalogRangeMidpoint(shrinkRate),
+          dryingFeePaidCents: paidDryingCents,
+        });
+        const dryingFeeAlreadyPaidCents = wet.dryingFeeAlreadyPaidCents;
+        const dryingFeeCents = wet.dryingFeeCents;
+        const settlement = {
+          grossQuantityBu: quantity,
+          paidQuantityBu: wet.paidQuantityBu,
+          shrinkQuantityBu: wet.shrinkQuantityBu,
+          shrinkPct: wet.shrinkPct,
+        };
         // Bin-mixing provenance is resolved before grading: lots sharing a
         // receiving structure with a moisture spread above the limit rot
         // together and take the bin down the grade ladder at settlement.
@@ -1808,10 +1870,11 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const flooredPriceCentsPerUnit = settledPricing.priceCentsPerUnit;
-        let price = applyReputationTermsToSettlement(
-          flooredPriceCentsPerUnit,
-          buyerScore,
-        );
+        // Exactly-once authority: `settledLotPriceCents` already applied the
+        // counterparty price multiplier (via `counterpartyScore`) to this
+        // floor. Re-running `applyReputationTermsToSettlement` here would
+        // compound a second, different terms multiplier into cash (1.05 x 1.1).
+        let price = flooredPriceCentsPerUnit;
         const crackedDockage = crackedGrainDockageCents(
           settlement.paidQuantityBu,
           price,
@@ -1888,29 +1951,27 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             Math.round(settlement.paidQuantityBu * priceBeforeCertification),
         );
         const inspectionDockage = reveal?.dockageCents ?? 0;
-        // The grade haircut is embedded in the pre-certification price. The
-        // ticket prints it from the RAW quote so the line is real, but cash is
-        // never debited for it twice: only the separate dockages post to the
-        // ledger. The certification premium is a separate positive line.
-        const canonicalGradeHaircutCents = gradeDiscountFromPriceCents(
+        // Grade-discount provenance: the ticket line is the canonical haircut
+        // from `gradeDiscountFromPriceCents` (engine grade table), never a
+        // residual "gross minus cash" guess that could smuggle a reputation or
+        // lot-value adjustment into a grade label. The haircut is already
+        // embedded in the pre-certification cash price, so only the separate
+        // dockages post again; the certification premium is its own line.
+        const gradeHaircutCents = gradeDiscountFromPriceCents(
           effectiveGrade,
           marketPriceCents,
           settlement.paidQuantityBu,
         );
-        const ticketPriceCentsPerBu = Math.max(
-          marketPriceCents,
-          priceBeforeCertification,
-        );
-        const ticketGrossCents = Math.round(quantity * ticketPriceCentsPerBu);
-        const ticketShrinkCents = Math.round(
-          settlement.shrinkQuantityBu * ticketPriceCentsPerBu,
-        );
-        const gradeHaircutCents = Math.max(
-          0,
-          ticketGrossCents -
-            ticketShrinkCents -
-            Math.round(settlement.paidQuantityBu * priceBeforeCertification),
-        );
+        // Ticket gross is stated on the PAID (post-shrink) bushels at the
+        // pre-haircut price. The canonical haircut is then its own deduction
+        // line, so the ticket net equals the cash `settledLotPriceCents`
+        // already settled (including its exactly-once reputation term) without
+        // any residual "gross minus cash" guess.
+        const ticketPriceCentsPerBu =
+          settlement.paidQuantityBu > 0
+            ? priceBeforeCertification +
+              gradeHaircutCents / settlement.paidQuantityBu
+            : priceBeforeCertification;
         const extraDockageCents = crackedDockage + inspectionDockage;
         const moisturePreview =
           moisturePct === null
@@ -1983,15 +2044,14 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           );
           cashCents = accountBalanceCents(ledger, 'cash');
         }
-        // The ticket is built from the RAW quote with real grade-haircut and
-        // certification-premium lines. Its net reconciles to posted cash: raw
-        // gross plus the premium, minus the haircut, equals the per-unit price
-        // actually paid by sellSpotLot.
+        // The ticket states the paid bushels at the pre-discount basis with the
+        // canonical grade haircut and certification premium as separate lines.
+        // Its net reconciles to posted cash: gross plus the premium, minus the
+        // grade haircut, equals the per-unit price paid by sellSpotLot.
         const settlementTicketInput: SettlementTicketInput = {
-          quantityBu: quantity,
+          quantityBu: settlement.paidQuantityBu,
           priceCentsPerBu: ticketPriceCentsPerBu,
           certificationPremiumCents,
-          shrinkQuantityBu: settlement.shrinkQuantityBu,
           dryingFeeCents,
           gradeDiscountCents: gradeHaircutCents,
           crackedDockageCents: crackedDockage,
@@ -2038,12 +2098,10 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             ledger,
             programsState: {
               applications: reputedState.programsState?.applications ?? [],
-              funds: {
-                ...(reputedState.programsState?.funds ?? {}),
-                ...(deliveryMissCents > 0
-                  ? { [deliveryMissKey(dest)]: 0 }
-                  : {}),
-              },
+              // The retired `delivery_miss:` funds key is no longer written:
+              // delivery windows now post a once-keyed realized cash loss, so
+              // other programme funds are carried through untouched.
+              funds: reputedState.programsState?.funds ?? {},
             },
             finance: { ...reputedState.finance, cashCents },
             ...(reveal?.revealed === true
@@ -2112,13 +2170,15 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
               ...(Object.hasOwn(input, 'inspect') ? ['inspect'] : []),
             ],
             dryingFeeCents,
+            dryingService: wet.dryingService,
+            dryingFeeStatus: wet.dryingFeeStatus,
             ...(dryingFeeAlreadyPaidCents > 0
               ? { dryingFeeAlreadyPaidCents }
               : {}),
             shrinkQuantityBu: settlement.shrinkQuantityBu,
             grade: effectiveGrade,
             gradeDiscountCents: gradeHaircutCents,
-            canonicalGradeHaircutCents,
+            canonicalGradeHaircutCents: gradeHaircutCents,
             extraDockageCents,
             crackedGrainPct: crackedPct,
             crackedDockageCents: crackedDockage,

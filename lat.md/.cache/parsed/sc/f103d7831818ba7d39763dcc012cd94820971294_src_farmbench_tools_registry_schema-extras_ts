@@ -1,2 +1,2 @@
 v6:4952943e4de0ccae25254c3a3950d60339fae0a5
-{"path":"src/farmbench/tools/registry/schema-extras.ts","symbols":[{"name":"schemaWithExtraArgs","kind":"function","startLine":17,"endLine":43,"signature":"function schemaWithExtraArgs("}],"timings":{"readMs":3.2389800000019022,"hashMs":0.04288100000121631,"cacheReadMs":4.6185719999994035,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.4783209999986866}}
+{"path":"src/farmbench/tools/registry/schema-extras.ts","symbols":[{"name":"schemaWithExtraArgs","kind":"function","startLine":17,"endLine":43,"signature":"function schemaWithExtraArgs("}],"timings":{"readMs":16.222068999981275,"hashMs":0.04773900000145659,"cacheReadMs":9.306615999987116,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.3329879999801051}}

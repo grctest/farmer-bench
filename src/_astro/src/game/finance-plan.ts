@@ -712,8 +712,12 @@ function calendarTone(daysAway: number): FinanceCalendarTone {
 }
 
 function calendarMarker(kind: string): string {
+  if (/sales.?clos/i.test(kind)) return 'sales closing';
+  if (/acreage/i.test(kind)) return 'acreage report';
+  if (/premium.?due/i.test(kind)) return 'insurance premium due';
   if (/capital|coop/i.test(kind)) return 'capital call';
   if (/policy|insurance|premium|claim/i.test(kind)) return 'policy expiry';
+  if (/contract|receivable|buyer/i.test(kind)) return 'buyer payment';
   if (/loan|payment|interest|debt|credit/i.test(kind)) return 'loan payment';
   return kind.replace(/[_-]+/g, ' ');
 }

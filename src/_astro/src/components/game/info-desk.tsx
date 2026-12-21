@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { fieldHintFor } from '@/game/action-fields';
 import { fieldRisk, type RiskChip } from '@/game/crop-plan';
 import { asRecord } from '@/game/format';
 import { liveMetricsFor, type RecordMetric } from '@/game/record-context';
@@ -44,6 +45,32 @@ type Scalar = string | number | boolean;
 interface Fact {
   readonly label: string;
   readonly value: Scalar;
+}
+
+const SUBJECT_LABELS: Readonly<Record<string, string>> = {
+  tMaxC: 'maximum temperature',
+  tMinC: 'minimum temperature',
+  precipMm: 'rain',
+  windMs: 'wind',
+  relativeHumidityPct: 'humidity',
+  solarMj: 'solar energy',
+  price: 'price',
+  yield: 'yield',
+};
+
+/** A forecast subject or topic in player words, never a raw code. */
+function subjectLabel(id: string): string {
+  return SUBJECT_LABELS[id] ?? titleCase(id.replace(/([a-z])([A-Z])/g, '$1 $2'));
+}
+
+const PHASE_ORDER = ['morning', 'afternoon', 'evening'] as const;
+/** Town events group by phase; an unphased event is Anytime, never a guess. */
+function phaseRank(phase: string | undefined): number {
+  if (phase === undefined) return PHASE_ORDER.length;
+  const index = PHASE_ORDER.indexOf(
+    phase.toLowerCase() as (typeof PHASE_ORDER)[number],
+  );
+  return index === -1 ? PHASE_ORDER.length : index;
 }
 
 const HINT_GROUPS: readonly (readonly [string, RegExp, number])[] = [
@@ -165,17 +192,29 @@ interface ConsultReply {
   readonly suggestion?: string;
   readonly enablingTool?: string;
   readonly expiresDay?: number;
+  readonly used?: number;
+  readonly max?: number;
+  readonly perSpecialist?: number;
+  readonly maxPerSpecialist?: number;
+  readonly lifetimeUsed?: number;
   readonly secondOpinion?: {
     readonly sourceIds: readonly string[];
     readonly cleared: boolean;
     readonly confidence: number;
+    readonly reconciled: boolean;
   };
 }
 
 function consultReplies(alerts: readonly unknown[]): ConsultReply[] {
   return alerts
     .map(asRecord)
-    .filter((row) => typeof row['specialistId'] === 'string')
+    .filter(
+      (row) =>
+        typeof row['specialistId'] === 'string' ||
+        (typeof row['topic'] === 'string' &&
+          (typeof row['replyState'] === 'string' ||
+            typeof row['arrivalDay'] === 'number')),
+    )
     .map((row) => {
       const second = asRecord(row['secondOpinion']);
       const sourceIds = Array.isArray(second['sourceIds'])
@@ -220,6 +259,17 @@ function consultReplies(alerts: readonly unknown[]): ConsultReply[] {
         ...(typeof row['expiresDay'] === 'number'
           ? { expiresDay: row['expiresDay'] }
           : {}),
+        ...(typeof row['used'] === 'number' ? { used: row['used'] } : {}),
+        ...(typeof row['max'] === 'number' ? { max: row['max'] } : {}),
+        ...(typeof row['perSpecialist'] === 'number'
+          ? { perSpecialist: row['perSpecialist'] }
+          : {}),
+        ...(typeof row['maxPerSpecialist'] === 'number'
+          ? { maxPerSpecialist: row['maxPerSpecialist'] }
+          : {}),
+        ...(typeof row['lifetimeUsed'] === 'number'
+          ? { lifetimeUsed: row['lifetimeUsed'] }
+          : {}),
         ...(typeof second['cleared'] === 'boolean' &&
         typeof second['confidence'] === 'number'
           ? {
@@ -227,6 +277,7 @@ function consultReplies(alerts: readonly unknown[]): ConsultReply[] {
                 sourceIds,
                 cleared: second['cleared'],
                 confidence: second['confidence'],
+                reconciled: second['reconciled'] === true,
               },
             }
           : {}),
@@ -312,7 +363,13 @@ function ConsultReplyCard({
         <dd className="text-right tabular-nums">
           {row.confidence === undefined
             ? 'not published'
-            : `${Math.round(row.confidence * 100)}%`}
+            : `${
+                row.confidence >= 0.8
+                  ? 'high'
+                  : row.confidence >= 0.5
+                    ? 'medium'
+                    : 'low'
+              } confidence · ${Math.round(row.confidence * 100)}% (estimate)`}
         </dd>
         <dt className="text-muted-foreground">Brief quality</dt>
         <dd className="text-right tabular-nums">
@@ -325,10 +382,28 @@ function ConsultReplyCard({
           {row.secondOpinion === undefined
             ? 'not published'
             : `${row.secondOpinion.cleared ? 'cleared' : 'not cleared'} · ${Math.round(row.secondOpinion.confidence * 100)}%${
+                row.secondOpinion.reconciled ? ' · reconciled' : ''
+              }${
                 row.secondOpinion.sourceIds.length === 0
                   ? ''
                   : ` · ${row.secondOpinion.sourceIds.join(', ')}`
               }`}
+        </dd>
+        <dt className="text-muted-foreground">Budget this year</dt>
+        <dd className="text-right tabular-nums">
+          {row.used === undefined || row.max === undefined
+            ? 'not published'
+            : `${row.used} of ${row.max} consults`}
+        </dd>
+        <dt className="text-muted-foreground">This specialist</dt>
+        <dd className="text-right tabular-nums">
+          {row.perSpecialist === undefined || row.maxPerSpecialist === undefined
+            ? 'not published'
+            : `${row.perSpecialist} of ${row.maxPerSpecialist}`}
+        </dd>
+        <dt className="text-muted-foreground">Lifetime consults</dt>
+        <dd className="text-right tabular-nums">
+          {row.lifetimeUsed === undefined ? 'not published' : row.lifetimeUsed}
         </dd>
         {row.expiresDay === undefined ? null : (
           <>
@@ -631,23 +706,34 @@ interface FlagRow {
   readonly sourceEventId?: string;
   readonly reduction?: number;
   readonly appliesTo?: string;
+  readonly expiresDay?: number;
 }
 
 function flagRows(information: Record<string, unknown>): FlagRow[] {
   const raw = information['knowledgeFlags'];
   if (!Array.isArray(raw)) return [];
-  return raw.map(asRecord).map((row) => ({
-    flagId: typeof row['flagId'] === 'string' ? row['flagId'] : 'flag',
-    ...(typeof row['sourceEventId'] === 'string'
-      ? { sourceEventId: row['sourceEventId'] }
-      : {}),
-    ...(typeof row['reduction'] === 'number'
-      ? { reduction: row['reduction'] }
-      : {}),
-    ...(typeof row['appliesTo'] === 'string'
-      ? { appliesTo: row['appliesTo'] }
-      : {}),
-  }));
+  return raw.map(asRecord).map((row) => {
+    const expiresAt = asRecord(row['expiresAt']);
+    const expiresDay =
+      typeof row['expiresAt'] === 'number'
+        ? row['expiresAt']
+        : typeof expiresAt['day'] === 'number'
+          ? expiresAt['day']
+          : undefined;
+    return {
+      flagId: typeof row['flagId'] === 'string' ? row['flagId'] : 'flag',
+      ...(typeof row['sourceEventId'] === 'string'
+        ? { sourceEventId: row['sourceEventId'] }
+        : {}),
+      ...(typeof row['reduction'] === 'number'
+        ? { reduction: row['reduction'] }
+        : {}),
+      ...(typeof row['appliesTo'] === 'string'
+        ? { appliesTo: row['appliesTo'] }
+        : {}),
+      ...(expiresDay === undefined ? {} : { expiresDay }),
+    };
+  });
 }
 
 interface EventRow {
@@ -695,7 +781,7 @@ function fieldRiskRows(fields: readonly unknown[]): FieldRiskRow[] {
         : typeof field['fieldId'] === 'string'
           ? field['fieldId']
           : undefined;
-    const chips = fieldRisk(field).slice(0, 4);
+    const chips = fieldRisk(field);
     return fieldId === undefined || chips.length === 0
       ? []
       : [{ fieldId, chips }];
@@ -724,6 +810,9 @@ function TownBoard({
   const town = townRumourRows(information);
   const flags = flagRows(information);
   const events = eventRows(information);
+  const orderedEvents = [...events].sort(
+    (left, right) => phaseRank(left.phase) - phaseRank(right.phase),
+  );
   const fieldRisks = fieldRiskRows(fields);
   const attendAction = actions.find(
     (action) => action.toolName === 'attend_event',
@@ -833,7 +922,8 @@ function TownBoard({
                   </div>
                   {row.claim === undefined ? null : (
                     <p>
-                      Word is {row.claim.subjectId} may go {row.claim.direction}{' '}
+                      Word is {subjectLabel(row.claim.subjectId)} may go{' '}
+                      {row.claim.direction}{' '}
                       between day {row.claim.fromDay} and day {row.claim.toDay}.
                       It is a rumour, not a quote.
                     </p>
@@ -922,7 +1012,10 @@ function TownBoard({
             </p>
           ) : (
             <ul className="flex flex-wrap gap-1.5">
-              {events.map((event) => {
+              {orderedEvents.map((event, index) => {
+                const priorPhase =
+                  index === 0 ? undefined : orderedEvents[index - 1]?.phase;
+                const showGroup = index === 0 || priorPhase !== event.phase;
                 const eventKey = attendAction?.propertyKeys.find((entry) =>
                   /event/i.test(entry),
                 );
@@ -943,6 +1036,11 @@ function TownBoard({
                     key={event.eventId}
                     className="rounded border px-2 py-1 text-xs"
                   >
+                    {showGroup ? (
+                      <p className="mb-1 w-full text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                        {event.phase ?? 'Anytime'}
+                      </p>
+                    ) : null}
                     <div className="flex flex-wrap items-baseline gap-2">
                       <span className="font-medium">
                         {titleCase(event.eventId)}
@@ -1052,7 +1150,9 @@ function TownBoard({
                       </Badge>
                     )}
                     <span className="text-muted-foreground">
-                      no expiry date
+                      {flag.expiresDay === undefined
+                        ? 'no expiry date'
+                        : `expires day ${flag.expiresDay}`}
                     </span>
                   </div>
                   <p className="text-muted-foreground">
@@ -1173,6 +1273,24 @@ export function InfoDesk({
     asRecord(context.desks?.marketReport),
   );
   const skills = forecastSkill(context.records);
+  // The forecast form accepts this variable set; the audit must name the ones
+  // that were never scored instead of silently listing only recorded topics.
+  const forecastVariables =
+    fieldHintFor('submit_forecast', 'variable')?.options ?? [];
+  const scoredTopics = new Set(
+    skills.flatMap((row) => [row.topic.toLowerCase()]),
+  );
+  const unscoredVariables = forecastVariables.filter(
+    (option) =>
+      !scoredTopics.has(option.value.toLowerCase()) &&
+      !scoredTopics.has(option.label.toLowerCase()),
+  );
+  const variableLabel = (topic: string): string =>
+    forecastVariables.find(
+      (option) =>
+        option.value.toLowerCase() === topic.toLowerCase() ||
+        option.label.toLowerCase() === topic.toLowerCase(),
+    )?.label ?? titleCase(topic);
   const trials = stripTrial(context.records);
   const residualCents = context.records.reduce((total, record) => {
     let sum = total;
@@ -1352,6 +1470,28 @@ export function InfoDesk({
                         <FieldList entries={liveMetrics} />
                       </div>
                     )}
+                    {(() => {
+                      if (!/forecast/i.test(selected.kind)) return null;
+                      const topic =
+                        typeof selected.fields?.['topic'] === 'string'
+                          ? selected.fields['topic']
+                          : selected.kind;
+                      const skill = skills.find((row) => row.topic === topic);
+                      if (skill === undefined) return null;
+                      return (
+                        <p className="rounded border px-2 py-1 text-xs">
+                          <span className="font-medium">
+                            Forecast skill for {titleCase(topic)}:
+                          </span>{' '}
+                          {skill.resolved} of {skill.forecasts} resolved
+                          {skill.error === undefined
+                            ? ''
+                            : ` · mean error ${skill.error}`}
+                          . A small sample is noisy; one good forecast does not
+                          prove skill.
+                        </p>
+                      );
+                    })()}
                     {bandRows.length === 0 ? null : (
                       <div>
                         <h4 className={HEADING}>Read bands</h4>
@@ -1559,6 +1699,12 @@ export function InfoDesk({
                         const owned = subscriptions.some(
                           (row) => row.id === plan.id && row.active,
                         );
+                        const renewable = subscriptions.some(
+                          (row) =>
+                            row.id === plan.id &&
+                            row.daysLeft !== undefined &&
+                            row.daysLeft <= 14,
+                        );
                         return (
                           <li
                             key={plan.id}
@@ -1593,7 +1739,10 @@ export function InfoDesk({
                                 size="sm"
                                 variant="outline"
                                 className="mt-1"
-                                disabled={owned || !subscribeAction.available}
+                                disabled={
+                                  (owned && !renewable) ||
+                                  !subscribeAction.available
+                                }
                                 title={
                                   subscribeAction.reason ??
                                   subscribeAction.description
@@ -1658,6 +1807,12 @@ export function InfoDesk({
                               {row.term === undefined
                                 ? 'term not published'
                                 : `${row.term}-day term`}
+                              {row.costCents === undefined
+                                ? ''
+                                : ` · ${money(row.costCents)} prepaid`}
+                              {row.noiseMultiplier === undefined
+                                ? ''
+                                : ` · noise ×${row.noiseMultiplier}`}
                             </span>
                             <span className="ml-2 tabular-nums">
                               {row.expiresDay === undefined
@@ -1723,6 +1878,12 @@ export function InfoDesk({
                           >
                             Lag
                           </th>
+                          <th
+                            scope="col"
+                            className="py-1 text-right font-medium"
+                          >
+                            Owner h
+                          </th>
                         </tr>
                       </thead>
                       <tbody>
@@ -1775,6 +1936,11 @@ export function InfoDesk({
                               {source.lagDays === undefined
                                 ? 'not published'
                                 : `${source.lagDays} d`}
+                            </td>
+                            <td className="py-1 text-right tabular-nums">
+                              {source.ownerHours === undefined
+                                ? 'not published'
+                                : `${source.ownerHours} h`}
                             </td>
                           </tr>
                         ))}
@@ -1836,7 +2002,9 @@ export function InfoDesk({
                             {row.sourceId ?? 'unknown source'}
                           </span>
                           <Badge variant="outline">
-                            {row.topic ?? 'advice'}
+                            {row.topic === undefined
+                              ? 'advice'
+                              : subjectLabel(row.topic)}
                           </Badge>
                           {row.confidenceLabel === undefined ? null : (
                             <Badge variant="secondary">
@@ -2079,7 +2247,7 @@ export function InfoDesk({
                             scope="col"
                             className="py-1 text-right font-medium"
                           >
-                            Mean error
+                            Mean error (variable's unit)
                           </th>
                         </tr>
                       </thead>
@@ -2092,8 +2260,9 @@ export function InfoDesk({
                             <th
                               scope="row"
                               className="py-1 text-left font-normal"
+                              title={row.topic}
                             >
-                              {row.topic}
+                              {variableLabel(row.topic)}
                             </th>
                             <td className="py-1 text-right tabular-nums">
                               {row.forecasts}
@@ -2110,8 +2279,19 @@ export function InfoDesk({
                         ))}
                       </tbody>
                     </table>
+                    {unscoredVariables.length === 0 ? null : (
+                      <p className="mt-1 text-[10px] text-muted-foreground">
+                        Never scored: {unscoredVariables
+                          .map((option) => option.label)
+                          .join(', ')}
+                        . These variables are accepted by the forecast form but
+                        have no submitted forecast, so they have no error row.
+                      </p>
+                    )}
                     <p className="mt-1 text-[10px] text-muted-foreground">
-                      A small sample is noisy; one good forecast does not prove
+                      Mean error is only comparable inside one variable: the
+                      rows mix units (temperature, rainfall, chance, price). A
+                      small sample is noisy; one good forecast does not prove
                       skill.
                     </p>
                   </>

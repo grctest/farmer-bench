@@ -66,9 +66,12 @@ export function writeSnapshotImpl(
   gridSnapshots?: readonly GridSnapshotRecord[],
 ): number {
   persistLedgerAndEvents(db, runId, state);
-  // One serialization feeds both the stored JSON and its integrity hash
-  // (canonicalHash = sha256 over the canonical string). Serialize without the
-  // identity cache so an in-place mutation can never yield a stale digest.
+  // One serialization feeds both the stored JSON and its integrity hash. The
+  // stored digest is the RAW sha256 of the canonical string, distinct from the
+  // domain-prefixed `canonicalHash` used by run/attempt manifests; the two
+  // families are exposed together by `validity/state-identity.ts`. Serialize
+  // without the identity cache so an in-place mutation can never yield a
+  // stale digest.
   const stateJson = canonicalStringify(state);
   const stateHash = sha256HexUtf8(stateJson);
   // Reflection resolution and retries can re-commit the same state at the same
@@ -112,6 +115,18 @@ export function readWatermarks(
   db: Database,
   runId: string,
 ): { readonly postingCount: number; readonly eventCount: number } {
+  return readWatermarksOrNull(db, runId) ?? { postingCount: 0, eventCount: 0 };
+}
+
+/**
+ * Reads append watermarks, or null when the run has no metadata row. Callers
+ * that display a cursor must use this form: zero is a real watermark, absence
+ * is "this store cannot publish a cursor yet".
+ */
+export function readWatermarksOrNull(
+  db: Database,
+  runId: string,
+): { readonly postingCount: number; readonly eventCount: number } | null {
   const statement = statementsFor(db).get(
     'SELECT posting_watermark, event_watermark FROM run_meta WHERE run_id = ?',
   );
@@ -119,10 +134,12 @@ export function readWatermarks(
     posting_watermark: number;
     event_watermark: number;
   } | null;
-  return {
-    postingCount: row?.posting_watermark ?? 0,
-    eventCount: row?.event_watermark ?? 0,
-  };
+  return row === null
+    ? null
+    : {
+        postingCount: row.posting_watermark,
+        eventCount: row.event_watermark,
+      };
 }
 
 /** Stores the new append watermarks after a commit. */
@@ -332,8 +349,9 @@ export function persistTasksAndMemory(
  * Parses one stored snapshot and verifies it against its stored hash.
  *
  * Recomputing the canonical hash is the tamper check: a modified `state_json`
- * cannot match the `state_hash` written at commit time. Legacy rows migrated
- * by v5 are backfilled, so a null hash here means a genuinely old store.
+ * cannot match the `state_hash` written at commit time. The v5/v10 migrations
+ * backfill every row, so a null hash is not an acceptable legacy state — it is
+ * rejected rather than silently replaced with the recomputed digest.
  */
 export function parseSnapshotRow(row: {
   readonly state_json: string;
@@ -344,7 +362,13 @@ export function parseSnapshotRow(row: {
   );
   const recomputed = sha256HexUtf8(canonicalStringify(state));
   const stored = row.state_hash ?? null;
-  if (stored !== null && stored !== recomputed) {
+  if (stored === null) {
+    throw new PersistedDataError(
+      'STATE_HASH_MISMATCH',
+      'snapshot state hash is missing',
+    );
+  }
+  if (stored !== recomputed) {
     throw new PersistedDataError(
       'STATE_HASH_MISMATCH',
       'snapshot state hash does not match its stored digest',
@@ -356,7 +380,7 @@ export function parseSnapshotRow(row: {
     if (error instanceof PersistedDataError) throw error;
     throw new PersistedDataError('INVALID_PERSISTED_DATA', errorMessage(error));
   }
-  return { state, stateHash: stored ?? recomputed };
+  return { state, stateHash: stored };
 }
 
 /** Loads latest snapshot impl from the current state or persisted store. */

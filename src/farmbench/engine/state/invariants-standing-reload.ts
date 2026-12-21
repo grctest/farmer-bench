@@ -56,9 +56,7 @@ export function assertStandingReloadRoundTrip(state: FarmState): void {
       );
     }
   }
-  const beforeKeys = Object.keys(
-    state.reputation?.counterparties ?? {},
-  ).sort();
+  const beforeKeys = Object.keys(state.reputation?.counterparties ?? {}).sort();
   const afterKeys = Object.keys(
     reloaded.reputation?.counterparties ?? {},
   ).sort();

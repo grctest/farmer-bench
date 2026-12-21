@@ -6,7 +6,6 @@ import {
   CALIBRATION_KINDS,
   CALIBRATION_WORKER_HOURS,
   type CalibrationKind,
-  calibrationOverdue,
 } from '../../engine/calibration.ts';
 import {
   DIESEL_PRICE_CENTS_PER_L,
@@ -27,13 +26,22 @@ import {
   dieselQuoteCentsPerL,
   ELEVATOR_PUMP_PREMIUM_CENTS_PER_L,
   FUEL_TANK_RESERVE_L,
+  foulingWearUpliftPct,
+  implementFoulingPct,
   isFreezingSeason,
-  MACHINE_SERVICE_DISTANCE_KM,
-  MACHINE_SERVICE_INTERVAL_HOURS,
   refuelTank,
   splitGrainLotForUnload,
   YARD_TANK_CAPACITY_L,
 } from '../../engine/machinery.ts';
+
+// Back-compat: the gate used to own these helpers. Re-export the engine
+// authorities so other tool modules importing from here still resolve them.
+export {
+  foulingWearUpliftPct,
+  IMPLEMENT_FOULING_INTERVAL_DAYS,
+  implementFoulingPct,
+} from '../../engine/machinery.ts';
+
 import {
   fuelCapacityFor,
   MACHINE_LAY_UP_COST_CENTS,
@@ -326,44 +334,19 @@ declare module '../../engine/state/land-state.ts' {
 export const IMPLEMENT_CLEANING_COST_CENTS = 2_500;
 /** Worker hours a paid implement cleanout consumes. */
 export const IMPLEMENT_CLEANING_WORKER_HOURS = 1;
-/** Days after a cleanout before fouling is full again. */
-export const IMPLEMENT_FOULING_INTERVAL_DAYS = 30;
+// IMPLEMENT_FOULING_INTERVAL_DAYS is imported/re-exported from engine/machinery
+// above: the gate and Night wear now share one interval authority.
 /** Fouling share at or above which settlement refuses the implement. */
 export const IMPLEMENT_FOULING_REFUSAL_PCT = 0.5;
+/** Registered refusal code for an implement whose paid cleanout is overdue. */
+export const IMPLEMENT_FOULED_CODE = 'IMPLEMENT_FOULED';
 
 // @lat: [[machinery-labor#Machinery, labor, and stores#Machinery wear]]
-/**
- * Persisted fouling/residue share 0..1 for a tillage/planter implement.
- * Purpose: one clamp read by wear/fuel/emergence settlement so residue
- * persists until a paid cleaning clears it. Owner: machinery logistics;
- * Sync: absent stamp means never cleaned (0.6 fouled), values clamp 0..1.
- */
-export function implementFoulingPct(
-  machine: {
-    readonly lastCleanoutDay?: number;
-    readonly lastCleanoutYearIndex?: number;
-  },
-  nowYearIndex: number,
-  nowDay: number,
-): number {
-  if (
-    machine.lastCleanoutDay === undefined ||
-    machine.lastCleanoutYearIndex === undefined
-  ) {
-    return 0.6;
-  }
-  const then = machine.lastCleanoutYearIndex * 365 + machine.lastCleanoutDay;
-  const now = nowYearIndex * 365 + nowDay;
-  const age = Math.max(0, now - then);
-  return (
-    Math.round(
-      Math.max(0, Math.min(1, age / IMPLEMENT_FOULING_INTERVAL_DAYS)) * 10_000,
-    ) / 10_000
-  );
-}
+// `implementFoulingPct` is the engine authority (engine/machinery.ts), imported
+// and re-exported above; the Night wear pass reads the identical formula.
 
 /** True when the implement's fouling needs a paid cleanout. */
-export function implementNeedsCleaning(
+function implementNeedsCleaning(
   machine: {
     readonly lastCleanoutDay?: number;
     readonly lastCleanoutYearIndex?: number;
@@ -377,6 +360,41 @@ export function implementNeedsCleaning(
   );
 }
 
+/**
+ * One fouling gate for every implement-using settlement path. Purpose: the
+ * persisted residue share becomes a real refusal with the paid cleanout as its
+ * enabling tool, and the fuel/wear uplifts are published once so no outlet
+ * re-derives them. Pure read of persisted stamps, never caller economics.
+ */
+export function implementCleaningGate(
+  machine: {
+    readonly lastCleanoutDay?: number;
+    readonly lastCleanoutYearIndex?: number;
+  },
+  nowYearIndex: number,
+  nowDay: number,
+): {
+  readonly code: typeof IMPLEMENT_FOULED_CODE;
+  readonly data: {
+    readonly foulingPct: number;
+    readonly fuelUpliftPct: number;
+    readonly wearUpliftPct: number;
+    readonly enablingTool: 'clean_implement';
+  };
+} | null {
+  if (!implementNeedsCleaning(machine, nowYearIndex, nowDay)) return null;
+  const foulingPct = implementFoulingPct(machine, nowYearIndex, nowDay);
+  return {
+    code: IMPLEMENT_FOULED_CODE,
+    data: {
+      foulingPct,
+      fuelUpliftPct: foulingFuelUpliftPct(foulingPct),
+      wearUpliftPct: foulingWearUpliftPct(foulingPct),
+      enablingTool: 'clean_implement',
+    },
+  };
+}
+
 /** Fuel-burn uplift share from implement fouling (bounded 0..0.08). */
 export function foulingFuelUpliftPct(foulingPct: number): number {
   const fouling = Math.max(
@@ -386,14 +404,8 @@ export function foulingFuelUpliftPct(foulingPct: number): number {
   return Math.round(fouling * 0.08 * 10_000) / 10_000;
 }
 
-/** Wear uplift share from implement fouling (bounded 0..0.1). */
-export function foulingWearUpliftPct(foulingPct: number): number {
-  const fouling = Math.max(
-    0,
-    Math.min(1, Number.isFinite(foulingPct) ? foulingPct : 0),
-  );
-  return Math.round(fouling * 0.1 * 10_000) / 10_000;
-}
+// `foulingWearUpliftPct` is the engine authority (engine/machinery.ts),
+// imported and re-exported above; Night wear reads the same formula.
 
 /** Kinds that carry a paid cleaning routine (tillage + planters only). */
 const CLEANABLE_KINDS: ReadonlySet<string> = new Set(['tillage', 'planter']);
@@ -544,66 +556,6 @@ export const cleanImplementToolEntry: OrderedToolDefinition = {
     },
   },
 };
-
-/**
- * Machinery-view service diagnostics. Purpose: surface the hour clock and the
- * distance clock together, plus stale-stamp flags for bulkTank/cooler assets
- * whose thermostat calibration lapsed. Owner: machinery logistics; Sync: pure
- * read of persisted stamps, no state writes.
- */
-export function machineryServiceDiagnostics(
-  machines: readonly {
-    readonly machineId: string;
-    readonly equipmentId?: string;
-    readonly engineHours: number | null;
-    readonly lastServiceEngineHours?: number;
-    readonly odometerKm?: number;
-    readonly calibrationDays?: Readonly<Record<string, number>>;
-  }[],
-  yearIndex: number,
-  day: number,
-): readonly {
-  readonly machineId: string;
-  readonly hoursUntilService: number;
-  readonly odometerKm: number | null;
-  readonly distanceUntilServiceKm: number | null;
-  readonly staleBulkTankStamp: boolean;
-  readonly staleCoolerStamp: boolean;
-}[] {
-  const nowOrdinal = yearIndex * 365 + day;
-  return machines.map((machine) => {
-    const engineHours = machine.engineHours ?? 0;
-    const lastService = machine.lastServiceEngineHours ?? engineHours;
-    const hoursUntilService = Math.max(
-      0,
-      MACHINE_SERVICE_INTERVAL_HOURS - (engineHours - lastService),
-    );
-    const odometer = machine.odometerKm ?? null;
-    const distanceUntilServiceKm =
-      odometer === null
-        ? null
-        : Math.max(
-            0,
-            Math.round((MACHINE_SERVICE_DISTANCE_KM - odometer) * 100) / 100,
-          );
-    const thermostatOverdue = calibrationOverdue(
-      'thermostat',
-      machine.calibrationDays?.['thermostat'],
-      nowOrdinal,
-    );
-    const isBulkTank = machine.equipmentId === 'bulk_tank';
-    const isCoolerAsset =
-      isBulkTank || machine.equipmentId === 'milking_parlor';
-    return {
-      machineId: machine.machineId,
-      hoursUntilService,
-      odometerKm: odometer,
-      distanceUntilServiceKm,
-      staleBulkTankStamp: isBulkTank && thermostatOverdue,
-      staleCoolerStamp: isCoolerAsset && thermostatOverdue,
-    };
-  });
-}
 
 /**
  * Unloads a combine's onboard grain tank into a bushel bin, clearing a
@@ -1384,7 +1336,7 @@ function orderYardFuel(
     code: 'OK',
     data: {
       machineId: null,
-      litres: 0,
+      litres: delivery.litres,
       costCents: delivery.costCents,
       discountRate: delivery.discountRate,
       discountCents: delivery.discountCents,

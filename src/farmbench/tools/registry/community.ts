@@ -62,7 +62,6 @@ import { persistedFlowerSaleGrade } from '../../engine/flower-quality.ts';
 import { lotConsumptionBlock } from '../../engine/food-safety.ts';
 import { rentRenegotiationDeadline } from '../../engine/lease-engine.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
-import { deliveryMissKey } from '../../engine/market-system.ts';
 import {
   marketCrop,
   sellSpotLot,
@@ -105,7 +104,9 @@ import {
   stringArgAny,
   type ToolInvocationContext,
 } from '../registry-types.ts';
+import { lotSettlementGuard } from '../settlement-guard.ts';
 import { foundationToolEntries } from './foundation.ts';
+import { receivingCapacityBu } from './logistics.ts';
 
 /** Published custom-work rate (cents) for a full-condition shared machine. */
 export const COMMUNITY_EQUIPMENT_SHARE_RATE_CENTS = 5_000;
@@ -513,7 +514,7 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
       action: 'deliver_to_coop',
       phase: 'M/A/E',
       description:
-        'Deliver a conforming bushel grain lot to the co-op at the graded quote plus the published trusted-member premium. Applies moisture shrink/drying dockage, food-safety, standing and capacity gates, consumes a same-day co-op delivery booking, and splits patronage on conforming bushels into cash and allocated equity.',
+        'Deliver a conforming bushel grain lot to the co-op at the graded quote plus the published trusted-member premium. Applies moisture shrink/drying dockage, food-safety, standing and capacity gates, consumes a same-day co-op delivery booking, and records conforming bushels for the annual patronage settlement.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const lotId = stringArgAny(input, 'lotId', 'lot_id');
@@ -603,6 +604,26 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        // A delivery consumes inventory: the shared outlet guard makes lien
+        // release, byproduct and graded-lot holds authoritative here too, so a
+        // pledged or held lot cannot leave through the co-op door.
+        const settlementBlock = lotSettlementGuard({
+          state,
+          lots: [lot],
+          foodSafety: false,
+          holdEnablingTool: 'manage_livestock action:inspect',
+        });
+        if (settlementBlock !== null) {
+          return {
+            state,
+            code: settlementBlock.code,
+            data: {
+              lotId: lot.id,
+              productId: lot.productId,
+              ...settlementBlock,
+            },
+          };
+        }
         const handlingProfile = context?.catalog?.grainHandling.profiles.find(
           (profile) =>
             profile.crop_id === lot.productId ||
@@ -631,7 +652,12 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
         const channel = context?.catalog?.markets.channels.find(
           (entry) => entry.id === COOP_DELIVERY_BUYER_ID,
         );
-        const capacityBu = channel?.daily_capacity_units ?? 4000;
+        // One capacity authority for the booking gate and the delivery: the
+        // receiving schedule, not the co-op channel's daily_units label.
+        const capacityBu = receivingCapacityBu(
+          context?.catalog,
+          COOP_DELIVERY_BUYER_ID,
+        );
         const coopBookings = state.scheduled.filter(
           (item) =>
             item.kind === 'delivery' &&
@@ -644,28 +670,29 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
           (total, item) => total + Math.max(0, item.quantity ?? 0),
           0,
         );
-        if (bookedCoopBu + bushels > capacityBu + 1e-9) {
+        // The booking being consumed by this delivery is not other demand:
+        // counting it double-booked the slot the delivery was booked for.
+        const booking = coopBookings.find(
+          (item) => (item.quantity ?? 0) + 1e-9 >= bushels,
+        );
+        const consumedBookingBu =
+          booking === undefined ? 0 : Math.max(0, booking.quantity ?? 0);
+        const bookedOtherBu = bookedCoopBu - consumedBookingBu;
+        if (bookedOtherBu + bushels > capacityBu + 1e-9) {
           return {
             state,
             code: 'SLOT_FULL',
             data: {
               buyer: COOP_DELIVERY_BUYER_ID,
-              booked: bookedCoopBu,
+              booked: bookedOtherBu,
               bushels,
               capacityBu,
               enablingTool: 'schedule_delivery',
             },
           };
         }
-        const booking = coopBookings.find(
-          (item) => (item.quantity ?? 0) + 1e-9 >= bushels,
-        );
         const clearanceBu = booking === undefined ? 0 : bushels;
-        const missKey = deliveryMissKey(COOP_DELIVERY_BUYER_ID);
         const funds = { ...(state.programsState?.funds ?? {}) };
-        if (booking !== undefined) {
-          funds[missKey] = Math.max(0, (funds[missKey] ?? 0) - clearanceBu);
-        }
         const quote = spotQuoteForLot(state, lot.id, COOP_DELIVERY_BUYER_ID);
         if (!(quote.priceCentsPerUnit > 0)) {
           return {
@@ -745,51 +772,18 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
           // co-op premium, so settlement must not re-derive a second base.
           true,
         );
-        const patronage = patronageSplitCents(
+        // Patronage is an annual co-op settlement (`patronageNight` on day
+        // 365), not a delivery-time payment: the delivery records the bushels
+        // and the single settlement authority pays them once.
+        const patronagePending = patronageSplitCents(
           patronageCents(conformingBushels, COOP_PATRONAGE_CENTS_PER_BU),
         );
-        let ledger = sale.state.ledger;
-        if (patronage.cashCents > 0) {
-          ledger = postLedgerEntry(
-            ledger,
-            state.clock,
-            'Co-op cash patronage',
-            [
-              {
-                accountId: 'cash',
-                direction: 'debit',
-                amountCents: patronage.cashCents,
-              },
-              {
-                accountId: 'coop_patronage',
-                direction: 'credit',
-                amountCents: patronage.cashCents,
-              },
-            ],
-          );
-        }
-        if (patronage.equityCents > 0) {
-          ledger = postLedgerEntry(
-            ledger,
-            state.clock,
-            'Co-op equity patronage',
-            [
-              {
-                accountId: 'coop_equity',
-                direction: 'debit',
-                amountCents: patronage.equityCents,
-              },
-              {
-                accountId: 'coop_patronage',
-                direction: 'credit',
-                amountCents: patronage.equityCents,
-              },
-            ],
-          );
-        }
-        const missed = funds[missKey] ?? 0;
-        const daysLate = missed > 0 ? 1 : 0;
-        const standingDelta = deliveryWindowStandingDelta(daysLate);
+        const ledger = sale.state.ledger;
+        // The `delivery_miss:` funds key was retired with the engine's old
+        // penalty bookkeeping: a filled co-op booking is an on-time delivery,
+        // so standing takes only the published on-time delta. Existing funds
+        // are carried through unchanged; no dead key is written or read here.
+        const standingDelta = deliveryWindowStandingDelta(0);
         const prior = sale.state.extendedSystems?.marketSalePaths;
         const newStanding = clampStanding(
           (prior?.counterpartyStanding?.[COOP_DELIVERY_BUYER_ID] ?? 70) +
@@ -805,7 +799,23 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
           scheduled:
             booking === undefined
               ? sale.state.scheduled
-              : sale.state.scheduled.filter((item) => item.id !== booking.id),
+              : (() => {
+                  // A partial delivery consumes only what it delivered; the
+                  // rest of the booked slot stays available for later loads.
+                  const remainingBu = Math.max(
+                    0,
+                    (booking.quantity ?? 0) - bushels,
+                  );
+                  return remainingBu <= 1e-9
+                    ? sale.state.scheduled.filter(
+                        (item) => item.id !== booking.id,
+                      )
+                    : sale.state.scheduled.map((item) =>
+                        item.id === booking.id
+                          ? { ...item, quantity: remainingBu }
+                          : item,
+                      );
+                })(),
           programsState: {
             applications: sale.state.programsState?.applications ?? [],
             funds,
@@ -814,13 +824,10 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
             ...sale.state.extendedSystems,
             coop: {
               ...coop,
-              equityCents: coop.equityCents + patronage.equityCents,
-              cashPatronageCents:
-                (coop.cashPatronageCents ?? 0) + patronage.cashCents,
+              // Only the physical delivery is recorded here; patronage cash
+              // and equity settle once in the annual `patronageNight` pass.
               deliveredBushels:
                 (coop.deliveredBushels ?? 0) + conformingBushels,
-              patronizedBushels:
-                (coop.patronizedBushels ?? 0) + conformingBushels,
             },
             marketSalePaths: {
               contracts: prior?.contracts ?? 0,
@@ -838,6 +845,20 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
           standingDelta,
           'co-op delivery settled',
         );
+        // Lateness is measured against the booking this delivery consumes; the
+        // slot gate above only matches today's bookings, so an on-time
+        // delivery reports 0 rather than an undefined field.
+        const daysLate =
+          booking === undefined
+            ? 0
+            : Math.max(
+                0,
+                (state.clock.yearIndex -
+                  (booking.dueYearIndex ?? state.clock.yearIndex)) *
+                  365 +
+                  state.clock.day -
+                  (booking.dueDay ?? state.clock.day),
+              );
         return {
           state: mirrored,
           code: 'OK',
@@ -859,7 +880,8 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
             premiumEligible,
             premiumBand: reputationBand(coopStanding.score),
             coopNeighbourBand,
-            patronageCents: patronage,
+            patronagePendingCents: patronagePending,
+            patronageSettlement: 'year_end',
             standing: newStanding,
             standingBand: coopStanding.band,
             standingDelta,
@@ -1479,6 +1501,22 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
               },
             };
           }
+          // A donation still consumes inventory: the shared outlet guard makes
+          // lien release, byproduct and graded-lot holds authoritative here too,
+          // so a pledged or held lot cannot be donated through this side door.
+          const settlementBlock = lotSettlementGuard({
+            state,
+            lots: [lot],
+            foodSafety: false,
+            holdEnablingTool: 'manage_livestock action:inspect',
+          });
+          if (settlementBlock !== null) {
+            return {
+              state,
+              code: settlementBlock.code,
+              data: { lotId: lot.id, productId, ...settlementBlock },
+            };
+          }
           const inventory = state.inventory.map((candidate, index) =>
             index === lotIndex
               ? {
@@ -1640,11 +1678,9 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
         const magnitude = clampComplaintMagnitude(rawMagnitude);
         const ignoredArgs =
           rawMagnitude !== magnitude ? { magnitude: rawMagnitude } : {};
-        const complaintKind = kind as (typeof COMMUNITY_COMPLAINT_KINDS)[number];
-        const standingDelta = complaintStandingDelta(
-          complaintKind,
-          magnitude,
-        );
+        const complaintKind =
+          kind as (typeof COMMUNITY_COMPLAINT_KINDS)[number];
+        const standingDelta = complaintStandingDelta(complaintKind, magnitude);
         const recordId = complaintRecordId({
           neighbourId,
           kind: complaintKind,
@@ -1795,7 +1831,9 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
           (notice === undefined ? null : complaintKindForNotice(notice));
         const kind =
           persistedKind ??
-          COMMUNITY_COMPLAINT_KINDS.find((candidate) => candidate === kindArg) ??
+          COMMUNITY_COMPLAINT_KINDS.find(
+            (candidate) => candidate === kindArg,
+          ) ??
           'drift';
         const ignoredArgs =
           kindArg.length > 0 && kindArg !== kind ? { kind: kindArg } : {};

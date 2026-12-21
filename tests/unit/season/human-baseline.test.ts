@@ -63,7 +63,8 @@ describe('human baseline and curriculum scenarios', () => {
         },
         {
           name: 'order_input',
-          args: { product: 'seed-cover_mix', quantity: 3000 },
+          // A neutral supplier fills 90%, so order enough to cover 3,000 units.
+          args: { product: 'seed-cover_mix', quantity: 3400 },
         },
         { name: 'advance_one_day', args: {} },
         {

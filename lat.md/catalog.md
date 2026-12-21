@@ -8,6 +8,8 @@ Assembly and hashing live in [[src/farmbench/catalog/loader.ts#loadCatalogBundle
 
 ## Catalog bundle
 
+[[src/farmbench/catalog/constant-inventory.ts]] inventories the live settlement constants that have a real engine caller but no catalog JSON row, so the source register and the catalog stay the two declared authorities rather than a silent third.
+
 One hashed bundle loads every domain table deterministically.
 
 [[src/farmbench/catalog/loader.ts#loadCatalogBundle]] loads animals, crops, markets, finance, events, equipment, parcels, and all other domains into a [[src/farmbench/catalog/loader.ts#LoadedCatalogBundle]]. [[src/farmbench/catalog/loader.ts#buildCatalogBundle]] assembles the validated domain tables and [[src/farmbench/catalog/loader.ts#hashCatalogBundle]] computes their content hash. Bundle hashing pins the exact data every run started from, so catalog edits are visible in provenance and comparability checks. The farm lender is deliberately code-driven rather than catalog-driven: `get_lender_status` in [[src/farmbench/tools/registry/finance.ts#financeToolEntries]] reports `lenderIdentity.source='standalone_code_driven_lender'` with `namedCatalogProvider: null`, so the provisional lenders catalog is descriptive and no named catalog provider authors loan terms. [[src/farmbench/engine/lender.ts#lienSaleGuard]] keeps pledged collateral real by refusing a sale until a recorded lien release exists; its comment names `pledge_collateral` as the live writer of that pledge state. The guard is called from every sale outlet (grain, livestock, machinery, structures, leases, auctions, and diversification) and returns `SALE_REQUIRES_LIEN_RELEASE` when a pledged asset has no release marker, so the lender stays co-payee on pledged proceeds.

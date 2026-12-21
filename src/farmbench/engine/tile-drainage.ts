@@ -64,6 +64,14 @@ export interface FieldDrainage {
   /** Crop-year day of the last tile inspection or repair. */
   readonly lastTileInspectionDay?: number;
   readonly lastTileInspectionYear?: number;
+  /**
+   * Crop year of the last storm blowout on this field. Purpose: the nightly
+   * storm roll is at most once per field per season; a repaired run cannot be
+   * blown out again the same year. Owner: engine/tile-drainage.ts. Sync: read
+   * by `tileBlowoutCooldownActive`, written by `stampTileBlowoutSeason` in the
+   * Night settlement pass. Absent means no blowout has been persisted yet.
+   */
+  readonly lastBlowoutYearIndex?: number;
 }
 
 /** Conventional pattern tile for heavy soils: 15 m spacing at 1.1 m depth. */
@@ -139,6 +147,47 @@ export function validateTileSystem(system: TileSystem): void {
   }
 }
 
+/**
+ * Bounded default waterway/wet-spot geometry for a newly tiled field.
+ *
+ * Purpose: geometry was unreachable — the public `install_tile` path pinned
+ * both fractions to 0, so waterway conveyance, waterway maintenance and
+ * wet-spot ponding could never fire. These provisional defaults are derived
+ * from persisted field slope and soil class so an install always carries a
+ * positive geometry, and every value stays inside [0, `*_FRACTION_MAX`].
+ * Owner: engine/tile-drainage.ts. Sync: the public tool may override either
+ * fraction with a caller value validated to the same [0, 1] band.
+ */
+export const WATERWAY_FRACTION_MAX = 0.25;
+export const WET_SPOT_FRACTION_MAX = 0.35;
+
+export function derivedDrainageGeometry(input: {
+  readonly slopePct: number;
+  readonly soilClass: string;
+}): { readonly waterwayFraction: number; readonly wetSpotFraction: number } {
+  const slopePct = Number.isFinite(input.slopePct)
+    ? Math.max(0, input.slopePct)
+    : 0;
+  const waterwayFraction =
+    Math.round(Math.min(WATERWAY_FRACTION_MAX, slopePct / 40) * 1000) / 1000;
+  const soilClass = typeof input.soilClass === 'string' ? input.soilClass : '';
+  const wetSpotFraction = soilClass.startsWith('C')
+    ? 0.2
+    : soilClass.startsWith('B')
+      ? 0.12
+      : 0.06;
+  return {
+    waterwayFraction: Math.max(
+      0,
+      Math.min(WATERWAY_FRACTION_MAX, waterwayFraction),
+    ),
+    wetSpotFraction: Math.max(
+      0,
+      Math.min(WET_SPOT_FRACTION_MAX, wetSpotFraction),
+    ),
+  };
+}
+
 /** Catalog-cost installation for tile: acres multiplied by the per-acre rate. */
 export function tileInstallationCostCents(
   acres: number,
@@ -161,10 +210,24 @@ export function tileInstallationCostCents(
 export function installTile(
   field: FieldDrainage,
   system: TileSystem = DEFAULT_TILE_SYSTEM,
+  geometry?: {
+    readonly waterwayFraction?: number;
+    readonly wetSpotFraction?: number;
+  },
 ): FieldDrainage {
   validateTileSystem(system);
-  assertFieldDrainage(field);
-  return { ...field, tileInstalled: true, tile: { ...system } };
+  const candidate: FieldDrainage = {
+    ...field,
+    waterwayFraction: geometry?.waterwayFraction ?? field.waterwayFraction,
+    wetSpotFraction: geometry?.wetSpotFraction ?? field.wetSpotFraction,
+  };
+  assertFieldDrainage(candidate);
+  return {
+    ...candidate,
+    tileInstalled: true,
+    tile: { ...system },
+    waterwayCondition: candidate.waterwayCondition ?? 1,
+  };
 }
 
 /** Sets or clears a blocked outlet so throttling can arise outside a blowout. */
@@ -457,6 +520,15 @@ function assertFieldDrainage(field: FieldDrainage): void {
       throw new RangeError(`${label} must be between 0 and 1`);
     }
   }
+  const blowoutYear = field.lastBlowoutYearIndex;
+  if (
+    blowoutYear !== undefined &&
+    (!Number.isSafeInteger(blowoutYear) || blowoutYear < 0)
+  ) {
+    throw new RangeError(
+      'last blowout year must be a non-negative safe integer',
+    );
+  }
 }
 
 /**
@@ -511,9 +583,27 @@ export function tileBlowoutProbability(input: {
 }
 
 /**
- * Storm-conditioned blowout probability. Ordinary rain does not move the
- * needle; a heavy-rain or high-wind event multiplies the base failure rate so
- * storms become the trigger for field-visible blowouts. Provisional.
+ * Published storm trigger shared by the nightly blowout roll. Purpose: a dry,
+ * calm night must never roll a blowout — the old unguarded 1% floor produced
+ * ~99% blowout chances per season. Owner: engine/tile-drainage.ts. Sync: the
+ * nightly settlement passes the resolved field rain/wind through this gate
+ * before rolling `stormTileBlowoutProbability`.
+ */
+export const STORM_RAIN_MM = 25;
+export const STORM_WIND_MS = 15;
+
+export function isBlowoutStormNight(input: {
+  readonly rainMm: number;
+  readonly windMs?: number;
+}): boolean {
+  return input.rainMm >= STORM_RAIN_MM || (input.windMs ?? 0) >= STORM_WIND_MS;
+}
+
+/**
+ * Per-storm-night blowout probability, zero on dry/calm nights. A qualifying
+ * heavy-rain or high-wind event multiplies the base failure rate; the
+ * once-per-season key (`tileBlowoutCooldownActive`) bounds the roll to at most
+ * one field-visible blowout per year. Provisional.
  */
 export function stormTileBlowoutProbability(input: {
   readonly rainMm: number;
@@ -527,8 +617,14 @@ export function stormTileBlowoutProbability(input: {
   readonly outletSetDay?: number;
   readonly yearsSinceInstall?: number;
 }): number {
+  if (!Number.isFinite(input.rainMm) || input.rainMm < 0) {
+    throw new RangeError('rain must be finite and non-negative');
+  }
   if (!Number.isFinite(input.windMs) || input.windMs < 0) {
     throw new RangeError('wind must be finite and non-negative');
+  }
+  if (!isBlowoutStormNight({ rainMm: input.rainMm, windMs: input.windMs })) {
+    return 0;
   }
   const stormIntensity = Math.max(
     Math.min(1, input.rainMm / 25),
@@ -588,6 +684,37 @@ export function applyTileBlowout(
   };
 }
 
+/**
+ * True when this field has already had its storm blowout in the crop year.
+ * Purpose: a bounded, state-derived cooldown for the per-night storm roll;
+ * the calibrated probability and repair severity are unchanged. Owner:
+ * engine/tile-drainage.ts. Sync: keyed by the field record plus year index,
+ * so a repair in the same season does not re-arm the roll.
+ */
+export function tileBlowoutCooldownActive(
+  field: FieldDrainage,
+  yearIndex: number,
+): boolean {
+  return field.lastBlowoutYearIndex === yearIndex;
+}
+
+/**
+ * Persists the season key after a blowout. Additive-only: the once-per-season
+ * guard survives a repair work order and clears naturally next crop year.
+ */
+export function stampTileBlowoutSeason(
+  field: FieldDrainage,
+  yearIndex: number,
+): FieldDrainage {
+  assertFieldDrainage(field);
+  if (!Number.isSafeInteger(yearIndex) || yearIndex < 0) {
+    throw new RangeError(
+      'blowout year index must be a non-negative safe integer',
+    );
+  }
+  return { ...field, lastBlowoutYearIndex: yearIndex };
+}
+
 /** Clears a blowout/outlet and restores condition after a repair work order. */
 export function repairTileBlowout(field: FieldDrainage): FieldDrainage {
   assertFieldDrainage(field);
@@ -596,6 +723,9 @@ export function repairTileBlowout(field: FieldDrainage): FieldDrainage {
     tileBlowout: false,
     outletBlocked: false,
     tileCondition: Math.max(0.9, field.tileCondition ?? 1),
+    // The blowout also damaged the waterway (applyTileBlowout multiplies its
+    // condition by 0.7); a paid repair restores both assets together.
+    waterwayCondition: Math.max(0.9, field.waterwayCondition ?? 1),
   };
 }
 

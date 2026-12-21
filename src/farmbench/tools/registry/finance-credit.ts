@@ -39,10 +39,17 @@ import {
   supplierHoldOnRecord,
   UNVERIFIED_DENIAL_CLAIM_PREFIX,
 } from '../../engine/credit.ts';
-import { syncDebt } from '../../engine/finance.ts';
+import {
+  repayTermLoan,
+  syncDebt,
+  termLoanRepaidKey,
+} from '../../engine/finance.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+import type { FarmState } from '../../engine/state/types.ts';
+import { TAX_FILED_PREFIX } from '../../engine/tax.ts';
 import {
   borrowingBaseFromState,
+  collateralSecuredLoanId,
   deriveCollateralFunds,
   guaranteePricingCents,
   hasLienPayoff,
@@ -167,6 +174,64 @@ function creditDenialEnablingTool(reason: string | undefined): string {
 // @lat: [[tool-catalog#Tool catalog#Money and risk#Finance and credit]]
 // @lat: [[finance#Finance and capital#Final finance parity pass]]
 /** Shared finance-credit tool entries constant. */
+/**
+ * Persisted evidence for one lender-package document. A caller-supplied label
+ * is never evidence: each document must resolve to a record the farm already
+ * holds, so a package cannot be assembled from strings alone. A prior-year tax
+ * return is impossible in year zero. Returns the evidence id, or the enabling
+ * tool that would create the missing record.
+ */
+function lenderDocumentEvidence(
+  state: FarmState,
+  document: string,
+  yearIndex: number,
+): { readonly evidenceId?: string; readonly enablingTool?: string } {
+  const applications = state.programsState?.applications ?? [];
+  switch (document) {
+    case 'balance_sheet':
+      return { evidenceId: `ledger:${state.ledger.postings.length}` };
+    case 'prior_year_tax_return':
+      if (yearIndex < 1) return { enablingTool: 'advance_one_day' };
+      return applications.some((entry) =>
+        entry.startsWith(`${TAX_FILED_PREFIX}${yearIndex - 1}:`),
+      )
+        ? { evidenceId: `${TAX_FILED_PREFIX}${yearIndex - 1}` }
+        : { enablingTool: 'file_tax_return' };
+    case 'insurance_proof': {
+      const policies = state.insurance?.policies ?? [];
+      return policies.length > 0
+        ? {
+            evidenceId: `insurance:${policies
+              .map((policy) => policy.policyId)
+              .join(',')}`,
+          }
+        : { enablingTool: 'enroll_insurance' };
+    }
+    case 'lease_copies': {
+      const agreements = state.leases?.agreements ?? [];
+      return agreements.length > 0
+        ? {
+            evidenceId: `lease:${agreements
+              .map((agreement) => agreement.leaseId)
+              .join(',')}`,
+          }
+        : { enablingTool: 'create_lease' };
+    }
+    case 'crop_plan': {
+      const plans = (state.extendedSystems?.cropPlans?.plans ?? []).filter(
+        (plan) => plan.yearIndex === yearIndex,
+      );
+      return plans.length > 0
+        ? {
+            evidenceId: `crop_plan:${plans.map((plan) => plan.id).join(',')}`,
+          }
+        : { enablingTool: 'record_crop_plan' };
+    }
+    default:
+      return { enablingTool: 'get_lender_status' };
+  }
+}
+
 export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 21.6,
@@ -274,6 +339,17 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
         );
         const productCapCents = creditProductCapCents(product);
         const amountCents = Math.min(requestedAmountCents, productCapCents);
+        // Down payments are state-derived product terms, never caller marks:
+        // storage facilities require 15% equity and equipment 20%.
+        const downPaymentShare =
+          product === 'storage_facility'
+            ? STORAGE_FACILITY_DOWN_PAYMENT_PCT
+            : product === 'equipment_term'
+              ? CALIBRATED_LENDERS.equipmentTerm.downPaymentPct / 100
+              : 0;
+        const requiredDownPaymentCents = Math.round(
+          amountCents * downPaymentShare,
+        );
         const supplierId =
           stringArg(input, 'supplierId') || stringArg(input, 'supplier_id');
         const denialOnRecord = commercialDenialOnRecord(applications);
@@ -303,7 +379,7 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
           commercialDenialScreen: screen,
           cashFlowProjectionFiled,
           farmPlanFiled,
-          downPaymentPct: STORAGE_FACILITY_DOWN_PAYMENT_PCT * 100,
+          downPaymentPct: downPaymentShare * 100,
           newStorage,
           promotionalRateOffered,
           supplierHold: holdOnRecord,
@@ -428,9 +504,10 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
         const rateBps = guarantee?.effectiveRateBps ?? baseRateBps;
         // The guarantee is a term (fee plus rate discount), never extra
         // principal: the borrower receives exactly the approved amount.
-        const approvedAmountCents = Math.min(
-          amountCents,
-          COMMERCIAL_CREDIT_MAX_CENTS,
+        const approvedAmountCents = Math.max(
+          0,
+          Math.min(amountCents, COMMERCIAL_CREDIT_MAX_CENTS) -
+            requiredDownPaymentCents,
         );
         // A monotonic, persisted sequence survives scheduled-item settlement;
         // array length would reuse ids after a disbursement is removed.
@@ -447,12 +524,59 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
           state.scheduled,
         );
         const feeMarker = `guarantee_fee_paid:${scheduledIdBase}`;
+        // The down payment is the borrower's equity in the financed asset, so
+        // it leaves cash now and books to that asset; the loan itself is the
+        // principal net of equity. Both legs share one cash reserve check.
+        const downPaymentAssetAccount =
+          product === 'storage_facility' ? 'structures' : 'equipment';
         let feeLedger = state.ledger;
+        let downPaymentPostedCents = 0;
+        if (requiredDownPaymentCents > 0) {
+          if (state.finance.cashCents < requiredDownPaymentCents) {
+            return {
+              state,
+              code: 'INSUFFICIENT_FUNDS',
+              data: {
+                code: 'INSUFFICIENT_FUNDS',
+                reason: 'down payment exceeds cash on hand',
+                product,
+                downPaymentPct: downPaymentShare * 100,
+                requiredCents: requiredDownPaymentCents,
+                cashCents: state.finance.cashCents,
+                shortfallCents: Math.max(
+                  0,
+                  requiredDownPaymentCents - state.finance.cashCents,
+                ),
+                enablingTool: 'borrow_operating_line',
+              },
+            };
+          }
+          feeLedger = postLedgerEntry(
+            feeLedger,
+            state.clock,
+            `Credit down payment ${product}`,
+            [
+              {
+                accountId: downPaymentAssetAccount,
+                direction: 'debit',
+                amountCents: requiredDownPaymentCents,
+              },
+              {
+                accountId: 'cash',
+                direction: 'credit',
+                amountCents: requiredDownPaymentCents,
+              },
+            ],
+            `credit_down_payment:${scheduledIdBase}`,
+          );
+          downPaymentPostedCents = requiredDownPaymentCents;
+        }
+        const cashAfterDownPayment = accountBalanceCents(feeLedger, 'cash');
         let feePaidCents = 0;
         if (guarantee !== undefined && guarantee.feeCents > 0) {
           if (!applications.includes(feeMarker)) {
             feePaidCents = guarantee.feeCents;
-            if (state.finance.cashCents < feePaidCents) {
+            if (cashAfterDownPayment < feePaidCents) {
               return {
                 state,
                 code: 'INSUFFICIENT_FUNDS',
@@ -462,7 +586,7 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
                   requiredCents: feePaidCents,
                   shortfallCents: Math.max(
                     0,
-                    feePaidCents - state.finance.cashCents,
+                    feePaidCents - cashAfterDownPayment,
                   ),
                   enablingTool: 'borrow_operating_line',
                 },
@@ -519,7 +643,7 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             finance: {
               ...state.finance,
               cashCents:
-                feePaidCents > 0
+                feePaidCents > 0 || downPaymentPostedCents > 0
                   ? accountBalanceCents(feeLedger, 'cash')
                   : state.finance.cashCents,
             },
@@ -584,11 +708,12 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
               ? { underwritingNote: decision.reason }
               : {}),
             ...(collateralId.length > 0 ? { collateralId } : {}),
-            ...(product === 'storage_facility'
+            ...(requiredDownPaymentCents > 0
               ? {
-                  requiredDownPaymentCents: Math.round(
-                    amountCents * STORAGE_FACILITY_DOWN_PAYMENT_PCT,
-                  ),
+                  requiredDownPaymentCents,
+                  downPaymentPostedCents,
+                  downPaymentPct: downPaymentShare * 100,
+                  financedPrincipalCents: approvedAmountCents,
                 }
               : {}),
           },
@@ -630,9 +755,28 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             entry === 'cash_flow_projection' ||
             entry === `${LENDER_FILED_DOC_PREFIX}cash_flow_projection`,
         );
-        const documents = strings
+        const documents: string[] = [];
+        const missingEvidence: {
+          readonly document: string;
+          readonly enablingTool: string;
+        }[] = [];
+        for (const document of strings
           .filter((entry) => known.has(entry))
-          .filter((entry) => entry !== 'cash_flow_projection');
+          .filter((entry) => entry !== 'cash_flow_projection')) {
+          const evidence = lenderDocumentEvidence(
+            state,
+            document,
+            state.clock.yearIndex,
+          );
+          if (evidence.evidenceId === undefined) {
+            missingEvidence.push({
+              document,
+              enablingTool: evidence.enablingTool ?? 'get_lender_status',
+            });
+          } else {
+            documents.push(document);
+          }
+        }
         const resolvedArtifacts = artifactIds.map((artifactId) => ({
           artifactId,
           artifact: resolveProjectionArtifact(state, artifactId),
@@ -642,10 +786,16 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
           resolvedArtifacts.length === 0 &&
           !nameOnlyProjection
         ) {
+          const recognized = strings.some((entry) => known.has(entry));
           return {
             state,
-            code: 'VALIDATION_ERROR',
-            data: { reason: 'no recognized lender documents supplied' },
+            code: recognized ? 'MISSING_DOCUMENT' : 'VALIDATION_ERROR',
+            data: {
+              reason: recognized
+                ? 'no supplied lender document resolves to persisted evidence'
+                : 'no recognized lender documents supplied',
+              ...(missingEvidence.length > 0 ? { missingEvidence } : {}),
+            },
           };
         }
         const unverified = resolvedArtifacts.find(
@@ -725,6 +875,7 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             filedDay: state.clock.day,
             inReviewWindow,
             packageComplete: packageStatus.complete,
+            missingEvidence,
             standingBand: band,
             lineLimit,
           },
@@ -797,6 +948,13 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
         }
         const loanId =
           stringArg(input, 'loanId') || stringArg(input, 'loan_id');
+        // A pledge binds only to a loan that actually exists: an unknown id is
+        // echoed as ignored rather than persisted as an unreleasable binding.
+        const securedLoanId =
+          loanId.length > 0 &&
+          (state.finance.termLoans ?? []).some((loan) => loan.id === loanId)
+            ? loanId
+            : '';
         const ignoredArgs = [
           ...(input['collateralValueCents'] === undefined
             ? []
@@ -804,6 +962,9 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
           ...(input['collateral_value_cents'] === undefined
             ? []
             : ['collateral_value_cents']),
+          ...(loanId.length > 0 && securedLoanId.length === 0
+            ? ['loanId']
+            : []),
         ];
         const isStoredLot = state.inventory.some(
           (lot) => lot.id === collateralId,
@@ -859,7 +1020,11 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
           state: {
             ...state,
             programsState: {
-              applications: recordCollateralPledge(applications, collateralId),
+              applications: recordCollateralPledge(
+                applications,
+                collateralId,
+                securedLoanId,
+              ),
               funds,
             },
             notices: [
@@ -927,6 +1092,29 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const sequence = nextCreditSequence(state.programsState?.funds);
+        const securedLoanId = collateralSecuredLoanId(
+          applications,
+          collateralId,
+        );
+        const securedLoan =
+          securedLoanId === null
+            ? undefined
+            : (state.finance.termLoans ?? []).find(
+                (loan) => loan.id === securedLoanId,
+              );
+        if (securedLoan !== undefined && securedLoan.balanceCents > 0) {
+          return {
+            state,
+            code: 'PAYOFF_REQUIRED',
+            data: {
+              collateralId,
+              loanId: securedLoan.id,
+              balanceCents: securedLoan.balanceCents,
+              reason: 'the secured loan still carries a balance',
+              enablingTool: 'pay_off_lien',
+            },
+          };
+        }
         if (!hasLienPayoff(applications, collateralId)) {
           return {
             state,
@@ -1039,6 +1227,88 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
         // Pay only the operating principal actually posted to the ledger.
         // Accrued interest and term loans stay outstanding so NAV and the
         // ledger cannot diverge when a lien is paid off.
+        const securedLoanId = collateralSecuredLoanId(
+          applications,
+          collateralId,
+        );
+        const securedLoan =
+          securedLoanId === null
+            ? undefined
+            : (state.finance.termLoans ?? []).find(
+                (loan) => loan.id === securedLoanId,
+              );
+        if (securedLoan !== undefined && securedLoan.balanceCents > 0) {
+          // A bound pledge is released only by discharging its own loan, not by
+          // paying the operating line: one payoff must not unlock every pledge.
+          if (state.finance.cashCents < securedLoan.balanceCents) {
+            return {
+              state,
+              code: 'INSUFFICIENT_FUNDS',
+              data: {
+                code: 'INSUFFICIENT_FUNDS',
+                collateralId,
+                loanId: securedLoan.id,
+                reason: 'cash is below the secured loan balance',
+                requiredCents: securedLoan.balanceCents,
+                shortfallCents:
+                  securedLoan.balanceCents - state.finance.cashCents,
+                enablingTool: 'repay_term_loan',
+              },
+            };
+          }
+          try {
+            const repaid = repayTermLoan(state, securedLoan.id);
+            const nextApplications = recordLienPayoff(
+              repaid.state.programsState?.applications ?? applications,
+              collateralId,
+            );
+            return {
+              state: {
+                ...repaid.state,
+                programsState: {
+                  applications: nextApplications,
+                  funds: repaid.state.programsState?.funds ?? {},
+                },
+              },
+              code: 'OK',
+              data: {
+                collateralId,
+                loanId: securedLoan.id,
+                payoffCents: repaid.paidCents,
+                remainingDebtCents: repaid.state.finance.debtCents,
+                enablingTool: 'release_lien',
+              },
+            };
+          } catch (error) {
+            return {
+              state,
+              code: 'INVALID_AMOUNT',
+              data: {
+                collateralId,
+                loanId: securedLoan.id,
+                message: errorMessage(error),
+              },
+            };
+          }
+        }
+        if (
+          securedLoanId !== null &&
+          securedLoan === undefined &&
+          typeof state.programsState?.funds?.[
+            termLoanRepaidKey(securedLoanId)
+          ] !== 'number'
+        ) {
+          return {
+            state,
+            code: 'PAYOFF_REQUIRED',
+            data: {
+              collateralId,
+              loanId: securedLoanId,
+              reason: 'the bound loan is not on the farm; repay it first',
+              enablingTool: 'repay_term_loan',
+            },
+          };
+        }
         const payoffCents = accountBalanceCents(state.ledger, 'operating_loan');
         const remainingDebtCents = Math.max(
           0,

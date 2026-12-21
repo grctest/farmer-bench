@@ -32,18 +32,27 @@ export function MachineCareWizard({
     machines[0]?.id,
   );
   const [actionId, setActionId] = useState<string | undefined>();
-  const operations = actions.filter(
-    (entry) =>
-      entry.available && MACHINE_TOOL.test(`${entry.toolName} ${entry.label}`),
-  );
+  // Keep unavailable machine actions visible: a repair the engine refuses is
+  // still a real option with a reason, never silently dropped from the list.
+  const operations = actions
+    .filter((entry) =>
+      MACHINE_TOOL.test(`${entry.toolName} ${entry.label}`),
+    )
+    .sort(
+      (left, right) =>
+        Number(right.available) - Number(left.available) ||
+        left.label.localeCompare(right.label),
+    );
   const machine = machines.find((entry) => entry.id === machineId);
   const action = operations.find((entry) => entry.id === actionId);
   const plan = machinePlan(machine, action);
   const canNext =
-    state.step === 0 ? machine !== undefined : action !== undefined;
+    state.step === 0 ? machine !== undefined : action?.available === true;
 
   const confirm = (): void => {
-    if (action === undefined || machine === undefined) return;
+    if (action === undefined || !action.available || machine === undefined) {
+      return;
+    }
     const prefill: Record<string, unknown> = {};
     const key = action.propertyKeys.find((entry) =>
       /machine|equipment|implement/.test(entry),
@@ -113,8 +122,10 @@ export function MachineCareWizard({
                     onClick={() => setMachineId(entry.id)}
                     className="flex w-full flex-wrap items-baseline gap-2 rounded px-2 py-1 text-left text-xs hover:bg-muted aria-pressed:bg-muted"
                   >
-                    <span className="font-mono">{entry.id}</span>
                     <span>{entry.name ?? 'machine'}</span>
+                    <span className="text-[10px] text-muted-foreground">
+                      {entry.id}
+                    </span>
                     {entry.outOfService === true ? (
                       <span className="text-destructive">out of service</span>
                     ) : null}
@@ -146,17 +157,21 @@ export function MachineCareWizard({
                   size="sm"
                   variant={entry.id === action?.id ? 'default' : 'outline'}
                   aria-pressed={entry.id === action?.id}
-                  title={entry.description}
+                  disabled={!entry.available}
+                  title={entry.reason ?? entry.description}
                   onClick={() => setActionId(entry.id)}
                 >
                   {entry.label}
+                  {entry.available ? null : ' · locked'}
                 </Button>
               ))}
             </div>
           )}
           {action === undefined ? null : (
             <p className="text-[11px] text-muted-foreground">
-              {action.description}
+              {action.available
+                ? action.description
+                : (action.reason ?? action.description)}
             </p>
           )}
         </div>

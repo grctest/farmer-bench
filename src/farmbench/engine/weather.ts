@@ -9,6 +9,7 @@ import {
   DAYS_PER_CROP_YEAR,
   daysInMonth,
   monthDayToOrdinal,
+  seasonForRunDay,
 } from '../core/calendar.ts';
 
 export {
@@ -56,7 +57,14 @@ export const FROST_CROP_HARDINESS_C: Readonly<Record<string, number>> = {
   pumpkin: 2,
   dry_bean: 2,
   potato: 2,
+  // Field corn and the early hybrid share one hardiness: the frost-escape
+  // hybrid must not be more tender than full-season corn (the former inversion
+  // killed `corn_early` at -1 C while `corn` survived a graded hit).
+  corn: 2,
   corn_early: 2,
+  // Sorghum is a frost-tender tropical grass like corn; it must not silently
+  // fall back to the 0 C default and escape the kill/harvest frost gates.
+  sorghum: 2,
   sugar_beet: 2,
   // Oilseed sunflower: its ornamental sibling is listed, so the oilseed crop
   // shares the same audit row; 0 C keeps the stand-kill default it had before
@@ -97,6 +105,39 @@ export function frostHardinessForCrop(cropId: string): number {
 /** True when the published table carries a hardiness entry for the crop. */
 export function isFrostTenderCrop(cropId: string): boolean {
   return Object.hasOwn(FROST_CROP_HARDINESS_C, cropId);
+}
+
+/**
+ * Dormant-wood hardiness (°C) for orchard/vine/strawberry crops outside their
+ * bloom frost-risk season. Provisional and deliberately far below the bloom
+ * entries: a dormant tree is not a blooming tree, so the −1/−2 °C bloom row must
+ * not price a mid-winter night as bloom injury.
+ */
+export const DORMANT_WOOD_HARDINESS_C = -15;
+
+/** Crops whose published hardiness entry is a bloom-time threshold. */
+export const FROST_BLOOM_HARDINESS_CROP_IDS: ReadonlySet<string> = new Set([
+  'apple',
+  'grape',
+  'peach',
+  'cherry',
+  'strawberry',
+]);
+
+/**
+ * Season-scoped hardiness for a crop on a crop-year run day. Ordinary crops use
+ * the table value unchanged; bloom-hardiness crops use it only in spring (their
+ * frost-risk/bloom window) and dormant-wood hardiness the rest of the year.
+ * Consumers that price winter injury should read this instead of the raw table
+ * so a dormant stand is not graded at its bloom threshold.
+ */
+export function frostHardinessForRunDay(
+  cropId: string,
+  runDay: number,
+): number {
+  const base = frostHardinessForCrop(cropId);
+  if (!FROST_BLOOM_HARDINESS_CROP_IDS.has(cropId)) return base;
+  return seasonForRunDay(runDay) === 'spring' ? base : DORMANT_WOOD_HARDINESS_C;
 }
 
 // @lat: [[weather#Weather and climate#Daily weather]]
@@ -545,6 +586,31 @@ export function relativeHumidityForDay(
     (weather.precipMm > 0 ? 12 : 0) +
     anomaly;
   return Math.round(Math.max(30, Math.min(98, humidity)) * 10) / 10;
+}
+
+/**
+ * Air temperature for one phase of a weather day. Provisional diurnal model
+ * (estimate/low): the minimum holds at night, the morning warms a quarter of
+ * the range, the afternoon is the maximum and the evening sits at the mean.
+ * Purpose: aeration at night can use cooler air than the daily mean.
+ */
+export function airTemperatureForPhase(
+  weather: { readonly tMinC: number; readonly tMaxC: number },
+  phase: 'morning' | 'afternoon' | 'evening' | 'night',
+): number {
+  if (!Number.isFinite(weather.tMinC) || !Number.isFinite(weather.tMaxC)) {
+    throw new RangeError('phase air needs finite temperatures');
+  }
+  const range = Math.max(0, weather.tMaxC - weather.tMinC);
+  const value =
+    phase === 'afternoon'
+      ? weather.tMaxC
+      : phase === 'evening'
+        ? weather.tMinC + range / 2
+        : phase === 'morning'
+          ? weather.tMinC + range / 4
+          : weather.tMinC;
+  return Math.round(value * 10) / 10;
 }
 
 /** Rejects out-of-range relative humidity from untrusted weather input. */
@@ -2106,13 +2172,12 @@ function resolveWeatherForDay(input: {
   if (upliftC <= 0) return settled;
   const tMaxC = Math.round((settled.tMaxC + upliftC) * 10) / 10;
   const tMinC = Math.round((settled.tMinC + upliftC * 0.4) * 10) / 10;
-  const meanDeltaC = ((tMaxC - settled.tMaxC) + (tMinC - settled.tMinC)) / 2;
+  const meanDeltaC = (tMaxC - settled.tMaxC + (tMinC - settled.tMinC)) / 2;
   return {
     ...settled,
     tMaxC,
     tMinC,
-    et0Mm:
-      Math.round(Math.max(0.1, settled.et0Mm + meanDeltaC / 5) * 10) / 10,
+    et0Mm: Math.round(Math.max(0.1, settled.et0Mm + meanDeltaC / 5) * 10) / 10,
     relativeHumidityPct: relativeHumidityForDay(input.seed, input.day, {
       tMinC,
       tMaxC,

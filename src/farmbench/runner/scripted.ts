@@ -2,6 +2,10 @@
 import type { LoadedCatalogBundle } from '../catalog/loader.ts';
 import { runDayFromCalendarDate } from '../core/calendar.ts';
 import {
+  canonicalStringify,
+  defineHashExemptMetadata,
+} from '../core/canonical.ts';
+import {
   ecosystemEnrollmentRecordForSeason,
   verifyEcosystemCredits,
 } from '../engine/ecosystem-markets.ts';
@@ -119,6 +123,21 @@ export function sanitizeCanonicalInput<T>(value: T): T {
     return copy;
   };
   return visit(value) as T;
+}
+
+/**
+ * Hashes the live state for a reference probe. The sanitizer must be identity
+ * on a canonical state; if it is not, that is a probe failure, not a reason to
+ * hash a rewritten copy.
+ */
+function probeStateHash(state: FarmState): string {
+  const sanitized = sanitizeCanonicalInput(state);
+  if (canonicalStringify(sanitized) !== canonicalStringify(state)) {
+    throw new TypeError(
+      'scripted state sanitizer is not identity; the reference probe must hash the live state',
+    );
+  }
+  return stateHash(state);
 }
 
 // @lat: [[runner-scripts#Scripted runs and runners#Scripted farm driver]]
@@ -421,9 +440,8 @@ function buildScriptedRunResult(
   if (finalHerd === undefined) {
     throw new TypeError(`scripted layer flock ${layerHerd.id} is missing`);
   }
-  const cleanState = sanitizeCanonicalInput(session.run.state);
   const score = scoreFarmRun(run.state, session.run.state);
-  const finalHash = stateHash(cleanState);
+  const finalHash = probeStateHash(session.run.state);
   const result: ScriptedRunResult = {
     seed,
     completedYears: totals.completedYears,
@@ -449,10 +467,9 @@ function buildScriptedRunResult(
     layerHead: finalHerd.head,
     layerHealthPct: finalHerd.healthPct ?? 100,
   };
-  Object.defineProperty(result, 'finalState', {
-    value: session.run.state,
-    enumerable: false,
-  });
+  // Declared hash-exempt: the summary carries the final state for callers
+  // without folding the whole state into the summary's own canonical identity.
+  defineHashExemptMetadata(result, 'finalState', session.run.state);
   return result;
 }
 
@@ -968,9 +985,8 @@ export async function runSalesMechanicScenario(
   } catch {
     ledgerBalanced = false;
   }
-  const cleanState = sanitizeCanonicalInput(session.run.state);
   const score = scoreFarmRun(run.state, session.run.state);
-  const finalHash = stateHash(cleanState);
+  const finalHash = probeStateHash(session.run.state);
   return {
     scenario,
     seed,

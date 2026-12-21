@@ -1,2 +1,2 @@
 v6:1cd0193915424c6f581833cbe348dbcaef72e947
-{"path":"src/farmbench/cli/commands/archive-run.ts","symbols":[{"name":"runArchiveRun","kind":"function","startLine":8,"endLine":58,"signature":"async function runArchiveRun("}],"timings":{"readMs":1.9630420000003141,"hashMs":0.04482999999981985,"cacheReadMs":1.8676439999999275,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.5230489999994461}}
+{"path":"src/farmbench/cli/commands/archive-run.ts","symbols":[{"name":"runArchiveRun","kind":"function","startLine":8,"endLine":58,"signature":"async function runArchiveRun("}],"timings":{"readMs":14.997568999999203,"hashMs":0.04343900000094436,"cacheReadMs":9.90090500000224,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.5874650000041584}}

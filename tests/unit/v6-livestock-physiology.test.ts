@@ -24,8 +24,8 @@ import {
 import {
   WEAN_MIN_AGE_DAYS,
   weanEligibility,
-  weanedSaleProductId,
   weanedHeadPremiumCents,
+  weanedSaleProductId,
 } from '../../src/farmbench/engine/livestock-growth.ts';
 import {
   deriveMineralDeficiencies,

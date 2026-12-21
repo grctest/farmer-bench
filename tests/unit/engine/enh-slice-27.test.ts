@@ -1,11 +1,11 @@
 /** Batch slice 27: worker performance and capital-automation fixes. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
-import { applyAutomationEffect } from '../../../src/farmbench/engine/automation-effects.ts';
 import {
   automationLoadKw,
   automationLoadWithinBackup,
 } from '../../../src/farmbench/engine/automation-assets.ts';
+import { applyAutomationEffect } from '../../../src/farmbench/engine/automation-effects.ts';
 import type { WorkerState } from '../../../src/farmbench/engine/labor.ts';
 import {
   installedAutomationLoadKw,

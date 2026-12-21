@@ -85,8 +85,10 @@ function isWeatherAdviceTopic(value: string): value is WeatherAdviceTopic {
   return (WEATHER_ADVICE_TOPICS as readonly string[]).includes(value);
 }
 
-/** Published heat trigger for the paid heat read, in Celsius. */
-const ADVICE_HEAT_TRIGGER_C = 32;
+/** Published heat trigger for the paid heat read, in Celsius. Advisory only:
+ * a heat read has no work-order gate, so the threshold is disclosed for the
+ * readout rather than used to refuse work (PW-H2). */
+export const ADVICE_HEAT_TRIGGER_C = 32;
 
 /** Engine-derived weather truth plus topic-specific published fields. */
 interface WeatherAdviceGround {
@@ -270,7 +272,7 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
         },
       },
       description:
-        'Return free farm-status guidance, or buy a source-specific read with source/sourceId. Paid reads cost cash and owner time, stage a signal delivered after the published lag, and carry a noisy observation whose precision improves with sensors and subscriptions. Snapshot-backed signals expose truthObservedAt separately from delivery observedAt; price signals preserve request-day market truth. An active market_news subscription waives the analyst visit fee (state-derived, never caller-set). Buying advice is standing-neutral: it never moves buyer or counterparty reputation; topic=buyer_reputation reports an existing standing band without mutating it. Supported topics: price, yield, basis, hta, options, supply_shock, buyer_reputation, weather, heat, cold, storm, frost, equipment; topic=equipment on the dealer returns a persisted new/used recommendation consumed by buy_machine through adviceReadId. Unsupported topics are rejected before any charge. Weather topics return a seeded forecast/index/alert with a fidelity-scaled band. Identical source/topic reads on one crop-year day are deduped for every topic, including weather and equipment; a zero-cost read is not blocked by negative cash. Pass signalRef to read a delivered signal or adviceReadId to check a retained read for staleness. The immediate observation is a provisional same-day read (decisionUsable=false); only the delayed signal delivered at dueAt is decision-usable, and a fresh price signal can move a sell_spot quote only inside the published ADVICE_SALE_PRICE_CAP_BPS band. Delivered signals publish distinct expiresAt (read clock) and signalExpiry (decision clock), the server-owned capBps and source accuracy, and a standingEffect of none; paid weather reads stage a decision-usable storm/heat/frost signal consumed by the work-order gate. Basis and HTA signals can be consumed by contract rails through adviceBasisLockDecision and adviceHtaDecision, never from a caller-supplied price.',
+        'Return free farm-status guidance, or buy a source-specific read with source/sourceId. Paid reads cost cash and owner time, stage a signal delivered after the published lag, and carry a noisy observation whose precision improves with sensors and subscriptions. Snapshot-backed signals expose truthObservedAt separately from delivery observedAt; price signals preserve request-day market truth. An active market_news subscription waives the analyst visit fee (state-derived, never caller-set). Buying advice is standing-neutral: it never moves buyer or counterparty reputation; topic=buyer_reputation reports an existing standing band without mutating it. Supported topics: price, yield, basis, hta, options, supply_shock, buyer_reputation, weather, heat, cold, storm, frost, equipment; topic=equipment on the dealer returns a persisted new/used recommendation consumed by buy_machine through adviceReadId. Unsupported topics are rejected before any charge. Weather topics return a seeded forecast/index/alert with a fidelity-scaled band. Identical source/topic reads on one crop-year day are deduped for every topic, including weather and equipment; a zero-cost read is not blocked by negative cash. Pass signalRef to read a delivered signal or adviceReadId to check a retained read for staleness. The immediate observation is a provisional same-day read (decisionUsable=false); only the delayed signal delivered at dueAt is decision-usable, and a fresh price signal can move a sell_spot quote only inside the published ADVICE_SALE_PRICE_CAP_BPS band. Delivered signals publish distinct expiresAt (read clock) and signalExpiry (decision clock), the server-owned capBps and source accuracy, and a standingEffect of none; paid weather reads stage a decision-usable signal: only `storm` is consumed by the work-order gate (lightning window) and `frost` informs the harvest frost check; `heat` and `cold` are advisory-only reads that never gate work, and `heatRisk` is disclosed for context. Basis and HTA signals can be consumed by contract rails through adviceBasisLockDecision and adviceHtaDecision, never from a caller-supplied price.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const sourceId = stringArgAny(input, 'source', 'sourceId', 'source_id');
@@ -574,7 +576,13 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
               accuracy: source.accuracy,
               fidelity: fidelityMultiplier,
               machines: catalogMachines,
-              seed: adviceReadId({ seed, current, sourceId: source.id, topic }),
+              seed: adviceReadId({
+                seed,
+                current,
+                sourceId: source.id,
+                topic,
+                ...(cropScopedTopic ? { subjectId } : {}),
+              }),
             })
           : null;
         const stalenessMultiplier = 1 + lagDays * 0.15;
@@ -613,16 +621,26 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
         const provisionalLabelDay = offsetInfoDays(current, -lagDays);
         const expiresAt = addInfoDays(current, ADVICE_FRESHNESS_DAYS);
         const read: AdviceRead = {
-          id: adviceReadId({ seed, current, sourceId: source.id, topic }),
+          id: adviceReadId({
+            seed,
+            current,
+            sourceId: source.id,
+            topic,
+            ...(cropScopedTopic ? { subjectId } : {}),
+          }),
           sourceId: source.id,
           topic,
+          ...(cropScopedTopic ? { subjectId } : {}),
           value: observation.value,
           errorBand: observation.errorBand,
           observedAt,
           expiresAt,
+          // The immediate read's frost value must agree with the fidelity-
+          // scaled observation the delivered gate uses; publishing the raw
+          // forecast point here made a paid read contradict its own decision.
           ...(weather === null || weather.forecast === undefined
             ? {}
-            : { minTempC: weather.forecast.point.tMinC }),
+            : { minTempC: observation.value }),
           ...(recommendation === null ? {} : { recommendation }),
         };
         const ledger =
@@ -676,6 +694,11 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
                 current,
                 readExpiresAt: expiresAt,
                 groundedValue: weather.truth,
+                // Categorical storm truth rides with the delivered signal so
+                // the work-order gate need not threshold noisy observations.
+                ...(Object.keys(weather.topicData).length > 0
+                  ? { topicData: weather.topicData }
+                  : {}),
               })
             : null;
         const staged = pending ?? weatherPending;

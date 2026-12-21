@@ -7,6 +7,7 @@ import { lienSaleGuard } from '../../engine/lender.ts';
 import {
   calculateManureNutrients,
   isManureApplicationMethod,
+  issueManureVariance,
   isWithinProvisionalWinterManureBan,
   MANURE_PROFILES,
   MANURE_SETBACK_FT,
@@ -845,6 +846,35 @@ export const manureToolEntries: readonly OrderedToolDefinition[] = [
       description:
         'Apply manure already accumulated by a supported herd, update field N/P/K, and retain a record. Requires herd_id, field_id, manure_kg, and application_method (immediate_incorporation, incorporated_within_1_to_4_days, or surface_broadcast). Optional calibrated inputs: hours_to_incorporation (volatilization band), water_class/incorporated_within_24h_same_date/permanent_vegetated_buffer_ft (200/50/800 ft setbacks), and snow_cover_cm/ground_frozen/emergency_dnr_variance (split winter rule for liquid CFO manure above 500 animal units derived from herd and catalog; any supplied animal_unit_capacity is ignored). Free will with fines: unsafe applications are allowed at reduced efficacy and recorded for inspection. Profiles are provisional; application labor, machinery, and cost are not modeled.',
       invoke: (state, args, context) => applyManure(state, args, context),
+    },
+  },
+  {
+    order: 19.05,
+    tool: {
+      name: 'issue_dnr_variance',
+      domain: 'operations',
+      action: 'issue_dnr_variance',
+      phase: 'M/A/E',
+      description:
+        'Issue the state-authoritative emergency DNR winter-spread variance for a liquid-CFO operation. The variance is once per crop year and derived from persisted herd/catalog facts; caller year, day, kind and emergency_dnr_variance values are ignored.',
+      invoke: (state, args) => {
+        const ignored = [
+          'yearIndex',
+          'year',
+          'day',
+          'kind',
+          'emergencyDnrVariance',
+          'emergency_dnr_variance',
+        ].filter((key) => asRecord(args)[key] !== undefined);
+        const result = issueManureVariance(state, state.clock);
+        return {
+          state: result.state,
+          code: result.ok ? 'OK' : result.code,
+          data: result.ok
+            ? { varianceId: result.id, ignoredArgs: ignored }
+            : { ignoredArgs: ignored },
+        };
+      },
     },
   },
   {

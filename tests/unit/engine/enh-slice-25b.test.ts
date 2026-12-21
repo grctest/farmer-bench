@@ -1,11 +1,11 @@
 /** Slice 25b: contract-id filter, microclimate bounds, futures margin readout, waste readouts, automation guards. */
 import { beforeAll, describe, expect, test } from 'bun:test';
-import { AUTOMATION_ASSET_PROFILES } from '../../../src/farmbench/engine/automation-profiles.ts';
-import type { AutomationAssetState } from '../../../src/farmbench/engine/automation-assets.ts';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import type { AutomationAssetState } from '../../../src/farmbench/engine/automation-assets.ts';
+import { AUTOMATION_ASSET_PROFILES } from '../../../src/farmbench/engine/automation-profiles.ts';
 import {
-  FUTURES_INITIAL_MARGIN_RATE,
   type ForwardMarketingContract,
+  FUTURES_INITIAL_MARGIN_RATE,
   type FuturesPosition,
   futuresMarkPriceCents,
   type MarketState,

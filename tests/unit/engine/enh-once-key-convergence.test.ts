@@ -86,9 +86,7 @@ describe('once-key convergence', () => {
     const healed = postEvasionFine(droppedMarker, evasion);
     expect(healed.posted).toBe(false);
     expect(
-      healed.state.extendedSystems?.livestockEvasionFines?.[
-        'MOVE-REPLAY-1'
-      ],
+      healed.state.extendedSystems?.livestockEvasionFines?.['MOVE-REPLAY-1'],
     ).toBe(true);
   });
 });

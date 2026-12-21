@@ -390,20 +390,24 @@ export interface WorkerPaySettlement {
 }
 
 /**
- * Pays accrued wages, withholding pay on critical work that failed review.
- * Purpose: an explicit `failedCriticalPayCents` from the task-derived authority
- * wins; otherwise the worker-level outcome stamped by `verifyTask` withholds.
- * Owner: engine/labor.ts. Sync: `verifyTask` is the sole writer of the worker
- * review flag, so one path can release what another withheld.
+ * Pays accrued wages, withholding pay only on the task-derived failed-critical
+ * amount supplied by the Night ledger once-key.
+ * Purpose: the escrow is bounded by a specific failed ticket priced once at
+ * settlement, never by a worker-level review label. A `reviewed_bad` outcome is
+ * a settled/verified ticket, not an open failure, so it must never re-withhold
+ * a hand's whole accrual on every Night (LCF-01). Owner: engine/labor.ts. Sync:
+ * the once-key lives in the Night caller (`justFailedTaskIds`) and the matching
+ * release lives in `verifyTask`; this function only prices the hold.
  */
 export function settleWorkerPay(
   worker: WorkerState,
   failedCriticalPayCents?: number,
 ): WorkerPaySettlement {
   const accrued = worker.payAccruedCents;
-  const reviewFailed =
-    worker.reviewState === 'failed' || worker.reviewState === 'reviewed_bad';
-  const requested = failedCriticalPayCents ?? (reviewFailed ? accrued : 0);
+  // Only the explicit task-derived amount can withhold. A worker review label
+  // is a quality signal (`taskReviewScore`/`reviewState`), not a wage hold:
+  // using it here re-withheld a reviewed-bad hand's entire accrual nightly.
+  const requested = failedCriticalPayCents ?? 0;
   const withheldCents = Math.max(
     0,
     Math.min(accrued, Number.isFinite(requested) ? Math.round(requested) : 0),
@@ -442,9 +446,10 @@ export function settleWorkerPay(
 
 /**
  * Withholding invariant for one worker: an escrowed wage must have an
- * unreviewed failed critical task behind it (a `reviewed_bad` outcome keeps the
- * hold). `withheldPayCents` is the only wage-escrow seam; do not add a second
- * withholding field without updating this check.
+ * unreviewed failed task behind it, or a reviewed-bad ticket whose escrow has
+ * not yet been released by `verifyTask`. `withheldPayCents` is the only
+ * wage-escrow seam; do not add a second withholding field without updating this
+ * check.
  */
 export function assertWithholdingReconciled(
   state: FarmState,
@@ -473,7 +478,23 @@ export function assertWithholdingReconciled(
   }
 }
 
-/** Failed critical-task pay for one worker, priced from the task hours. */
+/**
+ * Pay withheld for one failed ticket, priced from that ticket's hours and the
+ * worker's persisted wage. One authority for both the Night hold and its
+ * release by `verifyTask`, so the two amounts can never disagree (LCF-01).
+ */
+export function failedTaskWithholdingCents(
+  worker: WorkerState,
+  hours: number | undefined,
+): number {
+  return Math.max(0, Math.round((hours ?? 0) * worker.hourlyWageCents));
+}
+
+/**
+ * Failed critical-task pay for one worker, priced from the task hours.
+ * The caller passes a once-keyed view (only tickets that just failed on this
+ * Night), so an already-withheld ticket contributes zero on later Nights.
+ */
 export function failedReviewWithholdingCents(
   state: FarmState,
   worker: WorkerState,
@@ -487,9 +508,7 @@ export function failedReviewWithholdingCents(
         task.reviewState !== 'reviewed_ok',
     )
     .reduce(
-      (total, task) =>
-        total +
-        Math.max(0, Math.round((task.hours ?? 0) * worker.hourlyWageCents)),
+      (total, task) => total + failedTaskWithholdingCents(worker, task.hours),
       0,
     );
 }
@@ -528,7 +547,7 @@ export const OWNER_OPERATOR_BANDS = {
 export const HOURS_PER_ORDER_PHASE_TICK = 2;
 
 /** Hard physical bound applied to the persisted daily-hours seams. */
-const MAX_DAILY_WORKED_HOURS = 24;
+export const MAX_DAILY_WORKED_HOURS = 24;
 
 /**
  * Reads hours an operator has already worked on one absolute day.
@@ -574,9 +593,7 @@ export function withinOperatorDailyShiftCap(
   absoluteDay: number,
 ): boolean {
   if (!Number.isFinite(requestedHours) || requestedHours < 0) return false;
-  const seam = state.workerSeams?.find(
-    (entry) => entry.workerId === worker.id,
-  );
+  const seam = state.workerSeams?.find((entry) => entry.workerId === worker.id);
   const choreHours =
     seam?.choreHoursTodayDay === absoluteDay ? (seam.choreHoursToday ?? 0) : 0;
   if (!Number.isFinite(choreHours) || choreHours < 0) return false;
@@ -718,9 +735,8 @@ export function loaderOperatorSafetyGate(
     ),
   );
   const injuryRiskPct =
-    Math.round(
-      Math.max(0, Math.min(1, 0.02 + overload * 0.15)) * 10_000,
-    ) / 10_000;
+    Math.round(Math.max(0, Math.min(1, 0.02 + overload * 0.15)) * 10_000) /
+    10_000;
   if (!certified) {
     return {
       available: false,

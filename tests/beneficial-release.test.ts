@@ -72,6 +72,8 @@ describe('release_beneficials result data', () => {
     const data = dataOf(result);
     expect(BENEFICIAL_PROFILES.lady_beetle.costCentsPerAcre).toBe(1800);
     expect(data['acres']).toBe(40);
-    expect(data['costCents']).toBe(Math.round((data['acres'] as number) * 1800));
+    expect(data['costCents']).toBe(
+      Math.round((data['acres'] as number) * 1800),
+    );
   });
 });

@@ -1,2 +1,2 @@
-v6:cb0186c5967fd3445bc17373a858d99c7b258567
-{"path":"src/farmbench/cli/commands/catalog.ts","symbols":[{"name":"runCatalogCommand","kind":"function","startLine":3,"endLine":52,"signature":"async function runCatalogCommand("}],"timings":{"readMs":1.7762329999995927,"hashMs":0.032720999999583,"cacheReadMs":2.2351099999996222,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.49412800000027346}}
+v6:2369ec129592ffb906f594ae69a18bc69ae1ef7c
+{"path":"src/farmbench/cli/commands/catalog.ts","symbols":[{"name":"runCatalogCommand","kind":"function","startLine":3,"endLine":55,"signature":"async function runCatalogCommand("}],"timings":{"readMs":15.91830900000059,"hashMs":0.052920000001904555,"cacheReadMs":8.867751999991015,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.522396000000299}}

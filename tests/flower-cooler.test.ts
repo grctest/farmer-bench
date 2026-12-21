@@ -275,7 +275,9 @@ describe('flower cooler build and gate', () => {
     });
     expect(disposed.code).toBe('OK');
     expect((disposed.data as Record<string, unknown>)['disposal']).toBe(true);
-    expect(disposed.state.inventory.some((lot) => lot.id === lotId)).toBe(false);
+    expect(disposed.state.inventory.some((lot) => lot.id === lotId)).toBe(
+      false,
+    );
   });
 });
 

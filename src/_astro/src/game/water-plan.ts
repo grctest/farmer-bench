@@ -406,6 +406,8 @@ export function stageWindow(field: unknown): StageWindow {
 
 export interface WinterisationRow {
   readonly id: string;
+  /** Player-facing name the record carries, when it has one. */
+  readonly label?: string;
   readonly dueDay?: number;
   readonly daysLeft?: number;
   readonly status?: string;
@@ -454,6 +456,7 @@ export function winterisation(
     ) {
       rows.push({
         id: record.id,
+        ...(record.label === undefined ? {} : { label: record.label }),
         ...(dueDay === undefined ? {} : { dueDay }),
         ...(daysLeft === undefined ? {} : { daysLeft }),
         ...(status === undefined ? {} : { status }),
@@ -465,7 +468,7 @@ export function winterisation(
     );
     if (burstEntry !== undefined) {
       burst = true;
-      burstId ??= record.id;
+      burstId ??= record.label ?? record.id;
       repairCostCents ??= numberMatching(
         entries,
         /repair.*cost|cost.*repair|burst.*cost/i,
@@ -755,11 +758,123 @@ export function winterisationChecklist(
   };
 }
 
+export interface DrainageSystemRow {
+  readonly fieldId: string;
+  readonly tileInstalled?: boolean;
+  readonly tileBlowout?: boolean;
+  readonly tileConditionPct?: number;
+  /** Effective drainage the engine applies, millimetres per day. */
+  readonly effectiveDrainageMmPerDay?: number;
+  readonly waterwayConditionPct?: number;
+  readonly outletBlocked?: boolean;
+  readonly outletControl?: 'free' | 'controlled';
+  readonly pondedMm?: number;
+  /** What the system lowers, and what it leaves behind. */
+  readonly note?: string;
+}
+
+/**
+ * Installed drainage as the field observation publishes it: tile state,
+ * effective rate, waterway and outlet condition, and ponding. A field with no
+ * drainage value is omitted rather than shown as a zero-drainage row. The note
+ * names what drainage lowers (ponded water) and what it cannot fix (compaction
+ * and nutrients already lost), without inventing a number.
+ */
+export function drainageSystem(fields: readonly unknown[]): DrainageSystemRow[] {
+  const rows: DrainageSystemRow[] = [];
+  fields.forEach((raw, index) => {
+    const record = asRecord(raw);
+    const fieldId =
+      typeof record['fieldId'] === 'string'
+        ? record['fieldId']
+        : typeof record['id'] === 'string'
+          ? record['id']
+          : `field-${index + 1}`;
+    const tileInstalled =
+      typeof record['tileInstalled'] === 'boolean'
+        ? record['tileInstalled']
+        : undefined;
+    const tileBlowout =
+      typeof record['tileBlowout'] === 'boolean'
+        ? record['tileBlowout']
+        : undefined;
+    const tileConditionPct = numeric(record['tileConditionPct']);
+    const effectiveDrainageMmPerDay = numeric(
+      record['effectiveDrainageMmPerDay'],
+    );
+    const waterwayConditionPct = numeric(record['waterwayConditionPct']);
+    const outletBlocked =
+      typeof record['outletBlocked'] === 'boolean'
+        ? record['outletBlocked']
+        : undefined;
+    const outletControlValue = record['outletControl'];
+    const outletControl =
+      outletControlValue === 'free' || outletControlValue === 'controlled'
+        ? outletControlValue
+        : undefined;
+    const pondedMm = numeric(record['pondedMm']);
+    if (
+      tileInstalled === undefined &&
+      tileBlowout === undefined &&
+      tileConditionPct === undefined &&
+      effectiveDrainageMmPerDay === undefined &&
+      waterwayConditionPct === undefined &&
+      outletBlocked === undefined &&
+      outletControl === undefined &&
+      pondedMm === undefined
+    ) {
+      return;
+    }
+    const note =
+      tileInstalled === true
+        ? [
+            effectiveDrainageMmPerDay === undefined
+              ? 'Tile lowers ponded water.'
+              : `Tile lowers ponded water at up to ${round(effectiveDrainageMmPerDay)} mm/day.`,
+            'It does not remove compaction or restore nutrients already leached.',
+            outletBlocked === true
+              ? 'The outlet is blocked, so it cannot drain.'
+              : undefined,
+          ]
+            .filter(isDefined)
+            .join(' ')
+        : tileInstalled === false
+          ? 'No tile is installed; ponding clears only by surface drying.'
+          : undefined;
+    rows.push({
+      fieldId,
+      ...(tileInstalled === undefined ? {} : { tileInstalled }),
+      ...(tileBlowout === undefined ? {} : { tileBlowout }),
+      ...(tileConditionPct === undefined ? {} : { tileConditionPct }),
+      ...(effectiveDrainageMmPerDay === undefined
+        ? {}
+        : { effectiveDrainageMmPerDay }),
+      ...(waterwayConditionPct === undefined ? {} : { waterwayConditionPct }),
+      ...(outletBlocked === undefined ? {} : { outletBlocked }),
+      ...(outletControl === undefined ? {} : { outletControl }),
+      ...(pondedMm === undefined ? {} : { pondedMm }),
+      ...(note === undefined ? {} : { note }),
+    });
+  });
+  return rows;
+}
+
 export interface ZoneFactorRow {
   readonly fieldId: string;
+  readonly soilTexture?: string;
   readonly kc?: number;
   readonly stressPct?: number;
   readonly soilWaterMm?: number;
+  readonly fieldCapacityMm?: number;
+  readonly wiltingPointMm?: number;
+  readonly infiltrationCapacityMmPerHour?: number;
+  readonly hydraulicConductivityMmPerHour?: number;
+  /** Engine ET demand and the actual/deficit readings behind the stress share. */
+  readonly etDemandMm?: number;
+  readonly etActualMm?: number;
+  readonly etDeficitMm?: number;
+  /** Crop water-stress coefficient (Ky) the engine applied at this stage. */
+  readonly waterStressKy?: number;
   readonly stageWeightMm?: number;
 }
 
@@ -813,20 +928,67 @@ export function zoneFactors(fields: readonly unknown[]): ZoneFactorRow[] {
         entriesOf(budget),
         /stage.*weight.*mm|mm.*stage.*weight|^stageWeightMm$/i,
       );
+    const soilTexture =
+      typeof record['soilTexture'] === 'string'
+        ? record['soilTexture']
+        : undefined;
+    const fieldCapacityMm = numberMatching(entries, /field.?capacity/i);
+    const wiltingPointMm = numberMatching(entries, /wilting.?point/i);
+    const infiltrationCapacityMmPerHour = numberMatching(
+      entries,
+      /infiltration.*capacity|capacity.*infiltration/i,
+    );
+    const hydraulicConductivityMmPerHour = numberMatching(
+      entries,
+      /hydraulic.*conductivity|conductivity.*hydraulic/i,
+    );
+    const etDemandMm = numberMatching(entries, /et.*demand|demand.*et/i);
+    const etActualRaw = record['etActualMm'];
+    const etActualMm =
+      typeof etActualRaw === 'number' && Number.isFinite(etActualRaw)
+        ? etActualRaw
+        : undefined;
+    const etDeficitRaw = record['etDeficitMm'];
+    const etDeficitMm =
+      typeof etDeficitRaw === 'number' && Number.isFinite(etDeficitRaw)
+        ? etDeficitRaw
+        : undefined;
+    const waterStressKy = numberMatching(entries, /water.?stress.?ky|^ky$/i);
 
     if (
+      soilTexture === undefined &&
       kc === undefined &&
       stressPct === undefined &&
       soilWaterMm === undefined &&
+      fieldCapacityMm === undefined &&
+      wiltingPointMm === undefined &&
+      infiltrationCapacityMmPerHour === undefined &&
+      hydraulicConductivityMmPerHour === undefined &&
+      etDemandMm === undefined &&
+      etActualMm === undefined &&
+      etDeficitMm === undefined &&
       stageWeightMm === undefined
     ) {
       return;
     }
     rows.push({
       fieldId,
+      ...(soilTexture === undefined ? {} : { soilTexture }),
       ...(kc === undefined ? {} : { kc }),
       ...(stressPct === undefined ? {} : { stressPct }),
       ...(soilWaterMm === undefined ? {} : { soilWaterMm }),
+      ...(fieldCapacityMm === undefined ? {} : { fieldCapacityMm }),
+      ...(wiltingPointMm === undefined ? {} : { wiltingPointMm }),
+      ...(infiltrationCapacityMmPerHour === undefined
+        ? {}
+        : { infiltrationCapacityMmPerHour }),
+      ...(hydraulicConductivityMmPerHour === undefined
+        ? {}
+        : { hydraulicConductivityMmPerHour }),
+      ...(etDemandMm === undefined ? {} : { etDemandMm }),
+      ...(etActualMm === undefined ? {} : { etActualMm }),
+      ...(etDeficitMm === undefined ? {} : { etDeficitMm }),
+      ...(waterStressKy === undefined ? {} : { waterStressKy }),
       ...(stageWeightMm === undefined ? {} : { stageWeightMm }),
     });
   });
@@ -910,6 +1072,8 @@ export function droughtBand(fields: readonly unknown[]): DroughtBand {
 
   const explicitNormalPct =
     /normal/i.test(found.key) && /pct|percent/i.test(found.key);
+  // Engine droughtSeverity is 0 = none, 1 = severe (water-rights.ts), so the
+  // percent of normal is its complement; a 0-100 percentage is already normal.
   const pctOfNormal = Math.round(
     explicitNormalPct
       ? clamp(found.value, 0, 100)
@@ -1277,6 +1441,12 @@ export interface EnergySiteRow {
   readonly decommissionLiabilityCents?: number;
   readonly conditionPct?: number;
   readonly lastSettledKwhGenerated?: number;
+  /** Crop year of the last settlement; absent until the site settles once. */
+  readonly lastSettledYearIndex?: number;
+  /** Day of the season settlement is due, when the record publishes it. */
+  readonly settlementDueDay?: number;
+  /** True when the last settlement belongs to the current crop year. */
+  readonly settledThisYear?: boolean;
 }
 
 const ENERGY_SITE_KIND = /^energy.?site$/i;
@@ -1288,6 +1458,7 @@ const ENERGY_SITE_KIND = /^energy.?site$/i;
  */
 export function energySiteRows(
   records: readonly EntityRecordView[],
+  yearIndex?: number,
 ): EnergySiteRow[] {
   const structures = new Map<string, Record<string, unknown>>();
   for (const record of records) {
@@ -1314,6 +1485,16 @@ export function energySiteRows(
     );
     const conditionPct = numeric(structure?.['condition']);
     const lastSettledKwhGenerated = numeric(fields['lastSettledKwhGenerated']);
+    const lastSettledYearIndex = numeric(fields['lastSettledYearIndex']);
+    const settlementDueDay = numeric(fields['settlementDueDay']);
+    const currentYearIndex =
+      yearIndex !== undefined && Number.isFinite(yearIndex)
+        ? yearIndex
+        : numeric(fields['yearIndex']);
+    const settledThisYear =
+      lastSettledYearIndex === undefined || currentYearIndex === undefined
+        ? undefined
+        : lastSettledYearIndex === currentYearIndex;
     return [
       {
         id: record.id,
@@ -1331,6 +1512,9 @@ export function energySiteRows(
         ...(lastSettledKwhGenerated === undefined
           ? {}
           : { lastSettledKwhGenerated }),
+        ...(lastSettledYearIndex === undefined ? {} : { lastSettledYearIndex }),
+        ...(settlementDueDay === undefined ? {} : { settlementDueDay }),
+        ...(settledThisYear === undefined ? {} : { settledThisYear }),
       },
     ];
   });

@@ -703,7 +703,19 @@ export function GridTelemetryBoard({
                     ? ''
                     : row.qualitySource === 'settled'
                       ? ' (settled from the live day close)'
-                      : ' (last tick stats - diagnostic only, not settled)'}
+                      : ''}
+                  {row.qualitySource === undefined ||
+                  row.qualitySource === 'settled' ? null : (
+                    <span
+                      className="ml-1 inline-flex items-center gap-0.5 rounded border border-warning/40 bg-warning/15 px-1 text-[10px] uppercase tracking-wide text-warning"
+                      title="Last tick statistics, not a settled close"
+                    >
+                      <span aria-hidden="true">⚠</span> Stale
+                      {row.lastNightClosed === undefined
+                        ? ''
+                        : ` · day ${row.lastNightClosed.day}`}
+                    </span>
+                  )}
                   {row.closedChunks === undefined
                     ? ''
                     : ` · ${row.closedChunks} chunk(s) closed`}
@@ -984,7 +996,7 @@ export function GridTelemetryBoard({
                 <p className="text-[10px] uppercase tracking-wide text-muted-foreground">
                   {group.label}
                 </p>
-                <ul className="grid grid-cols-2 gap-x-3">
+                <ul className="grid grid-cols-1 gap-x-3 sm:grid-cols-2">
                   {group.names.map((name) => {
                     const range = selected?.layerRanges?.[name];
                     const mean = range?.mean ?? selected?.layerMeans?.[name];

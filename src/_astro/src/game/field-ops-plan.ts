@@ -138,7 +138,8 @@ export function weedPassPlan(field: unknown): WeedPassPlan {
   let refusal: string | undefined;
   let nextStep: string | undefined;
   if (rowCrop === false) {
-    refusal = 'This is a broadcast crop; a row hoe cannot work between rows.';
+    refusal =
+      'This is a broadcast crop; a between-row implement cannot work between rows.';
     nextStep = 'Use the mechanical weeder or a herbicide pass instead.';
   } else if (pressure === 0) {
     refusal = 'No weed pressure recorded; nothing to remove.';

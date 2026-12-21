@@ -118,9 +118,7 @@ describe('coverage contract', () => {
       const text = source(entry.file);
       expect(text).toContain(entry.entryPoint);
       if (entry.assertsCoverage) {
-        expect(text).toMatch(
-          /assert(?:Metamorphic|ExploitBot)Coverage\(\)/,
-        );
+        expect(text).toMatch(/assert(?:Metamorphic|ExploitBot)Coverage\(\)/);
       }
       if (entry.reachesReleaseReport) {
         expect(text).toMatch(/coverageContract|coveragePass/);

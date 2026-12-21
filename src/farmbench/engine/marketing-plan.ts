@@ -13,11 +13,11 @@ import {
 import {
   createMarketState,
   DEFAULT_PRICE_PROFILES,
+  type MarketCloseHistoryRecord,
+  type MarketState,
   marketCrop,
   marketPrice,
   stepMarketPrices,
-  type MarketCloseHistoryRecord,
-  type MarketState,
 } from './markets.ts';
 import type { ClimateState, FarmState } from './state/types.ts';
 import {
@@ -139,9 +139,7 @@ export function cachedPriceResolver(
       );
       dayCloses =
         recorded?.pricesCents ??
-        (allowReplayFallback
-          ? marketClosesForDay(seed, yearIndex, day)
-          : null);
+        (allowReplayFallback ? marketClosesForDay(seed, yearIndex, day) : null);
       closes.set(key, dayCloses);
     }
     if (dayCloses === null) return null;
@@ -369,7 +367,9 @@ export function createForecastSubmission(input: {
       !Number.isFinite(input.p90) ||
       input.p10 > input.p90
     ) {
-      throw new RangeError('forecast interval bounds must be finite and ordered');
+      throw new RangeError(
+        'forecast interval bounds must be finite and ordered',
+      );
     }
     if (input.value < input.p10 || input.value > input.p90) {
       throw new RangeError('forecast value must be inside its interval');

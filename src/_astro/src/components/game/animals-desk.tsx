@@ -22,6 +22,7 @@ import { Card, CardContent, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
 import type {
+  NegotiationDeskView,
   PastureDeskView,
   PastureLeaseView,
   PasturePaddockView,
@@ -33,6 +34,11 @@ import {
   herdChoices,
   housingChoices,
 } from '@/game/entity-choices';
+import {
+  batchEntityLabel,
+  herdEntityLabel,
+  toolCapabilityLabel,
+} from '@/game/entity-label';
 import { asRecord } from '@/game/format.ts';
 import {
   cullQuote,
@@ -77,6 +83,7 @@ import {
   withdrawalClocks,
   woolReadout,
 } from '@/game/herd-plan';
+import { explainCode } from '@/game/language';
 import { liveMetricsFor } from '@/game/record-context';
 import type { GameActionView } from '@/game/types';
 import { money, titleCase } from '@/lib/format';
@@ -144,7 +151,7 @@ function HerdWorkCard({
                 className="flex flex-wrap items-baseline gap-1.5 rounded border px-2 py-1"
               >
                 <span className="font-medium">{titleCase(session.kind)}</span>
-                <span className="font-mono">{session.herdId}</span>
+                <span>{herdEntityLabel({ herdId: session.herdId })}</span>
                 <span className={M}>
                   day {session.scheduledDay} · year {session.scheduledYearIndex}
                 </span>
@@ -160,14 +167,17 @@ function HerdWorkCard({
             Drench resistance:{' '}
             {work.drenchResistance
               .map(
-                (row) => `${row.herdId} ${Math.round(row.resistance * 100)}%`,
+                (row) =>
+                  `${herdEntityLabel({ herdId: row.herdId })} ${Math.round(row.resistance * 100)}%`,
               )
               .join(' · ')}
           </p>
         )}
         <div className="flex flex-wrap gap-1.5">
           {workActions.length === 0 ? (
-            <p className={`text-xs ${M}`}>Next step: {work.enablingTool}</p>
+            <p className={`text-xs ${M}`}>
+              Next step: {toolCapabilityLabel(work.enablingTool)}
+            </p>
           ) : (
             workActions.map((action) => (
               <Button
@@ -321,6 +331,44 @@ function prefill(
   return key === undefined ? {} : { [key]: id };
 }
 
+/**
+ * A catalog verb placed on a read-only surface. Unavailable verbs stay visible
+ * with their engine reason instead of being dead numbers with no next step.
+ */
+function ActionVerbButton({
+  action,
+  id,
+  label,
+  onOpenAction,
+}: {
+  action: GameActionView;
+  id: string;
+  label?: string;
+  onOpenAction: DeskProps['onOpenAction'];
+}) {
+  const reason = action.available
+    ? undefined
+    : (action.reason ?? 'Not available yet.');
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5">
+      <Button
+        size="sm"
+        variant="outline"
+        aria-label={action.label}
+        disabled={reason !== undefined}
+        onClick={() =>
+          onOpenAction(action.id, prefill(action, 'herd', id), id)
+        }
+      >
+        {label ?? action.label}
+      </Button>
+      {reason === undefined ? null : (
+        <span className={`text-[10px] ${M}`}>{reason}</span>
+      )}
+    </span>
+  );
+}
+
 const toolsOf = (actions: readonly GameActionView[]): GameActionView[] =>
   actions
     .filter((a) => TOOL.test(`${a.toolName} ${a.description}`))
@@ -431,14 +479,13 @@ const LINKED_ROW_HEIGHT = 96;
 
 function LinkedRowCard({ row }: { row: LinkedRow }) {
   return (
-    <div className="rounded border p-2">
+    <div className="rounded border p-2" title={row.id}>
       <div className="flex flex-wrap items-center gap-1.5 text-xs">
         <Badge variant="outline">{titleCase(row.kind)}</Badge>
-        <span className="font-mono">{row.id}</span>
-        <span className={M}>{row.label}</span>
+        <span>{row.label ?? 'Name not published'}</span>
       </div>
       {row.rows.length === 0 ? null : (
-        <LineTable label={`${row.kind} ${row.id}`} rows={row.rows} />
+        <LineTable label={`${titleCase(row.kind)} details`} rows={row.rows} />
       )}
     </div>
   );
@@ -595,6 +642,30 @@ function RationCard({
         Feed herd
       </Button>
     );
+  // The ration card is the natural launch point for the curated mix-tmr verb;
+  // the action dialog carries the machine and component inputs.
+  const mixAction = actions.find(
+    (entry) =>
+      entry.available &&
+      /mix/i.test(entry.toolName) &&
+      /tmr/i.test(`${entry.toolName} ${entry.description} ${entry.label}`),
+  );
+  const mixButton =
+    mixAction === undefined ? null : (
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() =>
+          onOpenAction(
+            mixAction.id,
+            prefill(mixAction, 'herd', herd.id),
+            herd.id,
+          )
+        }
+      >
+        {mixAction.label}
+      </Button>
+    );
   if (ration === undefined) {
     return (
       <section aria-label="Ration" className="space-y-2">
@@ -602,7 +673,10 @@ function RationCard({
         <p className={`text-xs ${M}`}>
           No ration recorded yet. Feed this herd or mix a TMR to record one.
         </p>
-        {feedButton}
+        <div className="flex flex-wrap gap-1">
+          {feedButton}
+          {mixButton}
+        </div>
       </section>
     );
   }
@@ -620,7 +694,10 @@ function RationCard({
       <div className="flex flex-wrap items-center gap-2">
         <h4 className={`${H} mb-0`}>Ration</h4>
         {ration.rationId === undefined ? null : (
-          <span className="font-mono text-xs">{ration.rationId}</span>
+          <span className="text-xs">Current ration</span>
+        )}
+        {ration.phase === undefined ? null : (
+          <Badge variant="outline">{titleCase(ration.phase)}</Badge>
         )}
         <Badge variant={ration.complete ? 'secondary' : 'destructive'}>
           {ration.complete ? 'Complete' : 'Ration incomplete'}
@@ -658,8 +735,11 @@ function RationCard({
         </div>
       ) : null}
       <LineTable label="Ration" rows={rationLines(ration)} />
-      {feedButton === null ? null : (
-        <div className="flex flex-wrap gap-1">{feedButton}</div>
+      {feedButton === null && mixButton === null ? null : (
+        <div className="flex flex-wrap gap-1">
+          {feedButton}
+          {mixButton}
+        </div>
       )}
     </section>
   );
@@ -907,6 +987,18 @@ function MineralsPanel({ herd }: { herd: HerdSnapshot }) {
       ) : (
         <LineTable label="Mineral safety" rows={rows} />
       )}
+      {copper === undefined ? null : copper.mineralInventoryKg === undefined ? (
+        <NotPublished
+          label="Mineral on hand"
+          reason="the herd readout omits the mineral inventory; an empty lot is not assumed."
+        />
+      ) : null}
+      {copper === undefined ? null : copper.dailyNeedKg === undefined ? (
+        <NotPublished
+          label="Daily need"
+          reason="the herd readout omits the daily mineral need."
+        />
+      ) : null}
       {withdrawal === undefined ? null : (
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
           {withdrawal.active ? (
@@ -933,7 +1025,7 @@ function MineralsPanel({ herd }: { herd: HerdSnapshot }) {
             {gate.allowed === false ? 'Sale blocked' : 'Sale gate open'}
           </Badge>
           {gate.code === undefined ? null : (
-            <span className={M}>{gate.code}</span>
+            <span className={M}>{explainCode(gate.code)}</span>
           )}
           {gate.attributionCapped === true ? (
             <Badge variant="outline">
@@ -975,9 +1067,20 @@ function TreatmentClockList({ herd }: { herd: HerdSnapshot }) {
   );
 }
 
-function EggPanel({ herd }: { herd: HerdSnapshot }) {
+function EggPanel({
+  herd,
+  actions,
+  onOpenAction,
+}: {
+  herd: HerdSnapshot;
+  actions: readonly GameActionView[];
+  onOpenAction: DeskProps['onOpenAction'];
+}) {
   const eggs = eggLayReadout(herd);
   const flock = flockReadout(herd);
+  const collect = actions.find((action) => action.id === 'collect');
+  const register = actions.find((action) => action.id === 'poultry-register');
+  const light = actions.find((action) => action.id === 'poultry-light');
   const rows: HerdLine[] = [];
   if (eggs !== undefined) {
     rows.push(
@@ -986,7 +1089,10 @@ function EggPanel({ herd }: { herd: HerdSnapshot }) {
       { label: 'Lay multiplier', value: `×${eggs.layMultiplier}` },
     );
     if (eggs.enablingTool !== undefined) {
-      rows.push({ label: 'Collect with', value: eggs.enablingTool });
+      rows.push({
+        label: 'Next step',
+        value: toolCapabilityLabel(eggs.enablingTool),
+      });
     }
   }
   if (flock !== undefined) {
@@ -1012,7 +1118,12 @@ function EggPanel({ herd }: { herd: HerdSnapshot }) {
           ]),
       ...(flock.enablingTool === undefined
         ? []
-        : [{ label: 'Next step', value: flock.enablingTool }]),
+        : [
+            {
+              label: 'Next step',
+              value: toolCapabilityLabel(flock.enablingTool),
+            },
+          ]),
     );
   }
   return (
@@ -1026,6 +1137,35 @@ function EggPanel({ herd }: { herd: HerdSnapshot }) {
       ) : (
         <LineTable label="Egg lay" rows={rows} />
       )}
+      <div className="flex flex-wrap items-center gap-2">
+        {collect === undefined ? null : (
+          <ActionVerbButton
+            action={collect}
+            id={herd.id}
+            label="Collect eggs"
+            onOpenAction={onOpenAction}
+          />
+        )}
+        {register === undefined ? null : (
+          <ActionVerbButton
+            action={register}
+            id={herd.id}
+            onOpenAction={onOpenAction}
+          />
+        )}
+        {light === undefined ? null : (
+          <ActionVerbButton
+            action={light}
+            id={herd.id}
+            label={
+              flock?.photoperiodHours === undefined
+                ? 'Set layer lighting'
+                : `Set layer lighting (now ${flock.photoperiodHours} h)`
+            }
+            onOpenAction={onOpenAction}
+          />
+        )}
+      </div>
       <p className={`text-[11px] ${M}`}>
         Eggs per hen per day is not published; the engine reports eggs ready,
         laying head and the lay multiplier instead.
@@ -1038,15 +1178,35 @@ function LifecyclePanel({
   herd,
   currentDay,
   currentYearIndex,
+  actions,
+  onOpenAction,
 }: {
   herd: HerdSnapshot;
   currentDay: number;
   currentYearIndex?: number;
+  actions: readonly GameActionView[];
+  onOpenAction: DeskProps['onOpenAction'];
 }) {
   const stages = poultryBatchTimeline(herd, currentDay, currentYearIndex);
+  const lifecycleVerbs = [
+    actions.find((action) => action.id === 'poultry-register'),
+    actions.find((action) => action.id === 'poultry-incubate'),
+    actions.find((action) => action.id === 'poultry-place'),
+    actions.find((action) => action.id === 'poultry-light'),
+  ].filter(isDefined);
   return (
     <section aria-label="Poultry lifecycle" className="space-y-2">
       <h4 className={H}>Poultry batches</h4>
+      <div className="flex flex-wrap items-center gap-2">
+        {lifecycleVerbs.map((action) => (
+          <ActionVerbButton
+            key={action.id}
+            action={action}
+            id={herd.id}
+            onOpenAction={onOpenAction}
+          />
+        ))}
+      </div>
       {stages.length === 0 ? (
         <p className={`text-xs ${M}`}>
           No poultry batches reported. Register the flock to start a lifecycle.
@@ -1055,11 +1215,15 @@ function LifecyclePanel({
         <ol className="space-y-1 text-xs">
           {stages.map((stage) => (
             <li key={stage.id} className="flex flex-wrap items-baseline gap-2">
-              <span className="font-mono">{stage.id}</span>
-              <Badge variant="secondary">{stage.phase}</Badge>
+              <span className="font-medium">
+                {batchEntityLabel(stage.id, stage.phase)}
+              </span>
               <span>{stage.birdCount} bird(s)</span>
               <span className={M}>
                 set {stage.eggsSet} · hatched {stage.hatched}
+                {stage.shellQualityPct === undefined
+                  ? ''
+                  : ` · shell quality ${stage.shellQualityPct}%`}
               </span>
               {stage.daysLeft === undefined ? null : (
                 <Badge
@@ -1220,7 +1384,10 @@ function MilkingPanel({
         value: String(parlour.mastitisCases),
         tone: parlour.mastitisCases > 0 ? 'warning' : 'success',
       },
-      { label: 'Next step', value: parlour.enablingTool },
+      {
+        label: 'Next step',
+        value: toolCapabilityLabel(parlour.enablingTool),
+      },
     );
   }
   return (
@@ -1506,7 +1673,55 @@ function PondCard({
             {ponds.length} pond{ponds.length === 1 ? '' : 's'}
           </Badge>
         </div>
-        {ponds.map((pond) => {
+        {ponds.length === 0 ? (
+          <div className="space-y-1.5 text-xs">
+            <p className="text-sm">
+              No fish ponds yet. A pond is sited on a field and stocked with
+              fingerlings; it is the field's water source that fills it.
+            </p>
+            <p className="text-muted-foreground">
+              Capital cost is shown in the action preview before you commit.
+              Delivered water is not published, so the manage action is what
+              tops a pond up.
+            </p>
+            <div className="flex flex-wrap gap-1">
+              {stock === undefined ? null : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!stock.available}
+                  title={stock.reason ?? stock.description}
+                  onClick={() => onOpenAction(stock.id)}
+                >
+                  {stock.label}
+                </Button>
+              )}
+              {manage === undefined ? null : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!manage.available}
+                  title={manage.reason ?? manage.description}
+                  onClick={() => onOpenAction(manage.id)}
+                >
+                  {manage.label}
+                </Button>
+              )}
+              {harvest === undefined ? null : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!harvest.available}
+                  title={harvest.reason ?? harvest.description}
+                  onClick={() => onOpenAction(harvest.id)}
+                >
+                  {harvest.label}
+                </Button>
+              )}
+            </div>
+          </div>
+        ) : null}
+        {ponds.map((pond, pondIndex) => {
           const rows: HerdLine[] = [
             { label: 'Field', value: pond.fieldId },
             { label: 'Acres', value: String(pond.acres) },
@@ -1602,7 +1817,7 @@ function PondCard({
           return (
             <div key={pond.id} className="space-y-1.5 rounded border p-2">
               <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                <span className="font-mono">{pond.id}</span>
+                <span title={pond.id}>Pond {pondIndex + 1}</span>
                 {pond.harvestReady ? (
                   <Badge variant="secondary">Harvest ready</Badge>
                 ) : (
@@ -1625,7 +1840,7 @@ function PondCard({
                 }
                 aria-label={`${pond.id} grow-out progress`}
               />
-              <LineTable label={`Pond ${pond.id}`} rows={rows} />
+              <LineTable label={`Pond ${pondIndex + 1}`} rows={rows} />
               <p className={`text-[11px] ${M}`}>
                 {pond.waterLToday === undefined
                   ? 'Water required today not reported'
@@ -1731,7 +1946,9 @@ function SpeciesChores({
                   due day {chore.dueDay}
                 </span>
                 {choreAction === undefined ? (
-                  <span className={M}>Next step: {chore.enablingTool}</span>
+                  <span className={M}>
+                    Next step: {toolCapabilityLabel(chore.enablingTool)}
+                  </span>
                 ) : (
                   <Button
                     size="sm"
@@ -1760,13 +1977,23 @@ function SpeciesChores({
   );
 }
 
-function GrazingPanel({ herd }: { herd: HerdSnapshot }) {
+function GrazingPanel({
+  herd,
+  weather,
+}: {
+  herd: HerdSnapshot;
+  weather?: {
+    readonly tMinC: number;
+    readonly tMaxC: number;
+    readonly relativeHumidityPct: number;
+  };
+}) {
   const rows: HerdLine[] = [];
   const thi = asNumberLike(herd.thi);
   if (thi !== undefined) {
     rows.push({
       label: 'Heat index (THI)',
-      value: String(thi),
+      value: `${thi} · ${thi >= 80 ? 'danger band' : thi >= 72 ? 'heat-stress band' : 'comfort band'} (unitless index)`,
       tone: thi >= 80 ? 'danger' : thi >= 72 ? 'warning' : 'success',
     });
   }
@@ -1776,7 +2003,10 @@ function GrazingPanel({ herd }: { herd: HerdSnapshot }) {
   }
   const threshold = asNumberLike(herd.thermalThreshold);
   if (threshold !== undefined) {
-    rows.push({ label: 'Heat threshold', value: `${threshold}` });
+    rows.push({
+      label: 'Heat threshold',
+      value: `${threshold} · heat stress begins above this index`,
+    });
   }
   if (herd.heatDanger === true) {
     rows.push({ label: 'Heat danger', value: 'yes', tone: 'danger' });
@@ -1799,6 +2029,26 @@ function GrazingPanel({ herd }: { herd: HerdSnapshot }) {
       value: `${cover} day(s)`,
       tone: cover < 7 ? 'danger' : cover < 21 ? 'warning' : 'success',
     });
+  }
+  if (weather !== undefined) {
+    rows.push({
+      label: 'Outside today',
+      value: `high ${weather.tMaxC} °C · low ${weather.tMinC} °C · humidity ${weather.relativeHumidityPct}%`,
+    });
+    if (weather.tMinC <= 0) {
+      rows.push({
+        label: 'Frost tonight',
+        value: 'yes - protect water lines and newborns',
+        tone: 'danger',
+      });
+    }
+    if (thi !== undefined && thi >= 72 && weather.tMaxC >= 25) {
+      rows.push({
+        label: 'Weather join',
+        value: `today's ${weather.tMaxC} °C at ${weather.relativeHumidityPct}% humidity is why the herd heat index reads ${thi}: intake drops and water demand rises`,
+        tone: thi >= 80 ? 'danger' : 'warning',
+      });
+    }
   }
   return (
     <section aria-label="Grazing" className="space-y-2">
@@ -1893,6 +2143,7 @@ function HerdPage({
   currentDay,
   currentYearIndex,
   parlour,
+  weather,
   actions,
   onOpenAction,
   onClose,
@@ -1903,6 +2154,11 @@ function HerdPage({
   alerts: Ctx['alerts'];
   currentDay: number;
   currentYearIndex?: number;
+  weather?: {
+    readonly tMinC: number;
+    readonly tMaxC: number;
+    readonly relativeHumidityPct: number;
+  };
   parlour?: {
     readonly milkingsDue: number;
     readonly milkingsDone: number;
@@ -1982,10 +2238,13 @@ function HerdPage({
       <CardContent className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
           <CardTitle>Herd page</CardTitle>
-          <span className="font-mono text-sm">{herd.id}</span>
-          {herd.species === undefined ? null : (
-            <Badge variant="outline">{titleCase(herd.species)}</Badge>
-          )}
+          <span className="text-sm font-medium">
+            {herdEntityLabel({
+              herdId: herd.id,
+              head: herd.head,
+              species: herd.species,
+            })}
+          </span>
           <Button
             size="sm"
             variant="outline"
@@ -2022,7 +2281,7 @@ function HerdPage({
                 tabIndex={selected ? 0 : -1}
                 onClick={() => setTab(entry.id)}
                 onKeyDown={onTabKeyDown}
-                className={`fb-focus rounded border px-2 py-1 text-xs ${
+                className={`fb-focus min-h-11 rounded border px-3 py-2 text-sm ${
                   selected ? 'bg-foreground text-background' : 'hover:bg-muted'
                 }`}
               >
@@ -2084,6 +2343,10 @@ function HerdPage({
               />
               <MineralsPanel herd={herd} />
               <AlertBlock alerts={alertLines} />
+              <NotPublished
+                label="Infection level"
+                reason="the engine keeps a herd's hidden infection level out of the observation until an animal shows disease; the care card and alerts above are the published signal."
+              />
             </>
           ) : tab === 'breeding' ? (
             <>
@@ -2094,12 +2357,18 @@ function HerdPage({
               </div>
             </>
           ) : tab === 'eggs' ? (
-            <EggPanel herd={herd} />
+            <EggPanel
+              herd={herd}
+              actions={actions}
+              onOpenAction={onOpenAction}
+            />
           ) : tab === 'lifecycle' ? (
             <LifecyclePanel
               herd={herd}
               currentDay={currentDay}
               currentYearIndex={currentYearIndex}
+              actions={actions}
+              onOpenAction={onOpenAction}
             />
           ) : tab === 'milking' ? (
             <MilkingPanel herd={herd} parlour={parlour} />
@@ -2112,7 +2381,7 @@ function HerdPage({
           ) : tab === 'protection' ? (
             <ProtectionPanel herd={herd} />
           ) : tab === 'grazing' ? (
-            <GrazingPanel herd={herd} />
+            <GrazingPanel herd={herd} weather={weather} />
           ) : tab === 'sell' ? (
             <>
               <SaleGateBanner
@@ -2214,13 +2483,15 @@ function Detail({ selected, ctx }: { selected?: EntityRecordView; ctx: Ctx }) {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <Badge variant="outline">{selected.kind}</Badge>
-        <span className="font-mono text-sm">{selected.id}</span>
+        <Badge variant="outline">{titleCase(selected.kind)}</Badge>
+        <span className="text-sm" title={selected.id}>
+          {selected.label ?? 'Name not published'}
+        </span>
         <Button
           size="sm"
           variant="outline"
           className="ml-auto"
-          aria-label={`Copy id ${selected.id}`}
+          aria-label="Copy record id"
           onClick={() => void navigator.clipboard?.writeText(selected.id)}
         >
           Copy id
@@ -2247,12 +2518,16 @@ function CareDueCard({ row }: { row: HerdCareRow }) {
       {row.due.length === 0 ? null : (
         <Badge variant="destructive">
           Care due: {row.due.join(', ')}
-          {row.dueDay === undefined ? '' : ` · day ${row.dueDay}`}
+          {row.dueDay === undefined
+            ? ' · due day not reported'
+            : ` · day ${row.dueDay}`}
         </Badge>
       )}
       {row.neglected ? <Badge variant="destructive">Neglected</Badge> : null}
       {row.withdrawalTicks > 0 ? (
-        <Badge variant="outline">Withdrawal {row.withdrawalTicks}t</Badge>
+        <Badge variant="outline">
+          Withdrawal {Math.round((row.withdrawalTicks / 4) * 10) / 10} day(s)
+        </Badge>
       ) : null}
       {disease === undefined ? null : (
         <Badge variant={disease.quarantined ? 'destructive' : 'outline'}>
@@ -2270,9 +2545,19 @@ function CareDueCard({ row }: { row: HerdCareRow }) {
           Headroom {row.housingHeadroom}
         </Badge>
       )}
+      {row.diagnostics.map((diagnostic, index) => (
+        <Badge
+          key={`${diagnostic.kind}-${index}`}
+          variant="outline"
+          title={diagnostic.basis}
+        >
+          {titleCase(diagnostic.kind)} {diagnostic.value}
+          {diagnostic.day === undefined ? '' : ` · day ${diagnostic.day}`}
+        </Badge>
+      ))}
       {row.enablingTool === undefined ? null : (
-        <span className="rounded border px-1.5 py-0.5 font-mono">
-          {row.enablingTool}
+        <span className="rounded border px-1.5 py-0.5">
+          {toolCapabilityLabel(row.enablingTool)}
         </span>
       )}
       {row.alternatives.length === 0 ? null : (
@@ -2356,6 +2641,13 @@ function RotationBoard({
   onOpenAction: DeskProps['onOpenAction'];
 }) {
   const sorted = [...paddocks].sort((a, b) => b.restDays - a.restDays);
+  // The pasture projection publishes paddock ids only; number them for
+  // display and keep the id in a title for technical detail.
+  const paddockLabels = new Map(
+    paddocks.map((paddock, index) => [paddock.paddockId, `Paddock ${index + 1}`]),
+  );
+  const labelFor = (paddockId: string): string =>
+    paddockLabels.get(paddockId) ?? 'Paddock';
   const next = sorted.find((paddock) => paddock.rotation.ok);
   const mostRested = next ?? sorted[0];
   const blocked = sorted.filter((paddock) => !paddock.rotation.ok);
@@ -2386,13 +2678,15 @@ function RotationBoard({
       ) : next === undefined ? (
         <p className={`text-xs ${M}`}>
           No paddock is ready to enter.{' '}
-          <span className="font-mono">{mostRested.paddockId}</span> has the most
-          rest at {mostRested.restDays} days.
+          <span title={mostRested.paddockId}>
+            {labelFor(mostRested.paddockId)}
+          </span>{' '}
+          has the most rest at {mostRested.restDays} days.
         </p>
       ) : (
         <p className={`text-xs ${M}`}>
-          Next: <span className="font-mono">{next.paddockId}</span> because{' '}
-          {next.restDays} rest days
+          Next: <span title={next.paddockId}>{labelFor(next.paddockId)}</span>{' '}
+          because {next.restDays} rest days
           {next.residualCm === null
             ? ''
             : ` and ${next.residualCm} cm residual`}
@@ -2413,7 +2707,9 @@ function RotationBoard({
                 paddock.fenceOk && paddock.waterHeated ? M : 'text-destructive'
               }
             >
-              <span className="font-mono">{paddock.paddockId}</span>{' '}
+              <span title={paddock.paddockId}>
+                {labelFor(paddock.paddockId)}
+              </span>{' '}
               {rotationLabel(paddock.rotation)}
             </span>
           ))}
@@ -2425,7 +2721,9 @@ function RotationBoard({
           className="space-y-1 rounded border p-2 text-xs"
         >
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-mono">{paddock.paddockId}</span>
+            <span title={paddock.paddockId}>
+              {labelFor(paddock.paddockId)}
+            </span>
             {paddock.acres === undefined ? null : (
               <span className={M}>{paddock.acres} acres</span>
             )}
@@ -2523,7 +2821,9 @@ function StockingCard({
             className="space-y-1 rounded border p-2 text-xs"
           >
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-mono">{row.herdId}</span>
+              <span title={row.herdId}>
+                {herdEntityLabel({ herdId: row.herdId })}
+              </span>
               <Badge variant={row.overstocked ? 'destructive' : 'secondary'}>
                 {row.overstocked ? 'Over the band' : 'Within the band'}
               </Badge>
@@ -2688,14 +2988,19 @@ function LeaseSheet({
           rotate through.
         </p>
       ) : (
-        leases.map((lease) => {
+        leases.map((lease, leaseIndex) => {
           const notice = leaseDeadline(deadlines, lease.leaseId, 'notice');
           const renewal = leaseDeadline(deadlines, lease.leaseId, 'renewal');
           const rows: HerdLine[] = [
             { label: 'Acres', value: String(lease.acres) },
             ...(lease.pastureFieldId === undefined
               ? []
-              : [{ label: 'Field', value: lease.pastureFieldId }]),
+              : [
+                  {
+                    label: 'Field',
+                    value: fieldEntityLabel({ fieldId: lease.pastureFieldId }),
+                  },
+                ]),
             ...(lease.landlordId === undefined
               ? []
               : [{ label: 'Landlord', value: lease.landlordId }]),
@@ -2794,7 +3099,7 @@ function LeaseSheet({
           return (
             <div key={lease.leaseId} className="space-y-1 rounded border p-2">
               <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                <span className="font-mono">{lease.leaseId}</span>
+                <span title={lease.leaseId}>Grazing lease {leaseIndex + 1}</span>
                 <Badge variant="outline">
                   {titleCase(lease.structure ?? 'lease')}
                 </Badge>
@@ -2988,10 +3293,9 @@ function AnimalRecordListRow({
         onClick={() => onSelect(record)}
         className={ROW}
       >
-        <span className="font-mono">{record.id}</span>
-        {record.label === undefined ? null : (
-          <span className={M}>{record.label}</span>
-        )}
+        <span title={record.id}>
+          {record.label ?? 'Name not published'}
+        </span>
       </button>
     </li>
   );
@@ -3043,12 +3347,24 @@ function HerdBoardRow({
   if (herd === undefined) return null;
   return (
     <div {...ariaAttributes} style={style} className="pb-3">
-      <Card size="sm" role="group" aria-label={`Herd ${herd.id}`}>
+      <Card
+        size="sm"
+        role="group"
+        aria-label={herdEntityLabel({
+          herdId: herd.id,
+          head: herd.head,
+          species: herd.species,
+        })}
+      >
         <CardContent className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-1.5 text-sm">
-            <span className="font-mono">{herd.id}</span>
-            <Badge variant="outline">{titleCase(herd.species)}</Badge>
-            <Badge variant="secondary">{herd.head} head</Badge>
+            <span className="font-medium">
+              {herdEntityLabel({
+                herdId: herd.id,
+                head: herd.head,
+                species: herd.species,
+              })}
+            </span>
             {(() => {
               const welfare = welfareByHerd.get(herd.id);
               if (welfare?.band === undefined) return null;
@@ -3113,6 +3429,13 @@ function HerdBoardRow({
                 : ` ${herd.saleBlock.daysRemaining} day(s) remaining.`}
             </p>
           )}
+          {speciesSellable(herd.species) ? null : (
+            <p className="flex flex-wrap items-center gap-1.5 text-xs">
+              <Badge variant="outline">No sale</Badge>
+              {speciesModule(herd.species).sellNote ??
+                'The engine has no sale path for this species.'}
+            </p>
+          )}
           <Notes items={herd.hints} />
           <div className="flex flex-wrap gap-1">
             <Button
@@ -3141,6 +3464,71 @@ function HerdBoardRow({
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+/**
+ * Rent renegotiation is a negotiation session like any other. The desk shows
+ * the request, the agreed or proposed rent, the accepted band and the decision
+ * deadline from the published negotiation view; ids stay out of the copy.
+ */
+function NegotiationStatus({
+  negotiation,
+}: {
+  negotiation: NegotiationDeskView | undefined;
+}) {
+  if (negotiation === undefined || negotiation.sessions.length === 0) {
+    return null;
+  }
+  return (
+    <Card>
+      <CardContent className="space-y-2">
+        <CardTitle>Negotiation status</CardTitle>
+        <p className={`text-xs ${M}`}>
+          Rent and contract requests in flight. The counterparty walk-away price
+          is hidden by design; the accepted band is the published guide.
+        </p>
+        <ul className="space-y-1.5 text-xs">
+          {negotiation.sessions.map((session) => (
+            <li key={session.id} className="space-y-0.5 rounded border p-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Badge variant="outline">{titleCase(session.subjectKind)}</Badge>
+                <Badge variant="secondary">{titleCase(session.status)}</Badge>
+                <span className={`ml-auto ${M}`}>
+                  {session.expiresDay === undefined
+                    ? 'Decision deadline not published'
+                    : `Decides by day ${session.expiresDay}`}
+                </span>
+              </div>
+              <p>
+                {session.agreedPriceCents === null
+                  ? 'No rent agreed yet'
+                  : `Agreed rent ${money(session.agreedPriceCents)}`}
+                {session.bandMinCents === undefined ||
+                session.bandMaxCents === undefined
+                  ? ''
+                  : ` · accepted band ${money(session.bandMinCents)}-${money(session.bandMaxCents)}`}
+                {session.markCents === undefined
+                  ? ''
+                  : ` · engine mark ${money(session.markCents)}`}
+              </p>
+              <p className={M}>
+                {session.offers.length} offer
+                {session.offers.length === 1 ? '' : 's'} · counterparty{' '}
+                {titleCase(session.counterpartyKind)} · next step{' '}
+                {toolCapabilityLabel(session.enablingTool)}
+              </p>
+              {session.tradeBlock === undefined ? null : (
+                <p className="text-destructive">
+                  Trade blocked: {explainCode(session.tradeBlock.code)} ·{' '}
+                  {toolCapabilityLabel(session.tradeBlock.enablingTool)}
+                </p>
+              )}
+            </li>
+          ))}
+        </ul>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -3316,6 +3704,28 @@ export function AnimalsDesk({ context, actions, onOpenAction }: DeskProps) {
                       max={g.cap}
                       aria-label={`${g.name} head occupancy`}
                     />
+                    {(() => {
+                      const occupants = herds.filter(
+                        (h) => h.housingId === g.id,
+                      );
+                      return occupants.length === 0 ? (
+                        <p className={`text-[10px] ${M}`}>
+                          No herd is assigned to this housing.
+                        </p>
+                      ) : (
+                        <ul className={`space-y-0.5 text-[10px] ${M}`}>
+                          {occupants.map((h) => (
+                            <li key={h.id}>
+                              {herdEntityLabel({
+                                herdId: h.id,
+                                head: h.head,
+                                species: h.species,
+                              })}
+                            </li>
+                          ))}
+                        </ul>
+                      );
+                    })()}
                   </div>
                 );
               })
@@ -3331,6 +3741,8 @@ export function AnimalsDesk({ context, actions, onOpenAction }: DeskProps) {
         onOpenAction={onOpenAction}
       />
 
+      <NegotiationStatus negotiation={context.desks?.negotiation} />
+
       {speciesChores === undefined ? null : (
         <SpeciesChores
           chores={speciesChores}
@@ -3339,9 +3751,7 @@ export function AnimalsDesk({ context, actions, onOpenAction }: DeskProps) {
         />
       )}
 
-      {ponds.length === 0 ? null : (
-        <PondCard ponds={ponds} actions={actions} onOpenAction={onOpenAction} />
-      )}
+      <PondCard ponds={ponds} actions={actions} onOpenAction={onOpenAction} />
 
       {openHerd === undefined ? null : (
         <HerdPage
@@ -3355,6 +3765,11 @@ export function AnimalsDesk({ context, actions, onOpenAction }: DeskProps) {
           parlour={context.parlourCrew?.find(
             (row) => row.herdId === openHerd.id,
           )}
+          weather={
+            (context.desks?.weather?.days ?? []).find(
+              (day) => day.offset === 0,
+            ) ?? context.desks?.weather?.days?.[0]
+          }
           actions={actions}
           onOpenAction={onOpenAction}
           onClose={() => setHerdPageId(undefined)}

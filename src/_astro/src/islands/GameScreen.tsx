@@ -608,6 +608,41 @@ function GameScreenInner() {
     }
   };
 
+  const recordPreviewRefusals = (results: readonly PreviewResult[]): void => {
+    if (sessionId === undefined || context === undefined) return;
+    const refused = results.filter((entry) => !entry.ok);
+    if (refused.length === 0) return;
+    setJournal(
+      appendJournal(sessionId, {
+        day: context.session.day,
+        phase: context.session.phase,
+        title: 'Dry run refused',
+        code: refused[0]?.code ?? 'TOOL_FAILED',
+        lines: refused.map(
+          (entry) =>
+            `${entry.name}: ${explainCode(entry.code)}${entry.message === undefined ? '' : ` - ${entry.message}`}`,
+        ),
+        category: 'other',
+        witness: refused.map((entry) => ({
+          ok: false,
+          name: entry.name,
+          code: entry.code,
+          details: {
+            dryRun: true,
+            stateChanged: entry.stateChanged,
+            ...(entry.changedSections.length === 0
+              ? {}
+              : { changedSections: entry.changedSections.join(', ') }),
+            ...(entry.previewDigest === undefined
+              ? {}
+              : { previewDigest: entry.previewDigest }),
+          },
+        })),
+      }),
+    );
+    setPulse((value) => value + 1);
+  };
+
   const confirmAction = (): void => {
     if (
       activeAction === undefined ||
@@ -686,6 +721,7 @@ function GameScreenInner() {
     void act(async () => {
       const response = await api.previewCalls(sessionId, planCalls(plan));
       setPlanPreview(response.results);
+      recordPreviewRefusals(response.results);
     });
   };
 
@@ -704,7 +740,6 @@ function GameScreenInner() {
     interrupt: 'critical' | 'none',
   ): void => {
     if (sessionId === undefined || context === undefined || busy) return;
-    setSleepOpen(false);
     void act(async () => {
       const calls: BatchCall[] = withCallIds(
         [
@@ -726,6 +761,9 @@ function GameScreenInner() {
         'other',
       );
       await refresh(sessionId);
+      // Close only after the sleep resolves, so a failed request keeps the
+      // dialog and its entered values instead of silently discarding them.
+      setSleepOpen(false);
     });
   };
 
@@ -1311,6 +1349,7 @@ function GameScreenInner() {
                 ...planned.calls,
               ]);
               setPreview(response.results);
+              recordPreviewRefusals(response.results);
             })
           }
           onConfirm={confirmAction}

@@ -43,7 +43,6 @@ const BAD_STATUS = /lapsed|expired|cancelled/i;
 const DEADLINE_KEY = /due|deadline|daysUntil|appeal/i;
 const EVIDENCE_KEY = /document|evidence|photo|inspect|adjust/i;
 const SETTLED_KEY = /settled|paid|approved|final/i;
-const DAY_MS = 86_400_000;
 
 export const claimCauses: readonly ClaimCause[] = [
   { id: 'hail', label: 'Hail' },
@@ -109,12 +108,13 @@ function categoryLine(
   };
 }
 
+/**
+ * Day countdown for a policy field. Only an engine day count is trusted: a
+ * date string is shown as filed, because mixing wall-clock time with the
+ * farm's day clock would print a countdown the game never agreed with.
+ */
 function daysUntil(value: Scalar): number | undefined {
   if (typeof value === 'number' && Number.isFinite(value)) return value;
-  if (typeof value === 'string') {
-    const at = Date.parse(value);
-    if (!Number.isNaN(at)) return Math.ceil((at - Date.now()) / DAY_MS);
-  }
   return undefined;
 }
 
@@ -139,6 +139,15 @@ function numberValue(value: Scalar | undefined): number | undefined {
 function indemnityEntry(
   fields: Readonly<Record<string, Scalar>>,
 ): [string, Scalar] | undefined {
+  // A settled cheque outranks an estimate: never show the advisory number
+  // when the engine has already posted the payment.
+  const settled = Object.entries(fields).filter(([key]) =>
+    SETTLED_KEY.test(key),
+  );
+  const posted = settled.find(([key]) =>
+    /indemnity|payout|paid|net/i.test(key),
+  );
+  if (posted !== undefined) return posted;
   const entries = Object.entries(fields).filter(
     ([key]) => !SETTLED_KEY.test(key),
   );
@@ -158,7 +167,11 @@ export function insurancePlan(input: InsurancePlanInput): InsurancePlan {
   const warnings: string[] = [];
 
   if (policy !== undefined) {
-    lines.push({ label: 'Policy', value: policy.id });
+    // The policy's own name is the label; the record id is technical detail.
+    lines.push({
+      label: 'Policy',
+      value: policy.label ?? titleCase(policy.kind),
+    });
     lines.push({
       label: 'Status',
       value: policy.status ?? 'not reported',
@@ -170,9 +183,12 @@ export function insurancePlan(input: InsurancePlanInput): InsurancePlan {
             : 'success',
     });
     for (const [label, pattern] of [
-      ['Coverage', /coverage|insured|limit/i],
+      ['Coverage', /coverage|insured|limit|guarantee/i],
       ['Deductible', /deductible/i],
       ['Premium', /premium/i],
+      ['Subsidy', /subsid/i],
+      ['Coinsurance', /coinsur/i],
+      ['Cap', /\bcap\b|maximum/i],
     ] as const) {
       const line = categoryLine(label, policy.fields, pattern);
       if (line !== undefined) lines.push(line);
@@ -182,11 +198,39 @@ export function insurancePlan(input: InsurancePlanInput): InsurancePlan {
 
     if (policy.status !== undefined && BAD_STATUS.test(policy.status)) {
       warnings.push(
-        `Policy status is ${policy.status}; the claim may be denied.`,
+        `Policy status is ${policy.status}; a cancelled or lapsed policy cannot accept a claim. Renew it first.`,
+      );
+    }
+    const claimEntries = Object.entries(policy.fields).filter(([key]) =>
+      /claim/i.test(key),
+    );
+    if (
+      claimEntries.some(
+        ([key, value]) =>
+          /reported|open|pending|settled|paid/i.test(key) && !isEmpty(value),
+      )
+    ) {
+      warnings.push(
+        'A claim is already recorded on this policy; a second claim is refused until it settles.',
       );
     }
     for (const [key, value] of entriesMatching(policy.fields, DEADLINE_KEY)) {
       const days = daysUntil(value);
+      lines.push({
+        label: titleCase(key),
+        value:
+          days === undefined
+            ? `${formatValue(key, value)} · no game-clock countdown`
+            : days < 0
+              ? `${formatValue(key, value)} · ${Math.abs(days)} day(s) past`
+              : `${formatValue(key, value)} · ${days} day(s) left`,
+        tone:
+          days !== undefined && days < 0
+            ? 'danger'
+            : days !== undefined && days <= 14
+              ? 'warning'
+              : 'info',
+      });
       if (days === undefined || days > 14) continue;
       warnings.push(
         days < 0
@@ -199,14 +243,24 @@ export function insurancePlan(input: InsurancePlanInput): InsurancePlan {
     );
     if (insuredAcres !== undefined && acres > insuredAcres) {
       warnings.push(
-        `Claimed acres (${acres}) exceed insured acres (${insuredAcres}).`,
+        `Claimed acres (${acres}) exceed insured acres (${insuredAcres}); reduce the claim to ${insuredAcres} - the form should refuse more.`,
       );
     }
     const evidence = entriesMatching(policy.fields, EVIDENCE_KEY);
+    for (const [key, value] of evidence) {
+      const missing = isEmpty(value);
+      lines.push({
+        label: titleCase(key),
+        value: missing ? 'missing' : formatValue(key, value),
+        tone: missing ? 'warning' : 'success',
+      });
+    }
     if (evidence.some(([, value]) => isEmpty(value))) {
       warnings.push('Collect evidence documents');
     }
     const estimate = indemnityEntry(policy.fields);
+    const estimateSettled =
+      estimate !== undefined && SETTLED_KEY.test(estimate[0]);
     lines.push(
       estimate === undefined
         ? {
@@ -216,8 +270,8 @@ export function insurancePlan(input: InsurancePlanInput): InsurancePlan {
           }
         : {
             label: 'Indemnity',
-            value: `${formatValue(estimate[0], estimate[1])} · estimate`,
-            tone: 'muted',
+            value: `${formatValue(estimate[0], estimate[1])} · ${estimateSettled ? 'settled' : 'estimate'}`,
+            tone: estimateSettled ? 'success' : 'muted',
           },
     );
   }

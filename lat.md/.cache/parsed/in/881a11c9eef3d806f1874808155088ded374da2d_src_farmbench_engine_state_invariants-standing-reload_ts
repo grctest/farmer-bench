@@ -1,2 +1,2 @@
-v6:1b11808266ae0c0d4c70884d26a8e97a24c32b2f
-{"path":"src/farmbench/engine/state/invariants-standing-reload.ts","symbols":[{"name":"assertStandingReloadRoundTrip","kind":"function","startLine":22,"endLine":97,"signature":"function assertStandingReloadRoundTrip(state: FarmState): void {"}],"timings":{"readMs":5.1269480000009935,"hashMs":0.1473729999997886,"cacheReadMs":6.444639000001189,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.8616799999981595}}
+v6:cd6bc5a05c2b4e5893650c0ad4b245009c215298
+{"path":"src/farmbench/engine/state/invariants-standing-reload.ts","symbols":[{"name":"assertStandingReloadRoundTrip","kind":"function","startLine":22,"endLine":95,"signature":"function assertStandingReloadRoundTrip(state: FarmState): void {"}],"timings":{"readMs":15.145679000008386,"hashMs":0.05857999998261221,"cacheReadMs":9.271516999986488,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.8817830000189133}}

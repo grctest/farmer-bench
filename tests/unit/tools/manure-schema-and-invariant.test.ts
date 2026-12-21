@@ -38,10 +38,9 @@ function manureTool(): ToolDefinition {
   return tool;
 }
 
-function propertiesOf(schema: Record<string, unknown> | undefined): Record<
-  string,
-  unknown
-> {
+function propertiesOf(
+  schema: Record<string, unknown> | undefined,
+): Record<string, unknown> {
   const properties = schema?.['properties'];
   return typeof properties === 'object' && properties !== null
     ? (properties as Record<string, unknown>)
@@ -258,9 +257,9 @@ describe('manure storage facility invariant guards', () => {
       levelKg: Number.POSITIVE_INFINITY,
       conditionPct: 100,
     });
-    expect(() =>
-      assertManureStorageMassConservation(infiniteLevel),
-    ).toThrow('manure storage facility is invalid');
+    expect(() => assertManureStorageMassConservation(infiniteLevel)).toThrow(
+      'manure storage facility is invalid',
+    );
     const nanCondition = await stateWithFacility({
       capacityKg: 1_000,
       levelKg: 0,

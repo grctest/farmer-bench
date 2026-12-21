@@ -94,7 +94,43 @@ export const herdWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'manage_herd_work',
       phase: 'M/A/E',
       description:
-        'Mustered herd work: schedule a trim/weigh/drench session, complete a trim, weigh or drench decision (drench reports withdrawal ticks and residue-tested products it gates), or read sessions, resistance and vaccine efficacy.',
+        'Mustered herd work: schedule a trim/weigh/drench session (returns its proposed work order and activation path), complete a trim, weigh or drench decision (drench reports withdrawal ticks and residue-tested products it gates), or read sessions, resistance and vaccine efficacy.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          action: {
+            type: 'string',
+            enum: [
+              'schedule',
+              'weigh',
+              'trim',
+              'hoof_trim',
+              'drench',
+              'status',
+            ],
+          },
+          verb: { type: 'string' },
+          herdId: { type: 'string' },
+          herd_id: { type: 'string' },
+          kind: {
+            type: 'string',
+            enum: ['hoof_trim', 'weigh', 'drench', 'trim'],
+          },
+          task: { type: 'string' },
+          day: { type: 'integer', minimum: 1, maximum: 365 },
+          sessionId: { type: 'string' },
+          session_id: { type: 'string' },
+          product: { type: 'string' },
+          product_id: { type: 'string' },
+          operatorId: { type: 'string' },
+          operator_id: { type: 'string' },
+          fecEpg: { type: 'number', minimum: 0 },
+          daysSinceFec: { type: 'integer', minimum: 0 },
+          skill: { type: 'number' },
+          dry_run: { type: 'boolean' },
+        },
+      },
       invoke: (
         state: FarmState,
         args: unknown,
@@ -103,10 +139,15 @@ export const herdWorkToolEntries: readonly OrderedToolDefinition[] = [
         const input = asRecord(args);
         const action = stringArgAny(input, 'action', 'verb');
         const operatorId = stringArgAny(input, 'operatorId', 'operator_id');
-        const ignoredOperatorArgs =
-          input['skill'] === undefined && input['operatorSkill'] === undefined
-            ? []
-            : ['skill'];
+        // Caller skill is never an authority: name the exact supplied keys so
+        // a successful call echoes what it ignored instead of dropping them.
+        const ignoredOperatorArgs = ['skill', 'operatorSkill'].filter(
+          (key) => input[key] !== undefined,
+        );
+        const operatorEcho =
+          ignoredOperatorArgs.length === 0
+            ? {}
+            : { ignoredArgs: ignoredOperatorArgs };
         if (
           MUTATING_HERD_WORK_ACTIONS.has(action) &&
           !stockOperatorQualified(state, operatorId)
@@ -129,7 +170,8 @@ export const herdWorkToolEntries: readonly OrderedToolDefinition[] = [
         switch (action) {
           case 'schedule': {
             const herdId = stringArgAny(input, 'herdId', 'herd_id');
-            const rawKind = stringArgAny(input, 'kind');
+            const rawKind =
+              stringArgAny(input, 'kind') || stringArgAny(input, 'task');
             const kind = rawKind === 'trim' ? 'hoof_trim' : rawKind;
             if (!(kind in HERD_WORK_KINDS)) {
               return { state, code: 'VALIDATION_ERROR', data: { kind } };
@@ -146,7 +188,7 @@ export const herdWorkToolEntries: readonly OrderedToolDefinition[] = [
               ? {
                   state: result.state,
                   code: 'OK' as const,
-                  data: { id: result.data.id },
+                  data: { ...result.data, ...operatorEcho },
                 }
               : { state: result.state, code: result.code, data: { herdId } };
           }
@@ -157,7 +199,7 @@ export const herdWorkToolEntries: readonly OrderedToolDefinition[] = [
               ? {
                   state: result.state,
                   code: 'OK' as const,
-                  data: { ...result.data, id: sessionId },
+                  data: { ...result.data, id: sessionId, ...operatorEcho },
                 }
               : { state: result.state, code: result.code, data: { sessionId } };
           }
@@ -169,7 +211,7 @@ export const herdWorkToolEntries: readonly OrderedToolDefinition[] = [
               ? {
                   state: result.state,
                   code: 'OK' as const,
-                  data: { ...result.data, id: sessionId },
+                  data: { ...result.data, id: sessionId, ...operatorEcho },
                 }
               : { state: result.state, code: result.code, data: { sessionId } };
           }
@@ -178,6 +220,7 @@ export const herdWorkToolEntries: readonly OrderedToolDefinition[] = [
             const product = stringArgAny(input, 'product', 'product_id');
             const derived = derivedFec(state, sessionId);
             const ignoredArgs = [
+              ...ignoredOperatorArgs,
               ...(input['fecEpg'] === undefined &&
               input['fec_epg'] === undefined
                 ? []
@@ -222,11 +265,32 @@ export const herdWorkToolEntries: readonly OrderedToolDefinition[] = [
           }
           case 'status': {
             const work = herdWorkFor(state);
+            // Name the next session so a status read is actionable without
+            // parsing the whole session list.
+            const pending = work.sessions
+              .filter((session) => !session.complete)
+              .sort(
+                (left, right) =>
+                  left.scheduledYearIndex * 365 +
+                  left.scheduledDay -
+                  (right.scheduledYearIndex * 365 + right.scheduledDay),
+              )[0];
             return {
               state,
               code: 'OK' as const,
               data: {
                 sessions: work.sessions,
+                nextSession:
+                  pending === undefined
+                    ? null
+                    : {
+                        id: pending.id,
+                        kind: pending.kind,
+                        herdId: pending.herdId,
+                        scheduledYearIndex: pending.scheduledYearIndex,
+                        scheduledDay: pending.scheduledDay,
+                        enablingTool: 'manage_herd_work',
+                      },
                 drenchResistance: work.drenchResistance,
                 lastDrenchProduct: work.lastDrenchProduct ?? {},
                 fridgeTempC: work.fridgeTempC,

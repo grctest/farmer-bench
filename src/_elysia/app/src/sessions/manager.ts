@@ -46,12 +46,15 @@ import {
 import type {
   AutonomyMode,
   BatchCall,
+  type ConsoleCallView,
   CreateSessionRequest,
   InboxEntityRefView,
   InboxEntryView,
   ObservabilityLevel,
   PreviewResult,
+  SessionConsoleView,
   SessionEvent,
+  SessionPersistenceView,
   SessionView,
   ToolEnvelopeSummary,
   ToolView,
@@ -61,6 +64,7 @@ import type {
   TurnView,
 } from '../protocol.ts';
 import { HumanProvider, type TurnSeam } from './human-provider.ts';
+import { guardStateView } from './observation.ts';
 import { previewDetails } from './preview-details.ts';
 import { collectEntityRecords } from './records.ts';
 import { TurnQueue } from './turn-queue.ts';
@@ -334,20 +338,110 @@ function describeData(data: unknown): string {
   return String(data).slice(0, 4_000);
 }
 
+/**
+ * Bounded flat projection of a result payload. Top-level scalars keep their
+ * existing key/value; nested rows are flattened to dotted keys
+ * (forecast.0.mm) so a page of archive entries or weather rows reaches the
+ * receipt instead of being dropped. Nested secret-named keys are skipped and
+ * the total stays capped.
+ */
 function primitiveDetails(
   value: unknown,
 ): Record<string, string | number | boolean> | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
   const details: Record<string, string | number | boolean> = {};
-  for (const [key, entry] of Object.entries(value)) {
-    if (Object.keys(details).length >= 20) break;
+  const MAX_KEYS = 20;
+  const MAX_DEPTH = 2;
+  const MAX_ITEMS = 4;
+  const add = (key: string, entry: unknown, guard: boolean): void => {
+    if (Object.keys(details).length >= MAX_KEYS) return;
+    if (guard && CONSOLE_SECRET_KEY.test(key)) return;
     if (typeof entry === 'string') {
       details[key] = entry.length > 200 ? `${entry.slice(0, 200)}…` : entry;
     } else if (typeof entry === 'number' || typeof entry === 'boolean') {
       details[key] = entry;
     }
+  };
+  const walk = (prefix: string, entry: unknown, depth: number): void => {
+    if (Object.keys(details).length >= MAX_KEYS) return;
+    if (Array.isArray(entry)) {
+      if (entry.length === 0) return;
+      if (depth >= MAX_DEPTH) {
+        add(prefix, `[${entry.length} items]`, true);
+        return;
+      }
+      for (const [index, item] of entry.slice(0, MAX_ITEMS).entries()) {
+        walk(`${prefix}.${index}`, item, depth + 1);
+      }
+      if (entry.length > MAX_ITEMS) {
+        add(`${prefix}.more`, `${entry.length - MAX_ITEMS} more`, true);
+      }
+      return;
+    }
+    if (typeof entry === 'object' && entry !== null) {
+      if (depth >= MAX_DEPTH) {
+        add(prefix, '{…}', true);
+        return;
+      }
+      for (const [key, nested] of Object.entries(entry)) {
+        walk(`${prefix}.${key}`, nested, depth + 1);
+      }
+      return;
+    }
+    add(prefix, entry, true);
+  };
+  const entries = Object.entries(value);
+  // Scalars first: a long nested page must not push a top-level total out.
+  for (const [key, entry] of entries) {
+    if (typeof entry !== 'object' || entry === null) add(key, entry, false);
+  }
+  for (const [key, entry] of entries) {
+    if (typeof entry === 'object' && entry !== null) {
+      walk(key, entry, 0);
+    }
   }
   return Object.keys(details).length === 0 ? undefined : details;
+}
+
+/** Bounded calls kept for the Session Console. */
+const MAX_CONSOLE_CALLS = 20;
+const MAX_CONSOLE_DETAILS = 12;
+const MAX_CONSOLE_STRING = 160;
+const CONSOLE_SECRET_KEY =
+  /(seed|secret|token|password|credential|authorization|api[_-]?key|private|signature)/i;
+
+type MutableConsoleCall = {
+  -readonly [K in keyof ConsoleCallView]: ConsoleCallView[K];
+};
+
+/**
+ * Bounded, redacted primitive view of a call argument or result. Seeds,
+ * secrets and keys are never projected; nested objects are not flattened, so
+ * a secret buried in a nested block cannot reach the console either.
+ */
+function consoleDetails(
+  value: unknown,
+): Record<string, string | number | boolean> | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const out: Record<string, string | number | boolean> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (CONSOLE_SECRET_KEY.test(key)) continue;
+    if (Object.keys(out).length >= MAX_CONSOLE_DETAILS) {
+      out['truncated'] = true;
+      break;
+    }
+    if (typeof entry === 'string') {
+      out[key] =
+        entry.length > MAX_CONSOLE_STRING
+          ? `${entry.slice(0, MAX_CONSOLE_STRING)}…`
+          : entry;
+    } else if (typeof entry === 'number' && Number.isFinite(entry)) {
+      out[key] = entry;
+    } else if (typeof entry === 'boolean') {
+      out[key] = entry;
+    }
+  }
+  return Object.keys(out).length === 0 ? undefined : out;
 }
 
 async function writeSessionMeta(
@@ -517,6 +611,11 @@ export class HumanSession {
   private seed: string | undefined;
   private pendingTurnOutcome: PendingTurnOutcome | undefined;
   private readonly inbox: InboxEntryView[] = [];
+  /** Bounded call/result log for the Session Console, newest last. */
+  private readonly callLog: ConsoleCallView[] = [];
+  private consoleDropped = 0;
+  private consoleNextIndex = 0;
+  private pendingCallEntries: ConsoleCallView[] = [];
 
   constructor(input: {
     context: SessionContext;
@@ -680,6 +779,48 @@ export class HumanSession {
     };
   }
 
+  /**
+   * Bounded observability slice for the Session Console: recent call
+   * arguments/results, honest save state and strike/lock status. Seeds and
+   * provider secrets are never projected; call detail is redacted and capped.
+   */
+  consoleView(): SessionConsoleView {
+    const opened = this.opened;
+    const liveState = this.toolSession?.run.state;
+    const liveStateHash =
+      liveState === undefined ? undefined : canonicalHash(liveState);
+    const snapshots =
+      opened === undefined
+        ? []
+        : opened.store.listSnapshots(this.identity.runId);
+    const last = snapshots.at(-1);
+    const persistence: SessionPersistenceView = {
+      state:
+        opened === undefined
+          ? 'not published'
+          : last === undefined
+            ? 'in-memory'
+            : 'persisted',
+      saved: last !== undefined,
+      unsaved:
+        liveStateHash !== undefined &&
+        last !== undefined &&
+        liveStateHash !== last.stateHash,
+      snapshotCount: snapshots.length,
+      ...(last === undefined ? {} : { lastSavedStateHash: last.stateHash }),
+      ...(liveStateHash === undefined ? {} : { liveStateHash }),
+    };
+    const toolSession = this.toolSession;
+    const guards =
+      toolSession === undefined ? undefined : guardStateView(toolSession);
+    return {
+      calls: [...this.callLog],
+      callsDropped: this.consoleDropped,
+      persistence,
+      ...(guards === undefined ? {} : { guards }),
+    };
+  }
+
   branchSource(): BranchSource | undefined {
     const opened = this.opened;
     if (opened === undefined) return undefined;
@@ -751,6 +892,29 @@ export class HumanSession {
     if (errors.length > 0) {
       throw new ApiError('TURN_INVALID', 'Invalid tool calls', { errors });
     }
+    // Console entries are written before dispatch so a pending turn is
+    // visible; results are attached when the outcome resolves. Args are
+    // redacted and bounded, and never include the run seed or provider keys.
+    const entries: ConsoleCallView[] = [];
+    const at = new Date().toISOString();
+    for (const call of submission.calls) {
+      if (this.callLog.length >= MAX_CONSOLE_CALLS) {
+        this.callLog.shift();
+        this.consoleDropped += 1;
+      }
+      const args = consoleDetails(call.args);
+      const entry: ConsoleCallView = {
+        index: this.consoleNextIndex++,
+        tool: call.name,
+        ok: false,
+        at,
+        state: 'pending',
+        ...(args === undefined ? {} : { args }),
+      };
+      this.callLog.push(entry);
+      entries.push(entry);
+    }
+    this.pendingCallEntries = entries;
     this.queue.submit(pending.turnId, {
       calls: submission.calls,
       ...(submission.text === undefined ? {} : { text: submission.text }),
@@ -1002,6 +1166,29 @@ export class HumanSession {
     if (changed) this.emitStateChanged();
   }
 
+  /** Attaches bounded results to the pending turn's console entries. */
+  private completeConsoleCalls(
+    results: readonly {
+      readonly ok: boolean;
+      readonly code: string;
+      readonly data: unknown;
+    }[],
+  ): void {
+    const entries = this.pendingCallEntries;
+    this.pendingCallEntries = [];
+    results.forEach((result, index) => {
+      const entry = entries[index] as MutableConsoleCall | undefined;
+      if (entry === undefined) return;
+      entry.ok = result.ok;
+      entry.state = 'complete';
+      if (!result.ok) entry.code = result.code;
+      const envelope = asRecord(result.data);
+      const payload = asRecord(envelope['data'] ?? result.data);
+      const details = consoleDetails(payload);
+      if (details !== undefined) entry.result = details;
+    });
+  }
+
   private completePendingTurnOutcomeFromBatch(input: {
     readonly calls: readonly { readonly name: string }[];
     readonly results: readonly {
@@ -1013,6 +1200,7 @@ export class HumanSession {
     const pending = this.pendingTurnOutcome;
     if (pending === undefined) return;
     this.pendingTurnOutcome = undefined;
+    this.completeConsoleCalls(input.results);
     const results: ToolEnvelopeSummary[] = input.results.map(
       (result, index) => {
         const envelope = asRecord(result.data);
@@ -1080,6 +1268,18 @@ export class HumanSession {
     this.pendingTurnOutcome = undefined;
     const transcript = this.toolSession?.transcript ?? [];
     const results: ToolEnvelopeSummary[] = [];
+    this.completeConsoleCalls(
+      transcript
+        .slice(pending.transcriptLength)
+        .flatMap((entry) =>
+          entry.toolCalls.map((name) => ({
+            ok: entry.errorCode === null,
+            code: entry.errorCode ?? '',
+            data: undefined,
+            name,
+          })),
+        ),
+    );
     for (const entry of transcript.slice(pending.transcriptLength)) {
       for (const name of entry.toolCalls) {
         results.push({

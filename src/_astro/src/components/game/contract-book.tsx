@@ -1,4 +1,4 @@
-import { type CSSProperties, useState } from 'react';
+import { type CSSProperties, type KeyboardEvent, useState } from 'react';
 import {
   List,
   type RowComponentProps,
@@ -15,7 +15,7 @@ import {
   negotiationProbeLedger,
   negotiationResponse,
 } from '@/game/negotiation-plan';
-import { money } from '@/lib/format';
+import { money, titleCase } from '@/lib/format';
 import { useRowFocusScroll, VIRTUALIZE_AT } from './market-depth';
 
 // @lat: [[web-client#Web client#Components#Contract book]]
@@ -32,6 +32,18 @@ const TABS = [
 ] as const;
 
 type BookTab = (typeof TABS)[number]['id'];
+
+const VARIANT_LABELS: Readonly<Record<string, string>> = {
+  forward: 'Forward',
+  basis: 'Basis',
+  hta: 'HTA',
+  min_price: 'Minimum price',
+  minimum_price: 'Minimum price',
+};
+
+function variantLabel(variant: string): string {
+  return VARIANT_LABELS[variant] ?? titleCase(variant.replace(/_/g, ' '));
+}
 
 function cropDay(yearIndex: number, day: number): string {
   return `Y${yearIndex} day ${day}`;
@@ -92,7 +104,7 @@ function VariantComparison({ book }: { book: ContractTermsView }) {
             {[...rows.entries()].map(([key, row]) => (
               <tr key={key} className={TABLE_ROW}>
                 <td>
-                  <Badge variant="outline">{row.variant}</Badge>
+                  <Badge variant="outline">{variantLabel(row.variant)}</Badge>
                   <span className={`ml-1 text-[10px] ${MUTED}`}>
                     {row.unit}
                   </span>
@@ -144,8 +156,10 @@ function ContractRow({
       className="rounded border border-border/50 p-1.5 text-xs"
     >
       <div className="flex flex-wrap items-baseline gap-2">
-        <span className="font-mono">{contract.id}</span>
-        <Badge variant="outline">{contract.variant}</Badge>
+        <span className="font-medium" title={`Contract ${contract.id}`}>
+          {titleCase(contract.cropId)}
+        </span>
+        <Badge variant="outline">{variantLabel(contract.variant)}</Badge>
         <span className={MUTED}>{contract.buyer}</span>
         <Badge variant="secondary">{contract.status}</Badge>
         {onOpenTool === undefined ? null : (
@@ -291,6 +305,9 @@ function ContractsTab({
         ))}
         <p className={MUTED}>
           Appeal evidence {book.appealEvidenceReady ? 'ready' : 'missing'}
+          {book.appealEvidenceReady
+            ? ': the documents the engine needs are on file.'
+            : ': file the supporting documents before appealing a default.'}
         </p>
       </div>
     </div>
@@ -298,7 +315,7 @@ function ContractsTab({
 }
 
 const RECEIVABLE_COLUMNS =
-  'grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.8fr)_minmax(0,0.8fr)] gap-2';
+  'grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,0.9fr)_minmax(0,0.9fr)] gap-2';
 
 type ReceivableRowProps = { receivables: readonly ReceivableView[] };
 
@@ -318,9 +335,9 @@ function ReceivableRow({
     <li
       {...ariaAttributes}
       style={style}
+      title={`Contract ${row.contractId}`}
       className={`${RECEIVABLE_COLUMNS} border-t border-border/50 py-1 tabular-nums`}
     >
-      <span className="truncate font-mono">{row.contractId}</span>
       <span className="truncate">{row.buyer}</span>
       <span className="truncate">{cropDay(row.dueYearIndex, row.dueDay)}</span>
       <span className="text-right">{money(row.amountCents)}</span>
@@ -331,13 +348,24 @@ function ReceivableRow({
 
 function ReceivablesTab({ book }: { book: ContractTermsView }) {
   const receivables = book.receivables ?? [];
-  const total = receivables.reduce((sum, row) => sum + row.amountCents, 0);
+  const isDefaulted = (row: ReceivableView) => /default/i.test(row.status);
+  const performing = receivables.filter((row) => !isDefaulted(row));
+  const defaulted = receivables.filter(isDefaulted);
+  const total = performing.reduce((sum, row) => sum + row.amountCents, 0);
+  const defaultedTotal = defaulted.reduce((sum, row) => sum + row.amountCents, 0);
   return (
     <div className="space-y-1">
       <div className="flex flex-wrap items-baseline gap-2 text-xs">
         <span>Outstanding</span>
         <span className="ml-auto font-medium tabular-nums">{money(total)}</span>
       </div>
+      {defaultedTotal === 0 ? null : (
+        <p className="text-[10px] text-destructive">
+          {defaulted.length} receivable{defaulted.length === 1 ? '' : 's'} in
+          default ({money(defaultedTotal)} face value) are excluded from
+          Outstanding; collection applies the engine haircut after its delay.
+        </p>
+      )}
       {receivables.length === 0 ? (
         <p className={EMPTY}>No outstanding buyer receivables.</p>
       ) : receivables.length > VIRTUALIZE_AT ? (
@@ -345,7 +373,6 @@ function ReceivablesTab({ book }: { book: ContractTermsView }) {
           <div
             className={`${RECEIVABLE_COLUMNS} border-b pb-1 text-muted-foreground`}
           >
-            <span>Contract</span>
             <span>Buyer</span>
             <span>Due</span>
             <span className="text-right">Amount</span>
@@ -367,7 +394,6 @@ function ReceivablesTab({ book }: { book: ContractTermsView }) {
         <table className="w-full text-xs">
           <thead>
             <tr className={`text-left ${MUTED}`}>
-              <th scope="col">Contract</th>
               <th scope="col">Buyer</th>
               <th scope="col">Due</th>
               <th scope="col" className="text-right">
@@ -378,8 +404,11 @@ function ReceivablesTab({ book }: { book: ContractTermsView }) {
           </thead>
           <tbody className="tabular-nums">
             {receivables.map((row) => (
-              <tr key={row.contractId} className={TABLE_ROW}>
-                <td className="font-mono">{row.contractId}</td>
+              <tr
+                key={row.contractId}
+                title={`Contract ${row.contractId}`}
+                className={TABLE_ROW}
+              >
                 <td>{row.buyer}</td>
                 <td>{cropDay(row.dueYearIndex, row.dueDay)}</td>
                 <td className="text-right">{money(row.amountCents)}</td>
@@ -390,7 +419,8 @@ function ReceivablesTab({ book }: { book: ContractTermsView }) {
         </table>
       )}
       <p className={`text-[10px] ${MUTED}`}>
-        A receivable is cash the buyer still owes; a buyer default haircuts it.
+        A receivable is cash the buyer still owes, not cash in hand: it posts
+        at Night when it is collected. A buyer default haircuts it.
       </p>
     </div>
   );
@@ -464,7 +494,7 @@ function BandBar({
         {session.bandMinMultiple === undefined ||
         session.bandMaxMultiple === undefined
           ? ''
-          : ` It spans ${session.bandMinMultiple}×-${session.bandMaxMultiple}× of the mark.`}
+          : ` It spans ${session.bandMinMultiple}×-${session.bandMaxMultiple}× of the mark (${Math.round(session.bandMinMultiple * 100)}%-${Math.round(session.bandMaxMultiple * 100)}%).`}
       </p>
     </div>
   );
@@ -538,6 +568,9 @@ function NegotiationComposer({
   const latestCounter = [...session.offers]
     .reverse()
     .find((offer) => offer.by === 'counterparty');
+  const unit = [...session.offers]
+    .reverse()
+    .find((offer) => offer.unit !== undefined)?.unit;
   const [amount, setAmount] = useState(() =>
     String((mark ?? latestCounter?.priceCents ?? 0) / 100),
   );
@@ -562,19 +595,20 @@ function NegotiationComposer({
     <div className="mt-1 space-y-1 rounded border border-border/50 p-1.5">
       <h4 className={HEADING}>Offer composer</h4>
       <label className="flex flex-wrap items-center gap-2 text-[11px]">
-        <span className={MUTED}>Offer ($)</span>
+        <span className={MUTED}>Offer (${unit === undefined ? '' : `/${unit}`})</span>
         <input
           type="number"
-          min="0"
+          min={min === undefined ? 0 : min / 100}
+          {...(max === undefined ? {} : { max: max / 100 })}
           step="0.01"
           inputMode="decimal"
           value={amount}
           onChange={(event) => setAmount(event.target.value)}
           className="w-28 rounded border bg-background px-1 py-0.5 tabular-nums"
-          aria-describedby={`${session.id}-band-note`}
+          aria-describedby={`${session.id}-band-note ${session.id}-band-mult`}
         />
         {multiplier === undefined ? null : (
-          <span className={`tabular-nums ${MUTED}`}>
+          <span id={`${session.id}-band-mult`} className={`tabular-nums ${MUTED}`}>
             {`${multiplier.toFixed(2)}× of the mark (${Math.round(multiplier * 100)}% of the engine mark)`}
           </span>
         )}
@@ -637,11 +671,38 @@ function NegotiationSessionCard({
 }) {
   const latestOffer = session.offers.at(-1);
   const canOffer = session.status === 'open';
+  const min = session.bandMinCents;
+  const max = session.bandMaxCents;
+  const agreedOutsideBand =
+    session.agreedPriceCents !== null &&
+    min !== undefined &&
+    max !== undefined &&
+    (session.agreedPriceCents < min || session.agreedPriceCents > max);
   const canSettle =
-    session.status === 'accepted' && session.agreedPriceCents !== null;
+    session.status === 'accepted' &&
+    session.agreedPriceCents !== null &&
+    !agreedOutsideBand;
+  const settleReason =
+    session.status !== 'accepted'
+      ? 'The table has not accepted an offer yet.'
+      : session.agreedPriceCents === null
+        ? 'No price is agreed yet.'
+        : agreedOutsideBand
+          ? 'The agreed price is outside the published band, so the engine would reject settlement.'
+          : undefined;
   const canReopen = ['expired', 'refused', 'withdrawn'].includes(
     session.status,
   );
+  const latestRound =
+    session.offers.length === 0
+      ? 0
+      : Math.max(...session.offers.map((offer) => offer.round));
+  const roundsLeft = Math.max(0, session.maxRounds - latestRound);
+  const counterOffers = session.offers.filter(
+    (offer) => offer.by === 'counterparty',
+  );
+  const lastCounter = counterOffers.at(-1);
+  const previousCounter = counterOffers.at(-2);
   return (
     <li
       {...ariaAttributes}
@@ -649,10 +710,12 @@ function NegotiationSessionCard({
       className="rounded border border-border/50 p-1.5"
     >
       <div className="flex flex-wrap items-baseline gap-2">
-        <span className="font-mono">{session.id}</span>
+        <span className="font-medium" title={`Session ${session.id}`}>
+          {titleCase(session.subjectKind)} negotiation
+        </span>
         <Badge variant="outline">{session.status}</Badge>
-        <span className={MUTED}>
-          {session.counterpartyId} · {session.counterpartyKind}
+        <span className={MUTED} title={session.counterpartyId}>
+          {titleCase(session.counterpartyKind)}
         </span>
         {session.tradeBlock === undefined ? null : (
           <button
@@ -666,19 +729,31 @@ function NegotiationSessionCard({
         <span className="ml-auto tabular-nums">
           {session.offers.length === 0
             ? 'no offers'
-            : `round ${Math.max(...session.offers.map((offer) => offer.round))}/${session.maxRounds}`}
+            : `round ${latestRound}/${session.maxRounds}`}
+          {canOffer ? ` · ${roundsLeft} left` : ''}
         </span>
+        {canOffer && roundsLeft <= 1 ? (
+          <Badge variant="destructive">final round</Badge>
+        ) : null}
       </div>
       <p className={`mt-0.5 ${MUTED}`}>
         {session.subjectKind}
-        {session.subjectId === undefined ? '' : ` · ${session.subjectId}`} ·
-        opened {cropDay(session.openedYearIndex, session.openedDay)}
+        {session.subjectId === undefined ? (
+          ''
+        ) : (
+          <span title={session.subjectId}> · subject on file</span>
+        )}{' '}
+        · opened {cropDay(session.openedYearIndex, session.openedDay)}
         {session.expiresDay === undefined
           ? ''
           : ` · expires ${cropDay(session.expiresYearIndex ?? 0, session.expiresDay)}`}
         {session.relationshipScore === undefined
           ? ''
-          : ` · relationship ${session.relationshipScore}/100`}
+          : ` · relationship ${session.relationshipScore}/100${
+              session.relationshipFactor === undefined
+                ? ''
+                : ` (${session.relationshipFactor}× pricing factor)`
+            }`}
       </p>
       {session.tradeBlock === undefined ? null : (
         <p className="mt-0.5 text-[10px] text-destructive">
@@ -687,6 +762,17 @@ function NegotiationSessionCard({
         </p>
       )}
       <BandBar session={session} offerCents={latestOffer?.priceCents} />
+      {lastCounter === undefined ? null : (
+        <p className={`text-[10px] ${MUTED}`}>
+          {previousCounter === undefined
+            ? `Counterparty opened at ${money(lastCounter.priceCents)} in round ${lastCounter.round}.`
+            : `Counterparty moved ${
+                lastCounter.priceCents - previousCounter.priceCents >= 0
+                  ? '+'
+                  : ''
+              }${money(lastCounter.priceCents - previousCounter.priceCents)} from round ${previousCounter.round} to ${lastCounter.round}.`}
+        </p>
+      )}
       {session.offers.length === 0 ? null : (
         <>
           <h4 className={`mt-1 ${HEADING}`}>Transcript</h4>
@@ -728,7 +814,7 @@ function NegotiationSessionCard({
       {canOffer ? (
         <NegotiationComposer session={session} onOpenTool={onOpenTool} />
       ) : null}
-      {canSettle || canReopen || canOffer ? (
+      {canSettle || canReopen || canOffer || session.status === 'accepted' ? (
         <div className="mt-1 flex flex-wrap gap-2">
           {canOffer ? (
             <button
@@ -743,10 +829,12 @@ function NegotiationSessionCard({
               Walk away
             </button>
           ) : null}
-          {canSettle ? (
+          {session.status === 'accepted' ? (
             <button
               type="button"
-              className="rounded border px-1.5 py-0.5 text-[10px] hover:bg-muted"
+              disabled={!canSettle}
+              title={settleReason ?? 'Settle at the agreed price.'}
+              className="rounded border px-1.5 py-0.5 text-[10px] hover:bg-muted disabled:opacity-50"
               onClick={() =>
                 onOpenTool?.('settle_negotiated_sale', {
                   sessionId: session.id,
@@ -858,6 +946,21 @@ export function ContractBook({
 }) {
   const [tab, setTab] = useState<BookTab>('contracts');
   if (book === undefined) return null;
+  const onTabKey = (event: KeyboardEvent<HTMLDivElement>): void => {
+    const index = TABS.findIndex((entry) => entry.id === tab);
+    let next = index;
+    if (event.key === 'ArrowRight') next = (index + 1) % TABS.length;
+    else if (event.key === 'ArrowLeft')
+      next = (index - 1 + TABS.length) % TABS.length;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = TABS.length - 1;
+    else return;
+    event.preventDefault();
+    setTab(TABS[next].id);
+    event.currentTarget
+      .querySelectorAll<HTMLButtonElement>('[role="tab"]')
+      [next]?.focus();
+  };
   const openContracts = (book.contracts ?? []).filter(
     (contract) => contract.status === 'open',
   ).length;
@@ -877,6 +980,7 @@ export function ContractBook({
         role="tablist"
         aria-label="Contract book sections"
         className="flex flex-wrap gap-1"
+        onKeyDown={onTabKey}
       >
         {TABS.map((entry) => (
           <button

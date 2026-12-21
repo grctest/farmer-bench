@@ -13,11 +13,11 @@ import {
   rotationPathogenPressure,
 } from '../../../src/farmbench/engine/crop-quality.ts';
 import {
+  cropHeatDamageShare,
   effectiveDryingAirTempC,
   grainNightShrinkLoss,
   grainStorageRiskReadout,
-  heatDamageShare,
-  MAX_DRYING_AIR_TEMP_C,
+  maxDryingAirTempCForCrop,
   STORAGE_SENSITIVE_SPOILAGE_MULTIPLIER,
   withWetHoldingClockAtHarvest,
 } from '../../../src/farmbench/engine/drying.ts';
@@ -140,9 +140,12 @@ describe('DB-01 storage_sensitive flag has a live engine reader', () => {
 
 describe('DB-02 the 35 C drying-air ceiling is enforced from state', () => {
   test('an effective 40 C air temperature damages the lot and prices it lower', () => {
-    expect(MAX_DRYING_AIR_TEMP_C).toBe(35);
+    expect(maxDryingAirTempCForCrop('dry_bean')).toBe(35);
     expect(
-      heatDamageShare({ dryingTempC: 40, moisturePct: 18, exposureHours: 10 }),
+      cropHeatDamageShare(
+        { dryingTempC: 40, moisturePct: 18, exposureHours: 10 },
+        'dry_bean',
+      ),
     ).toBeGreaterThan(0);
     const result = invokeTool(
       'manage_storage',
@@ -167,7 +170,10 @@ describe('DB-02 the 35 C drying-air ceiling is enforced from state', () => {
 
   test('at or below the ceiling there is no damage and a caller override is ignored', () => {
     expect(
-      heatDamageShare({ dryingTempC: 35, moisturePct: 18, exposureHours: 10 }),
+      cropHeatDamageShare(
+        { dryingTempC: 35, moisturePct: 18, exposureHours: 10 },
+        'dry_bean',
+      ),
     ).toBe(0);
     const result = invokeTool('manage_storage', wetLotState(18), {
       action: 'dry_batch',
@@ -184,7 +190,7 @@ describe('DB-02 the 35 C drying-air ceiling is enforced from state', () => {
       (item: FarmState['inventory'][number]) => item.id === 'L-DRYBEAN',
     );
     expect(lot?.grade).toBe('US No. 1');
-    expect(effectiveDryingAirTempC(undefined)).toBe(35);
+    expect(effectiveDryingAirTempC(undefined, 'dry_bean')).toBe(35);
   });
 });
 

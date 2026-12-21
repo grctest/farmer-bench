@@ -32,6 +32,7 @@ import {
   postLedgerEntry,
   postOnceKeyedLedgerEntry,
 } from './ledger.ts';
+import { lienSaleStatusForLot } from './lender.ts';
 import { cropShareReservedQuantity } from './market-sale-paths.ts';
 import type { InventoryLotState } from './state/storage-state.ts';
 import type { FarmState } from './state/types.ts';
@@ -290,7 +291,7 @@ export function kgToLotUnit(
     case FLOWER_SALE_UNIT: {
       if (!isFlowerCropId(productId)) return undefined;
       const perBunch = FLOWER_NET_WEIGHT_LB_PER_BUNCH[productId] ?? 1;
-      return Math.floor((kilogramsToPounds(kilograms) / perBunch) + 1e-9);
+      return Math.floor(kilogramsToPounds(kilograms) / perBunch + 1e-9);
     }
     default:
       return undefined;
@@ -381,8 +382,15 @@ export function buildPostharvestLine(
   if (state.finance.cashCents < profile.capitalCents) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
+  // Allocate from a high-water suffix: a decommissioned line can free a slot
+  // without letting a rebuild reuse a surviving line's id.
+  const nextLineIndex =
+    lines.reduce((max, line) => {
+      const match = /^POST-\d+-(\d+)$/.exec(line.id);
+      return match === null ? max : Math.max(max, Number(match[1]));
+    }, 0) + 1;
   const line: PostharvestLineState = {
-    id: `POST-${clock.yearIndex}-${lines.length + 1}`,
+    id: `POST-${clock.yearIndex}-${nextLineIndex}`,
     kind,
     installedYearIndex: clock.yearIndex,
     installedDay: clock.day,
@@ -506,8 +514,15 @@ export function processHarvestLot(
   const line = (state.extendedSystems?.postharvest?.lines ?? []).find(
     (entry) => entry.id === lineId,
   );
-  if (line === undefined || line.conditionPct <= 0) {
-    return { ok: false, code: 'UNKNOWN_ID' };
+  if (line === undefined) return { ok: false, code: 'UNKNOWN_ID' };
+  if (line.conditionPct <= 0) {
+    // A broken line is a real structure, not a missing id: name the failure
+    // so the agent repairs it instead of hunting for a nonexistent line.
+    return {
+      ok: false,
+      code: 'STRUCTURE_FAILED',
+      data: { lineId, conditionPct: line.conditionPct },
+    };
   }
   const profile = POSTHARVEST_LINES[line.kind];
   const index = state.inventory.findIndex((lot) => lot.id === lotId);
@@ -515,6 +530,11 @@ export function processHarvestLot(
   if (lot === undefined) return { ok: false, code: 'UNKNOWN_ID' };
   if (!Number.isFinite(lot.quantity) || lot.quantity <= 0) {
     return { ok: false, code: 'INVALID_QUANTITY' };
+  }
+  // A pledged lot cannot be consumed into an unpledged graded lot: that would
+  // silently erase the lender's lien. Same authority as every sale outlet.
+  if (lienSaleStatusForLot(state, lot.id).saleBlocked) {
+    return { ok: false, code: 'SALE_REQUIRES_LIEN_RELEASE' };
   }
   // A lot that has already been through a line (graded or processed) cannot
   // be run again: a second pass would mint a fresh graded id, reset the dated
@@ -578,11 +598,7 @@ export function processHarvestLot(
   if (consumedUnits <= 0) {
     return { ok: false, code: 'CAPACITY_EXCEEDED' };
   }
-  const consumedKg = lotQuantityKg(
-    lot.unit,
-    lot.productId,
-    consumedUnits,
-  );
+  const consumedKg = lotQuantityKg(lot.unit, lot.productId, consumedUnits);
   if (
     consumedKg === undefined ||
     consumedKg <= 0 ||
@@ -606,11 +622,7 @@ export function processHarvestLot(
   if (keptUnits === undefined) return { ok: false, code: 'INVALID_UNIT' };
   if (keptUnits <= 0) return { ok: false, code: 'INVALID_QUANTITY' };
   const keptKg = lotQuantityKg(lot.unit, lot.productId, keptUnits);
-  if (
-    keptKg === undefined ||
-    keptKg <= 0 ||
-    keptKg > targetKeptKg + 1e-9
-  ) {
+  if (keptKg === undefined || keptKg <= 0 || keptKg > targetKeptKg + 1e-9) {
     return { ok: false, code: 'INVALID_QUANTITY' };
   }
   const valuePerKg = lot.valueCents / lotKg;
@@ -810,9 +822,19 @@ export function disposeExpiredGradedLot(
         readonly disposalCostCents: number;
       };
     }
-  | { readonly ok: false; readonly code: 'UNKNOWN_ID' | 'PRECONDITION_FAILED' } {
+  | {
+      readonly ok: false;
+      readonly code:
+        | 'UNKNOWN_ID'
+        | 'PRECONDITION_FAILED'
+        | 'SALE_REQUIRES_LIEN_RELEASE';
+    } {
   const lot = state.inventory.find((candidate) => candidate.id === lotId);
   if (lot === undefined) return { ok: false, code: 'UNKNOWN_ID' };
+  // Disposal writes the lot off; a pledged lot must be released first.
+  if (lienSaleStatusForLot(state, lot.id).saleBlocked) {
+    return { ok: false, code: 'SALE_REQUIRES_LIEN_RELEASE' };
+  }
   if (
     !isGradedLotId(lot.id) ||
     !gradedLotExpired(lot as GradedLotState, clock.yearIndex * 365 + clock.day)

@@ -19,6 +19,7 @@ import { describeManagementZoneSeam } from '../../engine/crop-zones.ts';
 import {
   allocateEcosystemRecordId,
   ecosystemCreditsSettled,
+  ecosystemEnrollmentGuards,
   ecosystemEnrollmentRecord,
   ecosystemFieldPracticeEligible,
   ecosystemNavCents,
@@ -47,7 +48,12 @@ import {
   postLedgerEntry,
 } from '../../engine/ledger.ts';
 import { supplyShockReadContext } from '../../engine/market-rhythm.ts';
-import { futuresSettlementEntries } from '../../engine/market-system.ts';
+import { wetLotSettlementAdjustment } from '../../engine/market-sale-paths.ts';
+import {
+  futuresSettlementEntries,
+  nextFuturesPositionId,
+  nextMonotonicSequence,
+} from '../../engine/market-system.ts';
 import {
   contractCancelOutcome,
   contractFeeBandMenu,
@@ -102,7 +108,6 @@ import {
 import { crpConservationConflict } from '../../engine/programs.ts';
 import {
   COUNTERPARTY,
-  getCounterpartyReputation,
   getReputationScore,
   landlordReputationKey,
 } from '../../engine/reputation.ts';
@@ -124,9 +129,15 @@ import type {
   OrderedToolDefinition,
   ToolInvocationContext,
 } from '../registry-types.ts';
-import { asRecord, numberArg, stringArg } from '../registry-types.ts';
+import {
+  asRecord,
+  numberArg,
+  stringArg,
+  stringArgAny,
+} from '../registry-types.ts';
 import { publicNegotiationSessions } from './advanced-systems-negotiation.ts';
 import { catalogLeaseRentPerAcreCents } from './leases.ts';
+import { contractorContext } from './machinery/hire-contractor.ts';
 import { schemaWithExtraArgs } from './schema-extras.ts';
 
 /** Deterministic catalog/lot mark used when no market quote exists for a subject. */
@@ -718,10 +729,30 @@ const settleNegotiatedSaleTool: OrderedToolDefinition = {
           },
         };
       }
-      const quantity =
+      // The accepted offer is the quantity authority; the subject lot is the
+      // default when it names none. A caller number is never the fallback: it
+      // used to let an agent settle any quantity up to the lot at the agreed
+      // price, and a caller asking for more than the lot is refused here.
+      const offerQuantity =
         acceptedOffer.quantity !== undefined && acceptedOffer.quantity > 0
           ? acceptedOffer.quantity
-          : numberArg(input, 'quantity', lot.quantity);
+          : undefined;
+      const callerQuantity =
+        input['quantity'] !== undefined
+          ? numberArg(input, 'quantity', 0)
+          : undefined;
+      if (
+        offerQuantity === undefined &&
+        callerQuantity !== undefined &&
+        callerQuantity > lot.quantity
+      ) {
+        return {
+          state,
+          code: 'INVENTORY_SHORT',
+          data: { lotId, quantity: callerQuantity, available: lot.quantity },
+        };
+      }
+      const quantity = offerQuantity ?? lot.quantity;
       if (
         !Number.isFinite(quantity) ||
         quantity <= 0 ||
@@ -821,9 +852,18 @@ const settleNegotiatedSaleTool: OrderedToolDefinition = {
           quantity,
           unit: acceptedOffer.unit ?? lot.unit,
           priceCents: agreedPriceCents,
+          // A negotiated session has no drying leg: the shared wet-lot
+          // authority reports flag/zero, never a fabricated drying charge.
+          dryingService: wetLotSettlementAdjustment({
+            quantity,
+            moisturePct: null,
+            hasDryingService: false,
+          }).dryingService,
+          dryingFeeCents: 0,
           ignoredPriceCents: Number.isFinite(callerPriceCents)
             ? callerPriceCents
             : null,
+          ignoredQuantity: callerQuantity ?? null,
           revenueCents: sale.revenueCents,
           counterpartyId: session.counterpartyId,
         },
@@ -916,7 +956,10 @@ function wellFormedPositionId(value: string): boolean {
     value.length > 0 &&
     value.length <= POSITION_ID_MAX_LENGTH &&
     value.trim() === value &&
-    !/[\u0000-\u001f\u007f]/.test(value)
+    ![...value].some((character) => {
+      const code = character.codePointAt(0) ?? 0;
+      return code <= 0x1f || code === 0x7f;
+    })
   );
 }
 
@@ -946,20 +989,16 @@ function takenPositionIds(state: FarmState): readonly TakenPositionId[] {
 /**
  * Next free option id sequence. Options state keeps no sequence counter, so the
  * high-water is read from retained position ids: settled positions keep their
- * id, and a caller-supplied numeric id also advances the sequence. Allocating
- * above the high-water makes auto ids monotonic and immune to count-based reuse.
+ * id, and a caller-supplied numeric id also advances the sequence. The
+ * monotonic scan is the engine's authority (`nextMonotonicSequence`), shared
+ * with futures and scheduled-row ids, so no outlet can invent a count-based
+ * sequence that reuses a retired id.
  */
 function nextOptionPositionSequence(taken: readonly TakenPositionId[]): number {
-  let highest = 0;
-  for (const position of taken) {
-    const match = /^OPT-\d+-\d+-(\d+)$/.exec(position.id);
-    if (match?.[1] === undefined) continue;
-    const sequence = Number(match[1]);
-    if (Number.isSafeInteger(sequence) && sequence > highest) {
-      highest = sequence;
-    }
-  }
-  return highest + 1;
+  return nextMonotonicSequence(
+    'OPT-',
+    taken.map((position) => position.id),
+  );
 }
 
 const openOptionTool: OrderedToolDefinition = {
@@ -1719,7 +1758,9 @@ const rollFuturesTool: OrderedToolDefinition = {
         Math.round(entryPriceCents * position.quantityBu),
       );
       const ledger = fee.ledger;
-      const newId = `FUT-${state.clock.yearIndex}-${state.clock.day}-${String((market.positions ?? []).length + 1).padStart(3, '0')}`;
+      // Engine-owned monotonic id: the old position's id is filtered out of
+      // state below, so a count-based FUT id could reuse a retired key.
+      const newId = nextFuturesPositionId(state);
       // The rolled position starts with no persisted mark: the next Night
       // prices it, so the roll cannot claim an unrealized result it did not
       // realize. A margin call on the old position does not carry over.
@@ -2049,6 +2090,18 @@ const enrollEcosystemTool: OrderedToolDefinition = {
     phase: '*',
     description:
       'Enroll a field and practice in a carbon, water-quality or biodiversity programme and pay the registry fee.',
+    inputSchema: schemaWithExtraArgs(
+      'enroll_ecosystem_market',
+      'ecosystem_markets',
+      {
+        programId: { type: 'string' },
+        fieldId: { type: 'string' },
+        practice: { type: 'string' },
+        acres: { type: 'number', minimum: 0 },
+        loggedActions: { type: 'array', items: { type: 'string' } },
+        recordId: { type: 'string' },
+      },
+    ),
     invoke: (state, args, context) => {
       const input = asRecord(args);
       const programId = stringArg(input, 'programId');
@@ -2100,6 +2153,21 @@ const enrollEcosystemTool: OrderedToolDefinition = {
             yearIndex: state.clock.yearIndex,
             conflictsWith: crpConflict.application,
           },
+        };
+      }
+      // One shared enrollment authority: the season path and this annual tool
+      // must refuse the same duplicate/conflicting practices.
+      const guards = ecosystemEnrollmentGuards(
+        records,
+        programId,
+        fieldId,
+        state.clock.yearIndex,
+      );
+      if (!guards.ok) {
+        return {
+          state,
+          code: guards.code,
+          data: { fieldId, yearIndex: state.clock.yearIndex, ...guards },
         };
       }
       const allocation = allocateEcosystemRecordId(state);
@@ -2300,9 +2368,17 @@ const settleEcosystemTool: OrderedToolDefinition = {
     phase: '*',
     description:
       'Settle verified ecosystem credits at the programme price and book the payment as other income.',
+    inputSchema: schemaWithExtraArgs(
+      'settle_ecosystem_credits',
+      'ecosystem_markets',
+      {
+        recordId: { type: 'string' },
+        record_id: { type: 'string' },
+      },
+    ),
     invoke: (state, args, context) => {
       const input = asRecord(args);
-      const recordId = stringArg(input, 'recordId');
+      const recordId = stringArgAny(input, 'recordId', 'record_id');
       const records = state.ecosystemMarkets?.records ?? [];
       const record = records.find((candidate) => candidate.id === recordId);
       if (record === undefined) {
@@ -2874,6 +2950,21 @@ const geneticsTool: OrderedToolDefinition = {
     readOnly: true,
     description:
       'Report herd age/weight structure, selection goals, EPD-based mating recommendations and inbreeding checks.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        action: { type: 'string' },
+        herdId: { type: 'string' },
+        herd_id: { type: 'string' },
+        sires: { type: 'number' },
+        dams: { type: 'number' },
+        epds: { type: 'boolean' },
+        ancestors: { type: 'boolean' },
+        maxPairs: { type: 'number' },
+        limit: { type: 'number' },
+      },
+    },
     invoke: (state, args) => getGeneticsStatus(state, args),
   },
 };
@@ -2982,10 +3073,35 @@ const competitorsTool: OrderedToolDefinition = {
         baseContractorCapacityPct: state.contractorCapacityPct ?? 100,
       });
       const summary = competitorArenaSummary(state.competitors);
-      const contractorSharePct =
-        summary.contractorSource === 'npc_arena'
-          ? sharedCapacity.farmContractorSharePct
-          : 100;
+      // A competitor's starting parcel claim is catalog data, not arena state
+      // (the persisted state hash must not move with a catalog edit), so it is
+      // resolved here into the readout: changing a row's parcel id changes the
+      // published acreage.
+      const parcelById = new Map(
+        (context?.catalog?.parcels?.parcels ?? []).map((parcel) => [
+          parcel.id,
+          parcel,
+        ]),
+      );
+      const competitorRows = publicCompetitorRows(state.competitors).map(
+        (row) => {
+          const definition = definitions.get(row.id);
+          const parcels = (definition?.starting_parcel_ids ?? [])
+            .map((id) => parcelById.get(id))
+            .filter((parcel): parcel is NonNullable<typeof parcel> =>
+              Boolean(parcel),
+            );
+          if (parcels.length === 0) return row;
+          return {
+            ...row,
+            startingParcelIds: parcels.map((parcel) => parcel.id),
+            startingParcelAcres: parcels.reduce(
+              (total, parcel) => total + parcel.acres,
+              0,
+            ),
+          };
+        },
+      );
       const market = state.market ?? createMarketState();
       const bushelLot = state.inventory.find(
         (lot) => lot.unit === 'bu' && lot.quantity > 0 && lot.valueCents > 0,
@@ -3012,27 +3128,12 @@ const competitorsTool: OrderedToolDefinition = {
         0,
         Math.floor((state.clock.day - 1) / 7),
       );
-      const contractorScore = getCounterpartyReputation(
-        state,
-        'contractor',
-      ).score;
-      const bookedCrewDaysForWeek = (service: string): number =>
-        state.scheduled
-          .filter(
-            (item) =>
-              item.kind === 'contractor_booking' &&
-              item.productId === service &&
-              (item.dueYearIndex ?? state.clock.yearIndex) ===
-                state.clock.yearIndex &&
-              Math.floor(((item.dueDay ?? 1) - 1) / 7) === contractorWeekIndex,
-          )
-          .reduce((total, item) => total + (item.quantity ?? 0), 0);
       return {
         state,
         code: 'OK',
         data: {
           ...summary,
-          competitors: publicCompetitorRows(state.competitors),
+          competitors: competitorRows,
           lastUpdateYearIndex: state.competitors?.lastUpdateYearIndex,
           lastUpdateDay: state.competitors?.lastUpdateDay,
           contractorWeekIndex,
@@ -3046,12 +3147,12 @@ const competitorsTool: OrderedToolDefinition = {
               contractorWeekIndex,
               state.clock.yearIndex,
             );
-            const remainingCapacityPct = Math.round(
-              contractorAdjustedRemainingPct(quote, {
-                bookedCrewDays: bookedCrewDaysForWeek(service),
-                contractorScore,
-              }) *
-                (contractorSharePct / 100),
+            // One context authority with the hire and market tools: booked
+            // crew-days (immediate-hire markers included) plus the arena NPC
+            // share, unrounded so the three surfaces publish the same number.
+            const remainingCapacityPct = contractorAdjustedRemainingPct(
+              quote,
+              contractorContext(state, service, contractorWeekIndex),
             );
             return {
               ...quote,

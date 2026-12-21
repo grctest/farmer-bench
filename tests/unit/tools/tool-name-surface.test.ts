@@ -104,9 +104,7 @@ describe('one tool-name surface', () => {
 
   test('every available tool has an exported schema', async () => {
     const session = await baseSession();
-    const exported = new Set(
-      exportToolSchemas().map((schema) => schema.name),
-    );
+    const exported = new Set(exportToolSchemas().map((schema) => schema.name));
     for (const name of availableTools(session)) {
       expect(exported.has(name), name).toBe(true);
     }
@@ -132,6 +130,20 @@ describe('one tool-name surface', () => {
     );
     expect(required.length).toBeGreaterThan(0);
     for (const name of required) expect(names, name).toContain(name);
+  });
+
+  test('competitor status tools survive the 200-name prompt slice', async () => {
+    const session = await baseSession();
+    const { prompt } = buildDayPrompt(session, 0);
+    const names = promptToolNames(prompt);
+    expect(names.length).toBe(MAX_PROMPT_TOOL_NAMES);
+    for (const name of [
+      'get_competitors',
+      'get_shared_market',
+      'get_elevator_slots',
+    ]) {
+      expect(names, name).toContain(name);
+    }
   });
 
   test('unknown event ids still reach the handler UNKNOWN_ID', async () => {

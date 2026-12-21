@@ -82,8 +82,11 @@ export function deriveClinicalSick(input: ClinicalSickInput): boolean {
   if (input.recoveryComplete === true) return false;
   const severity = boundedNumber(input.severity, 0, 1) ?? 0;
   const prevalence =
-    boundedNumber(input.prevalencePct, 0, CLINICAL_SICK_BOUNDS.prevalencePctCap) ??
-    0;
+    boundedNumber(
+      input.prevalencePct,
+      0,
+      CLINICAL_SICK_BOUNDS.prevalencePctCap,
+    ) ?? 0;
   const condition = boundedNumber(input.conditionScore, 1, 5);
   const health = boundedNumber(input.healthPct, 0, 100);
   const critical =
@@ -122,13 +125,17 @@ function precisionFailed(entry: TreatmentPrecisionProbe): boolean {
 export function treatmentFailedFromState(herd: {
   readonly treatmentPrecision?: readonly TreatmentPrecisionProbe[] | undefined;
 }): boolean {
-  return (herd.treatmentPrecision ?? []).some((entry) => precisionFailed(entry));
+  return (herd.treatmentPrecision ?? []).some((entry) =>
+    precisionFailed(entry),
+  );
 }
 
 export function clinicalRecoveryComplete(
   herd: {
     readonly treatments?: readonly TreatmentRecord[] | undefined;
-    readonly treatmentPrecision?: readonly TreatmentPrecisionProbe[] | undefined;
+    readonly treatmentPrecision?:
+      | readonly TreatmentPrecisionProbe[]
+      | undefined;
   },
   currentTick: number,
 ): boolean {
@@ -137,7 +144,9 @@ export function clinicalRecoveryComplete(
   if ((herd.treatmentPrecision ?? []).some((entry) => precisionFailed(entry))) {
     return false;
   }
-  return treatments.every((record) => isWithdrawalComplete(record, currentTick));
+  return treatments.every((record) =>
+    isWithdrawalComplete(record, currentTick),
+  );
 }
 
 // @lat: [[livestock-systems#Livestock systems#Disease and health]]
@@ -400,6 +409,57 @@ export function cohortStatus(herd: HerdState): CohortStatus | null {
   };
 }
 
+/** Base processor pickup miss chance before welfare and weather. */
+export const PICKUP_BASE_MISS_PROBABILITY = 0.03;
+/** Extra miss chance when herd welfare is below the minimum standard. */
+export const PICKUP_WELFARE_MISS_PROBABILITY = 0.04;
+/** Miss chance added per unit of weather severity. */
+export const PICKUP_WEATHER_MISS_PROBABILITY = 0.25;
+/** Rain (mm) that forces a missed pickup. */
+export const PICKUP_FORCED_MISS_PRECIP_MM = 28;
+/** Maximum temperature (C) that forces a missed pickup. */
+export const PICKUP_FORCED_MISS_TMAX_C = 35;
+
+/**
+ * One published processor-pickup risk read used by the Night outcome and the
+ * herd status tool. Purpose: the band an agent sees and the draw that settles
+ * must come from the same constants.
+ */
+export function processorPickupRisk(input: {
+  readonly welfareScore?: number;
+  readonly precipMm?: number;
+  readonly tMaxC?: number;
+}): {
+  readonly weatherSeverity: number;
+  readonly missProbability: number;
+  readonly forced: boolean;
+  readonly riskBand: 'low' | 'medium' | 'high';
+} {
+  const welfare = input.welfareScore ?? 75;
+  const precipExcess = Math.max(0, (input.precipMm ?? 0) - 8) / 20;
+  const heatExcess = Math.max(0, (input.tMaxC ?? 0) - 32) / 8;
+  const weatherSeverity = Math.min(1, Math.max(precipExcess, heatExcess));
+  const welfareRefusal = welfare < WELFARE_MINIMUM_STANDARD;
+  const forced =
+    (input.precipMm ?? 0) >= PICKUP_FORCED_MISS_PRECIP_MM ||
+    (input.tMaxC ?? 0) >= PICKUP_FORCED_MISS_TMAX_C;
+  const missProbability = forced
+    ? 1
+    : Math.min(
+        1,
+        PICKUP_BASE_MISS_PROBABILITY +
+          (welfareRefusal ? PICKUP_WELFARE_MISS_PROBABILITY : 0) +
+          weatherSeverity * PICKUP_WEATHER_MISS_PROBABILITY,
+      );
+  const riskBand: 'low' | 'medium' | 'high' =
+    forced || weatherSeverity >= 0.5
+      ? 'high'
+      : weatherSeverity > 0
+        ? 'medium'
+        : 'low';
+  return { weatherSeverity, missProbability, forced, riskBand };
+}
+
 /** Seeded processor pickup outcome: a missed truck delays and discounts pay. */
 export function processorPickupOutcome(input: {
   readonly seed: string;
@@ -416,20 +476,15 @@ export function processorPickupOutcome(input: {
   readonly penaltyPct: number;
   readonly reasons: readonly ('WELFARE' | 'WEATHER' | 'CAPACITY')[];
   readonly weatherSeverity: number;
+  readonly missProbability: number;
 } {
   const welfare = input.welfareScore ?? 75;
-  const precipExcess = Math.max(0, (input.precipMm ?? 0) - 8) / 20;
-  const heatExcess = Math.max(0, (input.tMaxC ?? 0) - 32) / 8;
-  const weatherSeverity = Math.min(1, Math.max(precipExcess, heatExcess));
+  const risk = processorPickupRisk(input);
+  const weatherSeverity = risk.weatherSeverity;
   const reasons: ('WELFARE' | 'WEATHER' | 'CAPACITY')[] = [];
   if (welfare < WELFARE_MINIMUM_STANDARD) reasons.push('WELFARE');
   if (weatherSeverity > 0) reasons.push('WEATHER');
-  let missProbability = 0.03;
-  if (reasons.includes('WELFARE')) missProbability += 0.04;
-  missProbability += weatherSeverity * 0.25;
-  // Severe weather forces a miss so the documented road/heat ceiling is real.
-  const forced = (input.precipMm ?? 0) >= 28 || (input.tMaxC ?? 0) >= 35;
-  if (forced) missProbability = 1;
+  const missProbability = risk.missProbability;
   const weatherRisk = weatherSeverity > 0;
   const draw = uniform(
     input.seed,
@@ -450,6 +505,7 @@ export function processorPickupOutcome(input: {
       penaltyPct: 0,
       reasons: [],
       weatherSeverity,
+      missProbability,
     };
   }
   const reason =
@@ -466,5 +522,6 @@ export function processorPickupOutcome(input: {
       reason === 'WELFARE_REFUSAL' ? 15 : 10 + Math.round(weatherSeverity * 10),
     reasons,
     weatherSeverity,
+    missProbability,
   };
 }

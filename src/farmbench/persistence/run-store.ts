@@ -31,6 +31,7 @@ import {
   readLedgerRows,
   readSchemaVersion,
   readSnapshotImpl,
+  readWatermarksOrNull,
   writeSnapshotImpl,
 } from './snapshot-storage.ts';
 import { closeStatementCache, statementsFor } from './statement-cache.ts';
@@ -101,6 +102,10 @@ export interface RunCheckpoint {
   readonly dayLogId: number;
   readonly snapshotId: number;
   readonly transcriptId: number;
+  /** False when that row family has no rows yet; the id is then a 0 placeholder. */
+  readonly dayLogAvailable?: boolean;
+  readonly snapshotAvailable?: boolean;
+  readonly transcriptAvailable?: boolean;
 }
 
 /** IDs created by one commitPhase call; null means that row type was skipped. */
@@ -154,7 +159,15 @@ export interface RunStore {
     readonly dayLogId: number;
     readonly snapshotId: number;
     readonly transcriptId: number;
+    readonly dayLogAvailable?: boolean;
+    readonly snapshotAvailable?: boolean;
+    readonly transcriptAvailable?: boolean;
   };
+  /** Append watermarks (already persisted), or null when the run has no meta row. */
+  readAppendWatermarks(runId: string): {
+    readonly postingCount: number;
+    readonly eventCount: number;
+  } | null;
   /** Removes day-logs/snapshots (and their task/memory/transcript rows) past a checkpoint.
    *
    * Ledger/event rows are content-addressed (posting/event id with
@@ -259,6 +272,7 @@ export type RunStoreReader = Pick<
   | 'listDayLogs'
   | 'listTranscriptEntries'
   | 'checkpointRun'
+  | 'readAppendWatermarks'
   | 'readSchemaVersion'
   | 'expectedSchemaVersion'
   | 'close'
@@ -342,6 +356,23 @@ export function openRunStore(
     /** Atomically creates run metadata and its initial state snapshot. */
     createRun(meta, state) {
       db.transaction(() => {
+        const existing = db.prepare(
+          'SELECT run_id FROM run_meta WHERE run_id = ?',
+        );
+        let existingRow: { run_id: string } | null;
+        try {
+          existingRow = existing.get(meta.runId) as typeof existingRow;
+        } finally {
+          existing.finalize();
+        }
+        if (existingRow !== null) {
+          // A season attempt id is deterministic, so re-declaring the same
+          // attempt reuses this directory. Refuse loudly instead of failing on
+          // the primary key: reruns must use a fresh run id or data directory.
+          throw new Error(
+            `RUN_ALREADY_EXISTS: run ${meta.runId} already exists in this store; use a fresh run id or a fresh data directory for a new attempt`,
+          );
+        }
         const insertMeta = db.prepare(
           'INSERT INTO run_meta (run_id, seed, catalog_hash, created_at, status) VALUES (?, ?, ?, ?, ?)',
         );
@@ -573,6 +604,10 @@ export function openRunStore(
     /** Captures day-log/snapshot watermarks for a later truncateRunAfter. */
     checkpointRun(runId) {
       return checkpointRunImpl(db, runId);
+    },
+    /** Append watermarks, or null when the run has no metadata row yet. */
+    readAppendWatermarks(runId) {
+      return readWatermarksOrNull(db, runId);
     },
     /** Removes day-logs/snapshots (and their task/memory/transcript rows) past a checkpoint. */
     truncateRunAfter(runId, checkpoint) {
@@ -1048,10 +1083,28 @@ function backfillStateHashes(db: Database): void {
   }
 }
 
-/** Enforces the full invariant hub on a legacy snapshot, naming its id. */
+/**
+ * Invariant sets pinned to the state schema version a legacy snapshot was
+ * written under. A future hub change must not retroactively reject (or bless)
+ * an old store; unknown versions fail closed instead of using "current".
+ */
+const LEGACY_INVARIANT_SETS: Readonly<
+  Record<number, (state: FarmState) => void>
+> = {
+  1: assertStateInvariants,
+};
+
+/** Blesses a legacy snapshot only with the invariant set pinned to its schema version. */
 function assertLegacyInvariants(state: FarmState, snapshotId: number): void {
+  const pinned = LEGACY_INVARIANT_SETS[state.schemaVersion];
+  if (pinned === undefined) {
+    throw new PersistedDataError(
+      'INVALID_PERSISTED_DATA',
+      `snapshot ${snapshotId} has unsupported state schema version ${state.schemaVersion}`,
+    );
+  }
   try {
-    assertStateInvariants(state);
+    pinned(state);
   } catch (error) {
     throw new PersistedDataError(
       'INVALID_PERSISTED_DATA',
@@ -1060,13 +1113,42 @@ function assertLegacyInvariants(state: FarmState, snapshotId: number): void {
   }
 }
 
+/** Digests of ledger/event payloads implied by the persisted snapshots. */
+function snapshotRowHashes(
+  db: Database,
+  table: 'ledger' | 'events',
+): Set<string> {
+  const read = db.prepare('SELECT state_json FROM state_snapshot');
+  let rows: { state_json: string }[];
+  try {
+    rows = read.all() as typeof rows;
+  } finally {
+    read.finalize();
+  }
+  const hashes = new Set<string>();
+  for (const row of rows) {
+    const state = parsePersistedState(
+      decodeJsonArtifact(row.state_json, 'snapshot row hash cross-check'),
+    );
+    const values = table === 'ledger' ? state.ledger.postings : state.events;
+    for (const value of values) {
+      hashes.add(sha256HexUtf8(canonicalStringify(value)));
+    }
+  }
+  return hashes;
+}
+
 /** Migration v10: digests ledger/event rows written before row hashes existed.
  *
  * Runs in the same transaction as the v10 column additions, so after it every
- * historical row carries a digest and a NULL row_hash means tampering.
+ * historical row carries a digest and a NULL row_hash means tampering. The
+ * backfill is cross-checked against snapshot content: every posting/event in
+ * the retained snapshots must have a row carrying the same digest, so altered
+ * rows cannot be laundered by a fresh digest.
  */
 function backfillRowHashes(db: Database): void {
   for (const table of ['ledger', 'events'] as const) {
+    const expected = snapshotRowHashes(db, table);
     const read = db.prepare(
       `SELECT rowid AS row_id, payload_json FROM ${table} WHERE row_hash IS NULL`,
     );
@@ -1086,6 +1168,26 @@ function backfillRowHashes(db: Database): void {
       }
     } finally {
       update.finalize();
+    }
+    const readHashes = db.prepare(`SELECT row_hash FROM ${table}`);
+    let stored: { row_hash: string | null }[];
+    try {
+      stored = readHashes.all() as typeof stored;
+    } finally {
+      readHashes.finalize();
+    }
+    const actual = new Set(
+      stored
+        .map((row) => row.row_hash)
+        .filter((hash): hash is string => hash !== null),
+    );
+    for (const hash of expected) {
+      if (!actual.has(hash)) {
+        throw new PersistedDataError(
+          'INVALID_PERSISTED_DATA',
+          `${table} row hashes do not match snapshot content`,
+        );
+      }
     }
   }
 }
@@ -1143,6 +1245,9 @@ function checkpointRunImpl(
   readonly dayLogId: number;
   readonly snapshotId: number;
   readonly transcriptId: number;
+  readonly dayLogAvailable: boolean;
+  readonly snapshotAvailable: boolean;
+  readonly transcriptAvailable: boolean;
 } {
   const dayLog = db.prepare(
     'SELECT MAX(id) AS max_id FROM day_log WHERE run_id = ?',
@@ -1161,6 +1266,11 @@ function checkpointRunImpl(
       dayLogId: dayRow.max_id ?? 0,
       snapshotId: snapshotRow.max_id ?? 0,
       transcriptId: transcriptRow.max_id ?? 0,
+      // A NULL MAX(id) means "nothing committed yet", not row id zero; the
+      // availability flags keep that distinction visible to projections.
+      dayLogAvailable: dayRow.max_id !== null,
+      snapshotAvailable: snapshotRow.max_id !== null,
+      transcriptAvailable: transcriptRow.max_id !== null,
     };
   } finally {
     dayLog.finalize();

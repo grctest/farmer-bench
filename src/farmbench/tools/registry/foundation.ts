@@ -8,15 +8,10 @@ import {
   apiaryExtractionLabour,
   buyerStanding,
   driftExposureForPlacement,
-  forageIndex,
   honeyGradeFromHiveState,
   varroaSeasonFactor,
 } from '../../engine/apiary-quality.ts';
-import {
-  apiaryBloomActive,
-  colonyWaterObservation,
-  deriveWinterRisk,
-} from '../../engine/bees.ts';
+import { colonyWaterObservation, deriveWinterRisk } from '../../engine/bees.ts';
 import {
   careDutyCoverage,
   careStatus,
@@ -28,6 +23,7 @@ import {
 } from '../../engine/chain-audit.ts';
 import {
   competitorArenaSummary,
+  npcContractorSharePct,
   publicCompetitorRows,
 } from '../../engine/competitor-arena.ts';
 import {
@@ -70,7 +66,10 @@ import {
 } from '../../engine/livestock-depth.ts';
 import { neighbourIntroductionMultiplier } from '../../engine/livestock-disease.ts';
 import { replacementTargetForHerd } from '../../engine/livestock-genetics.ts';
-import { checkLivestockSaleAllowed } from '../../engine/livestock-health.ts';
+import {
+  checkLivestockSaleAllowed,
+  processorPickupRisk,
+} from '../../engine/livestock-health.ts';
 import {
   beddingDryFor,
   disposalCompoundingPreview,
@@ -98,6 +97,7 @@ import {
   reserveQualityReport,
   waterFreezeFraction,
 } from '../../engine/livestock-reserves.ts';
+import { herdWelfare } from '../../engine/livestock-welfare.ts';
 import { noticeEnablingTool } from '../../engine/observe-alerts.ts';
 import { poultryNextActions } from '../../engine/poultry.ts';
 import { getCounterpartyReputation } from '../../engine/reputation.ts';
@@ -112,7 +112,10 @@ import {
 } from '../../season/manifests.ts';
 import { loadSettings } from '../../settings.ts';
 import { manageLivestock } from '../livestock/registry-livestock.ts';
-import { manageBees } from '../livestock/registry-livestock-bees.ts';
+import {
+  forageReadoutFor,
+  manageBees,
+} from '../livestock/registry-livestock-bees.ts';
 import {
   asRecord,
   type OrderedToolDefinition,
@@ -138,7 +141,7 @@ const PLACEHOLDER_TOOLS: readonly FoundationPlaceholder[] = [
     domain: 'livestock',
     action: 'get_status',
     description:
-      'Return herd condition, feed/water reserves and cover days, frozen waterers, BCS trend, housing grade and bunk space, drench resistance, vaccine-fridge and dam-side calving risk, care-duty coverage, premises, colostrum, mineral, withdrawal/treatment and standstill status plus actionable alerts. detail=herd|cohort|individual with cursor/limit (detail pages capped at 25). Thresholds: pen health warn <70 / critical <40; withdrawal blocks sale (WITHDRAWAL_ACTIVE / COHORT_MIXED_WITHDRAWAL); SCC discount tiers 200k/400k.',
+      'Return herd condition, feed/water reserves and cover days, frozen waterers, BCS trend, housing grade and bunk space, drench resistance, vaccine-fridge and dam-side calving risk, care-duty coverage, premises, colostrum, mineral, withdrawal/treatment and standstill status plus actionable alerts. The response also names the next processor pickup (processorPickupDue, processorPickupRisk). detail=herd|cohort|individual with cursor/limit (detail pages capped at 25; herd detail returns every matching herd, cursor/limit apply to cohort and individual pages). Thresholds: pen health warn <70 / critical <40; withdrawal blocks sale (WITHDRAWAL_ACTIVE / COHORT_MIXED_WITHDRAWAL); SCC discount tiers 200k/400k. Processor pickup risk is forced at 28 mm rain or 35 C, with the published miss probability in processorPickupMissProbability.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -156,14 +159,14 @@ const PLACEHOLDER_TOOLS: readonly FoundationPlaceholder[] = [
           type: 'integer',
           minimum: 0,
           default: 0,
-          description: 'Paging cursor for detail views.',
+          description: 'Paging cursor for cohort/individual detail views.',
         },
         limit: {
           type: 'integer',
           minimum: 1,
           maximum: 25,
           default: 25,
-          description: 'Rows per detail page (capped at 25).',
+          description: 'Rows per cohort/individual detail page (capped at 25).',
         },
       },
     },
@@ -345,8 +348,15 @@ function herdStatus(
             (b.dueYearIndex ?? state.clock.yearIndex) * 365 + b.dueDay;
           return aOrdinal - bOrdinal;
         })[0];
-      const processorPickupRisk = (() => {
-        if (nextProcessorPickup === undefined) return 'low';
+      const pickupRisk = (() => {
+        if (nextProcessorPickup === undefined) {
+          return {
+            weatherSeverity: 0,
+            missProbability: 0,
+            forced: false,
+            riskBand: 'low' as const,
+          };
+        }
         try {
           const forecast = weatherForStateRead({
             seed: context?.seed ?? state.configId,
@@ -355,20 +365,29 @@ function herdStatus(
               nextProcessorPickup.dueYearIndex ?? state.clock.yearIndex,
             day: nextProcessorPickup.dueDay,
           });
-          if (forecast === undefined) return 'low';
-          const precipExcess = Math.max(0, (forecast.precipMm - 8) / 20);
-          const heatExcess = Math.max(0, (forecast.tMaxC - 32) / 8);
-          const severity = Math.min(1, Math.max(precipExcess, heatExcess));
-          const forced = forecast.precipMm >= 28 || forecast.tMaxC >= 35;
-          return forced || severity >= 0.5
-            ? 'high'
-            : severity > 0
-              ? 'medium'
-              : 'low';
+          if (forecast === undefined) {
+            return {
+              weatherSeverity: 0,
+              missProbability: 0,
+              forced: false,
+              riskBand: 'low' as const,
+            };
+          }
+          return processorPickupRisk({
+            welfareScore: herdWelfare(state, herd, state.clock).score,
+            precipMm: forecast.precipMm,
+            tMaxC: forecast.tMaxC,
+          });
         } catch {
-          return 'low';
+          return {
+            weatherSeverity: 0,
+            missProbability: 0,
+            forced: false,
+            riskBand: 'low' as const,
+          };
         }
       })();
+      const processorPickupRiskBand = pickupRisk.riskBand;
       const tMinC = herdWeather?.tMinC ?? 10;
       const waterStatus = waterSystemStatus(
         state,
@@ -694,7 +713,10 @@ function herdStatus(
         droughtForageFactor: droughtForageFactor(
           state.climate?.regime?.kind === 'drought',
         ),
-        processorPickupRisk,
+        processorPickupRisk: processorPickupRiskBand,
+        processorPickupMissProbability: pickupRisk.missProbability,
+        processorPickupWeatherSeverity: pickupRisk.weatherSeverity,
+        processorPickupForcedMiss: pickupRisk.forced,
         processorPickupDue:
           nextProcessorPickup === undefined
             ? null
@@ -703,6 +725,10 @@ function herdStatus(
                 dueDay: nextProcessorPickup.dueDay,
                 dueYearIndex:
                   nextProcessorPickup.dueYearIndex ?? state.clock.yearIndex,
+                amountCents: nextProcessorPickup.amountCents ?? null,
+                ...(nextProcessorPickup.quantity === undefined
+                  ? {}
+                  : { head: nextProcessorPickup.quantity }),
               },
         missedMilkings: herd.missedMilkings ?? null,
         milkingsPerDay: herd.milkingsPerDay ?? null,
@@ -788,7 +814,6 @@ function apiaryQuality(state: FarmState, colonyId: string, seed: string) {
   });
   const droughtActive = droughtActiveForState(state, clock);
   const droughtSeverity = droughtSeverityForState(state);
-  const blooming = apiaryBloomActive(clock.day);
   const nearestTargetDistanceKm = (() => {
     const distances = (state.neighbours ?? [])
       .filter(
@@ -828,14 +853,11 @@ function apiaryQuality(state: FarmState, colonyId: string, seed: string) {
         : { score: prior.score, band: prior.band };
     const gate = splitGate(entry, clock.ticks);
     const water = colonyWaterObservation(entry.colony);
-    const forage = forageIndex({
-      tMaxC: weather?.tMaxC ?? 10,
-      tMinC: weather?.tMinC ?? 0,
-      windMs: weather?.windMs ?? 0,
-      precipMm: weather?.precipMm ?? 0,
-      blooming,
-      ...(droughtActive ? { droughtSeverity } : {}),
-    });
+    // One shared, state-derived readout so the published index uses the same
+    // resolved weather, seam-field bloom, smoke and drought as settlement
+    // instead of a calendar bloom and a fabricated 10 C / 0 C day (BEE-01).
+    const projection = forageReadoutFor(state, entry, seed);
+    const forage = projection.forageIndex;
     return {
       colonyId: entry.colony.id,
       honeyGrade: grade.grade,
@@ -867,7 +889,7 @@ function apiaryQuality(state: FarmState, colonyId: string, seed: string) {
       choreCount: entry.choreCount ?? 0,
       choreCapacityBound: (entry.choreCount ?? 0) > APIARY_CHORE_PHASE_CAP,
       directChargeChores: true,
-      inBloom: blooming,
+      inBloom: projection.bloomActive,
       waterL: water.waterL,
       waterStressed: water.waterStressed,
       forageIndex: forage,
@@ -929,6 +951,10 @@ function sharedMarketReport(
     (arena?.competitors?.length ?? 0) > 0
       ? 'npc_arena'
       : 'seeded_regional_market';
+  const npcBookedSharePct = npcContractorSharePct(
+    arena,
+    state.contractorCapacityPct ?? 100,
+  );
   const serviceWeeks = Array.from({ length: 8 }, (_unused, offset) => {
     const weekIndex = contractorWeekIndex + offset;
     const quote = contractorWeekQuote(
@@ -950,6 +976,7 @@ function sharedMarketReport(
     const remainingCapacityPct = contractorAdjustedRemainingPct(quote, {
       bookedCrewDays,
       contractorScore,
+      npcBookedSharePct,
     });
     return {
       ...quote,
@@ -1024,13 +1051,40 @@ function elevatorSlotReport(state: FarmState, day?: number) {
     (total, slot) => total + slot.bookedUnits,
     0,
   );
+  const farmBookedUnits = slots.reduce(
+    (total, slot) => total + (slot.farmBookedUnits ?? 0),
+    0,
+  );
   return {
     sharedMarketId: state.competitors?.sharedMarketId ?? null,
     slots,
     capacityUnits,
     bookedUnits,
-    availableUnits: Math.max(0, capacityUnits - bookedUnits),
+    farmBookedUnits,
+    availableUnits: Math.max(0, capacityUnits - bookedUnits - farmBookedUnits),
   };
+}
+
+/**
+ * Public projection of a season manifest. The raw manifest carries the run
+ * seed, base seed and machine-local archive paths; returning it from an agent
+ * tool discloses the benchmark secret. Only a projected copy is ever published.
+ */
+const MANIFEST_SECRET_KEYS: ReadonlySet<string> = new Set([
+  'seed',
+  'baseSeed',
+  'archivePath',
+  'dataDir',
+]);
+function publicManifestView(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(publicManifestView);
+  if (value === null || typeof value !== 'object') return value;
+  const out: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+    if (MANIFEST_SECRET_KEYS.has(key)) continue;
+    out[key] = publicManifestView(entry);
+  }
+  return out;
 }
 
 /** Invoke e2. */
@@ -1057,7 +1111,11 @@ function invokeE2(
         data: { seasonId, reason: 'invalid_manifest' },
       };
     }
-    return { state, code: 'OK', data: { seasonId, manifest } };
+    return {
+      state,
+      code: 'OK',
+      data: { seasonId, manifest: publicManifestView(manifest) },
+    };
   }
   if (name === 'get_herd_status') {
     const herdId = stringArg(input, 'herdId');
@@ -1071,10 +1129,12 @@ function invokeE2(
         : typeof input['offset'] === 'number'
           ? (input['offset'] as number)
           : 0;
+    // Detail reads are capped at 25 by this guard, so the omitted-limit
+    // default must respect that cap (the generic animal page limit is larger).
     const limit =
       typeof input['limit'] === 'number'
         ? (input['limit'] as number)
-        : ANIMAL_PAGE_LIMIT;
+        : Math.min(ANIMAL_PAGE_LIMIT, 25);
     // REALISM: I — round-budget guard on paginated detail (herd unchanged).
     if (
       detail !== 'herd' &&
@@ -1097,12 +1157,14 @@ function invokeE2(
         },
       };
     }
+    const herds = herdStatus(state, herdId, detail, cursor, limit, context);
+    if (herdId.length > 0 && herds.length === 0) {
+      return { state, code: 'UNKNOWN_ID', data: { herdId } };
+    }
     return {
       state,
       code: 'OK',
-      data: {
-        herds: herdStatus(state, herdId, detail, cursor, limit, context),
-      },
+      data: { herds },
     };
   }
   if (name === 'get_livestock_movements') {

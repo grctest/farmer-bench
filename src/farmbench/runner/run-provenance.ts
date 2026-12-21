@@ -5,6 +5,7 @@
  */
 
 import type { UnknownRecord } from 'type-fest';
+import { defineHashExemptMetadata } from '../core/canonical.ts';
 import type {
   DifficultyTier,
   FarmState,
@@ -97,6 +98,13 @@ export function runProvenanceFromState(state: FarmState): RunProvenance {
   return runProvenanceFromConfig(state.runConfig);
 }
 
+/** True when the state still carries an explicit out-of-band provenance seam. */
+export function hasRunProvenanceSeam(state: FarmState): boolean {
+  return isRunProvenance(
+    (state as unknown as UnknownRecord)[STATE_PROVENANCE_KEY],
+  );
+}
+
 /** Merges explicit provenance options with an existing run-config record. */
 export function mergeRunProvenance(
   existing: RunConfigState | undefined,
@@ -144,12 +152,9 @@ export function applyRunProvenanceToState(
       ...provenance.profileIds,
     ]),
   };
-  Object.defineProperty(state, STATE_PROVENANCE_KEY, {
-    value: merged,
-    enumerable: false,
-    configurable: true,
-    writable: false,
-  });
+  // Declared hash-exempt so canonical hashing skips it deliberately rather
+  // than by accident (an undeclared non-enumerable property now throws).
+  defineHashExemptMetadata(state, STATE_PROVENANCE_KEY, merged);
   return state;
 }
 

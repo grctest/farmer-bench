@@ -1,7 +1,8 @@
 /** Applies recurring machinery wear, maintenance, and operating costs during ticks. */
+
+import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
-import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
 import {
   balerCalibrationLossPct,
   type CalibrationKind,
@@ -36,23 +37,32 @@ import {
   applyMachineFireDamage,
   applyMachineWear,
   breakdownHazard,
-  cleanMachineSpill,
   COLD_WEAR_MULTIPLIER,
   COMBINE_ROTOR_LOSS_BASE_PCT,
+  cleanMachineSpill,
   coldStartFailureRisk,
   combineRotorLossPct,
+  containMachineSpill,
   crackedGrainDockPct,
   dayOrdinal,
   FUEL_RESERVE_LOW_ALERT_CODE,
   FUEL_TANK_RESERVE_L,
+  foulingWearUpliftPct,
   fuelBurnAgainstReserve,
   fuelQualityUpliftPct,
   fuelTankLeakLitres,
   headerBreakageHazard,
-  isHeaderMachine,
+  implementFoulingPct,
   isFreezingSeason,
+  isHeaderMachine,
   isPeakRepairSeason,
   lowFuelReserveObservation,
+  MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP,
+  MACHINE_FIRE_OBSERVATION_CODE,
+  MACHINE_SPILL_ALERT_CODE,
+  MACHINE_SPILL_CONTAIN_COST_CENTS,
+  MACHINE_SPILL_VIOLATION_CODE,
+  type MachineSpillKind,
   type MachineWeatherContext,
   machineAvailableOrdinal,
   machineBreakdownProbability,
@@ -63,16 +73,13 @@ import {
   machineMaintenanceCostCents,
   machineRepairQuote,
   machineryNeglectUpliftWithLedger,
-  MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP,
-  MACHINE_FIRE_OBSERVATION_CODE,
-  MACHINE_SPILL_ALERT_CODE,
-  MACHINE_SPILL_VIOLATION_CODE,
   machineServiceOverdue,
   machineSpillCleanupQuoteCents,
   machineSpillReportable,
   machineSpillSpreadShare,
   machineWeightFuelUpliftPct,
   readyTickAfterDays,
+  recordMachineSpill,
   repairMachine,
   rollBreakdown,
   sprayerWaterFreezeRisk,
@@ -435,13 +442,9 @@ export function createMachinerySystem(
             coldRisk,
           },
         );
-        const wearFactor =
-          (freezing ? COLD_WEAR_MULTIPLIER : 0.5) *
-          (1 + fuelQualityUpliftPct(machine));
-        // A tillage frame carries its own Night structural-break curve, keyed
-        // by the implement id so a deep-rip shank failure is not absorbed into
-        // the tractor's engine-hour breakdown roll. Headers keep their own
-        // cutterbar curve, and the power unit never takes the implement roll.
+        // Resolve the working implement before wear: the same binding drives the
+        // fouling uplift, the structural-break roll and the header exclusion, so
+        // a fouled implement and its power unit cannot drift apart.
         const tillageKind =
           operatingOrder !== undefined && operatingOrder.operation === 'till'
             ? operatingOrder.effectData?.kind
@@ -450,6 +453,28 @@ export function createMachinerySystem(
           operatingOrder === undefined
             ? undefined
             : workingMachineId(next, operatingOrder, boundId);
+        // Only a cleanable tillage/planter implement carries residue; a power
+        // unit, sprayer or header does not. The `clean_implement` gate's bounded
+        // wear share (0..0.1) folds into the multiplier so fouling costs
+        // condition at Night even below the work-order refusal threshold.
+        const fouledImplement =
+          !isPowerUnit &&
+          implementId === machine.machineId &&
+          (operatingOrder?.operation === 'till' ||
+            operatingOrder?.operation === 'plant');
+        const foulingUplift = fouledImplement
+          ? foulingWearUpliftPct(
+              implementFoulingPct(machine, clock.yearIndex, clock.day),
+            )
+          : 0;
+        const wearFactor =
+          (freezing ? COLD_WEAR_MULTIPLIER : 0.5) *
+          (1 + fuelQualityUpliftPct(machine)) *
+          (1 + foulingUplift);
+        // A tillage frame carries its own Night structural-break curve, keyed
+        // by the implement id so a deep-rip shank failure is not absorbed into
+        // the tractor's engine-hour breakdown roll. Headers keep their own
+        // cutterbar curve, and the power unit never takes the implement roll.
         const structuralBreak =
           clock.phase === 'night' &&
           (tillageKind === 'till_soil' || tillageKind === 'deep_till') &&
@@ -493,8 +518,34 @@ export function createMachinerySystem(
             peakSeason: isPeakRepairSeason(clock.day),
             vendor: 'dealer',
           });
+          // A breakdown can also release a bounded spill. Deterministic and
+          // seeded so replay reproduces it; one active spill per machine is
+          // enforced by `recordMachineSpill`, and Night settlement consumes it.
+          const spillDraw = uniform(
+            seed,
+            'machinery.spill',
+            clock.day,
+            rngPhaseCoordinate(
+              clock.yearIndex,
+              clock.phase,
+              'machine-spill',
+              machine.machineId,
+            ),
+            clock.ticks,
+          );
+          const spillKind: MachineSpillKind = structuralBreak
+            ? 'implement_break'
+            : spillDraw < 0.5
+              ? 'fuel'
+              : 'hydraulic';
+          const spilled = recordMachineSpill(
+            machine,
+            spillKind,
+            2 + spillDraw * 8,
+            clock.ticks,
+          );
           return {
-            ...applyMachineWear(machine, { hours, wearFactor, weather }),
+            ...applyMachineWear(spilled, { hours, wearFactor, weather }),
             ...(coldRisk > 0 ? { coldStartRiskPct: coldRisk * 100 } : {}),
             ...(freezing ? { appliedWearMultiplier: wearFactor } : {}),
             outOfService: true,
@@ -1759,7 +1810,7 @@ function settleMachineFireLoss(
   if (burned.size === 0) return state;
   let ledger = state.ledger;
   let cashCents = state.finance.cashCents;
-  let machines = state.machinery.machines;
+  const machines = state.machinery.machines;
   let notices = state.notices;
   for (const machineId of burned) {
     const before = state.machinery.machines.find(
@@ -1979,7 +2030,7 @@ function settlePivotFireExposure(
           enablingTool: 'get_machinery_status',
           message:
             `Pivot ${machineId} fire exposed ${exposedSubjects} adjacent subject(s): ` +
-            `standing crop, nearby structures and the bound operator; ` +
+            'standing crop, nearby structures and the bound operator; ' +
             `${liabilityCents}c liability posted once. Inspect and repair before irrigating.`,
         },
       ];
@@ -1999,18 +2050,21 @@ function settlePivotFireExposure(
 }
 
 /**
- * Night settlement for machine spills: contained spills post their once-keyed cleanup,
- * uncontained reportable ones surface a violation notice.
+ * Night settlement for machine spills. The release is stamped with its spread
+ * context, the registered alert/violation codes are posted once, and both
+ * published money legs settle once each: crew+absorbent containment
+ * (`MACHINE_SPILL_CONTAIN_COST_CENTS`) and disposal+reporting cleanup
+ * (`machineSpillCleanupQuoteCents`). A replay that already carries either
+ * once-key converges the machine stamp without charging twice; only the
+ * `cleanMachineSpill` stamp closes the release.
  */
 function settleMachineSpills(state: FarmState, clock: SimClock): FarmState {
   let ledger = state.ledger;
   let cashCents = state.finance.cashCents;
   let notices = state.notices;
-  let changed = false;
   const machines = state.machinery.machines.map((machine) => {
     const spill = machine.spill;
     if (spill === undefined || spill.cleaned) return machine;
-    changed = true;
     let stamped = machine;
     if (
       stamped.spill?.spreadFieldId === undefined ||
@@ -2092,16 +2146,65 @@ function settleMachineSpills(state: FarmState, clock: SimClock): FarmState {
           },
         ];
       }
-      return stamped;
     }
-    if (!active.contained || active.cleaned) return stamped;
-    const quoteCents = machineSpillCleanupQuoteCents(active);
-    const onceKey = `spill-cleanup:${machine.machineId}:${active.onsetTick}`;
-    if (ledger.postings.some((posting) => posting.onceKey === onceKey)) {
+    // Containment leg: a bounded crew+absorbent charge, posted once per release.
+    // With no separate operator containment tool for machine releases, Night
+    // settlement performs the contained response at the published cost. A
+    // replay that already carries the posting still converges the stamp.
+    const containOnceKey = `spill-contain:${machine.machineId}:${active.onsetTick}`;
+    if (!active.contained) {
+      if (
+        !ledger.postings.some((posting) => posting.onceKey === containOnceKey)
+      ) {
+        if (MACHINE_SPILL_CONTAIN_COST_CENTS > cashCents) {
+          const deferId = `NOTICE-SPILL-CONTAIN-DEFERRED-${machine.machineId}-${active.onsetTick}`;
+          if (!notices.some((candidate) => candidate.id === deferId)) {
+            notices = [
+              ...notices,
+              {
+                id: deferId,
+                day: clock.day,
+                yearIndex: clock.yearIndex,
+                phase: clock.phase,
+                code: 'SPILL_CONTAIN_DEFERRED',
+                enablingTool: 'get_machinery_status',
+                message: `Spill containment for ${machine.machineId} deferred: ${MACHINE_SPILL_CONTAIN_COST_CENTS}c exceeds cash`,
+              },
+            ];
+          }
+          return stamped;
+        }
+        ledger = postLedgerEntry(
+          ledger,
+          clock,
+          `Machine spill containment: ${machine.machineId} (${active.kind})`,
+          [
+            {
+              accountId: 'losses',
+              direction: 'debit',
+              amountCents: MACHINE_SPILL_CONTAIN_COST_CENTS,
+            },
+            {
+              accountId: 'cash',
+              direction: 'credit',
+              amountCents: MACHINE_SPILL_CONTAIN_COST_CENTS,
+            },
+          ],
+          containOnceKey,
+        );
+        cashCents = accountBalanceCents(ledger, 'cash');
+      }
+      stamped = containMachineSpill(stamped);
+    }
+    const contained = stamped.spill;
+    if (contained === undefined || contained.cleaned) return stamped;
+    const quoteCents = machineSpillCleanupQuoteCents(contained);
+    const cleanupOnceKey = `spill-cleanup:${machine.machineId}:${contained.onsetTick}`;
+    if (ledger.postings.some((posting) => posting.onceKey === cleanupOnceKey)) {
       return cleanMachineSpill(stamped);
     }
     if (quoteCents > cashCents) {
-      const deferId = `NOTICE-SPILL-CLEANUP-DEFERRED-${machine.machineId}-${active.onsetTick}`;
+      const deferId = `NOTICE-SPILL-CLEANUP-DEFERRED-${machine.machineId}-${contained.onsetTick}`;
       if (!notices.some((candidate) => candidate.id === deferId)) {
         notices = [
           ...notices,
@@ -2121,17 +2224,25 @@ function settleMachineSpills(state: FarmState, clock: SimClock): FarmState {
     ledger = postLedgerEntry(
       ledger,
       clock,
-      `Machine spill cleanup: ${machine.machineId} (${active.kind})`,
+      `Machine spill cleanup: ${machine.machineId} (${contained.kind})`,
       [
         { accountId: 'losses', direction: 'debit', amountCents: quoteCents },
         { accountId: 'cash', direction: 'credit', amountCents: quoteCents },
       ],
-      onceKey,
+      cleanupOnceKey,
     );
     cashCents = accountBalanceCents(ledger, 'cash');
     return cleanMachineSpill(stamped);
   });
-  if (!changed) return state;
+  if (
+    ledger === state.ledger &&
+    notices === state.notices &&
+    machines.every(
+      (machine, index) => machine === state.machinery.machines[index],
+    )
+  ) {
+    return state;
+  }
   let settled: FarmState = {
     ...state,
     ledger,

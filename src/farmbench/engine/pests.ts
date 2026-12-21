@@ -745,6 +745,10 @@ export function pestObservationAlerts(
   readonly message: string;
   readonly severity: 'low' | 'medium' | 'high';
   readonly enablingTool: string;
+  /** Catalog-backed crop value, or a disclosed provisional flat proxy. */
+  readonly valueBasis?: 'catalog' | 'provisional_flat_proxy';
+  readonly basis?: 'advisory-projection';
+  readonly settlementInput?: false;
 }[] {
   const alerts: {
     readonly id: string;
@@ -752,6 +756,9 @@ export function pestObservationAlerts(
     readonly message: string;
     readonly severity: 'low' | 'medium' | 'high';
     readonly enablingTool: string;
+    readonly valueBasis?: 'catalog' | 'provisional_flat_proxy';
+    readonly basis?: 'advisory-projection';
+    readonly settlementInput?: false;
   }[] = [];
   for (const field of state.fields) {
     const history = field.scoutingHistory ?? [];
@@ -780,8 +787,10 @@ export function pestObservationAlerts(
     const crop = catalog?.crops.crops.find(
       (candidate) => candidate.id === field.cropStand?.cropId,
     );
+    const catalogValue = pestCropValueCentsPerAcre(crop);
+    const usingFlatProxy = catalogValue === undefined;
     const cropValueCentsPerAcre =
-      pestCropValueCentsPerAcre(crop) ?? PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE;
+      catalogValue ?? PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE;
     const decision = pestTreatmentDecision({
       profile,
       pressure,
@@ -794,6 +803,15 @@ export function pestObservationAlerts(
       message: `${profile.name} on ${field.id} at ${Math.round(pressure * 100)}% exceeds the economic threshold; scout_field then spray_field`,
       severity: pressure >= 0.55 ? 'high' : 'medium',
       enablingTool: 'spray_field',
+      // IPM-06: a flat per-acre proxy is advisory only and never a settlement
+      // input; disclose it whenever the crop has no catalog price/yield row.
+      ...(usingFlatProxy
+        ? {
+            valueBasis: 'provisional_flat_proxy' as const,
+            basis: 'advisory-projection' as const,
+            settlementInput: false as const,
+          }
+        : {}),
     });
   }
   return alerts;

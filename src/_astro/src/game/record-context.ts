@@ -46,9 +46,19 @@ export function liveMetricsFor(
   if (context === undefined) return [];
   const items = entityFor(record.kind, context);
   if (items === undefined) return [];
-  const match = items
-    .map(asRecord)
-    .find((entry) =>
+  const records = items.map(asRecord);
+  // Prefer the entity's own id field; only fall back to any equal string so a
+  // shared label or reference cannot bind live metrics to the wrong entity.
+  const match =
+    records.find((entry) =>
+      Object.entries(entry).some(
+        ([key, value]) =>
+          typeof value === 'string' &&
+          value === record.id &&
+          /(^|_)id$/i.test(key),
+      ),
+    ) ??
+    records.find((entry) =>
       Object.values(entry).some(
         (value) => typeof value === 'string' && value === record.id,
       ),

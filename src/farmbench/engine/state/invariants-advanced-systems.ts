@@ -677,9 +677,13 @@ function assertOptionsPosition(
   position: OptionsPositionState,
   ids: Set<string>,
 ): void {
+  if (!nonEmpty(position.id)) {
+    throw new TypeError('options position id is invalid');
+  }
+  if (ids.has(position.id)) {
+    throw new TypeError(`duplicate options position id ${position.id}`);
+  }
   if (
-    !nonEmpty(position.id) ||
-    ids.has(position.id) ||
     (position.contractId !== undefined && !nonEmpty(position.contractId)) ||
     !nonEmpty(position.underlyingCropId) ||
     !['call', 'put'].includes(position.kind) ||
@@ -1040,9 +1044,13 @@ function assertEcosystemRecord(
   ids: Set<string>,
   fieldIds: ReadonlySet<string>,
 ): void {
+  if (!nonEmpty(record.id)) {
+    throw new TypeError('ecosystem-market record id is invalid');
+  }
+  if (ids.has(record.id)) {
+    throw new TypeError(`duplicate ecosystem-market record id ${record.id}`);
+  }
   if (
-    !nonEmpty(record.id) ||
-    ids.has(record.id) ||
     !nonEmpty(record.programId) ||
     (record.fieldId !== undefined && !fieldIds.has(record.fieldId)) ||
     !nonEmpty(record.practice) ||

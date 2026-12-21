@@ -62,7 +62,10 @@ function gradedLot(
   } as GradedLot;
 }
 
-function withLot(state: FarmState, lot: FarmState['inventory'][number]): FarmState {
+function withLot(
+  state: FarmState,
+  lot: FarmState['inventory'][number],
+): FarmState {
   return {
     ...state,
     inventory: [
@@ -91,7 +94,12 @@ describe('graded-lot expiry', () => {
     const lot = gradedLot(lined);
     const state = withLot(lined, lot);
 
-    const processed = processValueAddedBatch(state, lineId, lot.id, state.clock);
+    const processed = processValueAddedBatch(
+      state,
+      lineId,
+      lot.id,
+      state.clock,
+    );
     expect(processed.ok).toBe(true);
     if (!processed.ok) throw new TypeError('fresh graded lot refused');
     expect(
@@ -100,7 +108,14 @@ describe('graded-lot expiry', () => {
       ),
     ).toBe(true);
 
-    const sale = sellSpotLot(state, lot.id, 'sugar_beet', 10, 1_200, state.clock);
+    const sale = sellSpotLot(
+      state,
+      lot.id,
+      'sugar_beet',
+      10,
+      1_200,
+      state.clock,
+    );
     expect(sale.revenueCents).toBeGreaterThan(0);
     expect(
       sale.state.inventory.find((candidate) => candidate.id === lot.id)
@@ -186,6 +201,56 @@ describe('graded-lot expiry', () => {
     );
   });
 
+  test('a pledged lot cannot be processed into an unpledged finished lot', () => {
+    const base = wealthy();
+    const canning = canningLine(base);
+    const lot = gradedLot(canning.state);
+    const pledged: FarmState = {
+      ...withLot(canning.state, lot),
+      programsState: {
+        ...canning.state.programsState,
+        applications: [
+          ...(canning.state.programsState?.applications ?? []),
+          `collateral_pledge:${lot.id}`,
+        ],
+        funds: canning.state.programsState?.funds ?? {},
+      },
+    };
+    expect(
+      processValueAddedBatch(pledged, canning.lineId, lot.id, pledged.clock),
+    ).toEqual({ ok: false, code: 'SALE_REQUIRES_LIEN_RELEASE' });
+
+    const built = buildPostharvestLine(base, 'wash_pack', base.clock);
+    if (!built.ok) throw new TypeError('post-harvest build failed');
+    const lineId = built.state.extendedSystems?.postharvest?.lines[0]?.id;
+    if (lineId === undefined) throw new TypeError('missing post-harvest line');
+    const raw = {
+      id: 'LOT-PLEDGED-RAW',
+      productId: 'potato',
+      quantity: 100,
+      unit: 'kg',
+      valueCents: 100_000,
+    } as FarmState['inventory'][number];
+    const rawState = withLot(built.state, raw);
+    const pledgedRaw: FarmState = {
+      ...rawState,
+      programsState: {
+        ...rawState.programsState,
+        applications: [
+          ...(rawState.programsState?.applications ?? []),
+          `collateral_pledge:${raw.id}`,
+        ],
+        funds: rawState.programsState?.funds ?? {},
+      },
+    };
+    expect(
+      processHarvestLot(pledgedRaw, raw.id, lineId, pledgedRaw.clock),
+    ).toEqual({ ok: false, code: 'SALE_REQUIRES_LIEN_RELEASE' });
+    expect(
+      pledgedRaw.inventory.find((candidate) => candidate.id === raw.id),
+    ).toBe(raw);
+  });
+
   test('the graded stamps minted by the post-harvest line drive that same clock', () => {
     const base = wealthy();
     const built = buildPostharvestLine(base, 'wash_pack', base.clock);
@@ -255,9 +320,9 @@ describe('graded-lot expiry', () => {
     });
     const state = { ...withLot(base, lot), clock };
 
-    expect(() => sellSpotLot(state, lot.id, 'sugar_beet', 10, 1_200, clock)).toThrow(
-      /EXPIRED_PRODUCT.*dispose_expired_finished_good/,
-    );
+    expect(() =>
+      sellSpotLot(state, lot.id, 'sugar_beet', 10, 1_200, clock),
+    ).toThrow(/EXPIRED_PRODUCT.*dispose_expired_finished_good/);
   });
 
   test('the elevator ticket refuses a spoiled graded lot and names disposal', () => {

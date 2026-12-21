@@ -2,7 +2,10 @@
 import { describe, expect, test } from 'bun:test';
 import { createRun } from '../../src/farmbench/engine/facade.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
-import { createSession, invokeTool } from '../../src/farmbench/runner/dispatcher.ts';
+import {
+  createSession,
+  invokeTool,
+} from '../../src/farmbench/runner/dispatcher.ts';
 
 // @lat: [[unit#Unit test suite#sell-spot-unknown-lot]]
 function withCornLot(state: FarmState): FarmState {

@@ -355,14 +355,16 @@ describe('FW-07 injury clears during approved leave', () => {
     test('illness is seed-addressed and temporarily removes a worker from scheduling', () => {
       const healthy = hire(base(), 'W-F1', { skill: 1 });
       const sick = night(healthy, '271');
-      const worker = sick.labour?.workers.find((candidate) => candidate.id === 'W-F1');
+      const worker = sick.labour?.workers.find(
+        (candidate) => candidate.id === 'W-F1',
+      );
 
       expect(worker?.illness?.daysRemaining).toBeGreaterThanOrEqual(2);
       expect(worker?.illness?.daysRemaining).toBeLessThanOrEqual(4);
       expect(workerAvailable(worker!, 8)).toBe(false);
-      expect(sick.notices.some((notice) => notice.code === 'WORKER_ILLNESS')).toBe(
-        true,
-      );
+      expect(
+        sick.notices.some((notice) => notice.code === 'WORKER_ILLNESS'),
+      ).toBe(true);
     });
 
     // @lat: [[unit-engine#Engine unit tests#worker illness and reassignment#Night recovery restores worker availability]]

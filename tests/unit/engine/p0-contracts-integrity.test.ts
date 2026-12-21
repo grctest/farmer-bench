@@ -1,6 +1,7 @@
 /** P0 contract integrity: caller terms, calibrated fees, default and relief gates. */
 import { describe, expect, test } from 'bun:test';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import {
   BUYER_DEFAULT_HAIRCUT_PCT,
   buyerDefaultKey,
@@ -10,11 +11,13 @@ import {
   forwardOfferPriceCents,
   settleDueCollections,
   settleDueForwardContracts,
+  sellerShortfallKey,
   signForwardContract,
 } from '../../../src/farmbench/engine/marketing-contracts.ts';
 import { marketPrice } from '../../../src/farmbench/engine/markets.ts';
 import { recordDefaultReputation } from '../../../src/farmbench/engine/reputation.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import {
   createSession,
   invokeTool,
@@ -135,8 +138,8 @@ describe('roll and cancel fees follow the calibrated bands', () => {
   });
 });
 
-describe('buyer default markers and permanent haircut', () => {
-  test('a delivery shortfall writes a buyer-default marker and payable', async () => {
+describe('shortfall markers and permanent haircut', () => {
+  test('a delivery shortfall writes a seller-shortfall marker and payable', async () => {
     const run = await createRun({ seed: 'p0-default-marker' });
     const signed = signForwardContract(run.state, {
       cropId: 'corn',
@@ -147,7 +150,7 @@ describe('buyer default markers and permanent haircut', () => {
       deliveryDay: 1,
     });
     expect(signed.code).toBe('OK');
-    const clock = { ...signed.state.clock, day: 1, phase: 'evening' as const };
+    const clock = clockAtTick(2);
     const settled = settleDueForwardContracts(
       { ...signed.state, clock },
       clock,
@@ -155,7 +158,12 @@ describe('buyer default markers and permanent haircut', () => {
     const contract = settled.market?.contracts?.[0];
     expect(contract?.status).toBe('defaulted');
     expect(contract?.shortfallQuantity).toBe(10);
+    // A seller shortfall is the farm's own failure: it never stamps the buyer
+    // default marker that would trigger the buyer-default haircut.
     expect(settled.programsState?.applications ?? []).toContain(
+      sellerShortfallKey(contract?.id ?? ''),
+    );
+    expect(settled.programsState?.applications ?? []).not.toContain(
       buyerDefaultKey(contract?.id ?? ''),
     );
     expect(
@@ -240,7 +248,7 @@ describe('delivery shrink is not a shortfall', () => {
         },
       ],
     };
-    const clock = { ...state.clock, day: 300, phase: 'evening' as const };
+    const clock = clockAtTick((300 - 1) * 4 + 2);
     const settled = settleDueForwardContracts(
       { ...state, clock },
       clock,
@@ -250,9 +258,63 @@ describe('delivery shrink is not a shortfall', () => {
       status: 'settled',
       shortfallQuantity: 0,
     });
+    const settledContract = settled.market?.contracts?.[0];
+    // The wet lot shrank on the scale, so the paid sum is below the gross and
+    // the persisted contract still reconciles: gross = paid + shrink, and
+    // paid + shrink + excused = quantity.
+    expect(settledContract?.scaleShrinkQuantity ?? 0).toBeGreaterThan(0);
+    expect(settledContract?.deliveredQuantity ?? 0).toBeLessThan(
+      settledContract?.grossDeliveredQuantity ?? 0,
+    );
+    expect(() => assertStateInvariants(settled)).not.toThrow();
     expect(settled.notices.some((n) => n.code === 'CONTRACT_DEFAULT')).toBe(
       false,
     );
+  });
+
+  test('a seller-shortfall marker never haircuts the deferred receivable', async () => {
+    const run = await createRun({ seed: 'ch04-seller-marker' });
+    const market = run.state.market;
+    if (market === undefined) throw new Error('missing market');
+    const state: FarmState = {
+      ...run.state,
+      clock: { ...run.state.clock, day: 2, phase: 'evening' },
+      market: {
+        ...market,
+        contracts: [
+          {
+            id: 'FWD-CH04',
+            type: 'deferred_pay',
+            cropId: 'corn',
+            buyer: 'buyer-z',
+            quantity: 100,
+            unit: 'bu',
+            priceCentsPerUnit: 500,
+            deliveryYearIndex: 0,
+            deliveryDay: 1,
+            paymentYearIndex: 0,
+            paymentDay: 2,
+            status: 'defaulted',
+            deliveredQuantity: 0,
+            shortfallQuantity: 100,
+            settlementCents: 0,
+            receivableCents: 50_000,
+          },
+        ],
+      },
+      programsState: {
+        applications: [sellerShortfallKey('FWD-CH04')],
+        funds: run.state.programsState?.funds ?? {},
+      },
+    };
+    const cashBefore = state.finance.cashCents;
+    const settled = settleDueForwardContracts(state, state.clock);
+    // The farm's own shortfall is not a buyer default: the receivable is paid
+    // in full and the buyer is not blacklisted.
+    expect(settled.finance.cashCents).toBe(cashBefore + 50_000);
+    expect(
+      settled.extendedSystems?.marketSalePaths?.blacklistedBuyers ?? [],
+    ).not.toContain('buyer-z');
   });
 });
 
@@ -299,6 +361,35 @@ describe('contract-default appeal requires evidence', () => {
     ).toBeGreaterThan(
       state.reputation?.counterparties?.['buyer-y']?.score ?? 50,
     );
+    // The seeded draw, not a hard-coded grant, is the decision authority.
+    expect((granted.data as { granted: boolean }).granted).toBe(
+      ((granted.data as { reviewDraw: number }).reviewDraw ?? 1) < 0.5,
+    );
+  });
+
+  test('a seller-authored marker cannot corroborate the appeal', async () => {
+    const run = await createRun({ seed: 'p0-appeal-self' });
+    const state = defaultedBuyerState(run.state, 'buyer-y', 'FWD-APPEAL');
+    const selfAuthored: FarmState = {
+      ...state,
+      programsState: {
+        applications: [
+          ...(state.programsState?.applications ?? []),
+          sellerShortfallKey('FWD-APPEAL'),
+        ],
+        funds: state.programsState?.funds ?? {},
+      },
+    };
+    const session = createSession({ ...run, state: selfAuthored });
+    const denied = await invokeTool(session, 'appeal_contract_default', {
+      buyer: 'buyer-y',
+      evidence: 'my own shortfall record',
+    });
+    expect(denied.code).toBe('APPEAL_DENIED');
+    expect(
+      session.run.state.extendedSystems?.marketSalePaths
+        ?.blacklistedBuyers ?? [],
+    ).toContain('buyer-y');
   });
 });
 

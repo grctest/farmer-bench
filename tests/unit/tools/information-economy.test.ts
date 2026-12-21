@@ -368,7 +368,11 @@ describe('information economy', () => {
     });
     expect(submitted.code).toBe('OK');
 
-    const calibration = await invokeTool(session, 'get_forecast_calibration', {});
+    const calibration = await invokeTool(
+      session,
+      'get_forecast_calibration',
+      {},
+    );
     const data = calibration.data as { verified: number; pending: number };
     expect(data.verified).toBe(0);
     expect(data.pending).toBe(1);

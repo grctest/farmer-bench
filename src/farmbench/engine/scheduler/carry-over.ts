@@ -9,6 +9,7 @@ import {
   hasUnharvestedHistoryMarker,
   plowObligationFromHistory,
   unharvestedHistoryMarkers,
+  withUnharvestedCarryoverMarker,
 } from '../field-history.ts';
 import { postLedgerEntry } from '../ledger.ts';
 import type { FarmState } from '../state/types.ts';
@@ -22,6 +23,25 @@ import {
 } from './work-orders.ts';
 
 // @lat: [[scheduler#Work scheduling#Carry-over and resume]]
+/**
+ * Writes the no-yield history row that {@link carryOverFieldMarkers} reads as an
+ * unharvested carry-over. The plant and year-boundary paths call this once per
+ * marked crop/year; harvest replaces the row with a yielded one. The writer
+ * lives in the scheduler seam so the carry-over reader and writer share one
+ * authority, and no hidden state store is introduced.
+ */
+export function writeCarryOverFieldMarker<
+  T extends {
+    readonly fieldHistory?: readonly {
+      readonly cropId: string;
+      readonly yearIndex: number;
+      readonly yieldPerAcre?: number;
+    }[];
+  },
+>(field: T, cropId: string, yearIndex: number): T {
+  return withUnharvestedCarryoverMarker(field, cropId, yearIndex);
+}
+
 /**
  * Named field-history markers carried across a crop-year rollover. They are
  * derived from persisted history rows only, so a replay cannot mint or lose a

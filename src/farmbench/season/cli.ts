@@ -28,7 +28,10 @@ import {
   type ProviderId,
 } from '../providers/types.ts';
 import type { BatchCall } from '../runner/dispatcher.ts';
-import { loadRunResultRecords, writeLeaderboard } from '../runner/results.ts';
+import {
+  loadRunResultRecords,
+  writeLeaderboardStrict,
+} from '../runner/results.ts';
 import {
   type FarmBenchEnvironment,
   type FarmBenchSettings,
@@ -40,6 +43,11 @@ import {
   commitmentCrosswalk,
   seasonSeedCommitmentRecord,
 } from '../validity/disclosure.ts';
+import {
+  type ValidityEvidence,
+  validityReleaseReport,
+} from '../validity/gates.ts';
+import { createProductionVerifiers } from '../validity/production-verifiers.ts';
 import {
   appendHumanBaselineRecord,
   buildHumanBaselineReport,
@@ -109,10 +117,12 @@ interface SeasonCliOptions {
   readonly resume?: boolean;
   /** Keep the annotated small-sample board instead of refusing to publish it. */
   readonly allowSmallSample?: boolean;
+  /** Externally collected V1-V13 evidence merged with season evidence. */
+  readonly validityEvidencePath?: string;
 }
 
-const SEASON_HELP = `Usage: farmbench season [--season <id>] [--provider <mock|scripted|openrouter|opencode|ollama>] [--model <key>]... [--seed <seed>]... [--seeds <csv>] [--runs <n>] [--days <n>] [--max-parallel <n>] [--provider-retries <n>] [--inspection-probability <0-1>] [--observability <full|noisy|delayed|missing>] [--perturbation <baseline|reworded|renamed|reordered|units>] [--difficulty <standard|hard|stress>] [--session-span <1|7|30|90|365>] [--price-cents-per-token <n>] [--report <path>] [--data-dir <path>] [--committed-at <iso>] [--manifest-at <iso>] [--resume] [--allow-small-sample]
-       farmbench season evidence [--season <id>] [--data-dir <path>] [--manifest <path>] [--dominance-seeds <n>]
+const SEASON_HELP = `Usage: farmbench season [--season <id>] [--provider <mock|scripted|openrouter|opencode|ollama>] [--model <key>]... [--seed <seed>]... [--seeds <csv>] [--runs <n>] [--days <n>] [--max-parallel <n>] [--provider-retries <n>] [--inspection-probability <0-1>] [--observability <full|noisy|delayed|missing>] [--perturbation <baseline|reworded|renamed|reordered|units>] [--difficulty <standard|hard|stress>] [--session-span <1|7|30|90|365>] [--price-cents-per-token <n>] [--report <path>] [--data-dir <path>] [--committed-at <iso>] [--manifest-at <iso>] [--validity-evidence <path>] [--resume] [--allow-small-sample]
+       farmbench season evidence [--season <id>] [--data-dir <path>] [--manifest <path>] [--dominance-seeds <n>] [--out <path>]
 
 Runs a committed model season and writes the manifest and report automatically.
 \`season evidence\` collects archive, exploit and dominance evidence for a finished season.`;
@@ -217,7 +227,7 @@ export async function runSeasonCli(
             options.inspectionProbability ?? settings.inspectionProbability,
         }),
     ...(options.manifestAt === undefined
-      ? {}
+      ? { manifestGeneratedAt: committedAt }
       : { manifestGeneratedAt: options.manifestAt }),
     ...(options.providerRetries === undefined
       ? {}
@@ -278,13 +288,61 @@ export async function runSeasonCli(
       ? {}
       : { priceCentsPerToken: options.priceCentsPerToken };
   const errata = seasonErrataAnnotations(result.attempts);
+  const generatedAt = options.manifestAt ?? committedAt;
+  // Assemble the season's V1-V13 evidence and decide publication before any
+  // board is written. `--allow-small-sample` is the explicit audit override;
+  // without it a non-publishable release writes the report only.
+  let release: ReturnType<typeof validityReleaseReport> | undefined;
+  if (options.allowSmallSample !== true) {
+    try {
+      const savedRecords = await loadRunResultRecords(
+        dataDir,
+        options.seasonId,
+      );
+      const seasonEvidence = await collectSeasonEvidence(
+        seasonArchiveEvidenceInputs(result.manifests, savedRecords),
+      );
+      const supplied: ValidityEvidence =
+        options.validityEvidencePath === undefined
+          ? {}
+          : (JSON.parse(
+              await readFile(options.validityEvidencePath, 'utf8'),
+            ) as ValidityEvidence);
+      const archiveDirectories: Record<string, string> = {};
+      for (const manifest of result.manifests) {
+        if (manifest.archivePath !== undefined) {
+          archiveDirectories[manifest.runId] = dirname(manifest.archivePath);
+        }
+      }
+      const production = await createProductionVerifiers({
+        ...(commitment.seeds[0] === undefined
+          ? {}
+          : { seasonSeed: commitment.seeds[0] }),
+        archiveDirectories,
+      });
+      release = validityReleaseReport(
+        {
+          ...supplied,
+          v3: { archives: seasonEvidence.archives.rows },
+          v6: seasonEvidence.exploits,
+          v7: seasonEvidence.dominance,
+        },
+        production.verifiers,
+      );
+    } catch (error) {
+      writeError(
+        `Season validity evidence failed: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+      return 1;
+    }
+  }
   let report: ReturnType<typeof buildSeasonReport>;
   try {
     report = buildSeasonReport(result.manifests, {
       ...reportOptions,
-      ...(options.manifestAt === undefined
-        ? {}
-        : { generatedAt: options.manifestAt }),
+      generatedAt,
       ...(errata.length === 0 ? {} : { errata }),
       ...(options.allowSmallSample === true ? {} : { publication: true }),
     });
@@ -315,8 +373,30 @@ export async function runSeasonCli(
     await writeSeasonReport(reportPath, report, undefined, {
       attempts: result.attempts,
     });
+    if (release !== undefined) {
+      await Bun.write(
+        join(dirname(reportPath), 'validity.json'),
+        `${JSON.stringify(release, null, 2)}\n`,
+      );
+    }
+    if (release !== undefined && !release.publishable) {
+      const failed = release.results
+        .filter((gate) => !gate.pass)
+        .map((gate) => gate.id)
+        .join(',');
+      writeError(
+        `Season publication blocked by validity gates (${failed || 'unknown'}); report written for audit, leaderboard not published.`,
+      );
+      return 1;
+    }
     if (report.leaderboard !== null) {
-      await writeLeaderboard(dataDir, report.leaderboard, options.seasonId);
+      // Strict writer: re-verifies the sealed season manifest and archive
+      // before disclosing seeds or writing the board.
+      await writeLeaderboardStrict(
+        dataDir,
+        report.leaderboard,
+        options.seasonId,
+      );
     }
   } catch (error) {
     writeError(
@@ -428,6 +508,7 @@ interface SeasonEvidenceOptions {
   readonly dataDir?: string;
   readonly manifestPath?: string;
   readonly dominanceSeeds?: number;
+  readonly outPath?: string;
 }
 
 /** Collects deterministic archive/exploit/dominance evidence for a finished season. */
@@ -457,6 +538,19 @@ export async function runSeasonEvidenceCli(
       seasonArchiveEvidenceInputs(bundle.attempts, savedRecords),
       options.dominanceSeeds,
     );
+    // The same fragment `farmbench season --validity-evidence` consumes, so
+    // this command is a producer in the publication path instead of a dead end.
+    const validityFragment: ValidityEvidence = {
+      v3: { archives: evidence.archives.rows },
+      v6: evidence.exploits,
+      v7: evidence.dominance,
+    };
+    if (options.outPath !== undefined) {
+      await Bun.write(
+        options.outPath,
+        `${JSON.stringify(validityFragment, null, 2)}\n`,
+      );
+    }
     writeOutput(
       JSON.stringify(
         {
@@ -464,6 +558,10 @@ export async function runSeasonEvidenceCli(
           schemaVersion: 1,
           seasonId: options.seasonId,
           evidence,
+          validity: validityFragment,
+          ...(options.outPath === undefined
+            ? {}
+            : { outPath: options.outPath }),
         },
         null,
         2,
@@ -492,6 +590,7 @@ function parseSeasonEvidenceOptions(
       stringFlag('--data-dir', 'dataDir', 4096, '--data-dir is too long.'),
       stringFlag('--manifest', 'manifestPath', 4096, '--manifest is too long.'),
       intFlag('--dominance-seeds', 'dominanceSeeds', 4, 1000),
+      stringFlag('--out', 'outPath', 4096, '--out is too long.'),
     ]);
   } catch (error) {
     writeError(
@@ -514,6 +613,9 @@ function parseSeasonEvidenceOptions(
       : {}),
     ...(typeof parsed['dominanceSeeds'] === 'number'
       ? { dominanceSeeds: parsed['dominanceSeeds'] }
+      : {}),
+    ...(typeof parsed['outPath'] === 'string'
+      ? { outPath: parsed['outPath'] }
       : {}),
   };
 }
@@ -763,6 +865,12 @@ function parseSeasonOptions(
       256,
       '--manifest-at is too long.',
     ),
+    stringFlag(
+      '--validity-evidence',
+      'validityEvidencePath',
+      4096,
+      '--validity-evidence is too long.',
+    ),
     switchFlag('--resume', 'resume'),
     switchFlag('--allow-small-sample', 'allowSmallSample'),
     {
@@ -878,6 +986,9 @@ function parseSeasonOptions(
       : {}),
     ...(typeof parsed['manifestAt'] === 'string'
       ? { manifestAt: parsed['manifestAt'] }
+      : {}),
+    ...(typeof parsed['validityEvidencePath'] === 'string'
+      ? { validityEvidencePath: parsed['validityEvidencePath'] }
       : {}),
     ...(typeof parsed['inspectionProbability'] === 'number'
       ? { inspectionProbability: parsed['inspectionProbability'] }

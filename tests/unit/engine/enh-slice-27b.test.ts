@@ -2,11 +2,11 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { runNightAutomations } from '../../../src/farmbench/engine/automation.ts';
-import { applyAutomationEffect } from '../../../src/farmbench/engine/automation-effects.ts';
 import {
   assetForRule,
   assetsForRuleKind,
 } from '../../../src/farmbench/engine/automation-assets.ts';
+import { applyAutomationEffect } from '../../../src/farmbench/engine/automation-effects.ts';
 import { phaseWindow } from '../../../src/farmbench/engine/clock.ts';
 import { grainMoistureBandsForCrop } from '../../../src/farmbench/engine/crop-quality.ts';
 import {
@@ -203,11 +203,8 @@ describe('slice 27b: grain dryer Night settlement', () => {
       },
     });
     expect(
-      applyAutomationEffect(
-        serviced,
-        'grain_dryer_controller',
-        serviced.clock,
-      ).notes[0]?.code,
+      applyAutomationEffect(serviced, 'grain_dryer_controller', serviced.clock)
+        .notes[0]?.code,
     ).toBe('AUTOMATION_GRAIN_DRIED');
   });
 
@@ -314,13 +311,13 @@ describe('slice 27b: automation Night bookkeeping', () => {
         },
       },
     };
-    expect(assetsForRuleKind(state, 'overnight_work_continuation')).toHaveLength(
-      2,
-    );
-    expect(assetForRule(state, 'overnight_work_continuation')).toBeUndefined();
     expect(
-      assetForRule(state, 'overnight_work_continuation', 'H-1')?.id,
-    ).toBe('AUTO-SCRAPER-27B');
+      assetsForRuleKind(state, 'overnight_work_continuation'),
+    ).toHaveLength(2);
+    expect(assetForRule(state, 'overnight_work_continuation')).toBeUndefined();
+    expect(assetForRule(state, 'overnight_work_continuation', 'H-1')?.id).toBe(
+      'AUTO-SCRAPER-27B',
+    );
     const explicit = assetForRule(
       state,
       'overnight_work_continuation',
@@ -471,11 +468,7 @@ describe('slice 27b: drainage and egg traceability', () => {
       yearIndex: state.clock.yearIndex,
     });
 
-    const unlinked = applyAutomationEffect(
-      state,
-      'egg_collector',
-      state.clock,
-    );
+    const unlinked = applyAutomationEffect(state, 'egg_collector', state.clock);
     const farmWideLot = unlinked.state.inventory.find((item) =>
       item.id.startsWith('AUTO-EGG-all'),
     );

@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import { MAX_CUSTOM_OFFERS_PER_YEAR } from '../../../src/farmbench/engine/finance.ts';
 import { createFinanceSystem } from '../../../src/farmbench/engine/finance-system.ts';
 import {
   BRIEFING_RUMOUR_TAGS,
@@ -144,7 +145,7 @@ describe('briefing rumours', () => {
       to: { yearIndex: 0, day: 100 },
     });
     expect(['up', 'down', 'unchanged']).toContain(
-      priceRumour?.claim?.direction,
+      priceRumour?.claim?.direction as string,
     );
     expect(priceRumour?.claimDay).toBe(100);
     expect(priceRumour?.stateChange).toBe(false);
@@ -185,8 +186,14 @@ function withHarvestEvidence(state: FarmState): FarmState {
         progressPct: 100,
         machineId,
         lastMachineId: machineId,
+        operatorId: 'W-owner',
+        effectData: {
+          kind: 'harvest_crop',
+          cropId: field.cropStand?.cropId ?? 'corn',
+        },
         lastProgressHours: 1,
         lastProgressTick: state.clock.ticks,
+        createdTick: state.clock.ticks,
       } as unknown as (typeof state.workOrders)[number],
     ],
   };
@@ -231,6 +238,30 @@ describe('ancillary income wiring', () => {
     );
   });
 
+  test('the custom-offer seam is capped per crop year', async () => {
+    const run = await createRun({ seed: 'ancillary-offer-cap' });
+    const session = createSession(run);
+    for (let index = 0; index < MAX_CUSTOM_OFFERS_PER_YEAR; index += 1) {
+      const posted = await invokeTool(session, 'post_custom_offer', {
+        offerId: `CAP-${index}`,
+        rateCents: 100,
+        units: 1,
+      });
+      expect(posted.code).toBe('OK');
+    }
+    const before = session.run.state;
+    const surplus = await invokeTool(session, 'post_custom_offer', {
+      offerId: 'CAP-OVER',
+      rateCents: 100,
+      units: 1,
+    });
+    expect(surplus.code).toBe('CAPACITY_EXCEEDED');
+    expect(session.run.state).toBe(before);
+    expect((surplus.data as { max: number }).max).toBe(
+      MAX_CUSTOM_OFFERS_PER_YEAR,
+    );
+  });
+
   test('late custom work posts a standing hit', async () => {
     const run = await createRun({ seed: 'ancillary-standing' });
     const session = createSession({
@@ -250,9 +281,15 @@ describe('ancillary income wiring', () => {
     });
     expect(recorded.code).toBe('OK');
     expect((recorded.data as Record<string, unknown>)['standingHit']).toBe(10);
+    // One canonical writer: contractor reputation and the resolved neighbour
+    // standing both take the hit.
     expect(
-      session.run.state.reputation?.counterparties['neighbour:neighbour-hansen']
-        ?.score,
+      session.run.state.reputation?.counterparties['contractor']?.score,
+    ).toBeLessThan(50);
+    expect(
+      session.run.state.neighbours?.find(
+        (candidate) => candidate.id === 'neighbour-hansen',
+      )?.standing,
     ).toBeLessThan(50);
   });
 

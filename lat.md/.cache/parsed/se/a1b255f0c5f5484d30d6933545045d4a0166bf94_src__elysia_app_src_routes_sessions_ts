@@ -1,2 +1,2 @@
-v6:3342bf5220444c569e72462f3cd793de0f90fa13
-{"path":"src/_elysia/app/src/routes/sessions.ts","symbols":[{"name":"createSessionRoutes","kind":"function","startLine":26,"endLine":241,"signature":"function createSessionRoutes(context: ServerContext) {"}],"timings":{"readMs":1.6142319999999017,"hashMs":0.02472999999736203,"cacheReadMs":2.4143370000019786,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.435025000002497}}
+v6:5a51d5f54723fed9d58785adda0f3287c2b60082
+{"path":"src/_elysia/app/src/routes/sessions.ts","symbols":[{"name":"createSessionRoutes","kind":"function","startLine":26,"endLine":242,"signature":"function createSessionRoutes(context: ServerContext) {"}],"timings":{"readMs":10.099849999998696,"hashMs":0.05472999997437,"cacheReadMs":5.8121529999771155,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.6281869999947958}}

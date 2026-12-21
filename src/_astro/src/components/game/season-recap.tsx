@@ -193,6 +193,17 @@ export function SeasonRecap({
           <Rows rows={recap.spatial} />
         </section>
 
+        <section aria-labelledby="season-recap-checks" className="mt-4">
+          <h3 id="season-recap-checks" className={SECTION_HEADING}>
+            Checks
+          </h3>
+          <p className="text-xs text-muted-foreground">
+            Every money value must be finite and the NAV split must reconcile
+            to its total.
+          </p>
+          <Rows rows={recap.checks} />
+        </section>
+
         <section aria-labelledby="season-recap-settled" className="mt-4">
           <h3 id="season-recap-settled" className={SECTION_HEADING}>
             Money · settled

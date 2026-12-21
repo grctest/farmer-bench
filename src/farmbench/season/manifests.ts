@@ -1,11 +1,13 @@
 /** Persists explicit season attempt manifests for reproducible reruns and reports. */
 import { access, mkdir, readFile } from 'node:fs/promises';
-import { dirname, isAbsolute, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import type { SetOptional } from 'type-fest';
 import { canonicalHash, canonicalStringify } from '../core/canonical.ts';
 import { verifyRunArchiveManifest } from '../persistence/archive.ts';
 import { writeFileAtomicExclusive } from '../persistence/atomic-write.ts';
 import { decodeJsonArtifact } from '../persistence/persisted-json.ts';
+import { portableProvenanceHash } from '../runner/results.ts';
+import { seasonArchiveContentHash } from './manager.ts';
 import type { AttemptManifest } from './orchestration.ts';
 
 /** Structured season manifest bundle exchanged between manifests callers. */
@@ -63,8 +65,11 @@ const SCORED_ATTEMPT_FIELDS = [
   'preflight',
   'modelSettings',
   'runConfigIdentity',
-  'archivePath',
-  'archiveDigest',
+  // `archivePath` and `archiveDigest` are machine-local evidence, not portable
+  // provenance: the digest roots over archived SQLite bytes that carry
+  // wall-clock timestamps, so hashing it made the same seed's seal differ
+  // across runs. Both stay on the manifest for evidence; the separate
+  // `archiveContentSeal` binds the archive bytes and is verified on read.
   'harnessError',
   'harnessErrors',
   'warnings',
@@ -232,13 +237,117 @@ export async function writeSeasonManifest(
       await readFile(path, 'utf8'),
       `season manifest ${path}`,
     );
-    if (canonicalStringify(existing) !== canonicalStringify(bundle)) {
+    // `generatedAt` is wall-clock metadata outside every seal: a repeat season
+    // with the same attempts must be writable, so only the remaining content
+    // is compared and the first write's timestamp is kept.
+    const sameExceptTimestamp =
+      existing !== null &&
+      typeof existing === 'object' &&
+      !Array.isArray(existing) &&
+      canonicalStringify(
+        withoutGeneratedAt(existing as Record<string, unknown>),
+      ) ===
+        canonicalStringify(
+          withoutGeneratedAt(bundle as unknown as Record<string, unknown>),
+        );
+    if (!sameExceptTimestamp) {
       throw new Error(
         `Season manifest already exists with different content: ${path}`,
       );
     }
   }
   return path;
+}
+
+/** Drops the wall-clock `generatedAt` field before an idempotency comparison. */
+function withoutGeneratedAt(
+  value: Record<string, unknown>,
+): Record<string, unknown> {
+  const { generatedAt: _generatedAt, ...rest } = value;
+  return rest;
+}
+
+/**
+ * Binds one sealed attempt to the run it claims to represent. The season
+ * manifest alone is self-consistent: without these reads a fabricated
+ * `stateHash` or `archiveDigest` passes every content-hash check.
+ */
+async function verifyAttemptRunBinding(
+  attempt: AttemptManifest,
+  runDirectory: string,
+): Promise<void> {
+  if (typeof attempt.stateHash !== 'string' || attempt.stateHash.length === 0) {
+    throw new TypeError(
+      `Invalid season manifest: attempt ${attempt.runId} has no state hash`,
+    );
+  }
+  if (
+    typeof attempt.archiveDigest !== 'string' ||
+    attempt.archiveDigest.length === 0
+  ) {
+    throw new TypeError(
+      `Invalid season manifest: attempt ${attempt.runId} has no archive digest`,
+    );
+  }
+  let manifestRaw: string;
+  try {
+    manifestRaw = await readFile(join(runDirectory, 'manifest.json'), 'utf8');
+  } catch (cause) {
+    throw new TypeError(
+      `Invalid season manifest: run manifest missing for ${attempt.runId}`,
+      { cause },
+    );
+  }
+  const manifest: unknown = decodeJsonArtifact(
+    manifestRaw,
+    `run manifest ${runDirectory}/manifest.json`,
+  );
+  const manifestStateHash =
+    manifest !== null &&
+    typeof manifest === 'object' &&
+    !Array.isArray(manifest)
+      ? (manifest as { readonly stateHash?: unknown }).stateHash
+      : undefined;
+  if (
+    typeof manifestStateHash !== 'string' ||
+    manifestStateHash !== attempt.stateHash
+  ) {
+    throw new TypeError(
+      `Invalid season manifest: state hash does not match the run manifest for ${attempt.runId}`,
+    );
+  }
+  let archiveRaw: string;
+  try {
+    archiveRaw = await readFile(join(runDirectory, 'archive.json'), 'utf8');
+  } catch (cause) {
+    throw new TypeError(
+      `Invalid season manifest: archive manifest missing for ${attempt.runId}`,
+      { cause },
+    );
+  }
+  const archive: unknown = decodeJsonArtifact(
+    archiveRaw,
+    `run archive ${runDirectory}/archive.json`,
+  );
+  if (
+    archive === null ||
+    typeof archive !== 'object' ||
+    Array.isArray(archive) ||
+    (archive as { readonly runId?: unknown }).runId !== attempt.runId ||
+    typeof (archive as { readonly rootHash?: unknown }).rootHash !== 'string'
+  ) {
+    throw new TypeError(
+      `Invalid season manifest: invalid archive manifest for ${attempt.runId}`,
+    );
+  }
+  if (
+    (archive as { readonly rootHash: string }).rootHash !==
+    attempt.archiveDigest
+  ) {
+    throw new TypeError(
+      `Invalid season manifest: archive digest does not match the archive root for ${attempt.runId}`,
+    );
+  }
 }
 
 /** Reads and shape-checks a persisted season manifest bundle. */
@@ -260,6 +369,7 @@ export async function readSeasonManifest(
     throw new TypeError(`Invalid season manifest: ${path}`);
   }
   const runIds = new Set<string>();
+  const archiveHashes: Record<string, string> = {};
   for (const attempt of parsed.attempts) {
     if (runIds.has(attempt.runId)) {
       throw new TypeError(
@@ -267,12 +377,6 @@ export async function readSeasonManifest(
       );
     }
     runIds.add(attempt.runId);
-    if (attempt.contentHash === undefined) continue;
-    if (attemptContentHash(attempt) !== attempt.contentHash) {
-      throw new TypeError(
-        `Invalid season manifest: content hash mismatch for ${attempt.runId}`,
-      );
-    }
     if (attempt.archivePath !== undefined) {
       try {
         await access(attempt.archivePath);
@@ -292,7 +396,38 @@ export async function readSeasonManifest(
             `Invalid season manifest: archive verification failed for ${attempt.runId}`,
           );
         }
+        await verifyAttemptRunBinding(attempt, dirname(attempt.archivePath));
       }
+      // A sealed bundle binds the archive bytes, not the declared digest.
+      // Recompute from the same decoded bytes the close path sealed, so a
+      // replaced archive can no longer pass by carrying its old digest.
+      if (parsed.archiveContentSeal !== undefined) {
+        const bytes = await readFile(attempt.archivePath);
+        archiveHashes[attempt.runId] = seasonArchiveContentHash(
+          new TextDecoder().decode(bytes),
+        );
+      }
+    }
+    if (attempt.contentHash === undefined) continue;
+    if (attemptContentHash(attempt) !== attempt.contentHash) {
+      throw new TypeError(
+        `Invalid season manifest: content hash mismatch for ${attempt.runId}`,
+      );
+    }
+    // The portable seal binds the machine-independent scored core; when it is
+    // present it must recompute, so a hand-edited manifest is refused even on
+    // a host that no longer has the run directory.
+    const portableSeal = (
+      attempt as AttemptManifest & { readonly portableSeal?: unknown }
+    ).portableSeal;
+    if (
+      portableSeal !== undefined &&
+      (typeof portableSeal !== 'string' ||
+        portableSeal !== portableProvenanceHash(attempt))
+    ) {
+      throw new TypeError(
+        `Invalid season manifest: portable seal mismatch for ${attempt.runId}`,
+      );
     }
   }
   const ordered = [...parsed.attempts].sort((left, right) =>
@@ -306,6 +441,18 @@ export async function readSeasonManifest(
     sealManifestContentHashes(parsed.attempts) !== parsed.archiveSeal
   ) {
     throw new TypeError('Invalid season manifest: archive seal mismatch');
+  }
+  if (parsed.archiveContentSeal !== undefined) {
+    const recomputedSeal = canonicalHash(
+      Object.keys(archiveHashes)
+        .sort()
+        .map((runId) => ({ runId, hash: archiveHashes[runId] })),
+    );
+    if (recomputedSeal !== parsed.archiveContentSeal) {
+      throw new TypeError(
+        'Invalid season manifest: archive content seal mismatch',
+      );
+    }
   }
   if (parsed.archiveSeal === undefined && options.allowUnsealed === false) {
     throw new TypeError(

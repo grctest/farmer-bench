@@ -357,8 +357,7 @@ export function assertManureStorageMassConservation(state: FarmState): void {
   if (
     storage.facilities.length > MAX_MANURE_FACILITIES ||
     storage.windrows.length > MAX_COMPOST_WINDROWS ||
-    storage.hauls.length >
-      MAX_MANURE_HAULS * (state.clock.yearIndex + 1)
+    storage.hauls.length > MAX_MANURE_HAULS * (state.clock.yearIndex + 1)
   ) {
     throw new TypeError('manure storage collections exceed their caps');
   }

@@ -2,7 +2,9 @@ import type { TurnContext } from '@/api/types.ts';
 import { MetricGauge } from '@/components/common/game-ui';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
+import { fieldEntityLabel } from '@/game/entity-label';
 import { asRecord } from '@/game/format.ts';
+import { toolLabel } from '@/game/tool-labels';
 
 // @lat: [[web-client#Web client#Components#Winter wheat card]]
 const MUTED = 'text-muted-foreground';
@@ -23,6 +25,7 @@ const MONTHS = [
 
 export type WinterWheatRow = {
   readonly fieldId: string;
+  readonly acres?: number;
   readonly stage?: string;
   readonly chillingPct?: number;
   readonly chillingHours?: number;
@@ -136,6 +139,7 @@ export function winterWheatRows(
     }
     const fieldId =
       textIn(field, ['fieldId', 'field_id', 'id']) ?? `field-${index + 1}`;
+    const acres = numberIn(field, ['acres', 'areaAcres', 'sizeAcres']);
     const stage = textIn(crop, ['stage']);
     const fraction = numberIn(field, ['vernalizationFraction']);
     const readout = asRecord(field['vernalization']);
@@ -162,6 +166,7 @@ export function winterWheatRows(
     return [
       {
         fieldId,
+        ...(acres === undefined ? {} : { acres }),
         ...(stage === undefined ? {} : { stage }),
         ...(fraction === undefined
           ? {}
@@ -219,14 +224,27 @@ export function WinterWheatCard({ context }: { context: TurnContext }) {
           </p>
         </div>
         <ul className="space-y-1.5">
-          {rows.map((row) => (
+          {rows.map((row) => {
+            const standLabel = fieldEntityLabel({
+              fieldId: row.fieldId,
+              ...(row.acres === undefined ? {} : { acres: row.acres }),
+              crop: 'winter wheat',
+            });
+            const requirementMet =
+              row.chillingHours !== undefined &&
+              row.requiredHours !== undefined
+                ? row.chillingHours >= row.requiredHours
+                : row.shortfallHours === undefined
+                  ? undefined
+                  : row.shortfallHours <= 0;
+            return (
             <li
               key={row.fieldId}
-              aria-label={`Winter wheat commitment for ${row.fieldId}`}
+              aria-label={`Winter wheat commitment for ${standLabel}`}
               className="rounded border p-2 text-[11px]"
             >
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="font-mono text-xs">{row.fieldId}</span>
+                <span className="text-xs">{standLabel}</span>
                 <Badge variant="secondary">Winter wheat</Badge>
                 {row.stage === undefined ? null : (
                   <span className={`text-[10px] ${MUTED}`}>
@@ -241,13 +259,21 @@ export function WinterWheatCard({ context }: { context: TurnContext }) {
               ) : (
                 <div className="mt-1">
                   <MetricGauge
-                    label="Vernalization chilling"
+                    label={`Vernalization chilling · ${
+                      requirementMet === undefined
+                        ? 'requirement state not published'
+                        : requirementMet
+                          ? 'requirement met'
+                          : 'below requirement'
+                    }`}
                     value={row.chillingPct}
                     max={100}
                     tone={
-                      row.shortfallHours !== undefined && row.shortfallHours > 0
-                        ? 'warning'
-                        : 'success'
+                      requirementMet === undefined
+                        ? 'default'
+                        : requirementMet
+                          ? 'success'
+                          : 'warning'
                     }
                   />
                 </div>
@@ -301,7 +327,7 @@ export function WinterWheatCard({ context }: { context: TurnContext }) {
                   <dt className={MUTED}>Horizon notice</dt>
                   <dd>
                     {row.horizonNotice === undefined
-                      ? 'not published here · get_field_status warns when the next-year harvest falls outside the season horizon'
+                      ? 'not published here · the field status view warns when the next-year harvest falls outside the season horizon'
                       : `${row.horizonNotice.code}${
                           row.horizonNotice.requiredAbsoluteDay === undefined
                             ? ''
@@ -309,7 +335,7 @@ export function WinterWheatCard({ context }: { context: TurnContext }) {
                         }${
                           row.horizonNotice.enablingTool === undefined
                             ? ''
-                            : ` · ${row.horizonNotice.enablingTool}`
+                            : ` · ${toolLabel(row.horizonNotice.enablingTool)}`
                         }`}
                   </dd>
                 </div>
@@ -323,11 +349,12 @@ export function WinterWheatCard({ context }: { context: TurnContext }) {
                   {row.basis}
                   {row.enablingTool === undefined
                     ? ''
-                    : ` · next step ${row.enablingTool}`}
+                    : ` · next step ${toolLabel(row.enablingTool)}`}
                 </p>
               )}
             </li>
-          ))}
+            );
+          })}
         </ul>
       </CardContent>
     </Card>

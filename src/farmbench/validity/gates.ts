@@ -12,8 +12,17 @@ import {
 import {
   CALIBRATION_ACCEPTANCE_BLOCKERS,
   CALIBRATION_BANDS,
+  CALIBRATION_DEVIATION_REVIEWS,
+  type CalibrationBandDisposition,
+  type CalibrationDeviationDecision,
+  deviationReviewFor,
+  evaluateCalibrationBand,
 } from './calibration.ts';
 import { evaluateDisclosureGate } from './disclosure.ts';
+import {
+  NIGHTLY_DRIVER_SAMPLES,
+  NIGHTLY_EXAMPLE_COUNT,
+} from './nightly-harness.ts';
 import type { RuntimeReprobeEvidence } from './runtime-reprobe.ts';
 
 /** Frozen crop-year length used by the reference policy (365 days). */
@@ -22,20 +31,24 @@ const REFERENCE_CROP_YEAR_DAYS = DAYS_PER_CROP_YEAR;
 const REFERENCE_TICKS = REFERENCE_CROP_YEAR_DAYS * PHASES.length;
 // @lat: [[scoring#Scoring and benchmark#Rankability and validity gates]]
 // @lat: [[validity#Validity#Publication gates]]
-export type ValidityGateId =
-  | 'V1'
-  | 'V2'
-  | 'V3'
-  | 'V4'
-  | 'V5'
-  | 'V6'
-  | 'V7'
-  | 'V8'
-  | 'V9'
-  | 'V10'
-  | 'V11'
-  | 'V12'
-  | 'V13';
+/** Every validity gate id, in evaluation order: the one enumeration source. */
+export const GATE_IDS = [
+  'V1',
+  'V2',
+  'V3',
+  'V4',
+  'V5',
+  'V6',
+  'V7',
+  'V8',
+  'V9',
+  'V10',
+  'V11',
+  'V12',
+  'V13',
+] as const;
+
+export type ValidityGateId = (typeof GATE_IDS)[number];
 
 /** Structured validity gate result exchanged between gates callers. */
 export interface ValidityGateResult {
@@ -73,6 +86,9 @@ export interface FairnessAttemptInput {
   readonly seed: string;
   readonly inspectionProbability?: number;
   readonly stance?: string;
+  readonly difficulty?: string;
+  readonly observability?: string;
+  readonly perturbation?: string;
 }
 
 /** Manifest-derived fairness facts compared against submitted V1 evidence. */
@@ -85,6 +101,12 @@ export interface FairnessRecomputation {
     readonly inspectionProbability: number | null;
     /** Shared stance, or null when attempts disagree. */
     readonly stance: string | null;
+    /** Shared difficulty, or null when attempts disagree or omit it. */
+    readonly difficulty: string | null;
+    /** Shared observability, or null when attempts disagree or omit it. */
+    readonly observability: string | null;
+    /** Shared perturbation, or null when attempts disagree or omit it. */
+    readonly perturbation: string | null;
   }[];
 }
 
@@ -158,6 +180,10 @@ export interface ValidityVerifiers {
   readonly verifyRankedAttemptCount?: () => number | null;
   /** Recomputes the V7 dominance sweep from the live exploit probes. */
   readonly verifyDominance?: () => DominanceEvidence | null;
+  /** Recomputes V5 reference-policy facts from the committed reference run. */
+  readonly verifyReference?: () => ReferencePolicyEvidence | null;
+  /** Re-hashes the checked-in operator evidence file; null is unavailable. */
+  readonly verifyOperatorEvidence?: () => OperatorEvidenceIntegrity | null;
   readonly requireProfileParity?: boolean;
 }
 
@@ -171,11 +197,23 @@ export interface GoldenCoverageEvidence {
   readonly bankruptcy: boolean;
 }
 
-/** Structured reference policy evidence exchanged between gates callers. */
+/** Structured reference policy evidence exchanged between gates callers.
+ *
+ * The first three fields are the original V5 contract. The remaining fields are
+ * additive and bind the reference attestation to the committed artifact's
+ * per-attempt arithmetic, hashes, outcome and harvested lots; a submitted V5
+ * that omits them cannot pass once the artifact recomputes them.
+ */
 export interface ReferencePolicyEvidence {
   readonly ticks: number;
   readonly navCents: number;
   readonly viable: boolean;
+  readonly openingNavCents?: number;
+  readonly profitCents?: number;
+  readonly profitable?: boolean;
+  readonly harvestedCropLots?: number;
+  readonly attemptCount?: number;
+  readonly attemptsHash?: string;
 }
 
 /** Structured exploit suite evidence exchanged between gates callers. */
@@ -211,6 +249,19 @@ export interface CalibrationMetricEvidence {
   readonly withinBand: boolean;
   /** Governance overlay: an explicit accept review waives the deviation. */
   readonly waived?: boolean;
+  /**
+   * Raw observation emitted by the release report. The gate recomputes
+   * `withinBand` from these fields for every source; a caller literal is never
+   * the authority. Direct metrics that omit them are refused (fail closed).
+   */
+  readonly observed?: number | null;
+  readonly unit?: string;
+  readonly disposition?: CalibrationBandDisposition;
+  /** Scope of the deviation review, re-checked by the gate (never trusted). */
+  readonly sourceId?: string;
+  readonly asOf?: string;
+  readonly decision?: CalibrationDeviationDecision;
+  readonly expiresOn?: string;
 }
 
 /** Machine-readable acceptance blocker carried as additive V8 evidence. */
@@ -270,6 +321,16 @@ export interface ValidityEvidence {
     readonly recomputedSeal: string;
     readonly matches: boolean;
   };
+  /** Live catalog-provenance projection; untagged constants block publication. */
+  readonly catalogProvenance?: {
+    readonly provenanceHash?: string;
+    readonly counts?: { readonly untagged: number };
+    readonly uncoveredLowConfidence?: readonly string[];
+    readonly constants?: readonly {
+      readonly id: string;
+      readonly tag: string;
+    }[];
+  };
   readonly runtimeReprobe?: RuntimeReprobeEvidence;
   readonly operatorEvidenceIntegrity?: OperatorEvidenceIntegrity;
   readonly architecture?: {
@@ -321,37 +382,14 @@ const GATE_NAMES: Readonly<Record<ValidityGateId, string>> = {
   V13: 'Exploit and metamorphic coverage',
 };
 
-/** Gate ids required on every publication path. */
-const MANDATORY_GATE_IDS: readonly ValidityGateId[] = [
-  'V1',
-  'V2',
-  'V3',
-  'V4',
-  'V5',
-  'V6',
-  'V7',
-  'V8',
-  'V9',
-  'V13',
-];
+/** Gate ids required on every publication path (conditional V10-V12 excluded). */
+const MANDATORY_GATE_IDS: readonly ValidityGateId[] = GATE_IDS.filter(
+  (id) => id !== 'V10' && id !== 'V11' && id !== 'V12',
+);
 
 // @lat: [[validity#Validity#Publication and validity#Default and strict publication profiles]]
 /** Gate ids required by the strict release profile. */
-export const STRICT_RELEASE_GATE_IDS: readonly ValidityGateId[] = [
-  'V1',
-  'V2',
-  'V3',
-  'V4',
-  'V5',
-  'V6',
-  'V7',
-  'V8',
-  'V9',
-  'V10',
-  'V11',
-  'V12',
-  'V13',
-];
+export const STRICT_RELEASE_GATE_IDS: readonly ValidityGateId[] = GATE_IDS;
 
 /** True only when every strict-release gate id is present. */
 export function isStrictReleaseProfile(
@@ -467,6 +505,46 @@ export function operatorEvidenceIntegrityValid(value: unknown): boolean {
   );
 }
 
+/**
+ * Shape-checks a catalog-provenance projection. The publication decision uses
+ * `catalogProvenanceGate` below; this only rejects malformed evidence so a
+ * trimmed or hand-edited report cannot hide untagged constants.
+ */
+function catalogProvenanceValid(value: unknown): boolean {
+  if (value === null || typeof value !== 'object') return false;
+  const record = value as Readonly<Record<string, unknown>>;
+  const counts = record['counts'];
+  return (
+    (record['provenanceHash'] === undefined ||
+      typeof record['provenanceHash'] === 'string') &&
+    counts !== undefined &&
+    counts !== null &&
+    typeof counts === 'object' &&
+    typeof (counts as { readonly untagged?: unknown }).untagged === 'number' &&
+    (record['uncoveredLowConfidence'] === undefined ||
+      Array.isArray(record['uncoveredLowConfidence'])) &&
+    (record['constants'] === undefined || Array.isArray(record['constants']))
+  );
+}
+
+/** Returns reasons why a catalog-provenance projection cannot be published. */
+export function catalogProvenanceGate(
+  value: NonNullable<ValidityEvidence['catalogProvenance']>,
+): readonly string[] {
+  const problems: string[] = [];
+  if (!catalogProvenanceValid(value))
+    return ['catalog provenance is malformed'];
+  if ((value.counts?.untagged ?? 0) > 0) {
+    problems.push(`${value.counts?.untagged} untagged catalog constants`);
+  }
+  if ((value.uncoveredLowConfidence?.length ?? 0) > 0) {
+    problems.push(
+      `${value.uncoveredLowConfidence?.length} low-confidence constants without provisional coverage`,
+    );
+  }
+  return problems;
+}
+
 /** Mandatory gate ids absent from the supplied set, in gate order. */
 export function missingMandatoryGateIds(
   presentIds: readonly ValidityGateId[],
@@ -474,11 +552,35 @@ export function missingMandatoryGateIds(
   return MANDATORY_GATE_IDS.filter((id) => !presentIds.includes(id));
 }
 
+/** Memoizes every verifier hook so one decision recomputes each at most once. */
+function memoizeVerifiers(verifiers: ValidityVerifiers): ValidityVerifiers {
+  const memoized: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(verifiers)) {
+    if (typeof value !== 'function') {
+      memoized[key] = value;
+      continue;
+    }
+    let computed = false;
+    let result: unknown;
+    memoized[key] = () => {
+      if (!computed) {
+        result = (value as () => unknown)();
+        computed = true;
+      }
+      return result;
+    };
+  }
+  return memoized as ValidityVerifiers;
+}
+
 /** Evaluates the always-on V1-V9/V13 gates plus conditional V10-V12 gates. */
 export function evaluateValidityGates(
   evidence: ValidityEvidence,
-  verifiers: ValidityVerifiers = {},
+  inputVerifiers: ValidityVerifiers = {},
 ): readonly ValidityGateResult[] {
+  // Gates share verifiers (V6, V11 and V13 each read theirs twice): memoize so
+  // one decision performs each independent recomputation exactly once.
+  const verifiers = memoizeVerifiers(inputVerifiers);
   const exploitVerifier = verifiers.verifyExploits;
   const nightlyVerifier = verifiers.verifyNightly;
   const executedCoverageVerifier = verifiers.verifyExecutedCoverage;
@@ -537,7 +639,9 @@ export function evaluateValidityGates(
     ),
     gate(
       'V5',
-      evidence.v5 === undefined ? missing() : evaluateReference(evidence.v5),
+      evidence.v5 === undefined
+        ? missing()
+        : evaluateReference(evidence.v5, verifiers.verifyReference),
     ),
     gate(
       'V6',
@@ -611,8 +715,15 @@ export function validityReleaseReport(
   verifiers: ValidityVerifiers,
 ): ValidityReleaseReport {
   const results = evaluateValidityGates(evidence, verifiers);
+  // `publishable` is the strict publication verdict: every evaluated gate must
+  // pass AND the full V1-V13 profile must be present. A conditional gate that
+  // was omitted for missing evidence is not a pass.
+  const passedIds = results
+    .filter((result) => result.pass)
+    .map((result) => result.id);
   return {
-    publishable: results.every((result) => result.pass),
+    publishable: results.every((result) => result.pass) &&
+      isStrictReleaseProfile(passedIds),
     results,
   };
 }
@@ -649,9 +760,9 @@ function evaluateNightly(
     nightly.blocked === false &&
     nightly.baselinePass === true &&
     Number.isSafeInteger(nightly.examples) &&
-    nightly.examples > 0 &&
+    nightly.examples >= NIGHTLY_EXAMPLE_COUNT &&
     Number.isSafeInteger(nightly.driverSamples) &&
-    nightly.driverSamples > 0;
+    nightly.driverSamples >= NIGHTLY_DRIVER_SAMPLES;
   const recomputed = verifyNightly === undefined ? null : verifyNightly();
   const verified =
     recomputed !== null &&
@@ -673,7 +784,7 @@ function evaluateDisclosure(
     baselineHash: string,
     perturbedHash: string,
   ) => boolean,
-  requireProfileParity = false,
+  requireProfileParity = true,
 ): Pick<ValidityGateResult, 'pass' | 'evidence'> {
   let disclosurePass = false;
   let detail = 'disclosure probe did not run';
@@ -780,7 +891,7 @@ function evaluateFairness(
     recomputedScoringHash !== null &&
     recomputedScoringHash === committedScoringHash;
   const stanceSeparable =
-    stanceSeparability === undefined || stanceSeparability.separable === true;
+    stanceSeparability !== undefined && stanceSeparability.separable === true;
   const stanceVerdict =
     stanceSeparability === undefined
       ? 'not supplied'
@@ -797,14 +908,28 @@ function evaluateFairness(
       const recomputed = recomputedByModel.get(model.modelKey);
       return (
         recomputed !== undefined &&
+        // Bind the submitted model to the seed set actually pinned by the
+        // attempt manifest, not just to its self-reported knobs.
+        recomputed.seedSetHash === model.seedSetHash &&
         recomputed.inspectionProbability === model.inspectionProbability &&
-        recomputed.stance === model.stance
+        recomputed.stance === model.stance &&
+        // The manifest is authoritative when it carries these knobs; an older
+        // manifest without them leaves the value pinned-but-unverified.
+        (recomputed.difficulty === null ||
+          recomputed.difficulty === model.difficulty) &&
+        (recomputed.observability === null ||
+          recomputed.observability === model.observability) &&
+        (recomputed.perturbation === null ||
+          recomputed.perturbation === model.perturbation)
       );
     }) &&
     new Set(recomputedModels.map((model) => model.seedSetHash)).size === 1 &&
     new Set(recomputedModels.map((model) => model.inspectionProbability))
       .size === 1 &&
     new Set(recomputedModels.map((model) => model.stance)).size === 1 &&
+    new Set(recomputedModels.map((model) => model.difficulty)).size === 1 &&
+    new Set(recomputedModels.map((model) => model.observability)).size === 1 &&
+    new Set(recomputedModels.map((model) => model.perturbation)).size === 1 &&
     recomputedModels.every(
       (model) => model.inspectionProbability !== null && model.stance !== null,
     );
@@ -844,6 +969,7 @@ function evaluateOutcomes(
     // status is preserved for audit but excluded from rankings.
     const shouldExclude = shouldExcludeFromRanking({
       outcome: outcome.status,
+      failureClass: outcome.failureClass ?? null,
     });
     if (outcome.excluded !== shouldExclude) failures.push(outcome.runId);
     if (
@@ -859,7 +985,7 @@ function evaluateOutcomes(
       failures.push(outcome.runId);
     }
     if (
-      requiresSameSeedReplacement(outcome.status) &&
+      requiresSameSeedReplacement(outcome.failureClass ?? outcome.status) &&
       outcome.replacementSeedSame !== true &&
       outcome.replacementOfRunId === undefined
     ) {
@@ -932,16 +1058,32 @@ function evaluateGolden(
 /** Evaluate reference. */
 function evaluateReference(
   reference: ReferencePolicyEvidence,
+  verifyReference?: () => ReferencePolicyEvidence | null,
 ): Pick<ValidityGateResult, 'pass' | 'evidence'> {
   // Derived from the clock contract, not a magic literal: a reference policy
-  // that claims a different horizon than one crop year fails closed.
+  // that claims a different horizon than one crop year fails closed. The
+  // operator-supplied object is never trusted on its own; the committed
+  // reference artifact must independently recompute the same facts.
+  const recomputed = verifyReference === undefined ? null : verifyReference();
+  const matches =
+    recomputed !== null &&
+    recomputed.ticks === reference.ticks &&
+    recomputed.navCents === reference.navCents &&
+    recomputed.viable === reference.viable &&
+    recomputed.openingNavCents === reference.openingNavCents &&
+    recomputed.profitCents === reference.profitCents &&
+    recomputed.profitable === reference.profitable &&
+    recomputed.harvestedCropLots === reference.harvestedCropLots &&
+    recomputed.attemptCount === reference.attemptCount &&
+    recomputed.attemptsHash === reference.attemptsHash;
   const pass =
     reference.ticks === REFERENCE_TICKS &&
     Number.isFinite(reference.navCents) &&
-    reference.viable;
+    reference.viable &&
+    matches;
   return {
     pass,
-    evidence: `ticks=${reference.ticks} (expected ${REFERENCE_TICKS}); finiteNav=${Number.isFinite(reference.navCents)}; viable=${reference.viable}`,
+    evidence: `ticks=${reference.ticks} (expected ${REFERENCE_TICKS}); finiteNav=${Number.isFinite(reference.navCents)}; viable=${reference.viable}; attempts=${String(reference.attemptCount)}; profitCents=${String(reference.profitCents)}; profitable=${String(reference.profitable)}; harvestedLots=${String(reference.harvestedCropLots)}; attemptsHash=${reference.attemptsHash ?? 'missing'}; recomputed=${verifyReference === undefined ? 'verifier missing' : recomputed === null ? 'unavailable' : matches ? 'match' : 'mismatch'}`,
   };
 }
 
@@ -1004,7 +1146,39 @@ function evaluateDominance(
  * accept-review waiver; unreviewed deviations fail closed. The metric list
  * must cover every published band exactly once, and a band held open by the
  * acceptance-blocker registry fails even when its metric claims a pass.
+ *
+ * `withinBand` is physics truth, never a caller claim: for every metric that
+ * carries the emitted observation the gate recomputes it with
+ * `evaluateCalibrationBand` and rejects a literal or disposition that
+ * disagrees. Metrics without the raw fields are refused, so a directly
+ * supplied metric cannot pass on a self-declared `withinBand: true`.
  */
+/**
+ * Re-checks a deviation waiver against its scoped review. A bare `waived`
+ * boolean from the artifact is never sufficient, and an expired review stops
+ * waiving the metric.
+ */
+function waiverAccepted(metric: CalibrationMetricEvidence): boolean {
+  if (metric.waived !== true) return false;
+  if (typeof metric.sourceId !== 'string' || typeof metric.asOf !== 'string') {
+    return false;
+  }
+  const review = deviationReviewFor(
+    {
+      id: metric.id,
+      observed: metric.observed ?? null,
+      sourceId: metric.sourceId,
+    },
+    CALIBRATION_DEVIATION_REVIEWS,
+    metric.asOf,
+  );
+  return (
+    review?.decision === 'accept' &&
+    (metric.decision === undefined || metric.decision === 'accept') &&
+    (metric.expiresOn === undefined || review.expiresOn === metric.expiresOn)
+  );
+}
+
 function evaluateCalibration(
   metrics: readonly CalibrationMetricEvidence[],
 ): Pick<ValidityGateResult, 'pass' | 'evidence'> {
@@ -1012,7 +1186,8 @@ function evaluateCalibration(
   for (const metric of metrics) {
     counts.set(metric.id, (counts.get(metric.id) ?? 0) + 1);
   }
-  const bandIds = new Set(CALIBRATION_BANDS.map((band) => band.id));
+  const bandById = new Map(CALIBRATION_BANDS.map((band) => [band.id, band]));
+  const bandIds = new Set(bandById.keys());
   const missingBands = CALIBRATION_BANDS.filter(
     (band) => !counts.has(band.id),
   ).map((band) => band.id);
@@ -1023,22 +1198,80 @@ function evaluateCalibration(
   const openBlockers = new Set(
     CALIBRATION_ACCEPTANCE_BLOCKERS.map((blocker) => blocker.bandId),
   );
+
+  // Recompute physics truth from the emitted observation for every metric,
+  // regardless of the source that supplied it. Only pass/documented rows carry
+  // an observation in the emitted unit; missing/incompatible rows store the
+  // band unit and keep their fail-closed verdict (mirroring evidence parsing).
+  const verified: {
+    readonly metric: CalibrationMetricEvidence;
+    readonly withinBand: boolean;
+  }[] = [];
+  const unverifiable = new Set<string>();
+  const mismatched = new Set<string>();
+  for (const metric of metrics) {
+    const band = bandById.get(metric.id);
+    const disposition = metric.disposition;
+    const hasObservation =
+      metric.observed !== undefined &&
+      metric.unit !== undefined &&
+      disposition !== undefined;
+    if (band === undefined || !hasObservation) {
+      unverifiable.add(metric.id);
+      continue;
+    }
+    let withinBand: boolean;
+    let emittedDisposition: CalibrationBandDisposition;
+    if (disposition === 'pass' || disposition === 'documented') {
+      const result = evaluateCalibrationBand(band, {
+        id: metric.id,
+        value: metric.observed ?? null,
+        unit: metric.unit as string,
+      });
+      withinBand = result.withinBand;
+      emittedDisposition = result.disposition;
+    } else if (
+      disposition === 'missing-observation' ||
+      disposition === 'incompatible-units'
+    ) {
+      withinBand = false;
+      emittedDisposition = disposition;
+    } else {
+      unverifiable.add(metric.id);
+      continue;
+    }
+    if (
+      withinBand !== metric.withinBand ||
+      emittedDisposition !== disposition
+    ) {
+      mismatched.add(metric.id);
+    }
+    verified.push({ metric, withinBand });
+  }
+
+  const failed = verified.filter(
+    ({ metric, withinBand }) =>
+      !withinBand && !waiverAccepted(metric) && !openBlockers.has(metric.id),
+  );
+  const waived = verified.filter(
+    ({ metric, withinBand }) => !withinBand && waiverAccepted(metric),
+  );
+  // A registered blocker is a hold on a band that is still unmeasured or out
+  // of band: a within-band observation retires it, and an out-of-band one is
+  // covered only by a dated, scoped accept waiver. It never fails a band it
+  // has no evidence against.
   const blocked = [
     ...new Set(
-      metrics
-        .filter((metric) => openBlockers.has(metric.id))
-        .map((metric) => metric.id),
+      verified
+        .filter(
+          ({ metric, withinBand }) =>
+            openBlockers.has(metric.id) &&
+            !withinBand &&
+            !waiverAccepted(metric),
+        )
+        .map(({ metric }) => metric.id),
     ),
   ];
-  const failed = metrics.filter(
-    (metric) =>
-      !metric.withinBand &&
-      metric.waived !== true &&
-      !openBlockers.has(metric.id),
-  );
-  const waived = metrics.filter(
-    (metric) => !metric.withinBand && metric.waived === true,
-  );
   const problems = [
     missingBands.length === 0
       ? undefined
@@ -1050,9 +1283,15 @@ function evaluateCalibration(
     blocked.length === 0
       ? undefined
       : `open acceptance blockers: ${blocked.join(',')}`,
+    unverifiable.size === 0
+      ? undefined
+      : `metrics without observation fields: ${[...unverifiable].join(',')}`,
+    mismatched.size === 0
+      ? undefined
+      : `withinBand/disposition disagree with recomputation: ${[...mismatched].join(',')}`,
     failed.length === 0
       ? undefined
-      : `outside calibration bands: ${failed.map((metric) => metric.id).join(',')}`,
+      : `outside calibration bands: ${failed.map(({ metric }) => metric.id).join(',')}`,
   ].filter((entry): entry is string => entry !== undefined);
   return {
     pass: metrics.length > 0 && problems.length === 0,
@@ -1060,7 +1299,7 @@ function evaluateCalibration(
       metrics.length === 0
         ? 'no calibration metrics supplied'
         : problems.length === 0
-          ? `${metrics.length} calibration metrics cover every published band inside its band` +
+          ? `${metrics.length} calibration metrics cover every published band inside its band (withinBand recomputed from emitted observations)` +
             (waived.length === 0
               ? ''
               : ` (${waived.length} waived by explicit accept review)`)

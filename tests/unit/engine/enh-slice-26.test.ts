@@ -98,7 +98,9 @@ describe('F46-1: young-stock piglet shares the swine residue gate', () => {
 describe('M-37-B: traceability needs a typed origin reference', () => {
   test('a cosmetic origin object is not traceable', () => {
     const cosmetic = bareLot({
-      origin: { note: 'x' } as unknown as NonNullable<InventoryLotState['origin']>,
+      origin: { note: 'x' } as unknown as NonNullable<
+        InventoryLotState['origin']
+      >,
     });
     expect(traceabilityComplete(cosmetic)).toBe(false);
   });
@@ -115,7 +117,9 @@ describe('M-37-B: traceability needs a typed origin reference', () => {
     expect(
       traceabilityComplete(
         bareLot({
-          origin: 'LEGACY-ORIGIN' as unknown as NonNullable<InventoryLotState['origin']>,
+          origin: 'LEGACY-ORIGIN' as unknown as NonNullable<
+            InventoryLotState['origin']
+          >,
         }),
       ),
     ).toBe(true);

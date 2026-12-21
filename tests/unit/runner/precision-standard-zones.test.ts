@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
 import {
   createSession,
   invokeTool,
@@ -22,8 +23,7 @@ describe('precision zones under standard rules', () => {
     expect(tested.code).toBe('OK');
     expect(tested.data).toMatchObject({ prescriptionsPending: true });
     expect(
-      (tested.data as { managementZones?: readonly unknown[] })
-        .managementZones,
+      (tested.data as { managementZones?: readonly unknown[] }).managementZones,
     ).toBeUndefined();
     const record = session.run.state.fields[0]?.soilTests?.[0];
     if (record === undefined) throw new TypeError('missing soil-test record');
@@ -75,8 +75,7 @@ describe('precision zones under standard rules', () => {
     expect(detail.code).toBe('OK');
     expect((detail.data as { zoneId: string }).zoneId).toBe(firstZone);
     expect(
-      (detail.data as { prescriptionsPending?: boolean })
-        .prescriptionsPending,
+      (detail.data as { prescriptionsPending?: boolean }).prescriptionsPending,
     ).toBeUndefined();
 
     const applied = await invokeTool(session, 'variable_rate_apply', {
@@ -93,5 +92,59 @@ describe('precision zones under standard rules', () => {
     ).summary;
     expect(summary.ok).toBe(zoneIds.length);
     expect(summary.failed).toBe(0);
+  });
+
+  test('a zone read reports the zone stand before the field stand', async () => {
+    const run = await createRun({ seed: 'zone-stand-authority' });
+    const session = createSession(run);
+    const field = session.run.state.fields[0];
+    if (field === undefined) throw new TypeError('missing field');
+    const stand = (cropId: string, stage: 'vegetative' | 'flowering') => ({
+      ...createCropStand({
+        cropId,
+        baseTempC: 10,
+        gddTarget: 1000,
+        plantingDay: 60,
+        plantingYear: 0,
+        populationFactor: 1,
+        seedQuality: 1,
+        soilClassMultiplier: 1,
+        plantingFitness: 1,
+        yieldPotentialPerAcre: 150,
+        yieldUnit: 'bu',
+      }),
+      stage,
+    });
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        fields: session.run.state.fields.map((candidate) =>
+          candidate.id === field.id
+            ? {
+                ...candidate,
+                cropStand: stand('corn', 'vegetative'),
+                zones: [
+                  {
+                    id: 'Z-AUTHORITY',
+                    acres: Math.min(5, candidate.acres),
+                    cropId: 'corn',
+                    cropStand: stand('soybean', 'flowering'),
+                  },
+                ],
+              }
+            : candidate,
+        ),
+      } as typeof session.run.state,
+    };
+    const detail = await invokeTool(session, 'get_zone_detail', {
+      fieldId: field.id,
+      zoneId: 'Z-AUTHORITY',
+    });
+    expect(detail.code).toBe('OK');
+    expect(detail.data).toMatchObject({
+      cropId: 'soybean',
+      stage: 'flowering',
+    });
   });
 });

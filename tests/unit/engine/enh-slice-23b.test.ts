@@ -88,11 +88,7 @@ describe('second opinion reconciliation', () => {
     const records = consultationsFor(second.state);
     const arrivalDay = records[0]?.arrivalDay ?? 4;
     const advanced = atDay(second.state, arrivalDay);
-    const resolved = advanceConsultationNight(
-      advanced,
-      advanced.clock,
-      SEED,
-    );
+    const resolved = advanceConsultationNight(advanced, advanced.clock, SEED);
     expect(
       consultationsFor(resolved).every(
         (record) => record.suggestion !== undefined,

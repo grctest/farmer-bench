@@ -4,8 +4,12 @@ import { MetricGauge } from '@/components/common/game-ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import {
+  fieldEntityLabel,
+  toolCapabilityLabel,
+} from '@/game/entity-label';
 import { asRecord } from '@/game/format.ts';
-import { titleCase } from '@/lib/format';
+import type { GameActionView } from '@/game/types';
 
 // @lat: [[web-client#Web client#Components#Stand and replant card]]
 const MUTED = 'text-muted-foreground';
@@ -39,7 +43,9 @@ type StandPest = {
 
 type StandRow = {
   readonly fieldId: string;
+  readonly acres?: number;
   readonly cropId?: string;
+  readonly variety?: string;
   readonly emergedPlantsPerAcre?: number;
   readonly targetPlantsPerAcre?: number;
   readonly crustLossPct?: number;
@@ -140,6 +146,9 @@ function standRow(entry: unknown, index: number): StandRow | undefined {
   const cropId =
     textIn(crop, ['id', 'cropId', 'crop_id', 'name']) ??
     textIn(field, ['cropId', 'crop_id']);
+  const variety =
+    textIn(crop, ['variety', 'cultivar']) ??
+    textIn(field, ['variety', 'cultivar']);
   const ph = numberIn(field, ['ph']);
   const limeStale = field['limeStale'] === true ? true : undefined;
   const soilWaterMm = numberIn(field, ['soilWaterMm']);
@@ -209,6 +218,7 @@ function standRow(entry: unknown, index: number): StandRow | undefined {
   }
   const fieldId =
     textIn(field, ['fieldId', 'field_id', 'id']) ?? `field-${index + 1}`;
+  const acres = numberIn(field, ['acres']);
   const emergedPlantsPerAcre = numberIn(field, [
     'emergedPlantsPerAcre',
     'emerged_plants_per_acre',
@@ -242,7 +252,9 @@ function standRow(entry: unknown, index: number): StandRow | undefined {
         };
   return {
     fieldId,
+    ...(acres === undefined ? {} : { acres }),
     ...(cropId === undefined ? {} : { cropId }),
+    ...(variety === undefined ? {} : { variety }),
     ...(emergedPlantsPerAcre === undefined ? {} : { emergedPlantsPerAcre }),
     ...(targetPlantsPerAcre === undefined ? {} : { targetPlantsPerAcre }),
     ...(crustLossPct === undefined ? {} : { crustLossPct }),
@@ -414,7 +426,13 @@ export function FieldConditionCard({ context }: { context: TurnContext }) {
       <ul className="space-y-1">
         {rows.map((row) => (
           <li key={row.fieldId} className="rounded border p-2 text-[11px]">
-            <span className="font-mono">{row.fieldId}</span>
+            <span className="font-medium">
+              {fieldEntityLabel({
+                fieldId: row.fieldId,
+                acres: row.acres,
+                crop: row.cropId,
+              })}
+            </span>
             <ConditionList row={row} />
           </li>
         ))}
@@ -425,14 +443,23 @@ export function FieldConditionCard({ context }: { context: TurnContext }) {
 
 export function FieldStandCard({
   context,
+  actions,
   onOpenAction,
 }: {
   context: TurnContext;
+  /** Catalog actions, so the replant verb carries its availability and reason. */
+  actions?: readonly GameActionView[];
   onOpenAction?: (id: string, prefill?: Record<string, unknown>) => void;
 }) {
   const rows = context.fields
     .map((entry, index) => standRow(entry, index))
     .filter(isDefined);
+  const replantAction = actions?.find((action) => action.id === 'plant');
+  const replantVerb = replantAction?.label ?? 'Replant this field';
+  const replantUnavailable =
+    replantAction !== undefined && !replantAction.available
+      ? (replantAction.reason ?? 'Replanting is not available yet.')
+      : undefined;
   return (
     <Card>
       <CardContent className="space-y-2">
@@ -449,18 +476,21 @@ export function FieldStandCard({
         ) : (
           <ul className="space-y-1.5">
             {rows.map((row, index) => {
-              const highCrust =
-                row.crustLossPct !== undefined && row.crustLossPct > 20;
+              const standLabel = fieldEntityLabel({
+                fieldId: row.fieldId,
+                acres: row.acres,
+                crop: row.cropId,
+              });
               return (
                 <li
                   key={`${row.fieldId}-${index}`}
-                  aria-label={`Crop stand for ${row.fieldId}`}
+                  aria-label={`Crop stand for ${standLabel}`}
                   className="rounded border p-2"
                 >
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="font-mono text-xs">{row.fieldId}</span>
-                    {row.cropId === undefined ? null : (
-                      <Badge variant="secondary">{titleCase(row.cropId)}</Badge>
+                    <span className="text-xs font-medium">{standLabel}</span>
+                    {row.variety === undefined ? null : (
+                      <span className={`text-xs ${MUTED}`}>{row.variety}</span>
                     )}
                     {row.replantRecommended === true ? (
                       <Badge variant="destructive" className="ml-auto">
@@ -471,9 +501,18 @@ export function FieldStandCard({
                   <dl className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px]">
                     <div className="flex gap-1">
                       <dt className={MUTED}>Emerged</dt>
-                      <dd className="tabular-nums">
+                      <dd
+                        className="tabular-nums"
+                        aria-valuetext={
+                          row.emergedPlantsPerAcre === undefined
+                            ? 'Emerged plants not published'
+                            : `Emerged ${Math.round(
+                                row.emergedPlantsPerAcre,
+                              ).toLocaleString('en-US')} plants per acre`
+                        }
+                      >
                         {row.emergedPlantsPerAcre === undefined
-                          ? 'not reported'
+                          ? 'not published'
                           : `${Math.round(
                               row.emergedPlantsPerAcre,
                             ).toLocaleString('en-US')} plants/ac`}
@@ -482,23 +521,20 @@ export function FieldStandCard({
                     <div className="flex gap-1">
                       <dt className={MUTED}>Crust loss</dt>
                       <dd
-                        className={`tabular-nums ${
-                          highCrust ? 'font-medium text-warning' : ''
-                        }`}
+                        className="tabular-nums"
+                        aria-valuetext={
+                          row.crustLossPct === undefined
+                            ? 'Crust loss not published'
+                            : `Crust loss ${round(
+                                row.crustLossPct,
+                              )} percent of emergence`
+                        }
                       >
                         {row.crustLossPct === undefined
-                          ? 'not reported'
-                          : `${round(row.crustLossPct)}%`}
+                          ? 'not published'
+                          : `${round(row.crustLossPct)}% of emergence`}
                       </dd>
                     </div>
-                    {highCrust ? (
-                      <Badge
-                        variant="outline"
-                        className="border-warning/40 text-warning"
-                      >
-                        High crust loss
-                      </Badge>
-                    ) : null}
                   </dl>
                   <ConditionList row={row} />
                   {row.emergedPlantsPerAcre === undefined ? null : (
@@ -566,7 +602,9 @@ export function FieldStandCard({
                         : ` · ${row.populationBonusSplit.basis}`}
                       {row.populationBonusSplit.enablingTool === ''
                         ? ''
-                        : ` · next step ${row.populationBonusSplit.enablingTool}`}
+                        : ` · next step: ${toolCapabilityLabel(
+                            row.populationBonusSplit.enablingTool,
+                          )}`}
                     </p>
                   )}
                   {row.outlook === undefined ? null : (
@@ -586,7 +624,9 @@ export function FieldStandCard({
                         </span>
                         {row.flowerCutting.enablingTool === undefined
                           ? ''
-                          : ` · cut with ${row.flowerCutting.enablingTool}`}
+                          : ` · cut with ${toolCapabilityLabel(
+                              row.flowerCutting.enablingTool,
+                            )}`}
                       </p>
                       <p>
                         Bloom stage: Not published - the engine reports cuts
@@ -599,15 +639,20 @@ export function FieldStandCard({
                       <Button
                         size="xs"
                         variant="outline"
-                        aria-label={`Replant ${row.fieldId}`}
+                        aria-label={`${replantVerb} for ${standLabel}`}
+                        disabled={replantUnavailable !== undefined}
                         onClick={() =>
-                          onOpenAction('plant', { field_id: row.fieldId })
+                          onOpenAction('plant', {
+                            field_id: row.fieldId,
+                            replant: true,
+                          })
                         }
                       >
                         Replant this field
                       </Button>
                       <span className={`text-[10px] ${MUTED}`}>
-                        Costs a second planting pass.
+                        {replantUnavailable ??
+                          'Costs a second planting pass.'}
                       </span>
                     </div>
                   )}

@@ -85,8 +85,7 @@ describe('MMP filing capacity authority', () => {
     const filed = invoke('file_report', withHerd(base(), 600), {
       report_type: 'mmp',
     });
-    const plan =
-      filed.state.extendedSystems?.compliance?.manureManagementPlan;
+    const plan = filed.state.extendedSystems?.compliance?.manureManagementPlan;
     const filing = plan?.filings?.[0];
     if (plan === undefined || filing === undefined) {
       throw new Error('missing MMP filing');

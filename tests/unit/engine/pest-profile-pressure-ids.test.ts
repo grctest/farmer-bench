@@ -28,7 +28,7 @@ function cornFieldWithLacewing(): FarmState['fields'][number] {
         untilDay: 365,
       },
     ],
-  } as (typeof field);
+  } as typeof field;
 }
 
 describe('pest profile pressure ids', () => {

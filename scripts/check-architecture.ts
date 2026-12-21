@@ -76,8 +76,7 @@ function isGrandfathered(filePath: string, specifier: string): boolean {
   return GRANDFATHERED_IMPORTS.some(
     (edge) =>
       edge.file === normalizedFile &&
-      edge.specifier.replaceAll('\\', '/') ===
-        specifier.replaceAll('\\', '/'),
+      edge.specifier.replaceAll('\\', '/') === specifier.replaceAll('\\', '/'),
   );
 }
 

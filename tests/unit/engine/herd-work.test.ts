@@ -14,6 +14,7 @@ import {
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import { activateOperationWorkOrder } from '../../../src/farmbench/tools/registry-work-order-activation.ts';
 
 const SEED = 'herd-work-tests';
 
@@ -45,7 +46,8 @@ describe('herd-work days', () => {
     );
     expect(booked.ok).toBe(true);
     if (!booked.ok) throw new TypeError('booking failed');
-    expect(booked.state.finance.cashCents).toBeLessThan(cash);
+    // Booking reserves the work; the locked cost settles on completion.
+    expect(booked.state.finance.cashCents).toBe(cash);
     expect(herdWorkFor(booked.state).sessions).toHaveLength(1);
     expect(
       scheduleHerdWorkDay(state, herdId, 'wizard' as 'weigh', 1, state.clock)
@@ -75,7 +77,19 @@ describe('herd-work days', () => {
   });
 
   test('FEC-targeted rotated drench holds resistance; blanket dosing builds it', async () => {
-    const state = await base();
+    // The opening flock is layers; an anthelmintic drench is licensed for
+    // ruminants, so the test reads the first herd as a sheep flock.
+    const opening = await base();
+    const first = opening.livestock[0];
+    if (first === undefined) throw new Error('missing herd');
+    const { poultryCycle: _cycle, ...sheepFields } = first;
+    const state: FarmState = {
+      ...opening,
+      livestock: [
+        { ...sheepFields, speciesId: 'sheep' },
+        ...opening.livestock.slice(1),
+      ],
+    };
     const herdId = state.livestock[0]?.id ?? '';
     const booked = scheduleHerdWorkDay(
       state,
@@ -88,7 +102,7 @@ describe('herd-work days', () => {
     const drenched = runDrenchDecision(
       booked.state,
       booked.data.id,
-      'ivermectin',
+      'wormer',
       800,
       1,
       state.clock,
@@ -103,6 +117,46 @@ describe('herd-work days', () => {
       ).toBeGreaterThan(0);
       expect(() => assertStateInvariants(drenched.state)).not.toThrow();
     }
+  });
+
+  test('booking proposes a work order and completion settles it once', async () => {
+    const state = await base();
+    const herdId = state.livestock[0]?.id ?? '';
+    const booked = scheduleHerdWorkDay(
+      state,
+      herdId,
+      'weigh',
+      state.clock.day,
+      state.clock,
+    );
+    if (!booked.ok) throw new TypeError('booking failed');
+    const workOrderId = String(booked.data['workOrderId'] ?? '');
+    expect(workOrderId.length).toBeGreaterThan(0);
+    expect(booked.data['activationPath']).toBe('activate_work_order');
+    const order = booked.state.workOrders.find(
+      (item) => item.id === workOrderId,
+    );
+    expect(order?.operation).toBe('herd_work');
+    expect(order?.status).toBe('proposed');
+    const activated = activateOperationWorkOrder(booked.state, {
+      id: workOrderId,
+      operatorId: 'W-owner',
+    });
+    expect(activated.code).toBe('OK');
+    const activatedState = activated.state;
+    expect(
+      activatedState.workOrders.find((item) => item.id === workOrderId)?.status,
+    ).toBe('active');
+    expect(() => assertStateInvariants(activatedState)).not.toThrow();
+    const cash = activatedState.finance.cashCents;
+    const done = runWeighSession(activatedState, booked.data.id, SEED);
+    if (!done.ok) throw new TypeError('weigh failed');
+    expect(done.state.finance.cashCents).toBeLessThan(cash);
+    expect(
+      done.state.workOrders.find((item) => item.id === workOrderId)?.status,
+    ).toBe('complete');
+    expect(runWeighSession(done.state, booked.data.id, SEED).ok).toBe(false);
+    expect(() => assertStateInvariants(done.state)).not.toThrow();
   });
 
   test('vaccine fridge warms without power and lowers efficacy', async () => {

@@ -165,9 +165,9 @@ describe('treatment cost authority', () => {
         cents: WEED_TOOL_ECONOMICS.herbicide.costCentsPerAcre * ACRES,
       },
     ]);
-    expect(
-      weedCompletionCharges(state, state.clock)[0]?.cents,
-    ).not.toBe(pestTreatmentChargeCents(sclerotinia, ACRES));
+    expect(weedCompletionCharges(state, state.clock)[0]?.cents).not.toBe(
+      pestTreatmentChargeCents(sclerotinia, ACRES),
+    );
   });
 
   test('a fungicide pass debits the threshold cost exactly once on replay', () => {

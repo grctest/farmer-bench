@@ -56,9 +56,7 @@ const MAX_FORAGE_BUDGET_HEAD_DAYS =
   Math.floor(
     Number.MAX_SAFE_INTEGER /
       (Math.max(
-        ...Object.keys(HERD_HOUSING_CAPS).map(
-          dailyForageAllowanceKgPerHead,
-        ),
+        ...Object.keys(HERD_HOUSING_CAPS).map(dailyForageAllowanceKgPerHead),
       ) *
         NOMINAL_FEED_VALUE_CENTS_PER_KG),
   ) - 1;
@@ -145,6 +143,9 @@ export {
 
 /** Upper bound on the share of a combustion-risk lot lost in one Night. */
 export const FORAGE_COMBUSTION_MAX_LOSS_SHARE = 0.2;
+
+/** Stored days after which a hay/silage lot raises an aging alert. */
+export const FORAGE_AGING_ALERT_DAYS = 120;
 
 /** Catalog severe-moisture gate above which baling risks combustion. */
 export const WET_BALING_SEVERE_MOISTURE_PCT =
@@ -427,9 +428,7 @@ export function forageCutBlockReason(
   }
   if (sourceAcres <= 0) return 'NO_FORAGE_STAND';
   if (acres > sourceAcres + 1e-9) return 'CAPACITY_EXCEEDED';
-  if (
-    !forageSourceMatches(field.cropStand, cropId)
-  ) {
+  if (!forageSourceMatches(field.cropStand, cropId)) {
     return 'NO_FORAGE_STAND';
   }
   if (
@@ -484,8 +483,7 @@ function beginForageCut(
     acres,
     clock,
   );
-  if (blockReason !== null)
-    return { ok: false, state, code: blockReason };
+  if (blockReason !== null) return { ok: false, state, code: blockReason };
   const current = forageFor(state);
   const existingFields = current?.fields ?? [];
   const fields = existingFields.filter((item) => item.status !== 'baled');
@@ -528,10 +526,7 @@ function beginForageCut(
   const remainingForageKgHa =
     field.forageKgHa === undefined || sourceAcres <= 0
       ? undefined
-      : Math.max(
-          0,
-          field.forageKgHa * Math.max(0, 1 - acres / sourceAcres),
-        );
+      : Math.max(0, field.forageKgHa * Math.max(0, 1 - acres / sourceAcres));
   const grazedFields = state.fields.map((item) =>
     item.id === fieldId
       ? {
@@ -728,18 +723,19 @@ function applyForageBudgetClosure(
       productId: 'hay',
       quantity: closure.emergencyHayKg,
       unit: 'kg',
-      valueCents:
-        closure.emergencyHayKg * NOMINAL_FEED_VALUE_CENTS_PER_KG,
+      valueCents: closure.emergencyHayKg * NOMINAL_FEED_VALUE_CENTS_PER_KG,
     });
   }
   if (closure.emergencySilageKg > 0) {
     emergencyLots.push({
-      id: uniqueNoticeId(`${key}-SILAGE`, [...state.inventory, ...emergencyLots]),
+      id: uniqueNoticeId(`${key}-SILAGE`, [
+        ...state.inventory,
+        ...emergencyLots,
+      ]),
       productId: 'silage',
       quantity: closure.emergencySilageKg,
       unit: 'kg',
-      valueCents:
-        closure.emergencySilageKg * NOMINAL_FEED_VALUE_CENTS_PER_KG,
+      valueCents: closure.emergencySilageKg * NOMINAL_FEED_VALUE_CENTS_PER_KG,
     });
   }
   const inventory = [...state.inventory, ...emergencyLots];
@@ -812,13 +808,32 @@ export function advanceForageNight(
     );
     const lossKg = Math.max(
       0,
-      Math.min(
-        Math.floor(trackedKg),
-        Math.floor(trackedKg * dailyLossRate),
-      ),
+      Math.min(Math.floor(trackedKg), Math.floor(trackedKg * dailyLossRate)),
     );
     if (lossKg > 0 && held !== undefined) {
       inventory = consumeInventoryQuantity(inventory, held.id, lossKg);
+      // Storage spoilage is a real inventory loss; post it like the
+      // combustion branch so the ledger and the lot cannot diverge.
+      const lossCents = Math.round(lossKg * lot.valueCentsPerKg);
+      if (lossCents > 0) {
+        ledger = postLedgerEntry(
+          ledger,
+          clock,
+          `Forage spoilage loss ${lot.id}`,
+          [
+            {
+              accountId: 'losses',
+              direction: 'debit',
+              amountCents: lossCents,
+            },
+            {
+              accountId: 'inventory',
+              direction: 'credit',
+              amountCents: lossCents,
+            },
+          ],
+        );
+      }
     }
     let remainingKg = Math.max(0, trackedKg - lossKg);
     // A wet bale carries a nightly spontaneous-combustion draw on its own
@@ -1137,8 +1152,11 @@ function baleForage(
     clock.day,
     sequence,
   );
-  const productId =
-    (windrow.cropId as string) === 'corn_silage' ? 'silage' : 'hay';
+  // Every windrow comes from a published FORAGE_CROPS stand (alfalfa or cover
+  // mix), so the bale loop mints hay only; silage is produced by
+  // manage_pasture, never here. Keeping a corn_silage branch would advertise a
+  // product this path can never make.
+  const productId = 'hay';
   // The graded `harvest_crop` loop takes stand age and rain through
   // harvestQualityOverlay; the bale loop stamps that same state-derived grade on its
   // single hay row so sell_forage prices identical provenance. Windrow rain hits are the cut-side proxy for pre-cut rain damage (two hits saturate the 0..1 band); no extra row, cash move or NAV change is made.
@@ -1197,10 +1215,7 @@ function baleForage(
     state: {
       ...withForage(paid, {
         fields,
-        lots: [
-          ...(current?.lots ?? []).filter((item) => !item.depleted),
-          lot,
-        ],
+        lots: [...(current?.lots ?? []).filter((item) => !item.depleted), lot],
         tests: current?.tests ?? [],
         lotSequence: sequence + 1,
         ...(current?.budget === undefined ? {} : { budget: current.budget }),
@@ -1424,9 +1439,10 @@ export function testForageLot(
     return { ok: false, state, code: 'NOT_FOUND' };
   }
   const lot = current.lots.find((item) => item.id === lotId);
-  const held = lot === undefined
-    ? undefined
-    : state.inventory.find((item) => item.id === lot.inventoryLotId);
+  const held =
+    lot === undefined
+      ? undefined
+      : state.inventory.find((item) => item.id === lot.inventoryLotId);
   if (lot === undefined || lot.depleted || (held?.quantity ?? 0) <= 0) {
     return { ok: false, state, code: 'NOT_FOUND' };
   }
@@ -1590,8 +1606,7 @@ function winterStoredForageDemand(state: FarmState): {
   return {
     eligibleHead,
     hayKgPerHeadDay: eligibleHead > 0 ? hayKgPerDay / eligibleHead : 0,
-    silageKgPerHeadDay:
-      eligibleHead > 0 ? silageKgPerDay / eligibleHead : 0,
+    silageKgPerHeadDay: eligibleHead > 0 ? silageKgPerDay / eligibleHead : 0,
   };
 }
 
@@ -1659,9 +1674,7 @@ export function forageBudgetClosure(state: FarmState): ForageBudgetClosure {
   const emergencySilageKg = Math.ceil(
     Math.max(
       0,
-      targetHeadDays * demand.silageKgPerHeadDay -
-        availableSilageKg -
-        1e-9,
+      targetHeadDays * demand.silageKgPerHeadDay - availableSilageKg - 1e-9,
     ),
   );
   const emergencyFeedKg = emergencyHayKg + emergencySilageKg;
@@ -1684,6 +1697,7 @@ export function forageAlerts(state: FarmState): readonly {
   readonly kind: 'event';
   readonly message: string;
   readonly severity: 'low' | 'medium' | 'high';
+  readonly enablingTool?: string;
 }[] {
   const current = forageFor(state);
   if (current === undefined) return [];
@@ -1692,6 +1706,7 @@ export function forageAlerts(state: FarmState): readonly {
     kind: 'event';
     message: string;
     severity: 'low' | 'medium' | 'high';
+    enablingTool?: string;
   }[] = [];
   for (const field of current.fields) {
     if (field.status === 'ready') {
@@ -1700,6 +1715,7 @@ export function forageAlerts(state: FarmState): readonly {
         kind: 'event',
         message: `Forage ready to bale on ${field.fieldId}`,
         severity: 'medium',
+        enablingTool: 'manage_forage',
       });
     }
     if (field.rainHits > 0) {
@@ -1708,11 +1724,14 @@ export function forageAlerts(state: FarmState): readonly {
         kind: 'event',
         message: `Rain hit the windrow on ${field.fieldId}`,
         severity: 'low',
+        enablingTool: 'manage_forage',
       });
     }
   }
+  const today = state.clock.yearIndex * 365 + state.clock.day;
   for (const lot of current.lots) {
-    if (!lot.depleted && (lot.combustionRiskPct ?? 0) > 0) {
+    if (lot.depleted) continue;
+    if ((lot.combustionRiskPct ?? 0) > 0) {
       alerts.push({
         id: `forage:combustion:${lot.id}`,
         kind: 'event',
@@ -1720,6 +1739,24 @@ export function forageAlerts(state: FarmState): readonly {
           `Bale lot ${lot.id} carries ${lot.combustionRiskPct}% nightly combustion risk; ` +
           'inspect with manage_forage status or sell_forage to recover value',
         severity: 'high',
+        enablingTool: 'manage_forage',
+      });
+    }
+    // Aging warning: stored hay keeps losing feed value every month and a
+    // heating lot is the spontaneous-combustion precursor, so name both the
+    // lot and the recovery tool before the loss is discovered at a weigh-in.
+    const storedDays =
+      today - (lot.harvestedYearIndex * 365 + lot.harvestedDay);
+    if (storedDays >= FORAGE_AGING_ALERT_DAYS || lot.heatingRisk === true) {
+      alerts.push({
+        id: `forage:aging:${lot.id}`,
+        kind: 'event',
+        message:
+          `Bale lot ${lot.id} (${Math.round(lot.quantityKg)} kg at ${lot.moisturePct}% moisture) ` +
+          `has been stored ${storedDays} day(s)${lot.heatingRisk === true ? ' and is heating' : ''}; ` +
+          'monthly storage loss keeps reducing it - sell_forage or manage_forage to inspect',
+        severity: lot.heatingRisk === true ? 'high' : 'medium',
+        enablingTool: 'sell_forage',
       });
     }
   }
@@ -1731,6 +1768,7 @@ export function forageAlerts(state: FarmState): readonly {
       kind: 'event',
       message: 'Usable hay/silage stock is below the winter feed budget',
       severity: 'high',
+      enablingTool: 'manage_forage',
     });
   }
   return alerts;

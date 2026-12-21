@@ -67,12 +67,7 @@ export function advanceOwnerWellbeing(
   state: OwnerWellbeingState,
   input: OwnerWellbeingInput,
 ): OwnerWellbeingState {
-  const {
-    hoursWorked,
-    nightHours = 0,
-    restDay = false,
-    distress = 0,
-  } = input;
+  const { hoursWorked, nightHours = 0, restDay = false, distress = 0 } = input;
   if (!Number.isFinite(hoursWorked) || hoursWorked < 0 || hoursWorked > 24) {
     throw new RangeError('hours worked must be between 0 and 24');
   }
@@ -234,12 +229,9 @@ export function guardianDogBiteProbability(input: {
       ? (input.handlingContacts as number)
       : 1;
   const multiplier =
-    GUARDIAN_DOG_DISPOSITION_MULTIPLIER[
-      input.disposition ?? 'reactive'
-    ] ?? 1;
+    GUARDIAN_DOG_DISPOSITION_MULTIPLIER[input.disposition ?? 'reactive'] ?? 1;
   const raw =
-    1 -
-    (1 - GUARDIAN_DOG_BITE_BASE_PROBABILITY * multiplier) ** contacts;
+    1 - (1 - GUARDIAN_DOG_BITE_BASE_PROBABILITY * multiplier) ** contacts;
   return Math.max(0, Math.min(0.05, raw));
 }
 

@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import { api } from '@/api/client';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import {
   Card,
   CardContent,
@@ -19,7 +21,20 @@ export function SessionList({
   title?: string;
 }) {
   const sessions = useResource(() => api.listSessions(), []);
+  const [branching, setBranching] = useState<string | undefined>();
+  const [branchError, setBranchError] = useState<unknown>();
   const items = sessions.data?.sessions ?? [];
+  // A branch opens a new session and leaves the current one saved, which is
+  // exactly what a practice run promises. Scored runs cannot branch.
+  const branch = (sessionId: string): void => {
+    setBranching(sessionId);
+    setBranchError(undefined);
+    void api
+      .branchSession(sessionId)
+      .then((response) => onOpen(response.session.sessionId))
+      .catch((cause: unknown) => setBranchError(cause))
+      .finally(() => setBranching(undefined));
+  };
   return (
     <Card>
       <CardHeader>
@@ -38,11 +53,14 @@ export function SessionList({
         ) : (
           <ul className="space-y-1">
             {items.map((session) => (
-              <li key={session.sessionId}>
+              <li
+                key={session.sessionId}
+                className="flex flex-wrap items-center gap-1"
+              >
                 <button
                   type="button"
                   onClick={() => onOpen(session.sessionId)}
-                  className="flex w-full flex-wrap items-center gap-2 rounded border px-3 py-2 text-left text-sm hover:bg-muted/50"
+                  className="flex min-w-0 flex-1 flex-wrap items-center gap-2 rounded border px-3 py-2 text-left text-sm hover:bg-muted/50"
                 >
                   <Badge variant="outline">{session.status}</Badge>
                   <span>{session.participant}</span>
@@ -58,10 +76,21 @@ export function SessionList({
                     <Badge variant="outline">resumable</Badge>
                   ) : null}
                 </button>
+                {session.practice ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={branching === session.sessionId}
+                    onClick={() => branch(session.sessionId)}
+                  >
+                    {branching === session.sessionId ? 'Branching…' : 'Branch'}
+                  </Button>
+                ) : null}
               </li>
             ))}
           </ul>
         )}
+        <ErrorState error={branchError} />
       </CardContent>
     </Card>
   );

@@ -45,6 +45,24 @@ declare module './state/storage-state.ts' {
     readonly chillingPct?: number;
     /** Bounded potato cellar rot-clock share (percent 0..100). */
     readonly cellarRotPct?: number;
+    /**
+     * Closed, state-derived crop-disease pressure 0..1 carried from the host /
+     * pest record at harvest so settlement and observation read one value.
+     * Additive: absent on legacy lots, and never regraded by a caller label.
+     * Owner: crop quality; Sync: written by `fieldDiseasePressureFromState`.
+     */
+    readonly diseasePressure?: number;
+  }
+}
+
+declare module './state/field-state.ts' {
+  interface FieldCropQualityState {
+    /**
+     * Closed, state-derived crop-disease pressure 0..1 for the field's current
+     * host crop. Additive; written from persisted history/pest truth only.
+     * Owner: crop quality; Sync: `withFieldDiseasePressure`.
+     */
+    readonly diseasePressure?: number;
   }
 }
 
@@ -888,10 +906,22 @@ export function harvestQualityOverlay(input: {
   /** Field stone state in percent 0..100; stony ground bruises lifted roots. */
   readonly stoneStatePct?: number | undefined;
 }): HarvestQualityOverlay {
+  // Closed disease pressure is derived from persisted host/pest truth on this
+  // harvest path and carried on the lot quality record. It is additive: the
+  // canonical disease settlement prices grade/quantity separately, so no
+  // second haircut is applied here. Unknown crops fail closed to an absent
+  // record rather than a fabricated disease-free zero.
+  const diseasePressure = fieldDiseasePressureFromState({
+    cropId: input.cropId,
+    field: input.field,
+    currentYearIndex: input.yearIndex,
+    stand: input.stand,
+  });
   const stored = {
     cropId: input.cropId,
     storedYearIndex: input.yearIndex,
     storedDay: input.day,
+    ...(DISEASE_PRESSURE_CROP_IDS.has(input.cropId) ? { diseasePressure } : {}),
   };
   // Bounded handling bruise: careful hand-picking leaves pumpkin sound; a
   // non-scoped potato digger on stony ground bruises tubers. Derived from
@@ -1171,9 +1201,15 @@ export function harvestQualityOverlay(input: {
       quantityFactor: 1,
       valueFactor: timing.valueFactor,
       grade: timing.grade,
+      quality: stored,
     };
   }
-  return { quantityFactor: 1, valueFactor: 1, grade: null };
+  return {
+    quantityFactor: 1,
+    valueFactor: 1,
+    grade: null,
+    ...(DISEASE_PRESSURE_CROP_IDS.has(input.cropId) ? { quality: stored } : {}),
+  };
 }
 
 /** Crop-quality record written back while a potato stand is growing. */
@@ -1528,8 +1564,29 @@ export function advanceStoredCropQuality(
         elapsed,
         isStorageSensitiveCrop(lot.productId),
       );
+      // Malting/feed lots take the same germination decay as every other barley
+      // lot. The early-return branch must not leave germination frozen at its
+      // harvest snapshot: an overheated/wet-held malting lot falls to feed as
+      // soon as germination energy drops below the malting gate.
+      const storedGermination =
+        lot.productId === 'barley' && typeof lot.germinationPct === 'number'
+          ? decayedGerminationPct(
+              lot.germinationPct,
+              elapsed,
+              lot.moisturePct ?? null,
+              lot.heatDamageApplied !== undefined,
+            )
+          : undefined;
+      const germinationChanged =
+        storedGermination !== undefined &&
+        storedGermination !== lot.germinationPct;
+      const nextGrade =
+        germinationChanged && storedGermination < 95 && regraded === 'malting'
+          ? 'feed'
+          : regraded;
       if (
-        regraded === lot.grade &&
+        nextGrade === lot.grade &&
+        !germinationChanged &&
         Math.abs(targetLoss - previousLoss) <= 1e-9
       ) {
         return lot;
@@ -1537,7 +1594,8 @@ export function advanceStoredCropQuality(
       changed = true;
       return {
         ...lot,
-        ...(regraded === lot.grade ? {} : { grade: regraded }),
+        ...(nextGrade === lot.grade ? {} : { grade: nextGrade }),
+        ...(germinationChanged ? { germinationPct: storedGermination } : {}),
         storageQuality: { ...quality, storageLossPct: targetLoss },
       };
     }
@@ -1655,6 +1713,12 @@ export const ROTATION_PATHOGEN_HOST_GROUPS: Readonly<Record<string, string>> = {
   // `rotationPathogenPressure` host-aware when a tomato/pepper/eggplant crop is
   // added, without changing other crops' same-crop-only behaviour.
   potato: 'solanaceae',
+  // `corn_early` is a management variant of `corn`, not a separate pathogen
+  // host: continuous-corn yield pressure counts both ids together, so rotation
+  // inoculum must do the same. Keeping them in one group closes the split where
+  // corn -> corn_early previously scored zero pathogen pressure.
+  corn: 'corn_row_crop',
+  corn_early: 'corn_row_crop',
   sorghum: 'sorghum_small_grain',
   winter_wheat: 'sorghum_small_grain',
   spring_wheat: 'sorghum_small_grain',
@@ -1807,6 +1871,92 @@ export function diseaseIntervalInoculum(input: {
   }
   if (since === null) return 0;
   return Math.max(0, Math.min(1, 1 - since / interval));
+}
+
+/**
+ * Crop ids with a state-derived disease-pressure path. Any id outside this set
+ * is unknown to the host/pest tables and fails closed: no pressure is invented
+ * and no disease-free (zero-pressure) record is written for it.
+ */
+const DISEASE_PRESSURE_CROP_IDS: ReadonlySet<string> = new Set([
+  ...Object.keys(ROTATION_INTERVAL_YEARS),
+  ...Object.keys(ROTATION_PATHOGEN_HOST_GROUPS),
+  'sugar_beet',
+  'canola',
+  'alfalfa',
+]);
+
+/** Stand slice read by the disease-pressure writer (no caller-supplied truth). */
+export interface DiseasePressureStandSlice {
+  readonly infectionPressure?: number | null;
+}
+
+/**
+ * One state-derived disease-pressure writer. Purpose: disease pressure must be
+ * produced from persisted host/pest truth, never from a caller boolean. Owner:
+ * crop quality; Sync: consumes `fieldHistory` (rotation host groups/interval),
+ * the field's closed zone disease levels, the stand's night-written infection
+ * pressure and the field's blight record, then returns a bounded 0..1 value.
+ * The output is never fed back as an input, so pressure cannot latch across
+ * seasons. Unknown/blank crop ids fail closed to zero with no pressure record.
+ */
+export function fieldDiseasePressureFromState(input: {
+  readonly cropId: string;
+  readonly field: FieldState;
+  readonly currentYearIndex: number;
+  readonly stand?: DiseasePressureStandSlice | undefined;
+}): number {
+  const cropId = input.cropId;
+  if (
+    typeof cropId !== 'string' ||
+    cropId.trim().length === 0 ||
+    !DISEASE_PRESSURE_CROP_IDS.has(cropId)
+  ) {
+    return 0;
+  }
+  const history = input.field.fieldHistory;
+  const zoneLevels = (input.field.zones ?? []).map((zone) => zone.diseaseLevel);
+  const candidates: readonly (number | null | undefined)[] = [
+    input.stand?.infectionPressure,
+    input.field.cropQuality?.blightPressure,
+    ...zoneLevels,
+    rotationPathogenPressure(history, cropId),
+    diseaseIntervalInoculum({
+      history,
+      cropId,
+      currentYearIndex: input.currentYearIndex,
+    }),
+  ];
+  let pressure = 0;
+  for (const value of candidates) {
+    if (typeof value !== 'number' || !Number.isFinite(value)) continue;
+    pressure = Math.max(pressure, clamp(value, 0, 1));
+  }
+  return Math.round(pressure * 1000) / 1000;
+}
+
+/**
+ * Additive state writer: stamps the closed disease pressure onto a field's
+ * crop-quality record. The field shape is preserved and every pre-existing
+ * crop-quality field is carried through; only `cropId`/`diseasePressure` are
+ * set. Deterministic from persisted state, so a repeated tick is a no-op.
+ */
+export function withFieldDiseasePressure(input: {
+  readonly field: FieldState;
+  readonly cropId: string;
+  readonly currentYearIndex: number;
+  readonly stand?: DiseasePressureStandSlice | undefined;
+}): FieldState {
+  const pressure = fieldDiseasePressureFromState(input);
+  if (!DISEASE_PRESSURE_CROP_IDS.has(input.cropId)) return input.field;
+  return {
+    ...input.field,
+    cropQuality: {
+      ...(input.field.cropQuality ?? { cropId: input.cropId }),
+      cropId: input.cropId,
+      diseasePressure: pressure,
+    },
+  };
 }
 
 /** Central-80 band around a specialty crop yield, cost or price estimate. */

@@ -1,9 +1,13 @@
 /** Deterministic herd disease, vaccination and quarantine mechanics. */
 
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
+import { CALIBRATED_DISEASE_RESPONSE } from './calibrated-livestock.ts';
 import { withinHerdIncidencePct } from './livestock-cohorts.ts';
 import { healthCoverageRiskFactor } from './livestock-health.ts';
-import { applyDairyHpaiMilkHold } from './livestock-reportable.ts';
+import {
+  applyDairyHpaiMilkHold,
+  REPORTABLE_STANDSTILL_DAYS,
+} from './livestock-reportable.ts';
 import type {
   HerdDiseaseState,
   HerdState,
@@ -57,9 +61,37 @@ export function withinHerdContactFactor(input: {
   const water = input.sharedWater === false ? 0.75 : 1;
   return (
     Math.round(
-      Math.min(WITHIN_HERD_CONTACT_CAP, (1 + density) * housing * water) *
-        1000,
+      Math.min(WITHIN_HERD_CONTACT_CAP, (1 + density) * housing * water) * 1000,
     ) / 1000
+  );
+}
+
+/**
+ * State-derived shared-water indicator for one herd. Purpose: the contact
+ * input is only meaningful when two live herds actually stand on the same
+ * paddock/water point; a caller label is never consulted. Owner: livestock
+ * disease; Sync: the Night tick passes this into `advanceHerdDisease`.
+ */
+export function herdSharesWaterWith(
+  herd: {
+    readonly id: string;
+    readonly paddockId?: string;
+    readonly head?: number;
+  },
+  herds: readonly {
+    readonly id: string;
+    readonly paddockId?: string;
+    readonly head?: number;
+  }[],
+): boolean {
+  if (typeof herd.paddockId !== 'string' || herd.paddockId.length === 0) {
+    return false;
+  }
+  return herds.some(
+    (candidate) =>
+      candidate.id !== herd.id &&
+      (candidate.head ?? 0) > 0 &&
+      candidate.paddockId === herd.paddockId,
   );
 }
 
@@ -321,11 +353,27 @@ export function advanceHerdDisease(
         0,
       );
       if (hpaiDraw < hpaiDailyRisk) {
+        const poultry = POULTRY_HPAI_SPECIES.includes(
+          herd.speciesId as (typeof POULTRY_HPAI_SPECIES)[number],
+        );
+        // A natural HPAI draw is the calibrated catastrophe, not an ordinary
+        // 14-day quarantine: poultry carries the published control zone and
+        // the reportable standstill length so sale/movement gates can block
+        // even before the agent files a report.
         const hpai: HerdDiseaseState = {
           pathogen: 'high_path_ai',
-          severity: 0.6,
-          daysRemaining: 14,
+          severity:
+            poultry && CALIBRATED_DISEASE_RESPONSE.poultryHpai.depopulate
+              ? 1
+              : 0.6,
+          daysRemaining: REPORTABLE_STANDSTILL_DAYS,
           quarantined: true,
+          ...(poultry
+            ? {
+                controlZoneMiles:
+                  CALIBRATED_DISEASE_RESPONSE.poultryHpai.controlZoneMiles,
+              }
+            : {}),
           withinHerdPrevalencePct: boundedPrevalencePct(
             100 / Math.max(1, herd.head),
           ),
@@ -343,9 +391,7 @@ export function advanceHerdDisease(
     severity: 0.3,
     daysRemaining: 14,
     quarantined: true,
-    withinHerdPrevalencePct: boundedPrevalencePct(
-      100 / Math.max(1, herd.head),
-    ),
+    withinHerdPrevalencePct: boundedPrevalencePct(100 / Math.max(1, herd.head)),
   };
   const infected: HerdState = { ...herd, disease };
   return {
@@ -356,6 +402,9 @@ export function advanceHerdDisease(
     newInfection: pathogen as HerdPathogen,
   };
 }
+
+/** Bound on retained vaccination records; the invariant imports this authority. */
+export const MAX_HERD_VACCINATIONS = 5;
 
 /** Adds a one-year vaccination record, bounded to the most recent five. */
 export function vaccinateHerd(
@@ -384,7 +433,7 @@ export function vaccinateHerd(
   };
   return {
     ...herd,
-    vaccinations: [...records, record].slice(-5),
+    vaccinations: [...records, record].slice(-MAX_HERD_VACCINATIONS),
   };
 }
 

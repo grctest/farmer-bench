@@ -5,18 +5,20 @@ import {
   scheduleSyncProtocol,
   transferEmbryo,
 } from '../../../src/farmbench/engine/advanced-reproduction.ts';
-import { cohortStatus } from '../../../src/farmbench/engine/livestock-health.ts';
 import { CALIBRATED_START_WEIGHT_KG } from '../../../src/farmbench/engine/livestock.ts';
-import { cullClassForHerd } from '../../../src/farmbench/engine/livestock-cohorts.ts';
 import {
-  FEEDLOT_NOT_BREEDABLE,
   advanceHerdGestation,
+  FEEDLOT_NOT_BREEDABLE,
 } from '../../../src/farmbench/engine/livestock-breeding.ts';
+import { cullClassForHerd } from '../../../src/farmbench/engine/livestock-cohorts.ts';
 import {
   FEEDLOT_PURCHASE_WEIGHT_KG,
   WEAN_MIN_AGE_DAYS,
 } from '../../../src/farmbench/engine/livestock-growth.ts';
-import { COHORT_START_WEIGHT_KG } from '../../../src/farmbench/engine/livestock-health.ts';
+import {
+  COHORT_START_WEIGHT_KG,
+  cohortStatus,
+} from '../../../src/farmbench/engine/livestock-health.ts';
 import { herdDiscipline } from '../../../src/farmbench/engine/livestock-husbandry.ts';
 import {
   beefCarcassGrade,
@@ -36,14 +38,14 @@ import type {
   HerdState,
 } from '../../../src/farmbench/engine/state/types.ts';
 import { forecastWeatherWithConfidence } from '../../../src/farmbench/engine/weather.ts';
+import { manageLivestockFollowups } from '../../../src/farmbench/tools/livestock/registry-livestock-followups.ts';
 import {
   breedingSpeciesForHerd,
   buyLivestock,
   canonicalSpeciesId,
 } from '../../../src/farmbench/tools/livestock/registry-livestock-sales.ts';
-import { manageLivestockFollowups } from '../../../src/farmbench/tools/livestock/registry-livestock-followups.ts';
-import { TOOL_REGISTRY } from '../../../src/farmbench/tools/registry.ts';
 import { housingToolEntries } from '../../../src/farmbench/tools/registry/housing.ts';
+import { TOOL_REGISTRY } from '../../../src/farmbench/tools/registry.ts';
 
 // @lat: [[unit-entity-readiness#Entity readiness tests#animals-feedlot-cattle]]
 const catalog = await loadCatalogBundle();
@@ -130,6 +132,7 @@ describe('feedlot finishing herds cannot breed or wean', () => {
       state.livestock[0]!,
       0,
     );
+    if (result === null) throw new Error('missing followup result');
     expect(result.code).toBe('WEAN_NOT_READY');
     expect(result.state).toBe(state);
   });

@@ -74,9 +74,46 @@ export function canonicalHash(value: unknown): string {
  * The output stays byte-identical to `canonicalHash`; unchanged subtrees are
  * not re-serialized when a new state references them. Callers must treat
  * cached objects as immutable, as the engine does.
+ *
+ * @intentional-unwired no production caller: `facade.stateHash` hashes the
+ * uncached path. Kept for tests and benchmark comparisons only.
  */
 export function canonicalHashCached(value: unknown): string {
   return hashCanonicalBody(canonicalStringifyCached(value));
+}
+
+/** Non-enumerable metadata declared exempt from canonical identity. */
+const HASH_EXEMPT_METADATA = new WeakMap<object, Set<PropertyKey>>();
+
+/** True when `key` on `target` was declared hash-exempt metadata. */
+export function isHashExemptMetadata(
+  target: object,
+  key: PropertyKey,
+): boolean {
+  return HASH_EXEMPT_METADATA.get(target)?.has(key) === true;
+}
+
+/**
+ * Defines non-enumerable metadata that canonical hashing deliberately ignores.
+ * Purpose: run provenance and similar labels travel with an object without
+ * entering its identity. Owner: core/canonical. Sync: every non-enumerable own
+ * property must be declared here, or `encode` rejects it so an accidental
+ * hidden data field cannot silently escape the hash.
+ */
+export function defineHashExemptMetadata(
+  target: object,
+  key: PropertyKey,
+  value: unknown,
+): void {
+  Object.defineProperty(target, key, {
+    value,
+    enumerable: false,
+    configurable: true,
+    writable: false,
+  });
+  const keys = HASH_EXEMPT_METADATA.get(target) ?? new Set<PropertyKey>();
+  keys.add(key);
+  HASH_EXEMPT_METADATA.set(target, keys);
 }
 
 /** Hashes a UTF-8 string with SHA-256 and returns lowercase hex. */
@@ -195,6 +232,21 @@ function encode(
         );
       }
 
+      // A non-enumerable own property is invisible to `Object.keys`, so it
+      // would silently escape the hash. Only metadata explicitly declared via
+      // `defineHashExemptMetadata` may hide; anything else is a hard error.
+      for (const key of Object.getOwnPropertyNames(record)) {
+        const descriptor = Object.getOwnPropertyDescriptor(record, key);
+        if (
+          descriptor !== undefined &&
+          !descriptor.enumerable &&
+          !isHashExemptMetadata(record, key)
+        ) {
+          throw new TypeError(
+            'Canonical JSON does not allow undeclared non-enumerable properties',
+          );
+        }
+      }
       const keys = Object.keys(record).sort(compareStrings);
       const fields = keys.map((key) => {
         const descriptor = Object.getOwnPropertyDescriptor(record, key);

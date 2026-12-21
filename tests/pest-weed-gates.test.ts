@@ -154,8 +154,13 @@ describe('pest degree-day pressure', () => {
     expect(advice.advisoryOnly).toBe(true);
     expect(advice.degreeDayThreshold).toBe(rootworm.degreeDayThreshold);
     expect(advice.degreeDayShare).toBeCloseTo(0.5, 6);
-    expect(advice.forecastUnavailableReason).toBe('horizon');
+    expect(
+      'forecastUnavailableReason' in advice
+        ? advice.forecastUnavailableReason
+        : undefined,
+    ).toBe('horizon');
   });
+
 });
 
 function baselineInsects(): number {

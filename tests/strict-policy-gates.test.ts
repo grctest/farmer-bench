@@ -344,7 +344,7 @@ describe('opt-in refuge gate', () => {
               specialtyIdentity: {
                 ...(lot.specialtyIdentity ?? {}),
                 refugeAcres: 5,
-      totalAcres: 100,
+                totalAcres: 100,
               },
             }
           : lot,

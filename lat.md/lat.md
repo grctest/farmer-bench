@@ -4,6 +4,8 @@ This directory defines the high-level concepts, business logic, and architecture
 
 Source modules carry `// @lat:` comments that link a concrete section — for example `// @lat: [[architecture]]` — describing their behavior. Start with [[architecture]] when changing a subsystem.
 
+Current remediation status: the live fix log for this session is [[hmm/08-implementation-status.md]], with per-finding source evidence in the `hmm/refresh-*.md` digests. Its comparability breaks are reflected in [[provenance-integrity]], [[validity]], [[persistence]] and [[scoring]].
+
 - [[architecture]] — module layers, run lifecycle, rulesets.
 - [[simulation]] — tick order, phase clock, determinism, state.
 - [[tools]] — tool registry, dispatcher sessions, observations.

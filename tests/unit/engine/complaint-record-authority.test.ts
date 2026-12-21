@@ -175,9 +175,7 @@ describe('complaints append bounded, addressable records', () => {
       firstId,
       secondId,
     ]);
-    expect(hansen(second.state).complaints).toBe(
-      hansen(state).complaints + 2,
-    );
+    expect(hansen(second.state).complaints).toBe(hansen(state).complaints + 2);
 
     const replay = invoke('file_complaint', second.state, {
       neighbourId: HANSEN,
@@ -302,7 +300,9 @@ describe('drift risk prices the planned buffer', () => {
     const buffered = invoke('get_drift_risk', starter(), { bufferM: 200 });
     expect(dataOf(buffered)['bufferM']).toBe(200);
     expect(dataOf(buffered)['bufferApplied']).toBe(true);
-    expect(String(dataOf(buffered)['bufferCompliance'])).toContain('label gate');
+    expect(String(dataOf(buffered)['bufferCompliance'])).toContain(
+      'label gate',
+    );
     expect(dataOf(buffered)['driftComplaintRisk']).toBeLessThan(
       dataOf(plain)['driftComplaintRisk'] as number,
     );

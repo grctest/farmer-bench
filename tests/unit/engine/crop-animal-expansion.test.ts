@@ -73,6 +73,31 @@ function ownedParcels<T extends FarmState>(state: T): T {
   };
 }
 
+/**
+ * The opening field's acreage; fish ponds must cover their whole field.
+ */
+function acresOf(state: FarmState): number {
+  const field = state.fields[0];
+  if (field === undefined) throw new TypeError('missing field');
+  return field.acres;
+}
+
+/**
+ * Adds spendable cash through the ledger. A `finance.cashCents` override
+ * alone is not cash: handlers that recompute from the ledger would erase it.
+ */
+function funded<T extends FarmState>(state: T, cents: number): T {
+  const ledger = postLedgerEntry(state.ledger, state.clock, 'test funding', [
+    { accountId: 'cash', direction: 'debit', amountCents: cents },
+    { accountId: 'owner_equity', direction: 'credit', amountCents: cents },
+  ]);
+  return {
+    ...state,
+    ledger,
+    finance: { ...state.finance, cashCents: state.finance.cashCents + cents },
+  };
+}
+
 /** Advances a stocked pond through real Night ticks, caring every third day. */
 function growPond(
   state: FarmState,
@@ -112,10 +137,7 @@ function activeOrder<T extends FarmState>(state: T, workOrderId: string): T {
 describe('crop and animal expansion', () => {
   test('post-harvest lines grade lots and respect daily capacity', () => {
     const base = buildStartingState(catalog);
-    const rich = {
-      ...base,
-      finance: { ...base.finance, cashCents: 50_000_000 },
-    };
+    const rich = funded(base, 50_000_000);
     const lineBuilt = buildPostharvestLine(rich, 'wash_pack', rich.clock);
     expect(lineBuilt.ok).toBe(true);
     if (!lineBuilt.ok) throw new TypeError('line failed');
@@ -219,19 +241,19 @@ describe('crop and animal expansion', () => {
         installedDay: 1,
       },
     };
-    expect(frostBufferC(sheltered)).toBe(4);
+    // The 1-acre structure buffers only its covered share of a 40-acre field.
+    expect(frostBufferC(sheltered)).toBeCloseTo(4 / field.acres, 10);
+    const fullyCovered = { ...sheltered, acres: 1 };
+    expect(frostBufferC(fullyCovered)).toBe(4);
     const exposed = frostKillFactor(-2, 0, false);
-    const buffered = frostKillFactor(-2 + frostBufferC(sheltered), 0, false);
+    const buffered = frostKillFactor(-2 + frostBufferC(fullyCovered), 0, false);
     expect(buffered).toBeGreaterThan(exposed);
     expect(buffered).toBe(1);
   });
 
   test('protected structures refuse energy-converted fields', () => {
     const base = buildStartingState(catalog);
-    const rich = {
-      ...base,
-      finance: { ...base.finance, cashCents: 200_000_000 },
-    };
+    const rich = funded(base, 200_000_000);
     const fieldId = rich.fields[0]?.id ?? 'F-001';
     const fields = [...rich.fields.map((field) => field)];
     expect(fields[0]).toBeDefined();
@@ -291,7 +313,6 @@ describe('crop and animal expansion', () => {
     const bought = await invokeTool(session, 'buy_livestock', {
       species: 'sheep',
       head: 50,
-      valueCentsPerHead: 20_000,
     });
     expect(bought.code).toBe('OK');
     const sheepHerd = session.run.state.livestock.find(
@@ -332,7 +353,15 @@ describe('crop and animal expansion', () => {
       ...session.run,
       state: {
         ...session.run.state,
-        clock: { ...session.run.state.clock, day: arrivedDay + 7 },
+        clock: {
+          ...session.run.state.clock,
+          day: arrivedDay + 7,
+          // Ticks are the authority the invariant reconstructs day from.
+          ticks:
+            session.run.state.clock.yearIndex * 1460 +
+            (arrivedDay + 7 - 1) * 4 +
+            (session.run.state.clock.ticks % 4),
+        },
         livestock: session.run.state.livestock.map((herd) =>
           herd.id === herdId
             ? {
@@ -401,7 +430,8 @@ describe('crop and animal expansion', () => {
     };
     const fertilized = await invokeTool(session, 'schedule_fertigation', {
       fieldId: session.run.state.fields[0]?.id ?? 'F-001',
-      mm: 5,
+      // Within the opening well's daily capacity over 40 acres.
+      mm: 0.25,
       productId: 'fertilizer-n',
       rateLbPerAcre: 40,
     });
@@ -416,12 +446,9 @@ describe('crop and animal expansion', () => {
 
   test('fish ponds reach a saleable harvest after the growth window', () => {
     const base = buildStartingState(catalog);
-    const rich = ownedParcels({
-      ...base,
-      finance: { ...base.finance, cashCents: 50_000_000 },
-    });
+    const rich = funded(ownedParcels(base), 50_000_000);
     const fieldId = rich.fields[0]?.id ?? 'F-001';
-    const built = buildFishPond(rich, fieldId, 2, rich.clock);
+    const built = buildFishPond(rich, fieldId, acresOf(rich), rich.clock);
     expect(built.ok).toBe(true);
     if (!built.ok) throw new TypeError('pond failed');
     const pondId = built.pondId ?? '';
@@ -491,38 +518,63 @@ describe('crop and animal expansion', () => {
   });
 
   test('a pond build holds capital at cost instead of a 50% haircut', () => {
-    const base = buildStartingState(catalog);
-    const fieldId = base.fields[0]?.id ?? 'F-001';
-    const built = buildFishPond(ownedParcels(base), fieldId, 1, base.clock);
+    const opening = buildStartingState(catalog);
+    const field = opening.fields[0];
+    if (field === undefined) throw new TypeError('missing field');
+    const base = ownedParcels(opening);
+    // Fund through the ledger: a finance.cashCents override alone is not cash.
+    const fundedLedger = postLedgerEntry(base.ledger, base.clock, 'fund pond', [
+      { accountId: 'cash', direction: 'debit', amountCents: 50_000_000 },
+      {
+        accountId: 'owner_equity',
+        direction: 'credit',
+        amountCents: 50_000_000,
+      },
+    ]);
+    const funded: FarmState = {
+      ...base,
+      ledger: fundedLedger,
+      finance: {
+        ...base.finance,
+        cashCents: base.finance.cashCents + 50_000_000,
+      },
+    };
+    const built = buildFishPond(funded, field.id, field.acres, funded.clock);
     expect(built.ok).toBe(true);
     if (!built.ok) throw new TypeError('pond failed');
     const structure = built.state.structures.find(
       (entry) => entry.id === built.pondId,
     );
-    expect(structure?.resaleValueCents).toBe(POND_CAPITAL_CENTS_PER_ACRE);
-    expect(scoreFarmRun(ownedParcels(base), built.state).profitCents).toBe(0);
+    expect(structure?.resaleValueCents).toBe(
+      POND_CAPITAL_CENTS_PER_ACRE * field.acres,
+    );
+    expect(scoreFarmRun(funded, built.state).profitCents).toBe(0);
   });
 
   test('pond builds require a free field and stocking respects the per-acre cap', () => {
     const base = buildStartingState(catalog);
-    const rich = ownedParcels({
-      ...base,
-      finance: { ...base.finance, cashCents: 50_000_000 },
-    });
-    const missing = buildFishPond(rich, 'NO-SUCH-FIELD', 1, rich.clock);
+    const rich = funded(ownedParcels(base), 50_000_000);
+    const missing = buildFishPond(
+      rich,
+      'NO-SUCH-FIELD',
+      acresOf(rich),
+      rich.clock,
+    );
     expect(failureCode(missing)).toBe('UNKNOWN_FIELD');
     const fieldId = rich.fields[0]?.id ?? 'F-001';
-    const built = buildFishPond(rich, fieldId, 1, rich.clock);
+    const built = buildFishPond(rich, fieldId, acresOf(rich), rich.clock);
     expect(built.ok).toBe(true);
     if (!built.ok) throw new TypeError('pond failed');
     const pondId = built.pondId ?? '';
     expect(
-      failureCode(buildFishPond(built.state, fieldId, 1, rich.clock)),
+      failureCode(
+        buildFishPond(built.state, fieldId, acresOf(rich), rich.clock),
+      ),
     ).toBe('FIELD_ALREADY_PONDED');
     const overCap = stockFishPond(
       built.state,
       pondId,
-      MAX_FINGERLINGS_PER_ACRE + 1,
+      MAX_FINGERLINGS_PER_ACRE * acresOf(rich) + 1,
       { ...rich.clock, day: 100 },
     );
     expect(failureCode(overCap)).toBe('FINGERLING_CAP_EXCEEDED');
@@ -545,14 +597,11 @@ describe('crop and animal expansion', () => {
 
   test('nightly aquaculture lifecycle grows, stresses and notifies deterministically', () => {
     const base = buildStartingState(catalog);
-    const rich = ownedParcels({
-      ...base,
-      finance: { ...base.finance, cashCents: 50_000_000 },
-    });
+    const rich = funded(ownedParcels(base), 50_000_000);
     const built = buildFishPond(
       rich,
       rich.fields[0]?.id ?? 'F-001',
-      1,
+      acresOf(rich),
       rich.clock,
     );
     if (!built.ok) throw new TypeError('pond failed');
@@ -585,14 +634,11 @@ describe('crop and animal expansion', () => {
 
   test('harvest needs a work order and repeat cycles mint distinct lot ids', () => {
     const base = buildStartingState(catalog);
-    const rich = ownedParcels({
-      ...base,
-      finance: { ...base.finance, cashCents: 50_000_000 },
-    });
+    const rich = funded(ownedParcels(base), 50_000_000);
     const built = buildFishPond(
       rich,
       rich.fields[0]?.id ?? 'F-001',
-      1,
+      acresOf(rich),
       rich.clock,
     );
     if (!built.ok) throw new TypeError('pond failed');
@@ -668,13 +714,16 @@ describe('crop and animal expansion', () => {
         ...base,
         land: ownedParcels(base).land,
         ledger: fundedLedger,
-        finance: { ...base.finance, cashCents: 50_000_000 },
+        finance: {
+          ...base.finance,
+          cashCents: base.finance.cashCents + 50_000_000,
+        },
       },
     };
     const fieldId = session.run.state.fields[0]?.id ?? 'F-001';
     const built = await invokeTool(session, 'build_fish_pond', {
       fieldId,
-      acres: 1,
+      acres: acresOf(session.run.state),
     });
     expect(built.code).toBe('OK');
     const pondId = (built.data as { pondId?: string }).pondId ?? '';
@@ -686,7 +735,15 @@ describe('crop and animal expansion', () => {
       ...session.run,
       state: {
         ...session.run.state,
-        clock: { ...session.run.state.clock, day: 100 },
+        clock: {
+          ...session.run.state.clock,
+          day: 100,
+          // Ticks are the authority the invariant reconstructs day from.
+          ticks:
+            session.run.state.clock.yearIndex * 1460 +
+            (100 - 1) * 4 +
+            (session.run.state.clock.ticks % 4),
+        },
       },
     };
     expect(
@@ -707,7 +764,13 @@ describe('crop and animal expansion', () => {
       ...session.run,
       state: {
         ...grown,
-        clock: { ...grown.clock, yearIndex: 1, day: 30 },
+        clock: {
+          ...grown.clock,
+          yearIndex: 1,
+          day: 30,
+          // Ticks are the authority the invariant reconstructs day from.
+          ticks: 1 * 1460 + (30 - 1) * 4 + (grown.clock.ticks % 4),
+        },
       },
     };
     const queued = await invokeTool(session, 'harvest_fish_pond', { pondId });
@@ -738,15 +801,12 @@ describe('crop and animal expansion', () => {
     ).toContain('build_fish_pond');
 
     const base = buildStartingState(catalog);
-    const rich = ownedParcels({
-      ...base,
-      finance: { ...base.finance, cashCents: 50_000_000 },
-    });
+    const rich = funded(ownedParcels(base), 50_000_000);
     expect(hasDomain(rich, 'aquaculture')).toBe(false);
     const built = buildFishPond(
       rich,
       rich.fields[0]?.id ?? 'F-001',
-      1,
+      acresOf(rich),
       rich.clock,
     );
     if (!built.ok) throw new TypeError('pond failed');

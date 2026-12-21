@@ -1,3 +1,4 @@
+// @lat: [[runner-scripts#Scripted runs and runners#Scripted farm driver]]
 /** Per-day scripted farm operations used by the scripted whole-farm runner. */
 import type { LoadedCatalogBundle } from '../catalog/loader.ts';
 import type { FarmRun } from '../engine/facade.ts';

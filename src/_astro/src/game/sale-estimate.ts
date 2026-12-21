@@ -33,17 +33,21 @@ function multiplier(value: number): string {
  * engine-quote line because the engine does not publish its exact split -
  * the rates explain the quote, they do not re-price it.
  */
-export function estimateSale(lot: SaleableLotView): SaleEstimate {
+export function estimateSale(
+  lot: SaleableLotView,
+  quantity = lot.quantity,
+): SaleEstimate {
   const base = lot.basePriceCentsPerUnit;
   const net = lot.netQuoteCentsPerUnit;
+  const shownQuantity = Math.min(Math.max(0, quantity), lot.quantity);
   const haircut = Math.max(0, base - net);
-  const grossCents = Math.round(lot.quantity * base);
-  const netCents = Math.round(lot.quantity * net);
+  const grossCents = Math.round(shownQuantity * base);
+  const netCents = Math.round(shownQuantity * net);
   const gradeRate = lot.gradeDiscountRate ?? 0;
   const standing = lot.buyerStandingMultiplier;
   const moistureDiscount = lot.moistureDiscountCents ?? null;
   const rows: ReceiptRow[] = [
-    { label: 'Quantity', value: `${lot.quantity} ${lot.unit}` },
+    { label: 'Quantity', value: `${shownQuantity} ${lot.unit}` },
     { label: 'Base price', value: `${money(base)}/${lot.unit}` },
     ...(gradeRate > 0
       ? [
@@ -261,7 +265,7 @@ export function grainSaleGate(
                 label: 'Moisture',
                 status: 'blocked',
                 detail: `${moisture}% is above the ${gate.severeMoisturePct}% reject gate.`,
-                remedy: 'manage_storage action:dry_batch',
+                remedy: 'Dry the batch in the Storage desk',
               }
             : gate.dryingGatePct !== undefined && moisture > gate.dryingGatePct
               ? {

@@ -4,24 +4,18 @@ import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import type { ImageryOrder } from '../../../src/farmbench/engine/imagery.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
-import {
-  PERTURBATION_PROFILE_IDS,
-} from '../../../src/farmbench/engine/state/advanced-systems-state.ts';
+import { PERTURBATION_PROFILE_IDS } from '../../../src/farmbench/engine/state/advanced-systems-state.ts';
 import {
   assertNoCatalogReferences,
   detachCatalogReferences,
   sharedCatalogReferences,
 } from '../../../src/farmbench/engine/state/catalog-reference.ts';
-import {
-  assertAdvancedSystemsState,
-} from '../../../src/farmbench/engine/state/invariants-advanced-systems.ts';
+import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
+import { assertAdvancedSystemsState } from '../../../src/farmbench/engine/state/invariants-advanced-systems.ts';
 import {
   assertImageryState,
   assertValueAddedState,
 } from '../../../src/farmbench/engine/state/invariants-extra.ts';
-import {
-  assertStateInvariants,
-} from '../../../src/farmbench/engine/state/invariants.ts';
 import type {
   FarmState,
   HerdVaccinationRecord,
@@ -52,17 +46,17 @@ describe('catalog reference detection', () => {
   test('a shallow copy is caught by fingerprint', () => {
     const row = { id: 'C-1', name: 'corn', baseYield: 180 };
     const bundle = { crops: [row] };
-    expect(
-      sharedCatalogReferences({ crop: { ...row } }, bundle),
-    ).toHaveLength(1);
+    expect(sharedCatalogReferences({ crop: { ...row } }, bundle)).toHaveLength(
+      1,
+    );
   });
 
   test('fingerprints are scoped to the loaded catalog', () => {
     const row = { id: 'C-1', name: 'corn', baseYield: 180 };
     const first = { crops: [row] };
-    expect(
-      sharedCatalogReferences({ crop: { ...row } }, first),
-    ).toHaveLength(1);
+    expect(sharedCatalogReferences({ crop: { ...row } }, first)).toHaveLength(
+      1,
+    );
     const second = { crops: [{ id: 'C-2', name: 'soy', baseYield: 55 }] };
     expect(sharedCatalogReferences({ crop: { ...row } }, second)).toEqual([]);
   });

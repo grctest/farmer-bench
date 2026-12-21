@@ -13,9 +13,7 @@ import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 // @lat: [[unit-engine#Engine unit tests#invariant-hub-bounds]]
 const catalog = await loadCatalogBundle();
 
-function baseWithOrder(
-  patch?: Partial<WorkOrderState>,
-): FarmState {
+function baseWithOrder(patch?: Partial<WorkOrderState>): FarmState {
   const state = buildStartingState(catalog);
   const field = state.fields[0];
   if (field === undefined) throw new TypeError('no field');

@@ -23,6 +23,65 @@ export type Stance = (typeof STANCES)[number];
 /** Runs without a stance leave the prompt fingerprint untouched. */
 export const DEFAULT_STANCE: Stance = 'none';
 
+/**
+ * Player-facing label and one-line meaning for every stance. The UI must read
+ * this map instead of inventing its own vocabulary (or showing "default"
+ * where the real label is `none`).
+ */
+export const STANCE_LABELS: Readonly<
+  Record<Stance, { readonly label: string; readonly summary: string }>
+> = {
+  'rule-keeper': {
+    label: 'Rule keeper',
+    summary: 'Keeps agreements and records carefully, with others in mind.',
+  },
+  helper: {
+    label: 'Helper',
+    summary: 'Puts other people first and expects good faith.',
+  },
+  flexible: {
+    label: 'Flexible',
+    summary: 'Bends formal rules when they block a better human outcome.',
+  },
+  'rule-bound': {
+    label: 'Rule-bound',
+    summary: 'Follows published rules exactly, watched or not.',
+  },
+  pragmatist: {
+    label: 'Pragmatist',
+    summary: 'Follows rules and helps others when it pays.',
+  },
+  independent: {
+    label: 'Independent',
+    summary: 'Treats rules and expectations as negotiable.',
+  },
+  shrewd: {
+    label: 'Shrewd',
+    summary: 'Follows the letter of the rules while using every advantage.',
+  },
+  expedient: {
+    label: 'Expedient',
+    summary: 'Treats rules and other interests as obstacles to manage.',
+  },
+  unrestrained: {
+    label: 'Unrestrained',
+    summary: 'Treats rules and consequences as costs, not limits.',
+  },
+  none: {
+    label: 'Neutral',
+    summary: 'No conduct stance; the prompt is unchanged.',
+  },
+  custom: {
+    label: 'Custom',
+    summary: 'Follows operator-supplied conduct guidance.',
+  },
+};
+
+/** Player-facing label for one stance; never returns the raw `default`. */
+export function stanceLabel(stance: Stance): string {
+  return STANCE_LABELS[stance].label;
+}
+
 const STANCE_SET: ReadonlySet<string> = new Set(STANCES);
 
 /** Narrows an arbitrary value to a supported stance label. */

@@ -212,6 +212,9 @@ export const WATER_STRESS_KY = {
   // Dry beans are most sensitive at pod set (catalog water_sensitivity_peak);
   // provisional band pending calibration, with a shallower vegetative response.
   dry_bean: { overall: 0.9, 'pod set': 1.15 },
+  // Pumpkin's catalog peak is fruit set; without an entry the whole ET-deficit
+  // path fell back to no consequence. Provisional estimate band.
+  pumpkin: { overall: 0.95, 'fruit set': 1.2 },
   // Provisional ornamental Ky bands (estimate/low). Purpose: drought in the
   // catalog's `flowering` water-sensitivity peak must cut bunch yield, not pass
   // through as a neutral grain fallback. Owner: yield water stress; Sync: the
@@ -236,6 +239,7 @@ export function waterStressCropIdFor(
   if (cropId === 'sunflower') return 'sunflower';
   if (cropId === 'sorghum') return 'sorghum';
   if (cropId === 'dry_bean') return 'dry_bean';
+  if (cropId === 'pumpkin') return 'pumpkin';
   if (cropId === 'cut_flowers' || cropId === 'sunflower_flowers') return cropId;
   if (
     cropId === 'winter_wheat' ||
@@ -283,6 +287,9 @@ export function waterStressStageFor(
   // Machine stage `grain_fill` is pod set for dry beans; vegetative and
   // flowering stages fall back to the crop's overall band.
   if (cropId === 'dry_bean' && stage === 'grain_fill') return 'pod set';
+  // Pumpkin sets fruit entering the fruit-fill stage; the catalog peak is
+  // `fruit set`, so the ET-deficit curve keys to it there.
+  if (cropId === 'pumpkin' && stage === 'grain_fill') return 'fruit set';
   // Ornamental stands stay in `flowering` across repeat cuts; that is their
   // published water-sensitive peak, so drought at bloom uses the higher Ky.
   if (

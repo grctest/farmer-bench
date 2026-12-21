@@ -72,6 +72,9 @@ export interface HerdSnapshot extends HerdChoice {
   readonly predationProtectionPct?: unknown;
   readonly predationRecoverySteps?: unknown;
   readonly daysToPeak?: unknown;
+  readonly conditionHistory?: unknown;
+  readonly bcsTrend?: unknown;
+  readonly evasion?: unknown;
 }
 
 /** One herd's care-due row from `readiness.herdCare`. */
@@ -91,6 +94,14 @@ export interface HerdCareRow {
   readonly enablingTool?: string;
   readonly blockedCapabilities: readonly string[];
   readonly alternatives: readonly string[];
+  /** Diagnostics the engine already settled, with their basis and date. */
+  readonly diagnostics: readonly {
+    readonly kind: string;
+    readonly value: number;
+    readonly basis?: string;
+    readonly yearIndex?: number;
+    readonly day?: number;
+  }[];
 }
 
 /**
@@ -111,6 +122,26 @@ export function herdCareRows(readiness: unknown): HerdCareRow[] {
     const beddingAgeDays = asNumber(row['beddingAgeDays']);
     const dueDay = asNumber(row['dueDay']);
     const enablingTool = asText(row['enablingTool']);
+    const diagnostics = Array.isArray(row['diagnostics'])
+      ? row['diagnostics'].flatMap((rawDiagnostic) => {
+          const diagnostic = asRecord(rawDiagnostic);
+          const kind = asText(diagnostic['kind']);
+          const value = asNumber(diagnostic['value']);
+          if (kind === undefined || value === undefined) return [];
+          const basis = asText(diagnostic['basis']);
+          const yearIndex = asNumber(diagnostic['yearIndex']);
+          const day = asNumber(diagnostic['day']);
+          return [
+            {
+              kind,
+              value,
+              ...(basis === undefined ? {} : { basis }),
+              ...(yearIndex === undefined ? {} : { yearIndex }),
+              ...(day === undefined ? {} : { day }),
+            },
+          ];
+        })
+      : [];
     return [
       {
         herdId,
@@ -132,6 +163,7 @@ export function herdCareRows(readiness: unknown): HerdCareRow[] {
         ...(enablingTool === undefined ? {} : { enablingTool }),
         blockedCapabilities: asTextList(row['blockedCapabilities']),
         alternatives: asTextList(row['alternatives']),
+        diagnostics,
       },
     ];
   });
@@ -292,9 +324,14 @@ export function herdSections(
       ].join(' · '),
     });
   }
-  const dueDay = asNumber(asRecord(herd.calvingDue)['dueDay']);
+  const calving = asRecord(herd.calvingDue);
+  const dueDay = asNumber(calving['dueDay']);
   if (dueDay !== undefined) {
-    reproduction.push({ label: 'Calving due', value: `day ${dueDay}` });
+    const forecast = calving['forecastOnly'] === true;
+    reproduction.push({
+      label: forecast ? 'Forecast calving' : 'Calving due',
+      value: `day ${dueDay}${forecast ? ' (forecast)' : ''}`,
+    });
   }
   const lactationDay = asNumber(herd.lactationDay);
   if (lactationDay !== undefined) {
@@ -348,7 +385,9 @@ function calvingDaysLeft(
   if (currentDay === undefined) return undefined;
   const due = asRecord(herd.calvingDue);
   const dueDay = asNumber(due['dueDay']);
-  if (dueDay === undefined) return undefined;
+  // A forecast due day is an estimate, not a settled countdown; presenting a
+  // precise days-left makes an uncertain prediction look like a commitment.
+  if (dueDay === undefined || due['forecastOnly'] === true) return undefined;
   const dueYearIndex = asNumber(due['dueYearIndex']);
   if (
     dueYearIndex !== undefined &&
@@ -384,11 +423,13 @@ export function reproTimeline(
       ...(daysBred === undefined ? {} : { day: daysBred }),
     });
   }
-  const dueDay = asNumber(asRecord(herd.calvingDue)['dueDay']);
+  const calving = asRecord(herd.calvingDue);
+  const dueDay = asNumber(calving['dueDay']);
   if (dueDay !== undefined) {
+    const forecast = calving['forecastOnly'] === true;
     const daysLeft = calvingDaysLeft(herd, currentDay, currentYearIndex);
     entries.push({
-      label: 'Calving due',
+      label: forecast ? 'Forecast calving' : 'Calving due',
       day: dueDay,
       ...(daysLeft === undefined ? {} : { daysLeft }),
     });
@@ -429,7 +470,10 @@ export function withdrawalClocks(
       const next = [...path, key];
       const withdrawalish =
         /withdraw/i.test(key) || path.some((part) => /withdraw/i.test(part));
-      if (withdrawalish) {
+      // Tick ordinals are not day counts. Reading `withdrawalUntilTick` or
+      // `startedTick` as days makes the sale gate print a tick as a deadline.
+      const isTick = /tick|ordinal|ticksRemaining/i.test(key);
+      if (withdrawalish && !isTick) {
         const days = asNumber(entry);
         if (days !== undefined) {
           const label = next
@@ -579,12 +623,14 @@ export function herdLifecycle(
       ...(daysBred === undefined ? {} : { day: daysBred }),
     });
   }
-  const dueDay = asNumber(asRecord(herd.calvingDue)['dueDay']);
+  const calving = asRecord(herd.calvingDue);
+  const dueDay = asNumber(calving['dueDay']);
   if (dueDay !== undefined) {
+    const forecast = calving['forecastOnly'] === true;
     const daysLeft = calvingDaysLeft(herd, currentDay, currentYearIndex);
     stages.push({
       id: 'calving',
-      label: 'Calving due',
+      label: forecast ? 'Forecast calving' : 'Calving due',
       day: dueDay,
       ...(daysLeft === undefined ? {} : { daysLeft }),
     });
@@ -629,13 +675,25 @@ export function herdConditionBand(herd: HerdSnapshot): HerdConditionBand {
     conditionScore === undefined
       ? ''
       : ` Body condition score ${conditionScore}.`;
+  // The engine publishes a bounded condition-score trend next to the history;
+  // carrying it here lets the gauge say which way the herd is going instead of
+  // drawing one flat reading.
+  const trendRecord = asRecord(raw['bcsTrend']);
+  const trendDirection = asText(trendRecord['direction']);
+  const trendEntries = asNumber(trendRecord['entries']);
+  const trendNote =
+    trendDirection === undefined
+      ? ''
+      : ` Body-condition trend ${trendDirection}${
+          trendEntries === undefined ? '' : ` over ${trendEntries} readings`
+        }.`;
   if (value === undefined) {
     return {
       band: 'unknown',
       label: 'Unknown',
       tone: 'muted',
       ...(conditionScore === undefined ? {} : { conditionScore }),
-      detail: `No health or welfare reading reported.${conditionNote}`,
+      detail: `No health or welfare reading reported (not tested); this is not a pass.${conditionNote}${trendNote}`,
     };
   }
   const band: ConditionBandId =
@@ -647,7 +705,7 @@ export function herdConditionBand(herd: HerdSnapshot): HerdConditionBand {
     value,
     ...(source === undefined ? {} : { source }),
     ...(conditionScore === undefined ? {} : { conditionScore }),
-    detail: `${value}% ${source === 'welfare' ? 'welfare score' : 'health'}.${conditionNote}`,
+    detail: `${value}% ${source === 'welfare' ? 'welfare score' : 'health'}.${conditionNote}${trendNote}`,
   };
 }
 
@@ -820,7 +878,8 @@ export type SaleGateBlockId =
   | 'vase-life'
   | 'grade'
   | 'price'
-  | 'buyer-test';
+  | 'buyer-test'
+  | 'evasion';
 
 /**
  * `warn` is a published check that does not refuse the sale but prices or
@@ -858,6 +917,9 @@ export function saleGate(
 ): SaleGateView {
   const standstill = standstillReadout(herd);
   const withdrawal = withdrawalSaleBlock(herd, records);
+  const evasion = asRecord(herd.evasion);
+  const evasionPathogen = asText(evasion['pathogen']);
+  const evasionMovementId = asText(evasion['movementId']);
   const blocks: SaleGateBlock[] = [
     standstill !== undefined && standstill.daysRemaining > 0
       ? {
@@ -889,6 +951,24 @@ export function saleGate(
             ? {}
             : { daysRemaining: withdrawal.daysRemaining }),
         },
+    ...(Object.keys(evasion).length === 0
+      ? []
+      : [
+          {
+            id: 'evasion' as const,
+            label: 'Movement evasion',
+            status: 'warn' as const,
+            detail: `An unreported movement was logged${
+              evasionPathogen === undefined
+                ? ''
+                : ` for ${evasionPathogen}`
+            }${
+              evasionMovementId === undefined
+                ? ''
+                : ` (movement ${evasionMovementId})`
+            }; a sale refused after an evasion can carry a fine.`,
+          },
+        ]),
     {
       id: 'certificate',
       label: 'Movement certificate',
@@ -1047,10 +1127,22 @@ export interface SpeciesModule {
 export function speciesModule(speciesId: string | undefined): SpeciesModule {
   const id = (speciesId ?? '').toLowerCase();
   if (/layer|broiler|chicken|poultry|hen|duck|turkey|goose/.test(id)) {
+    // A meat bird finishes through the batch card; a layer's batch tab would
+    // only repeat the egg panel, so it stays off.
+    const meatBird = /broiler|fryer|roaster|meat.?bird/.test(id);
     return {
       family: 'poultry',
       label: 'Poultry',
-      tabs: ['home', 'feed', 'eggs', 'health', 'lifecycle', 'sell', 'history'],
+      tabs: [
+        'home',
+        'feed',
+        'eggs',
+        'health',
+        'lifecycle',
+        ...(meatBird ? (['batch'] as const) : []),
+        'sell',
+        'history',
+      ],
       sellable: true,
     };
   }
@@ -1082,6 +1174,7 @@ export function speciesModule(speciesId: string | undefined): SpeciesModule {
         'grazing',
         'health',
         'breeding',
+        'protection',
         'sell',
         'history',
       ],
@@ -1713,7 +1806,12 @@ export function treatmentClocks(herd: HerdSnapshot): readonly TreatmentClock[] {
     const ticks = asNumber(clock['ticksRemaining']);
     const treatmentId = asText(clock['treatmentId']);
     const product = asText(clock['product']);
-    const label = product ?? treatmentId ?? 'Treatment';
+    // A tick ordinal is not a day count. When the engine publishes only ticks,
+    // the 4-ticks-per-day conversion is an estimate and the label says so.
+    const fromTicks = days === undefined && ticks !== undefined;
+    const label = `${product ?? treatmentId ?? 'Treatment'}${
+      fromTicks ? ' (estimated from ticks)' : ''
+    }`;
     const value = days ?? (ticks === undefined ? undefined : ticks / 4);
     if (value === undefined) continue;
     out.push({
@@ -1733,6 +1831,8 @@ export interface PoultryBatchStage {
   readonly eggsSet: number;
   readonly hatched: number;
   readonly birdCount: number;
+  /** Shell quality of the eggs this batch sets, when the engine publishes it. */
+  readonly shellQualityPct?: number;
   /** Days until the next phase change, only when the engine dates it. */
   readonly daysLeft?: number;
   readonly note?: string;
@@ -1762,6 +1862,7 @@ export function poultryBatchTimeline(
     const eggsSet = asNumber(batch['eggsSet']) ?? 0;
     const hatched = asNumber(batch['hatched']) ?? 0;
     const birdCount = asNumber(batch['birdCount']) ?? 0;
+    const shellQualityPct = asNumber(batch['shellQualityPct']);
     let daysLeft: number | undefined;
     let note: string | undefined;
     const hatchOrdinal =
@@ -1805,6 +1906,7 @@ export function poultryBatchTimeline(
       eggsSet,
       hatched,
       birdCount,
+      ...(shellQualityPct === undefined ? {} : { shellQualityPct }),
       ...(daysLeft === undefined ? {} : { daysLeft }),
       ...(note === undefined ? {} : { note }),
     };

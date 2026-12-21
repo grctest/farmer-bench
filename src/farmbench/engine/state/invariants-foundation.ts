@@ -2,11 +2,13 @@
 import {
   type ApiarySeamState,
   COMBINE_BOUNDS,
+  type DiseaseControlZoneState,
   FOUNDATION_BOUNDS,
   GROWTH_STAGE_AT_APPLICATION,
   HIVE_SITE_KINDS,
   LIME_STATUSES,
   MACHINE_PHYSICS_BOUNDS,
+  MAX_DISEASE_CONTROL_ZONES,
   PARTS_STATUSES,
   QUALITY_GRADES,
   SEED_STORAGE_CONDITIONS,
@@ -44,6 +46,7 @@ export function assertFoundationSeams(state: FarmState): void {
   assertAuctionSeams(state.machineAuctions);
   assertRationSeams(state.rationSpecs);
   assertHealthEpisodeSeams(state.healthEpisodes);
+  assertDiseaseControlZoneSeams(state.extendedSystems?.diseaseControlZones);
   assertLabourReserveSeam(state.labourReserve);
   assertHiveMovePlanSeams(state.hiveMovePlans);
   assertWorkOrderSeams(state);
@@ -963,4 +966,35 @@ function optionalDate(
     day >= 1 &&
     day <= 365
   );
+}
+
+/** Assert farm-level disease control zone seams. */
+function assertDiseaseControlZoneSeams(
+  zones: readonly DiseaseControlZoneState[] | undefined,
+): void {
+  if (zones === undefined) return;
+  if (!Array.isArray(zones) || zones.length > MAX_DISEASE_CONTROL_ZONES) {
+    throw new TypeError('diseaseControlZones must be a bounded array');
+  }
+  const ids = new Set<string>();
+  for (const zone of zones) {
+    if (
+      !boundedId(zone.id) ||
+      ids.has(zone.id) ||
+      !boundedId(zone.pathogen) ||
+      !nonNegativeInteger(zone.daysRemaining) ||
+      zone.daysRemaining < 1 ||
+      !nonNegativeInteger(zone.orderedYearIndex) ||
+      !inRange(zone.orderedDay, 1, 365) ||
+      (zone.controlZoneMiles !== undefined &&
+        (!Number.isFinite(zone.controlZoneMiles) ||
+          zone.controlZoneMiles < 0)) ||
+      (zone.standstillRadiusMiles !== undefined &&
+        (!Number.isFinite(zone.standstillRadiusMiles) ||
+          zone.standstillRadiusMiles < 0))
+    ) {
+      throw new TypeError(`disease control zone ${zone.id} is invalid`);
+    }
+    ids.add(zone.id);
+  }
 }

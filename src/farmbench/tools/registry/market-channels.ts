@@ -62,6 +62,7 @@ import {
   lotQualityPricingInputs,
   settledLotPriceCents,
   UNIT_MISMATCH_CODE,
+  wetLotSettlementAdjustment,
 } from '../../engine/market-sale-paths.ts';
 import {
   appealEvidenceSatisfied,
@@ -99,7 +100,9 @@ import {
   type OrderedToolDefinition,
   stringArgAny,
 } from '../registry-types.ts';
+import { lotSettlementGuard } from '../settlement-guard.ts';
 import { FINISHED_GOOD_PRICE_ARGS } from './markets.ts';
+import { schemaWithExtraArgs } from './schema-extras.ts';
 
 /**
  * Shared refusal envelope for a settlement that would move pledged
@@ -293,7 +296,7 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             data: { buyer, reason: 'buyer is not blacklisted' },
           };
         }
-        if (!appealEvidenceSatisfied(state, evidence)) {
+        if (!appealEvidenceSatisfied(state, evidence, { buyer })) {
           return {
             state,
             code: 'APPEAL_DENIED',
@@ -330,7 +333,11 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
           ),
           0,
         );
-        const granted = true;
+        // The seeded draw is the decision authority: a symmetric threshold
+        // keeps the appeal from being a guaranteed grant, and no evidence kind
+        // is given a fabricated probability weight. Evidence only decides
+        // whether the appeal is admissible at all.
+        const granted = draw < 0.5;
         const ignoredArgs = [
           'filed',
           'inspectorSignoff',
@@ -919,6 +926,28 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             };
           }
         }
+        // Secondary-outlet parity with the spot/elevator paths: quarantine,
+        // lien and the finished-good hold are resolved above; the shared guard
+        // closes the graded-lot (any id form) and byproduct non-sale gaps.
+        const settlementBlock = lotSettlementGuard({
+          state,
+          lots: [lot],
+          foodSafety: false,
+          lien: false,
+          consent: false,
+        });
+        if (settlementBlock !== null) {
+          return {
+            state,
+            code: settlementBlock.code,
+            data: {
+              channel: channelId,
+              crop,
+              lotId: lot.id,
+              ...settlementBlock,
+            },
+          };
+        }
         // Caller price and grade labels are echoed as ignored; the settlement
         // price and the accepted-grade gate above come only from state/catalog.
         const ignoredInputArgs = new Set([
@@ -935,17 +964,34 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
           priorSales?.directSalesDay === state.clock.day &&
           priorSales?.directSalesYearIndex === state.clock.yearIndex;
         const directSales = sameDay ? (priorSales?.directSales ?? {}) : {};
-        const key = directSalesCounterKey(channelId, crop, saleUnit);
+        // Day-scoped counter: the published channel:crop:unit key alone can be
+        // exhausted by a prior day's sales when readouts keep stale counters.
+        const key = `${directSalesCounterKey(channelId, crop, saleUnit)}:${state.clock.yearIndex}:${state.clock.day}`;
         const soldToday = directSales[key] ?? 0;
         const deliveryOutcome = directDeliveryOutcome(
           state,
           channelId,
           quantity,
         );
+        // Capacity and labour constants are per channel sale unit; a legacy
+        // channel may accept a lot carried in another unit, so convert once
+        // on the shared lb/bu authority and publish what was applied.
+        const channelQuantity = (() => {
+          const lotUnit = lot?.unit;
+          if (lotUnit === undefined || lotUnit === saleUnit) return quantity;
+          const lbPerBu = oilseedLbPerBushel(crop);
+          if (!(typeof lbPerBu === 'number' && lbPerBu > 0)) return quantity;
+          if (saleUnit === 'bu' && lotUnit === 'lb') return quantity / lbPerBu;
+          if (saleUnit === 'bu' && lotUnit === 'kg') {
+            return (quantity * 2.2046226218487757) / lbPerBu;
+          }
+          if (saleUnit === 'lb' && lotUnit === 'bu') return quantity * lbPerBu;
+          return quantity;
+        })();
         const capacity = channel.daily_capacity_units;
         if (
           capacity !== undefined &&
-          directCapacityRemaining(capacity, soldToday) < quantity - 1e-9
+          directCapacityRemaining(capacity, soldToday) < channelQuantity - 1e-9
         ) {
           return {
             state,
@@ -955,6 +1001,8 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
               crop,
               requested: quantity,
               remaining: directCapacityRemaining(capacity, soldToday),
+              reason: 'channel daily capacity is filled for this crop and unit',
+              enablingTool: 'end_day',
             },
           };
         }
@@ -978,7 +1026,10 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             };
           }
           const labourMinutes = channel.labour_minutes_per_unit ?? 0;
-          const labourCents = directLabourCostCents(labourMinutes, quantity);
+          const labourCents = directLabourCostCents(
+            labourMinutes,
+            channelQuantity,
+          );
           if (labourCents > state.finance.cashCents) {
             return {
               state,
@@ -1213,7 +1264,20 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             lot,
             hasOpenBuyerContract(state.market?.contracts, lot.productId),
           ),
-          marketPriceCentsPerUnit: channelPrice,
+          // A graded post-harvest lot carries an engine-owned register price
+          // that includes the packhouse premium: its book value is a cost
+          // basis, and the outlet must not cap it at the raw market quote or
+          // the premium could only ever be banked by holding to terminal NAV.
+          marketPriceCentsPerUnit:
+            graded && gradedRegisterPrice !== undefined
+              ? Math.max(channelPrice, gradedRegisterPrice)
+              : channelPrice,
+          // A graded lot's register price and a channel's declared premium
+          // are both engine-derived: the book is a cost basis there, not a
+          // ceiling on the advertised premium.
+          ...(graded || (channel.price_premium_pct ?? 0) > 0
+            ? { bookValueIsCostBasisOnly: true }
+            : {}),
           // `channelPrice` already embeds the channel premium scaled by this
           // same standing score; passing it again would compound the two
           // standing curves. Delivery-window misses are separate and still
@@ -1342,6 +1406,8 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
               crop,
               lotId: lot.id,
               quantity,
+              channelQuantity,
+              channelUnit: saleUnit,
               priceCentsPerUnit: price,
               basePriceCentsPerUnit: basePrice,
               ...(gradedRegisterPrice === undefined
@@ -1367,6 +1433,14 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
               saleUnit,
               counterKey: key,
               grade: directEffectiveGrade,
+              // No drier on the direct channel: the shared wet-lot authority
+              // reports a flag/zero result rather than inventing a fee.
+              dryingService: wetLotSettlementAdjustment({
+                quantity,
+                moisturePct: lot.moisturePct,
+                hasDryingService: false,
+              }).dryingService,
+              dryingFeeCents: 0,
               ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
               remainingCapacity:
                 capacity === undefined
@@ -1408,10 +1482,18 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'accept_custom_job',
       phase: 'M/A/E',
       description:
-        'Accept one published neighbour custom-work offer and settle it at the published terms. Owner hours are derived unconditionally, so an oversized job is refused instead of bypassing the hour conflict; accepting the same offer twice does not pay twice.',
-      invoke: (state, args) => {
+        'Accept one published neighbour custom-work offer and settle it only after the promised field work is recorded as a work order. Owner hours are derived unconditionally, and phase/season caps are cumulative and shared with record_ancillary_income; accepting the same offer twice does not pay twice. Posted offers name the completed workOrderId that backs them.',
+      inputSchema: schemaWithExtraArgs('accept_custom_job', 'markets', {
+        workOrderId: { type: 'string' },
+        work_order_id: { type: 'string' },
+        hours: { type: 'number' },
+        completed: { type: 'boolean' },
+        daysLate: { type: 'number' },
+      }),
+      invoke: (state, args, context) => {
         const input = asRecord(args);
         const offerId = stringArgAny(input, 'offerId', 'offer_id', 'id');
+        const workOrderId = stringArgAny(input, 'workOrderId', 'work_order_id');
         return acceptCustomJob(state, offerId, {
           ...(typeof input['hours'] === 'number'
             ? { offFarmHours: input['hours'] }
@@ -1422,6 +1504,14 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
           ...(typeof input['daysLate'] === 'number'
             ? { daysLate: input['daysLate'] }
             : {}),
+          ...(typeof context?.seed === 'string' ? { seed: context.seed } : {}),
+          ...(context?.catalog === undefined
+            ? {}
+            : {
+                crops: context.catalog.crops,
+                grainHandling: context.catalog.grainHandling,
+              }),
+          ...(workOrderId.length > 0 ? { workOrderId } : {}),
         });
       },
     },

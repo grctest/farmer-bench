@@ -807,6 +807,15 @@ export function controlledDrainageRetention(
 }
 
 // @lat: [[crops#Crops and soil#Orchard and perennial husbandry#Frost, cooler, and lot settlement]]
+/**
+ * The canonical block/stand frost-harvest gate. Purpose: a perennial block has
+ * no annual `cropStand`, so the whole-field gate call site cannot see it. Every
+ * block-harvest path must resolve this helper on the target field before
+ * committing a pick, using a forecast minimum derived from run weather; a
+ * caller-supplied `override` must be echoed as ignored unless separately
+ * authorized. Owner: water operations; Sync: delegates to `weather.ts`'s
+ * `frostHarvestGate` and asserts parity on every call.
+ */
 export function frostHarvestGateForField(
   field: FarmState['fields'][number],
   forecastMinC?: number,

@@ -295,7 +295,11 @@ describe('water status publishes the settled energy cost', () => {
     const catalog = await loadCatalogBundle();
     const tool = findTool('get_water_status');
     if (tool === undefined) throw new Error('missing get_water_status');
-    const result = tool.invoke(run.state, {}, { seed: 'enh-slice-10', catalog });
+    const result = tool.invoke(
+      run.state,
+      {},
+      { seed: 'enh-slice-10', catalog },
+    );
     expect(result.code).toBe('OK');
     const sources =
       (

@@ -15,7 +15,10 @@ import {
   sensorIrrigationAdvice,
 } from '../../../src/farmbench/engine/sensor-irrigation.ts';
 import type { SensorState } from '../../../src/farmbench/engine/state/types.ts';
-import { createSession, invokeTool } from '../../../src/farmbench/runner/dispatcher.ts';
+import {
+  createSession,
+  invokeTool,
+} from '../../../src/farmbench/runner/dispatcher.ts';
 import { toSensorState } from '../../../src/farmbench/tools/registry/info-records.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
@@ -51,7 +54,10 @@ describe('sensor service state reaches irrigation advice', () => {
     const run = await createRun({ seed: 'sensor-service-drift' });
     const field = run.state.fields[0];
     if (field === undefined) throw new TypeError('no field');
-    const current = { yearIndex: run.state.clock.yearIndex, day: run.state.clock.day };
+    const current = {
+      yearIndex: run.state.clock.yearIndex,
+      day: run.state.clock.day,
+    };
     const drifted = { ...probe({ fieldId: field.id }), drift: 0.5 };
     const wider = moistureNoiseMultiplier([drifted], field.id, current);
     expect(wider).toBeGreaterThan(PROBE_NOISE);
@@ -110,10 +116,9 @@ describe('sensor service state reaches irrigation advice', () => {
       { yearIndex: 0, day: 1 },
       definition.lifetimeDays,
     );
-    expect(moistureNoiseMultiplier([mirrored], 'F-1', lastValidDay)).toBeCloseTo(
-      PROBE_NOISE,
-      6,
-    );
+    expect(
+      moistureNoiseMultiplier([mirrored], 'F-1', lastValidDay),
+    ).toBeCloseTo(PROBE_NOISE, 6);
     expect(
       moistureNoiseMultiplier([mirrored], 'F-1', addInfoDays(lastValidDay, 1)),
     ).toBe(1);
@@ -133,7 +138,9 @@ describe('sensor service state reaches irrigation advice', () => {
     );
     const sensors = [probe({ fieldId: field.id })];
     expect(moistureNoiseMultiplier(sensors, field.id, expiredAt)).toBe(1);
-    expect(sensorIrrigationAdvice(field, sensors, expiredAt, 'expiry-seed')).toEqual(
+    expect(
+      sensorIrrigationAdvice(field, sensors, expiredAt, 'expiry-seed'),
+    ).toEqual(
       sensorIrrigationAdvice(field, undefined, expiredAt, 'expiry-seed'),
     );
     const state = {
@@ -178,8 +185,7 @@ describe('sensor service state reaches irrigation advice', () => {
     expect(bought.code).toBe('OK');
     const sensorId = session.run.state.sensors?.[0]?.id;
     if (sensorId === undefined) throw new TypeError('sensor missing');
-    const accuracyBefore =
-      session.run.state.sensors?.[0]?.accuracy ?? 0;
+    const accuracyBefore = session.run.state.sensors?.[0]?.accuracy ?? 0;
     const cashBefore = session.run.state.finance.cashCents;
     const result = await invokeTool(session, 'recalibrate_sensor', {
       sensorId,

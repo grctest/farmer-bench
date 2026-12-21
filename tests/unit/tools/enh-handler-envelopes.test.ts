@@ -77,7 +77,9 @@ describe('soil_test handler envelopes', () => {
     });
     expect(result.code).toBe('OK');
     expect(result.state).not.toBe(state);
-    expect(result.state.finance.cashCents).toBeLessThan(state.finance.cashCents);
+    expect(result.state.finance.cashCents).toBeLessThan(
+      state.finance.cashCents,
+    );
     expect(
       result.state.fields.find((field) => field.id === 'F-001')?.soilTests,
     ).toHaveLength(testsBefore + 1);
@@ -120,7 +122,9 @@ describe('livestock handler herd-index guards', () => {
       quantityKg: 10,
     });
     expect(result.code).toBe('OK');
-    const herdAfter = result.state.livestock.find((herd) => herd.id === 'H-001');
+    const herdAfter = result.state.livestock.find(
+      (herd) => herd.id === 'H-001',
+    );
     const lotAfter = result.state.inventory.find((lot) => lot.id === 'L-002');
     expect(herdAfter?.feedReserveKg ?? 0).toBeGreaterThan(
       herdBefore?.feedReserveKg ?? 0,

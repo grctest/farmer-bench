@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
 import { isDefined } from 'remeda';
+import { useCountUp } from '@/hooks/use-count-up';
+import { toolLabel } from '@/game/tool-labels';
 import { money } from '@/lib/format';
 
 // @lat: [[web-client#Web client#Components#Game UI Primitives]]
@@ -24,7 +26,7 @@ export function ModeBadge({ mode, label }: { mode: Mode; label?: string }) {
   );
 }
 
-type RiskLevel = 'info' | 'low' | 'medium' | 'high' | 'critical';
+export type RiskLevel = 'info' | 'low' | 'medium' | 'high' | 'critical';
 
 const RISK_CLASSES: Record<RiskLevel, string> = {
   info: 'bg-chart-3/15 text-foreground',
@@ -33,6 +35,63 @@ const RISK_CLASSES: Record<RiskLevel, string> = {
   high: 'bg-destructive/15 text-destructive',
   critical: 'bg-destructive text-white',
 };
+
+/** Lower rank is more urgent; one order shared by every severity surface. */
+export const SEVERITY_RANK: Readonly<Record<RiskLevel, number>> = {
+  critical: 0,
+  high: 1,
+  medium: 2,
+  low: 3,
+  info: 4,
+};
+
+/** Player-facing word for a severity, never the raw engine token. */
+export const SEVERITY_LABEL: Readonly<Record<RiskLevel, string>> = {
+  critical: 'Critical',
+  high: 'High',
+  medium: 'Medium',
+  low: 'Low',
+  info: 'Info',
+};
+
+const SEVERITY_ALIASES: Readonly<Record<string, RiskLevel>> = {
+  critical: 'critical',
+  fatal: 'critical',
+  severe: 'critical',
+  emergency: 'critical',
+  high: 'high',
+  error: 'high',
+  danger: 'high',
+  major: 'high',
+  medium: 'medium',
+  moderate: 'medium',
+  warning: 'medium',
+  warn: 'medium',
+  low: 'low',
+  minor: 'low',
+  notice: 'low',
+  info: 'info',
+  informational: 'info',
+  debug: 'info',
+};
+
+/**
+ * One severity vocabulary for journal, Manual, row badges and alert order.
+ * Unknown words stay unknown instead of silently becoming "info", so a
+ * surface can say "severity not reported" rather than inventing a level.
+ */
+export function severityLevel(
+  value: string | undefined,
+): RiskLevel | undefined {
+  if (value === undefined) return undefined;
+  return SEVERITY_ALIASES[value.trim().toLowerCase()];
+}
+
+/** Sort rank for a raw severity word; unknown sorts after info. */
+export function severityRank(value: string | undefined): number {
+  const level = severityLevel(value);
+  return level === undefined ? SEVERITY_RANK.info + 1 : SEVERITY_RANK[level];
+}
 
 export function RiskBadge({ level }: { level: RiskLevel }) {
   return (
@@ -44,12 +103,62 @@ export function RiskBadge({ level }: { level: RiskLevel }) {
   );
 }
 
-const SEVERITY_LEVEL: Record<string, RiskLevel> = {
-  low: 'low',
-  medium: 'medium',
-  high: 'high',
-  critical: 'critical',
-};
+/**
+ * A named entity with its id kept as secondary text. The name leads when the
+ * engine published one; the id is never dropped, so a row stays traceable.
+ */
+export function NamedId({
+  id,
+  name,
+  kind,
+}: {
+  id: string;
+  name?: string;
+  kind?: string;
+}) {
+  return (
+    <span className="inline-flex min-w-0 flex-wrap items-baseline gap-x-1">
+      <span className="min-w-0 truncate">{name ?? id}</span>
+      {name === undefined ? null : (
+        <span
+          className="font-mono text-[10px] text-muted-foreground"
+          title={kind === undefined ? id : `${kind}: ${id}`}
+        >
+          {id}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/**
+ * A long opaque value (catalog or run hash) shown short until the player asks
+ * for the whole thing. The full value stays selectable, never truncated away.
+ */
+export function HashDisclosure({
+  value,
+  label,
+  shortLength = 12,
+}: {
+  value: string;
+  label?: string;
+  shortLength?: number;
+}) {
+  const length = Math.max(4, Math.trunc(shortLength));
+  const short =
+    value.length <= length ? value : `${value.slice(0, length)}…`;
+  return (
+    <details className="inline-block align-baseline">
+      <summary className="fb-focus cursor-pointer rounded text-[10px] text-muted-foreground">
+        {label === undefined ? null : `${label} `}
+        <code>{short}</code>
+      </summary>
+      <code className="mt-0.5 block break-all text-[10px] text-muted-foreground">
+        {value}
+      </code>
+    </details>
+  );
+}
 
 export interface AlertLink {
   readonly kind: string;
@@ -83,13 +192,24 @@ export function AlertRow({
   onOpenRecord?: (kind: string, id: string) => void;
   onOpenTool?: (tool: string) => void;
 }) {
-  const level =
-    severity === undefined ? undefined : (SEVERITY_LEVEL[severity] ?? 'info');
+  const level = severityLevel(severity);
   return (
-    <div className="rounded border px-2 py-1 text-xs">
+    <div
+      role="group"
+      aria-label={`${kind ?? 'Farm'} alert ${id ?? ''}`.trim()}
+      className="rounded border px-2 py-1 text-xs"
+    >
       <div className="flex flex-wrap items-baseline gap-1.5">
-        {level === undefined ? null : <RiskBadge level={level} />}
-        {id === undefined ? null : (
+        {level === undefined ? (
+          <span className="rounded border px-1.5 py-0.5 text-[11px] text-muted-foreground">
+            severity not reported
+          </span>
+        ) : (
+          <RiskBadge level={level} />
+        )}
+        {id === undefined ? null : id.length > 24 ? (
+          <HashDisclosure value={id} label={kind} />
+        ) : (
           <span className="font-mono text-[10px] text-muted-foreground">
             {kind === undefined ? id : `${kind}:${id}`}
           </span>
@@ -108,7 +228,7 @@ export function AlertRow({
             <button
               type="button"
               onClick={() => onOpenTool(enablingTool)}
-              className="fb-focus rounded border px-1.5 py-0.5 font-mono hover:bg-muted"
+              className="fb-focus min-h-11 rounded border px-2 font-mono hover:bg-muted"
             >
               Open {enablingTool}
             </button>
@@ -124,9 +244,9 @@ export function AlertRow({
                   ? undefined
                   : () => onOpenRecord(link.kind, link.id)
               }
-              className="fb-focus rounded-full border px-1.5 py-0.5 hover:bg-muted disabled:opacity-60"
+              className="fb-focus min-h-11 rounded-full border px-2 hover:bg-muted disabled:opacity-60"
             >
-              Open {link.kind}: {link.id}
+              Open <NamedId id={link.id} name={link.kind} />
             </button>
           ))}
         </div>
@@ -135,6 +255,20 @@ export function AlertRow({
   );
 }
 
+type GaugeTone = 'default' | 'success' | 'warning' | 'danger';
+
+const GAUGE_BAND_WORD: Record<GaugeTone, string> = {
+  default: 'Normal',
+  success: 'On track',
+  warning: 'Watch',
+  danger: 'Action needed',
+};
+
+/**
+ * A progress reading with named anchors. Every colour band also carries a
+ * word, and a `threshold` (e.g. a replant floor) is drawn and announced as a
+ * named marker - colour alone never carries the meaning.
+ */
 export function MetricGauge({
   label,
   value,
@@ -143,20 +277,31 @@ export function MetricGauge({
   tone = 'default',
   min,
   target,
+  threshold,
+  thresholdLabel = 'threshold',
   estimate = false,
+  animate = false,
 }: {
   label: string;
   value: number;
   max?: number;
   unit?: string;
-  tone?: 'default' | 'success' | 'warning' | 'danger';
+  tone?: GaugeTone;
   /** Optional lower anchor drawn as a named marker, e.g. wilting point. */
   min?: number;
   /** Optional engine target drawn as a named marker, never a UI guess. */
   target?: number;
+  /** Engine floor that changes the decision, drawn as a named tick. */
+  threshold?: number;
+  /** Names the threshold, e.g. `replant floor`. */
+  thresholdLabel?: string;
   /** Tags the reading as an estimate rather than a settled value. */
   estimate?: boolean;
+  /** Eases the reading to its final value; snaps under reduced motion. */
+  animate?: boolean;
 }) {
+  const settled = useCountUp(value);
+  const shown = animate ? settled : value;
   const accent =
     tone === 'danger'
       ? 'accent-destructive'
@@ -166,20 +311,34 @@ export function MetricGauge({
           ? 'accent-success'
           : 'accent-foreground';
   const safeMax = Math.max(1, max);
+  const thresholdText =
+    threshold === undefined
+      ? undefined
+      : `${thresholdLabel} ${threshold.toLocaleString('en-US')}${unit}`;
   const markers = [
     min === undefined ? undefined : `min ${min}${unit}`,
     target === undefined ? undefined : `target ${target}${unit}`,
+    thresholdText,
   ].filter(isDefined);
+  const thresholdPct =
+    threshold === undefined
+      ? undefined
+      : Math.min(100, Math.max(0, (threshold / safeMax) * 100));
   return (
     <div>
       <div className="flex items-baseline justify-between text-[11px]">
         <span className="text-muted-foreground">{label}</span>
-        <span className="tabular-nums">
-          {value}
-          {unit}
+        <span className="flex items-baseline gap-1">
+          <span className="tabular-nums">
+            {shown}
+            {unit}
+          </span>
+          <span className="text-[10px] text-muted-foreground">
+            {GAUGE_BAND_WORD[tone]}
+          </span>
           {estimate ? (
             <span
-              className="ml-1 border-b border-dotted text-[10px] uppercase text-muted-foreground"
+              className="border-b border-dotted text-[10px] uppercase text-muted-foreground"
               title="Estimate, not a settled reading"
             >
               est.
@@ -187,19 +346,31 @@ export function MetricGauge({
           ) : null}
         </span>
       </div>
-      <progress
-        aria-label={label}
-        aria-valuetext={`${value}${unit} of ${safeMax}${
-          markers.length === 0 ? '' : ` (${markers.join(', ')})`
-        }${estimate ? ' estimate' : ''}`}
-        className={`h-1.5 w-full overflow-hidden rounded ${accent}`}
-        value={value}
-        max={safeMax}
-      />
+      <div className="relative">
+        <progress
+          aria-label={label}
+          aria-valuetext={`${value}${unit} of ${safeMax}${unit === '%' ? '' : ` ${unit}`}${
+            markers.length === 0 ? '' : ` (${markers.join(', ')})`
+          }${tone === 'default' ? '' : `, ${GAUGE_BAND_WORD[tone]}`}${
+            estimate ? ' estimate' : ''
+          }`}
+          className={`h-1.5 w-full overflow-hidden rounded ${accent}`}
+          value={value}
+          max={safeMax}
+        />
+        {thresholdPct === undefined ? null : (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute top-0 h-1.5 w-px bg-foreground"
+            style={{ left: `${thresholdPct}%` }}
+          />
+        )}
+      </div>
       {markers.length === 0 ? null : (
-        <div className="mt-0.5 flex justify-between text-[10px] text-muted-foreground">
+        <div className="mt-0.5 flex flex-wrap justify-between gap-x-2 text-[10px] text-muted-foreground">
           <span>{min === undefined ? '' : `min ${min}${unit}`}</span>
           <span>{target === undefined ? '' : `target ${target}${unit}`}</span>
+          <span>{thresholdText ?? ''}</span>
         </div>
       )}
     </div>
@@ -272,15 +443,22 @@ export type MoneyState = 'estimate' | 'settled' | 'range';
 export function MoneyValue({
   cents,
   state = 'settled',
+  pending = false,
 }: {
   cents: number;
   state?: MoneyState;
+  /** Delivered amount still waiting on its settlement ticket. */
+  pending?: boolean;
 }) {
   return (
     <span className="tabular-nums">
       {state === 'estimate' ? '~' : ''}
       {money(cents)}
-      {state === 'estimate' ? (
+      {pending ? (
+        <span className="ml-1 text-[10px] uppercase text-muted-foreground">
+          pending at ticket
+        </span>
+      ) : state === 'estimate' ? (
         <span className="ml-1 text-[10px] uppercase text-muted-foreground">
           est.
         </span>
@@ -543,7 +721,9 @@ export function ToolReceipt({
           {calls.map((call, index) => (
             <li key={`${call.name}-${index}`} className="space-y-0.5">
               <div className="flex flex-wrap items-baseline gap-1.5">
-                <span className="font-medium">{call.name}</span>
+                <span className="font-medium" title={call.name}>
+                  {toolLabel(call.name)}
+                </span>
                 {call.fate === undefined ? null : (
                   <span
                     className={`rounded px-1.5 py-0.5 text-[10px] uppercase tracking-wide ${FATE_CLASS[call.fate]}`}
@@ -562,9 +742,10 @@ export function ToolReceipt({
                   </span>
                 ) : null}
                 {call.code === undefined ? null : (
-                  <span className="text-[10px] text-muted-foreground">
-                    {call.code}
-                  </span>
+                  <details className="text-[10px] text-muted-foreground">
+                    <summary className="cursor-pointer">Code</summary>
+                    <code>{call.code}</code>
+                  </details>
                 )}
               </div>
               {call.message === undefined ? null : (

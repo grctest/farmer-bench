@@ -23,6 +23,7 @@ const EXPECTED_TOOL_NAMES = [
   'activate_work_order',
   'advance_aquaculture_night',
   'advance_one_day',
+  'amend_limit_order',
   'appeal_contract_default',
   'appeal_insurance_denial',
   'apply_certification',
@@ -64,6 +65,7 @@ const EXPECTED_TOOL_NAMES = [
   'cancel_ecosystem_enrollment',
   'cancel_forward_contract',
   'cancel_input_order',
+  'cancel_limit_order',
   'cancel_machine_order',
   'cancel_residue_test',
   'cancel_work_order',
@@ -72,6 +74,7 @@ const EXPECTED_TOOL_NAMES = [
   'claim_force_majeure',
   'claim_non_crop_loss',
   'claim_prevented_planting',
+  'clean_implement',
   'clear_honey_residue',
   'clear_supplier_hold',
   'close_period',
@@ -93,6 +96,8 @@ const EXPECTED_TOOL_NAMES = [
   'create_lease',
   'cull_livestock',
   'decide_rent_renegotiation',
+  'decommission_postharvest_line',
+  'decommission_processing_line',
   'defer_upkeep',
   'define_management_zones',
   'delegate_work_order',
@@ -101,6 +106,7 @@ const EXPECTED_TOOL_NAMES = [
   'dip_footbath',
   'dispose_contaminated_eggs',
   'dispose_expired_finished_good',
+  'dispose_infrastructure_asset',
   'donate',
   'draw_machine_from_layup',
   'end_day',
@@ -282,6 +288,7 @@ const EXPECTED_TOOL_NAMES = [
   'get_trial_results',
   'get_upcoming_obligations',
   'get_upkeep',
+  'get_validity_status',
   'get_value_added_status',
   'get_value_of_information',
   'get_variety_ranking',
@@ -321,6 +328,7 @@ const EXPECTED_TOOL_NAMES = [
   'install_wildlife_control',
   'investigate_security_alarm',
   'irrigate_field',
+  'issue_dnr_variance',
   'issue_vet_script',
   'join_coop',
   'lay_up_machine',
@@ -545,6 +553,27 @@ describe('tool registry inventory', () => {
     expect([...names].sort()).toEqual(EXPECTED_TOOL_NAMES);
   });
 
+  test('get_validity_status orients the validity surface', async () => {
+    const session = createSession(
+      await createRun({ seed: 'validity-status-inventory' }),
+    );
+    const result = await invokeTool(session, 'get_validity_status', {});
+    expect(result.code).toBe('OK');
+    const data = result.data as {
+      gateIds: readonly string[];
+      strictGateIds: readonly string[];
+      schemaRollout: { total: number; byStatus: Record<string, number> };
+      authority: { total: number; summary: string };
+      catalogProvenance: { total: number; untagged: number };
+    };
+    expect(data.gateIds).toHaveLength(13);
+    expect(data.strictGateIds).toEqual(data.gateIds);
+    expect(data.schemaRollout.total).toBeGreaterThan(0);
+    expect(data.authority.total).toBeGreaterThan(0);
+    expect(data.authority.summary.length).toBeGreaterThan(0);
+    expect(data.catalogProvenance.total).toBeGreaterThan(0);
+  });
+
   test('sell_structure settles the engine quote and ignores caller prices', async () => {
     const run = await createRun({ seed: 'sell-structure-inventory' });
     const session = createSession(run);
@@ -582,15 +611,11 @@ describe('tool registry inventory', () => {
       dutyId: 'not-a-duty',
     });
     expect(missingDuty.code).toBe('VALIDATION_ERROR');
-    const invalidEvidence = await invokeTool(
-      session,
-      'record_chain_audit',
-      {
-        chainId: 'crop-season',
-        dutyId: 'sell',
-        evidenceTool: 'get_market_offers',
-      },
-    );
+    const invalidEvidence = await invokeTool(session, 'record_chain_audit', {
+      chainId: 'crop-season',
+      dutyId: 'sell',
+      evidenceTool: 'get_market_offers',
+    });
     expect(invalidEvidence.code).toBe('VALIDATION_ERROR');
     expect(session.run.state.chainAudit?.records).toBeUndefined();
     const recorded = await invokeTool(session, 'record_chain_audit', {

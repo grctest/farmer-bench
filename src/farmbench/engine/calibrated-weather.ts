@@ -51,7 +51,15 @@ export function amesSolarAnchorGapMm(liveMeanSolarMj: number): number {
 
 const DAYS_PER_SEASON = 365;
 
-/** Realized-minus-anchor precipitation gap pro-rated to a season day. */
+/**
+ * Realized-minus-expected precipitation gap pro-rated to a season day.
+ *
+ * The live generator's monthly normals total 805 mm while the Ames station
+ * anchor totals 959 mm, so measuring realized rain against the Ames anchor made
+ * a normal year read ~154 mm "behind" by construction. The expectation here is
+ * the live normal (the same basis the generator draws from); the Ames anchor
+ * stays available as a separate published comparison.
+ */
 export function amesPrecipitationAnchorGapForSeason(
   realizedPrecipMm: number,
   dayOfYear: number,
@@ -62,8 +70,7 @@ export function amesPrecipitationAnchorGapForSeason(
   if (!Number.isSafeInteger(dayOfYear) || dayOfYear < 1 || dayOfYear > 365) {
     throw new RangeError('season day must be an integer within 1-365');
   }
-  const expected =
-    AMES_ANCHOR.annualPrecipitationMm * (dayOfYear / DAYS_PER_SEASON);
+  const expected = LIVE_NORMAL_ANNUAL_PRECIP_MM * (dayOfYear / DAYS_PER_SEASON);
   return realizedPrecipMm - expected;
 }
 

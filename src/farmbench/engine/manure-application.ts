@@ -2,6 +2,7 @@
 import { poundsPerAcreToKilogramsPerHectare } from '../core/units.ts';
 import type { NutrientApplication } from './soil.ts';
 import { k2oKgHaToElementalKKgHa, p2o5KgHaToElementalPKgHa } from './soil.ts';
+import type { FarmState } from './state/types.ts';
 
 const KILOGRAMS_PER_SHORT_TON = 907.18474;
 const KILOGRAMS_PER_THOUSAND_GALLONS_AT_WATER_DENSITY = 3_785.411784;
@@ -189,6 +190,82 @@ export function manureVarianceActive(
       variance.kind === 'emergency_dnr_variance' &&
       variance.issuedYearIndex === yearIndex,
   );
+}
+
+/**
+ * Shape of the one persisted regulator-issued variance. Mirrors
+ * `manure-storage.ts#ManureVarianceRecord` without importing it (that module
+ * already imports this one).
+ */
+export interface ManureVarianceRecordShape {
+  readonly id: string;
+  readonly issuedYearIndex: number;
+  readonly issuedDay: number;
+  readonly kind: 'emergency_dnr_variance';
+}
+
+declare module './state/types.ts' {
+  interface ExtendedSystemsState {
+    /** State-issued DNR spread variances; never supplied by a caller boolean. */
+    readonly manureVariances?: readonly ManureVarianceRecordShape[];
+  }
+}
+
+/**
+ * Single state-authoritative writer for the winter spreading exemption.
+ * Purpose: the advertised emergency DNR variance has no reachable writer, so
+ * `manureVarianceActive` could never return true in a live run. A caller
+ * boolean (for example `emergencyDnrVariance`) is never accepted here: the
+ * only authority is a persisted variance record stamped from the run clock.
+ * Owner: manure application; Sync: one variance per crop year, idempotent on
+ * repeat, and all other `extendedSystems` seams are preserved.
+ */
+export function issueManureVariance(
+  state: FarmState,
+  clock: { readonly yearIndex: number; readonly day: number },
+):
+  | { readonly ok: true; readonly state: FarmState; readonly id: string }
+  | {
+      readonly ok: false;
+      readonly state: FarmState;
+      readonly code: 'VALIDATION_ERROR' | 'ALREADY_CONTAINED';
+    } {
+  if (
+    !Number.isSafeInteger(clock.yearIndex) ||
+    clock.yearIndex < 0 ||
+    !Number.isSafeInteger(clock.day) ||
+    clock.day < 1 ||
+    clock.day > 365
+  ) {
+    return { ok: false, state, code: 'VALIDATION_ERROR' };
+  }
+  const existing = state.extendedSystems?.manureVariances ?? [];
+  if (
+    existing.some(
+      (variance) =>
+        variance.kind === 'emergency_dnr_variance' &&
+        variance.issuedYearIndex === clock.yearIndex,
+    )
+  ) {
+    return { ok: false, state, code: 'ALREADY_CONTAINED' };
+  }
+  const record: ManureVarianceRecordShape = {
+    id: `DNRV-${clock.yearIndex}-${existing.length}`,
+    issuedYearIndex: clock.yearIndex,
+    issuedDay: clock.day,
+    kind: 'emergency_dnr_variance',
+  };
+  return {
+    ok: true,
+    state: {
+      ...state,
+      extendedSystems: {
+        ...state.extendedSystems,
+        manureVariances: [...existing, record],
+      },
+    },
+    id: record.id,
+  };
 }
 
 /** Structured winter spreading assessment for a single manure application. */

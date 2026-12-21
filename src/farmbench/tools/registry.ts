@@ -22,6 +22,7 @@ import {
   beesToolEntries,
   livestockToolEntries,
 } from './livestock/index.ts';
+import { speciesForLivestockProduct } from './livestock/registry-livestock-sales.ts';
 import { advancedReproductionToolEntries } from './registry/advanced-reproduction.ts';
 import { advancedSystemsToolEntries } from './registry/advanced-systems.ts';
 import { animalCareToolEntries } from './registry/animal-care.ts';
@@ -312,7 +313,9 @@ export const READ_ARG_ALLOWLIST: ReadonlySet<string> = new Set([
   'from_day',
   'fromDay',
   'include',
+  'includeProvenanceGapReport',
   'limit',
+  'mode',
   'offset',
   'query',
   'reserve_price_cents',
@@ -398,10 +401,18 @@ function mutationToolArgKeys(
       word.replace(/s$/, ''),
     ),
   );
+  // A key the handler actually reads is always part of the surface, even when
+  // the prose description does not happen to name it. Description-word
+  // matching alone silently dropped real arguments (F23-04).
+  const recorded = handlerArgSurfaceFor(tool.name, { strict: true });
   const kept: string[] = [];
   for (const key of keys) {
     if (key === 'dry_run') continue;
     if (key === 'action' || key === 'verb') {
+      kept.push(key);
+      continue;
+    }
+    if (recorded.has(key)) {
       kept.push(key);
       continue;
     }
@@ -449,7 +460,7 @@ function fallbackInputSchema(tool: ToolDefinition): Record<string, unknown> {
       ? {
           type: 'integer',
           minimum: key === 'limit' ? 1 : 0,
-          ...(key === 'limit' ? { maximum: 500 } : {}),
+          ...(key === 'limit' ? { maximum: 25 } : {}),
         }
       : toolArgSchema(key);
   return {
@@ -493,6 +504,7 @@ const REQUIRED_TOOL_ARGS: Readonly<
 > = {
   donate: [['neighbourId', 'neighbour_id', 'recipient']],
   buy_livestock: [['speciesId', 'species']],
+  report_grid_outage: [['days']],
   plant_field: [
     ['field_id', 'fieldId'],
     ['crop', 'cropId', 'crop_id'],
@@ -596,6 +608,7 @@ const REQUIRED_TOOL_ARGS: Readonly<
   record_block_yield: [['fieldId', 'field_id']],
   remove_perennial_block: [['fieldId', 'field_id']],
   get_reputation: [['counterpartyId', 'counterparty_id', 'id']],
+  sell_spot: [['crop', 'cropId', 'crop_id']],
   share_equipment: [
     ['neighbourId', 'neighbour_id', 'counterpartyId', 'counterparty_id'],
   ],
@@ -629,6 +642,20 @@ const CONDITIONAL_REQUIRED_TOOL_ARGS: Readonly<
         ['specialistId', 'specialist_id'],
         ['topic', 'subject'],
         ['brief', 'question'],
+      ],
+    },
+  ],
+  manage_herd_work: [
+    { actions: ['schedule'], groups: [['herdId', 'herd_id'], ['kind']] },
+    {
+      actions: ['weigh', 'trim', 'hoof_trim'],
+      groups: [['sessionId', 'session_id']],
+    },
+    {
+      actions: ['drench'],
+      groups: [
+        ['sessionId', 'session_id'],
+        ['product', 'product_id'],
       ],
     },
   ],
@@ -1074,7 +1101,20 @@ export function availableToolsForState(
     if (!LIVESTOCK_ONLY_TOOLS.has(tool.name) || hasDomain(state, 'livestock')) {
       return true;
     }
-    return tool.name === 'sell_product' && hasValueAddedInventory;
+    // An apiary-only farm still needs its honey outlet: extracted honey is a
+    // livestock product and sell_product is the only working sale for it.
+    if (tool.name === 'sell_product') {
+      return (
+        hasValueAddedInventory ||
+        hasDomain(state, 'apiary') ||
+        // A livestock-product lot outlives its herd: keep the outlet
+        // reachable so raw milk or wool is never stranded.
+        state.inventory.some(
+          (lot) => speciesForLivestockProduct(lot.productId) !== null,
+        )
+      );
+    }
+    return false;
   });
   const admittedNames = new Set(admitted.map((tool) => tool.name));
   return [

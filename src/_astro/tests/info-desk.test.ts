@@ -85,6 +85,27 @@ describe('info desk workbench', () => {
     expect(text).not.toContain('undefined');
   });
 
+  test('a stale rumour is marked, not silently aged', () => {
+    const text = render('inbox', [], undefined, {
+      information: {
+        rumours: [
+          {
+            id: 'R-stale',
+            tag: 'price',
+            sourceTag: 'neighbour_coffee',
+            reliability: 0.6,
+            claimAgeDays: 12,
+            stale: true,
+            trackRecord: 'not-recorded',
+          },
+        ],
+      },
+    });
+    expect(text).toContain('claim about 12 days old');
+    expect(text).toContain('older than the phase it describes');
+    expect(text).not.toContain('undefined');
+  });
+
   test('consult reply card keeps the specialist, fee, reply day and conflict', () => {
     const text = render('inbox', [
       {

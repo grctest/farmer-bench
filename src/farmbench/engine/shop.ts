@@ -318,6 +318,14 @@ export function openRepairJob(
   );
   if (machine === undefined) return { ok: false, state, code: 'UNKNOWN_ID' };
   const shop = shopFor(state);
+  // One open job per machine: a second job would overwrite the machine's
+  // downtime fields and could not be completed independently.
+  if (
+    machine.outOfService === true ||
+    shop.jobs.some((job) => !job.complete && job.machineId === machineId)
+  ) {
+    return { ok: false, state, code: 'JOB_ALREADY_OPEN' };
+  }
   if (shop.jobs.filter((job) => !job.complete).length >= MAX_REPAIR_JOBS) {
     return { ok: false, state, code: 'RECORD_CAP_EXCEEDED' };
   }
@@ -439,13 +447,22 @@ export function completeRepairJob(
   }
   const jobs = [...shop.jobs];
   jobs[index] = { ...job, complete: true };
+  // A machine with another still-open job (pre-guard saved state) stays down
+  // until the last job completes; completing one job must not clear its
+  // downtime while another is pending.
+  const otherOpenJob = jobs.some(
+    (entry) =>
+      entry.id !== jobId &&
+      !entry.complete &&
+      entry.machineId === job.machineId,
+  );
   const machines = state.machinery.machines.map((machine) => {
     if (machine.machineId !== job.machineId) return machine;
     const repaired = repairMachine(machine, job.conditionGain ?? 20, 0).machine;
     return {
       ...repaired,
-      outOfService: false,
-      readyTick: 0,
+      outOfService: otherOpenJob ? (machine.outOfService ?? true) : false,
+      readyTick: otherOpenJob ? (machine.readyTick ?? 0) : 0,
       ...(job.kind === 'service'
         ? {
             lastServiceEngineHours: machine.engineHours ?? 0,

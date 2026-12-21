@@ -304,14 +304,39 @@ function withApplications(
   };
 }
 
+/**
+ * Reads the cumulative charge recorded for one unfiled requirement. A legacy
+ * bare `missing:<id>:<year>` marker means the old one-shot post, while the
+ * suffixed form stores the amount already charged so the sweep can post only
+ * the delta.
+ */
+function missingChargeState(
+  applications: readonly string[],
+  missingBase: string,
+): { readonly legacy: boolean; readonly charged: number } {
+  let legacy = false;
+  let charged = 0;
+  for (const application of applications) {
+    if (application === missingBase) {
+      legacy = true;
+      continue;
+    }
+    if (!application.startsWith(`${missingBase}:`)) continue;
+    const value = Number(application.slice(missingBase.length + 1));
+    if (Number.isSafeInteger(value) && value > charged) charged = value;
+  }
+  return { legacy, charged };
+}
+
 // @lat: [[compliance-trade#Compliance and trade integrity#Compliance filings]]
 // @lat: [[community-welfare#Community and welfare#Counterparty reputation]]
 /**
- * Compliance Night sweeper: filed-but-late reports auto-post their penaltyCents plus
- * a reputation hit; never-filed fixed-deadline requirements are evaluated once after
- * their due day and marked `missing:<id>:<year>` so the penalty is not posted again.
- * Force majeure extends the deadline and waives the penalty; property-tax installments
- * stay owned by the property-tax Night path.
+ * Compliance Night sweeper: filed-but-late reports post the unpaid part of their
+ * penaltyCents plus one reputation hit; never-filed fixed-deadline requirements
+ * accrue penalty night by night up to the cap and are marked
+ * `missing:<id>:<year>:<charged>` so only the delta is ever posted. Force majeure
+ * extends the deadline and waives the penalty; property-tax installments stay
+ * owned by the property-tax Night path.
  */
 export function sweepComplianceFilings(
   state: FarmState,
@@ -339,10 +364,16 @@ export function sweepComplianceFilings(
     const filedDay = complianceFiledDay(apps, requirement.id, clock.yearIndex);
     const missing = filedDay === null;
     if (missing && requirement.dueDay === undefined) continue;
-    const marker = missing
-      ? complianceMissingKey(requirement.id, clock.yearIndex)
-      : compliancePenalizedKey(requirement.id, clock.yearIndex);
-    if (apps.includes(marker)) continue;
+    const missingBase = complianceMissingKey(requirement.id, clock.yearIndex);
+    const penalizedMarker = compliancePenalizedKey(
+      requirement.id,
+      clock.yearIndex,
+    );
+    const priorMissing = missingChargeState(apps, missingBase);
+    if (!missing && apps.includes(penalizedMarker)) continue;
+    // A legacy bare missing marker recorded one capped post; keep its
+    // one-shot behaviour instead of re-opening old saves.
+    if (missing && priorMissing.legacy && priorMissing.charged === 0) continue;
     let dueDay: number;
     try {
       dueDay = scheduledComplianceDueDay(requirement, {
@@ -373,15 +404,18 @@ export function sweepComplianceFilings(
       evaluation.state === 'upcoming' ||
       evaluation.penaltyCents <= 0
     ) {
-      if (missing) {
-        apps.push(marker);
+      if (missing && priorMissing.charged === 0) {
+        apps.push(missingBase);
         appsChanged = true;
       }
       continue;
     }
     if (forceMajeureGrantedNight) {
-      apps.push(marker);
-      appsChanged = true;
+      const waivedMarker = missing ? missingBase : penalizedMarker;
+      if (!apps.includes(waivedMarker)) {
+        apps.push(waivedMarker);
+        appsChanged = true;
+      }
       next = {
         ...next,
         notices: [
@@ -398,6 +432,21 @@ export function sweepComplianceFilings(
       };
       continue;
     }
+    // Never filing must not be cheaper than filing late: the target is the
+    // penalty for the current lateness and only the unpaid delta is posted, so
+    // an unfiled requirement keeps accruing to the cap night by night and a
+    // later filing is credited for what was already charged on the same year.
+    const alreadyCharged = priorMissing.charged;
+    const targetPenaltyCents = evaluation.penaltyCents;
+    const deltaCents = Math.max(0, targetPenaltyCents - alreadyCharged);
+    if (deltaCents <= 0) {
+      // Keep the cumulative marker and close a late filing out.
+      if (!missing && !apps.includes(penalizedMarker)) {
+        apps.push(penalizedMarker);
+        appsChanged = true;
+      }
+      continue;
+    }
     const ledger = postLedgerEntry(
       next.ledger,
       clock,
@@ -406,12 +455,12 @@ export function sweepComplianceFilings(
         {
           accountId: 'fines',
           direction: 'debit',
-          amountCents: evaluation.penaltyCents,
+          amountCents: deltaCents,
         },
         {
           accountId: 'cash',
           direction: 'credit',
-          amountCents: evaluation.penaltyCents,
+          amountCents: deltaCents,
         },
       ],
     );
@@ -425,24 +474,33 @@ export function sweepComplianceFilings(
       notices: [
         ...next.notices,
         {
-          id: `NOTICE-COMPLIANCE-${missing ? 'MISSING-' : ''}PENALTY-${requirement.id}-${clock.yearIndex}`,
+          id: `NOTICE-COMPLIANCE-${missing ? 'MISSING-' : ''}PENALTY-${requirement.id}-${clock.yearIndex}-${targetPenaltyCents}`,
           day: clock.day,
           yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: 'COMPLIANCE_PENALTY',
-          message: `${requirement.name} ${missing ? 'not filed' : 'filed late'} (${evaluation.daysLate}d); penalty ${evaluation.penaltyCents}c`,
+          message: `${requirement.name} ${missing ? 'not filed' : 'filed late'} (${evaluation.daysLate}d); penalty ${deltaCents}c (cumulative ${targetPenaltyCents}c)`,
         },
       ],
     };
-    // Single authority: one filing miss posts one regulator hit. The schedule
-    // row's `reputationDelta` is reported to readers but is not applied a
-    // second time on top of the violation hit, which would double-count.
-    next = recordViolationReputation(
-      next,
-      requirement.id,
-      evaluation.penaltyCents >= requirement.penaltyCapCents,
+    // Single authority: one filing miss posts one regulator hit, on the first
+    // charged night only. The schedule row's `reputationDelta` is reported to
+    // readers but is not applied a second time on top of the violation hit.
+    if (alreadyCharged === 0) {
+      next = recordViolationReputation(
+        next,
+        requirement.id,
+        targetPenaltyCents >= requirement.penaltyCapCents,
+      );
+    }
+    // One cumulative marker replaces the earlier partial charge.
+    const kept = apps.filter(
+      (entry) => entry !== missingBase && !entry.startsWith(`${missingBase}:`),
     );
-    apps.push(marker);
+    kept.push(`${missingBase}:${targetPenaltyCents}`);
+    if (!missing) kept.push(penalizedMarker);
+    apps.length = 0;
+    apps.push(...kept);
     appsChanged = true;
   }
   return appsChanged ? withApplications(next, apps) : next;

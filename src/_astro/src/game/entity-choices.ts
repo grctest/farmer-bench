@@ -8,6 +8,10 @@ export interface FieldChoice {
   readonly crop?: string;
   readonly stage?: string;
   readonly soilTemperatureC?: number;
+  /** Per-crop seedbed gate from the engine; absent until the view publishes it. */
+  readonly minSoilTempC?: number;
+  /** Engine's verdict on the seedbed gate; absent until the view publishes it. */
+  readonly plantingGateOpen?: boolean;
   readonly soilWaterMm?: number;
   readonly trafficable?: boolean;
   readonly gddFraction?: number;
@@ -68,6 +72,22 @@ export function fieldChoices(context: TurnContext): FieldChoice[] {
               'soil_temperature_c',
             ]),
           }),
+      ...(numberIn(record, [
+        'minSoilTempC',
+        'seedbedMinTempC',
+        'plantingMinSoilTempC',
+      ]) === undefined
+        ? {}
+        : {
+            minSoilTempC: numberIn(record, [
+              'minSoilTempC',
+              'seedbedMinTempC',
+              'plantingMinSoilTempC',
+            ]),
+          }),
+      ...(typeof record['plantingGateOpen'] === 'boolean'
+        ? { plantingGateOpen: record['plantingGateOpen'] }
+        : {}),
       ...(numberIn(record, ['soilWaterMm']) === undefined
         ? {}
         : { soilWaterMm: numberIn(record, ['soilWaterMm']) }),

@@ -30,6 +30,7 @@ import {
   creditRatingFromApplications,
   DEFAULT_PRIME_PCT,
   lenderStandingTermFactor,
+  pledgedCollateralHeadroomCents,
 } from '../credit.ts';
 import { recordDetectedExploits } from '../evidence.ts';
 import {
@@ -44,6 +45,8 @@ import { settleDuePreventedPlanting } from '../insurance-engine.ts';
 import { renewLeasesOnNoticeDay, settleDueCropShare } from '../lease-engine.ts';
 import {
   checkLenderCovenants,
+  deriveCollateralFunds,
+  lenderLineLimitCents,
   lenderLineSpreadPts,
   rolloverOperatingLine,
 } from '../lender.ts';
@@ -59,12 +62,15 @@ import { advanceWasteNightTick } from '../waste-system.ts';
 import type { FinanceNightContext } from './night-context.ts';
 
 // @lat: [[finance-night#Night finance internals#Lending and covenants]]
-/** Accrues interest legs and covers negative cash from the operating line. */
-export function interestAccrualNight(
+/**
+ * The rate actually charged on the operating line: prime plus the
+ * rating/step-up/package spread scaled by standing. Published credit readouts
+ * must delegate here instead of quoting a different product's rate.
+ */
+export function operatingLineRateBps(
   state: FarmState,
-  ctx: FinanceNightContext,
-): FarmState {
-  const clock = ctx.clock;
+  clock: FarmState['clock'] = state.clock,
+): number {
   const rating = creditRatingFromApplications(
     state.programsState?.applications ?? [],
   );
@@ -75,7 +81,7 @@ export function interestAccrualNight(
     clock.yearIndex,
   );
   const standingFactor = lenderStandingTermFactor(state);
-  const lineRateBps = Math.round(
+  return Math.round(
     (DEFAULT_PRIME_PCT +
       (creditRateSpreadPct(rating === 'D' ? 'C' : rating) +
         stepUpPts +
@@ -83,6 +89,15 @@ export function interestAccrualNight(
         standingFactor) *
       100,
   );
+}
+
+/** Accrues interest legs and covers negative cash from the operating line. */
+export function interestAccrualNight(
+  state: FarmState,
+  ctx: FinanceNightContext,
+): FarmState {
+  const clock = ctx.clock;
+  const lineRateBps = operatingLineRateBps(state, clock);
   let next = accrueInterest(state, lineRateBps, 1, clock);
   next = accrueTermLoanInterest(next, clock);
   next = accrueEmergencyMicroInterest(next, clock);
@@ -93,11 +108,35 @@ export function interestAccrualNight(
     next.finance.operatingLineCents - next.finance.debtCents,
   );
   if (next.finance.cashCents < 0 && availableCreditCents > 0) {
-    next = borrowOperatingLine(
-      next,
-      Math.min(-next.finance.cashCents, availableCreditCents),
-      clock,
+    // A Night draw is a borrow like any other: it must respect the persisted
+    // package limit (plus pledged-collateral headroom) and leave the same
+    // no-consent covenant marker the borrow tool records.
+    const funds = next.programsState?.funds ?? {};
+    const applications = next.programsState?.applications ?? [];
+    const limitCents = lenderLineLimitCents(funds, clock.yearIndex);
+    const collateralHeadroomCents = pledgedCollateralHeadroomCents(
+      deriveCollateralFunds(next),
+      applications,
     );
+    const persistedHeadroomCents =
+      limitCents === null
+        ? availableCreditCents
+        : Math.max(
+            0,
+            limitCents + collateralHeadroomCents - next.finance.debtCents,
+          );
+    const drawCents = Math.min(
+      -next.finance.cashCents,
+      availableCreditCents,
+      persistedHeadroomCents,
+    );
+    if (drawCents > 0) {
+      // A Night draw covers negative cash inside the approved line and the
+      // persisted package ceiling; it is not "new debt without consent", so
+      // it records no covenant marker (an ordinary draw must not freeze the
+      // line at the day-275 rollover).
+      next = borrowOperatingLine(next, drawCents, clock);
+    }
   }
   return next;
 }

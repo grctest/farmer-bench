@@ -18,7 +18,7 @@ export interface ArchitectureTableParity {
   readonly matches: boolean;
 }
 
-export function architectureTableParity(
+function architectureTableParity(
   snapshot: ArchitectureTableSnapshot,
   expectedFingerprint: string = ARCHITECTURE_TABLE_FINGERPRINT_V1,
 ): ArchitectureTableParity {

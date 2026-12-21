@@ -30,6 +30,7 @@ import { isFlowerCropId } from '../flower-contract.ts';
 import { assertHarvestSummaryState } from '../harvest-summary.ts';
 import { assertInfrastructureState } from '../infrastructure-assets.ts';
 import { accountBalanceCents, assertLedgerBalanced } from '../ledger.ts';
+import { FUTURES_MARGIN_CURE_DAYS } from '../market-system.ts';
 import { MARKET_CLOSE_HISTORY_LIMIT } from '../markets.ts';
 import {
   isMemorySection,
@@ -166,6 +167,7 @@ export function assertStateInvariants(state: FarmState): void {
   assertFoodSafetyState(state);
   assertEvents(state);
   assertMarket(state);
+  assertFuturesPositions(state);
   assertElevatorSettlements(state);
   assertStorageAssignments(state);
   assertStructureReferences(state);
@@ -953,7 +955,8 @@ function assertWorkOrders(state: FarmState): void {
     }
     if (
       (order.status === 'active' || order.status === 'reserved') &&
-      (order.machineId === null || order.operatorId === null)
+      (order.machineId === null || order.operatorId === null) &&
+      order.operation !== 'herd_work'
     ) {
       throw new TypeError(
         `work order ${order.id} must bind a machine and operator`,
@@ -1266,6 +1269,18 @@ function assertLedger(state: FarmState): void {
   if (accountBalanceCents(state.ledger, 'term_loan') !== termLoanBalanceCents) {
     throw new TypeError(
       'ledger term loans must equal the finance loan balances',
+    );
+  }
+  // NAV reads `finance.debtCents` directly, so it must equal the operating-line
+  // ledger: principal plus accrued interest. Skipped while both liability
+  // accounts are empty so a synthetic opening state with no borrowings yet
+  // stays valid; once the line has postings, any drift is a hard error.
+  const lineLedgerCents =
+    accountBalanceCents(state.ledger, 'operating_loan') +
+    accountBalanceCents(state.ledger, 'accrued_interest');
+  if (lineLedgerCents !== 0 && state.finance.debtCents !== lineLedgerCents) {
+    throw new TypeError(
+      'finance debt must equal the operating-line ledger plus accrued interest',
     );
   }
 }
@@ -1759,9 +1774,32 @@ function assertMarket(state: FarmState): void {
     const hasSettlementMetrics = settlementMetrics.some(
       (value) => value !== undefined,
     );
+    // Carcass-style reconciliation: the physical tendered quantity is the paid
+    // quantity plus scale shrink, and the contract quantity is that gross plus
+    // any moisture-excused and shortfall quantity. `deliveredQuantity` stays the
+    // paid sum; it is never overwritten with the gross.
+    const reconciledQuantity =
+      contract.deliveredQuantity +
+      (contract.scaleShrinkQuantity ?? 0) +
+      (contract.moistureRejectedQuantity ?? 0);
+    // Excused non-performance (force majeure relief or cancellation) is a
+    // closed branch: it carries no delivery, shortfall or money at all.
+    const excusedStatus =
+      contract.status === 'relieved' || contract.status === 'cancelled';
+    const excusedInvalid =
+      excusedStatus &&
+      (contract.deliveredQuantity !== 0 ||
+        contract.shortfallQuantity !== 0 ||
+        contract.settlementCents !== 0 ||
+        (contract.receivableCents ?? 0) !== 0 ||
+        (contract.grossDeliveredQuantity ?? 0) !== 0 ||
+        (contract.scaleShrinkQuantity ?? 0) !== 0 ||
+        (contract.moistureRejectedQuantity ?? 0) !== 0);
     const contractType = contract.type ?? 'forward';
     const deferredTermsInvalid =
-      contractType === 'deferred_pay'
+      excusedStatus
+        ? false
+        : contractType === 'deferred_pay'
         ? !Number.isSafeInteger(contract.paymentYearIndex) ||
           (contract.paymentYearIndex ?? -1) < contract.deliveryYearIndex ||
           !Number.isSafeInteger(contract.paymentDay) ||
@@ -1802,9 +1840,11 @@ function assertMarket(state: FarmState): void {
       !Number.isFinite(contract.shortfallQuantity) ||
       contract.shortfallQuantity < 0 ||
       contract.shortfallQuantity > contract.quantity ||
-      !['open', 'pending_payment', 'settled', 'defaulted'].includes(
-        contract.status,
-      ) ||
+      (!excusedStatus &&
+        !['open', 'pending_payment', 'settled', 'defaulted'].includes(
+          contract.status,
+        )) ||
+      excusedInvalid ||
       (contract.settlementCents !== null &&
         !Number.isSafeInteger(contract.settlementCents)) ||
       (hasSettlementMetrics &&
@@ -1821,6 +1861,8 @@ function assertMarket(state: FarmState): void {
               contract.deliveredQuantity -
               (contract.scaleShrinkQuantity ?? 0),
           ) > 1e-8)) ||
+      ((contract.moistureRejectedQuantity ?? 0) < 0 ||
+        (contract.moistureRejectedQuantity ?? 0) > contract.quantity) ||
       (contract.status === 'open' &&
         (contract.deliveredQuantity !== 0 ||
           contract.shortfallQuantity !== 0 ||
@@ -1831,12 +1873,12 @@ function assertMarket(state: FarmState): void {
           (contract.receivableCents ?? 0) !== 0)) ||
       (contract.status === 'pending_payment' &&
         (contractType !== 'deferred_pay' ||
-          contract.deliveredQuantity !== contract.quantity ||
+          reconciledQuantity !== contract.quantity ||
           contract.shortfallQuantity !== 0 ||
           contract.settlementCents === null ||
           (contract.receivableCents ?? 0) <= 0)) ||
       (contract.status === 'settled' &&
-        (contract.deliveredQuantity !== contract.quantity ||
+        (reconciledQuantity !== contract.quantity ||
           contract.shortfallQuantity !== 0 ||
           contract.settlementCents === null ||
           (contract.receivableCents ?? 0) !== 0)) ||
@@ -1844,14 +1886,74 @@ function assertMarket(state: FarmState): void {
         (contract.shortfallQuantity <= 0 ||
           contract.settlementCents === null)) ||
       (contract.status !== 'open' &&
+        !excusedStatus &&
         Math.abs(
-          contract.deliveredQuantity +
-            contract.shortfallQuantity -
-            contract.quantity,
+          reconciledQuantity + contract.shortfallQuantity - contract.quantity,
         ) > 1e-8)
     ) {
       throw new TypeError(`forward contract ${contract.id} is invalid`);
     }
     contractIds.add(contract.id);
+  }
+}
+
+/**
+ * Rejects duplicate and unsafe futures positions at the Night close. Purpose:
+ * a position id identifies one hedge and one margin posting; a count-based id
+ * that is re-minted after settlement must fail closed instead of shadowing an
+ * older position or double-spending its margin. Owner: state invariants hub.
+ * Sync: `market.positions` is the only futures store; `options.positions` is
+ * validated separately in the advanced-systems hub.
+ */
+function assertFuturesPositions(state: FarmState): void {
+  const positions = state.market?.positions;
+  if (positions === undefined) return;
+  if (!Array.isArray(positions)) {
+    throw new TypeError('market.positions must be an array');
+  }
+  const ids = new Set<string>();
+  for (const position of positions) {
+    if (
+      typeof position.id !== 'string' ||
+      position.id.length === 0 ||
+      ids.has(position.id) ||
+      typeof position.crop !== 'string' ||
+      position.crop.length === 0 ||
+      !Number.isSafeInteger(position.expiryYearIndex) ||
+      position.expiryYearIndex < 0 ||
+      !Number.isSafeInteger(position.expiryDay) ||
+      position.expiryDay < 1 ||
+      position.expiryDay > 365 ||
+      !Number.isFinite(position.quantityBu) ||
+      position.quantityBu <= 0 ||
+      (position.side !== 'long' && position.side !== 'short') ||
+      !Number.isFinite(position.entryPriceCents) ||
+      position.entryPriceCents <= 0 ||
+      !Number.isFinite(position.marginCents) ||
+      position.marginCents < 0 ||
+      (position.markCents !== undefined &&
+        (!Number.isFinite(position.markCents) || position.markCents < 0)) ||
+      (position.unrealizedCents !== undefined &&
+        !Number.isFinite(position.unrealizedCents)) ||
+      (position.lastMarkYearIndex !== undefined &&
+        (!Number.isSafeInteger(position.lastMarkYearIndex) ||
+          position.lastMarkYearIndex < 0)) ||
+      (position.lastMarkDay !== undefined &&
+        (!Number.isSafeInteger(position.lastMarkDay) ||
+          position.lastMarkDay < 1 ||
+          position.lastMarkDay > 365)) ||
+      (position.marginCallYearIndex !== undefined &&
+        (!Number.isSafeInteger(position.marginCallYearIndex) ||
+          position.marginCallYearIndex < 0)) ||
+      // The cure deadline is `clock.day + FUTURES_MARGIN_CURE_DAYS`, so it can
+      // legitimately exceed 365 at year end; bound it by the published cure.
+      (position.marginCallDeadlineDay !== undefined &&
+        (!Number.isSafeInteger(position.marginCallDeadlineDay) ||
+          position.marginCallDeadlineDay < 1 ||
+          position.marginCallDeadlineDay > 365 + FUTURES_MARGIN_CURE_DAYS))
+    ) {
+      throw new TypeError(`future position ${position.id} is invalid`);
+    }
+    ids.add(position.id);
   }
 }

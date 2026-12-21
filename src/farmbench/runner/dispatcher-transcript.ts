@@ -242,6 +242,35 @@ function decisionCriticalPreview(
   return Object.keys(critical).length === 0 ? undefined : critical;
 }
 
+/**
+ * Renders the critical slice within the preview budget without ever cutting
+ * its JSON mid-token: when the full slice does not fit, values are replaced by
+ * compact summaries and finally by a minimal truncation marker.
+ */
+function criticalPreviewText(
+  critical: Record<string, unknown> | undefined,
+): string {
+  if (critical === undefined) return '';
+  const render = (value: Record<string, unknown>): string =>
+    `CRITICAL: ${JSON.stringify(value)}\n`;
+  const full = render(critical);
+  if (full.length <= MAX_CRITICAL_RESULT_PREVIEW_CHARS) return full;
+  const summary: Record<string, unknown> = { truncated: true };
+  for (const [key, value] of Object.entries(critical)) {
+    summary[key] = Array.isArray(value)
+      ? `${value.length} item(s)`
+      : typeof value;
+    if (render(summary).length > MAX_CRITICAL_RESULT_PREVIEW_CHARS) {
+      delete summary[key];
+      break;
+    }
+  }
+  const bounded = render(summary);
+  return bounded.length <= MAX_CRITICAL_RESULT_PREVIEW_CHARS
+    ? bounded
+    : 'CRITICAL: {"truncated":true}\n';
+}
+
 /** Bounds oversized read payloads without returning the raw state object. */
 export function boundToolResultData(data: unknown): unknown {
   const estimate = estimateJsonBytes(data);
@@ -260,13 +289,7 @@ export function boundToolResultData(data: unknown): unknown {
   const bytes = Buffer.byteLength(text, 'utf8');
   if (bytes <= MAX_TOOL_RESULT_BYTES) return data;
   const critical = decisionCriticalPreview(data);
-  const criticalText =
-    critical === undefined
-      ? ''
-      : `CRITICAL: ${JSON.stringify(critical)}\n`.slice(
-          0,
-          MAX_CRITICAL_RESULT_PREVIEW_CHARS,
-        );
+  const criticalText = criticalPreviewText(critical);
   return {
     truncated: true,
     bytes,

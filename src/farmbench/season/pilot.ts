@@ -6,12 +6,17 @@
  */
 import { countBy, groupBy } from 'remeda';
 import { canonicalHash } from '../core/canonical.ts';
+import { MIN_RANKED_ATTEMPTS } from '../runner/rankability.ts';
 import { median as pilotMedian } from '../runner/stats.ts';
 import type { AttemptManifest } from './orchestration.ts';
 
 // @lat: [[season-workflows#Season workflows#Pilots and human baselines]]
-/** Official pilot run count: odd so the median is a real attempt. */
-export const PILOT_OFFICIAL_N = 5;
+/**
+ * Official pilot run count: odd so the median is a real attempt. Pinned to the
+ * publication minimum with a literal annotation, so the two constants cannot
+ * drift without a compile error.
+ */
+export const PILOT_OFFICIAL_N: 5 = MIN_RANKED_ATTEMPTS;
 
 /** Official aggregation policy: median of N, never the mean. */
 export const PILOT_AGGREGATION_POLICY = 'median-of-N' as const;

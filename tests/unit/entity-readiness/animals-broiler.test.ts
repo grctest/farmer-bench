@@ -44,6 +44,7 @@ import {
 import { procedureAllowsSpecies } from '../../../src/farmbench/engine/routine-husbandry.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import {
+  brooderTargetTempC,
   performSpeciesChore,
   registerSpeciesDetail,
 } from '../../../src/farmbench/engine/species-husbandry.ts';
@@ -468,6 +469,17 @@ describe('BR-06: heat intake applies to unmanaged herds and is forecast', () => 
     expect(alerts).toHaveLength(1);
     expect(alerts[0]?.message).toContain('manage_water_ops');
   });
+
+  test('the heat window resolves across the year boundary without a harness error', () => {
+    const base = broilerState();
+    for (const day of [363, 364, 365]) {
+      const state: FarmState = {
+        ...base,
+        clock: { ...base.clock, yearIndex: 0, day },
+      };
+      expect(() => domainObservationAlerts(state, SEED)).not.toThrow();
+    }
+  });
 });
 
 describe('BR-07 and BR-08: chores feed the tick and claim once per tick', () => {
@@ -485,7 +497,8 @@ describe('BR-07 and BR-08: chores feed the tick and claim once per tick', () => 
     );
     if (!brooder.ok) throw new Error(brooder.code);
     const herd = herdIn(brooder.state, 'H-BROILER');
-    expect(herd.brooderTempC).toBe(30);
+    // The chore stamps the published age-keyed target, not a hard-coded value.
+    expect(herd.brooderTempC).toBe(brooderTargetTempC(3));
     expect(assessBrooder(herd.brooderTempC ?? 0, 3).code).toBe('BROODER_OK');
     const litter = performSpeciesChore(
       brooder.state,
@@ -634,6 +647,37 @@ describe('BR-09: HPAI control zone and evidence-gated report', () => {
       distanceToInfectedPremisesMiles: 1,
     });
     expect(noZone.code).toBe(LIVESTOCK_SALE_GATE_CODES.OK);
+  });
+
+  test('a farm-level zone still blocks after its herd is gone', () => {
+    const clean = broilerHerd();
+    const base = broilerState(clean);
+    const withZone: FarmState = {
+      ...base,
+      extendedSystems: {
+        ...base.extendedSystems,
+        diseaseControlZones: [
+          {
+            id: 'DZONE-high_path_ai-0',
+            pathogen: 'high_path_ai',
+            controlZoneMiles: 6.2,
+            daysRemaining: 10,
+            orderedYearIndex: 0,
+            orderedDay: 1,
+          },
+        ],
+      },
+      // The infected flock was depopulated: no herd carries the disease.
+      livestock: base.livestock.map(({ disease: _disease, ...herd }) => herd),
+    };
+    const gate = livestockSaleGate(withZone, {
+      herd: clean,
+      ordinal: 64,
+      currentTick: 64 * 4,
+      distanceToInfectedPremisesMiles: 6,
+    });
+    expect(gate.allowed).toBe(false);
+    expect(gate.code).toBe(LIVESTOCK_SALE_GATE_CODES.CONTROL_ZONE_BLOCK);
   });
 });
 

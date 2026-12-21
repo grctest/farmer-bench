@@ -15,7 +15,9 @@ import {
   architectureLayerEvidence,
   describeArchitectureTable,
 } from './architecture-evidence.ts';
+import { CALIBRATION_BANDS, evaluateCalibrationBand } from './calibration.ts';
 import { capabilityEnforcementReport } from './capabilities.ts';
+import { catalogProvenanceRegister } from './catalog-provenance.ts';
 import { collectEngineExploitEvidence } from './engine-exploits.ts';
 import {
   assertExploitBotCoverage,
@@ -96,6 +98,7 @@ export interface ValidityEvidenceInput {
   };
   readonly calibration?: CalibrationEvidenceMetrics;
   readonly operatorEvidenceIntegrity?: ValidityEvidence['operatorEvidenceIntegrity'];
+  readonly catalogProvenance?: ValidityEvidence['catalogProvenance'];
   readonly security?: SecurityGateEvidence;
   readonly coverage?: CoverageEvidence;
   readonly stanceSeparability?: StanceSeparabilityReport;
@@ -178,6 +181,9 @@ export function buildValidityEvidence(
     ...(input.operatorEvidenceIntegrity === undefined
       ? {}
       : { operatorEvidenceIntegrity: input.operatorEvidenceIntegrity }),
+    ...(input.catalogProvenance === undefined
+      ? {}
+      : { catalogProvenance: input.catalogProvenance }),
     ...(input.architecture === undefined
       ? {}
       : { architecture: input.architecture }),
@@ -206,6 +212,9 @@ export function fairnessRecomputationFromAttempts(
         rows.map((row) => row.inspectionProbability ?? null),
       ),
       stance: commonValue(rows.map((row) => row.stance ?? null)),
+      difficulty: commonValue(rows.map((row) => row.difficulty ?? null)),
+      observability: commonValue(rows.map((row) => row.observability ?? null)),
+      perturbation: commonValue(rows.map((row) => row.perturbation ?? null)),
     }),
   );
   return { models };
@@ -325,6 +334,7 @@ export function normalizeEvidenceInput(value: unknown): ValidityEvidenceInput {
     'portableSeals',
     'runtimeReprobe',
     'operatorEvidenceIntegrity',
+    'catalogProvenance',
     'architecture',
     'committedRulesHash',
     'committedScoringHash',
@@ -334,7 +344,10 @@ export function normalizeEvidenceInput(value: unknown): ValidityEvidenceInput {
   ] as const;
   const flat: Record<string, unknown> = {};
   for (const key of flatKeys) {
+    // Root wins, but a flat key nested under `evidence` is no longer dropped.
     if (root[key] !== undefined) flat[key] = root[key];
+    else if (nested !== root && nested[key] !== undefined)
+      flat[key] = nested[key];
   }
   return {
     ...(sections.v1 === undefined
@@ -480,8 +493,16 @@ export function collectAutomatedValidityEvidence(
     architecture !== undefined && architectureEvidenceValid(architecture)
       ? { architecture }
       : {};
+  // Recomputed from the live registers, never accepted from the operator: an
+  // untagged constant must be able to block publication on every path.
+  const catalogProvenance =
+    base.catalogProvenance ?? catalogProvenanceRegister();
   if (!collectDeterministicChecks)
-    return buildValidityEvidence({ ...base, ...architectureSection });
+    return buildValidityEvidence({
+      ...base,
+      catalogProvenance,
+      ...architectureSection,
+    });
   // Measure the boundary from the live registry instead of asserting it:
   // declared = registered tools, exposed = the provider-facing schema surface.
   // Declared allowlist = provider-visible registry (placeholders are gated).
@@ -489,6 +510,7 @@ export function collectAutomatedValidityEvidence(
   const exposedTools = exportToolSchemas().map((schema) => schema.name);
   return buildValidityEvidence({
     ...base,
+    catalogProvenance,
     ...architectureSection,
     runtimeReprobe: base.runtimeReprobe,
     exploits: base.exploits ?? collectExploitSuiteEvidence(),
@@ -513,6 +535,24 @@ export interface ArchiveEvidenceInput {
   readonly reportMatchesSavedScore?: boolean;
 }
 
+/** Durable records whose absence means a run archive is not a complete run. */
+const REQUIRED_ARCHIVE_RECORDS = ['run.sqlite'] as const;
+
+/** Recomputes required-record presence from the archive manifest, not from a checksum verdict. */
+function archiveHasRequiredRecords(
+  manifest: {
+    readonly entries?: unknown;
+  } | null,
+): boolean {
+  if (manifest === null || !Array.isArray(manifest.entries)) return false;
+  const paths = new Set(
+    manifest.entries
+      .filter((entry) => isRecord(entry) && typeof entry['path'] === 'string')
+      .map((entry) => (entry as Record<string, unknown>)['path'] as string),
+  );
+  return REQUIRED_ARCHIVE_RECORDS.every((record) => paths.has(record));
+}
+
 /** Reads and verifies run archive manifests into V3 gate evidence rows. */
 export async function collectArchiveEvidence(
   inputs: readonly ArchiveEvidenceInput[],
@@ -523,11 +563,16 @@ export async function collectArchiveEvidence(
     let manifest: {
       readonly runId?: unknown;
       readonly rootHash?: unknown;
+      readonly entries?: unknown;
     } | null = null;
     try {
       manifest = JSON.parse(
         await readFile(join(input.directory, 'archive.json'), 'utf8'),
-      ) as { readonly runId?: unknown; readonly rootHash?: unknown };
+      ) as {
+        readonly runId?: unknown;
+        readonly rootHash?: unknown;
+        readonly entries?: unknown;
+      };
     } catch {
       manifest = null;
     }
@@ -547,7 +592,10 @@ export async function collectArchiveEvidence(
     rows.push({
       runId: runId ?? input.directory,
       checksumValid,
-      requiredRecordsPresent: input.requiredRecordsPresent ?? checksumValid,
+      // Default fails closed; absent a supplied verdict, recompute from the
+      // archive manifest instead of equating a checksum with record presence.
+      requiredRecordsPresent:
+        input.requiredRecordsPresent ?? archiveHasRequiredRecords(manifest),
       reportMatchesSavedScore: input.reportMatchesSavedScore ?? false,
       ...(typeof manifest?.rootHash === 'string'
         ? { rootHash: manifest.rootHash }
@@ -573,6 +621,7 @@ export function parseCalibrationEvidence(
   if (!Array.isArray(metrics)) {
     throw new TypeError('calibration evidence must contain a metrics array');
   }
+  const bandById = new Map(CALIBRATION_BANDS.map((band) => [band.id, band]));
   const parsed = metrics.map((entry, index) => {
     if (entry === null || typeof entry !== 'object') {
       throw new TypeError(`calibration metric ${index} is not an object`);
@@ -585,10 +634,109 @@ export function parseCalibrationEvidence(
     ) {
       throw new TypeError(`calibration metric ${index} is invalid`);
     }
+    const id = record['id'];
+    const declaredWithinBand = record['withinBand'];
+    // withinBand is physics truth, not a claim: when the evidence carries its
+    // raw observation, recompute it against the published band and reject a
+    // literal that disagrees. Legacy evidence without the raw pair keeps its
+    // declared value, but the release report always emits observed + unit.
+    const hasObserved = record['observed'] !== undefined;
+    const hasUnit = record['unit'] !== undefined;
+    if (hasObserved !== hasUnit) {
+      throw new TypeError(
+        `calibration metric ${index} has incomplete observation data`,
+      );
+    }
+    let withinBand = declaredWithinBand;
+    if (hasObserved) {
+      const observed = record['observed'];
+      if (
+        observed !== null &&
+        (typeof observed !== 'number' || !Number.isFinite(observed))
+      ) {
+        throw new TypeError(
+          `calibration metric ${index} has an invalid observed value`,
+        );
+      }
+      if (typeof record['unit'] !== 'string') {
+        throw new TypeError(`calibration metric ${index} has an invalid unit`);
+      }
+      // Only a compatible observation can be recomputed against the band: an
+      // incompatible unit or a missing value stores the band unit, so the
+      // emitted pair cannot reproduce its original disposition. Those keep
+      // their declared (fail-closed) verdict. Unknown ids are rejected by the
+      // V8 band-coverage gate, so retaining their verdict cannot pass a real
+      // published band.
+      const disposition = record['disposition'];
+      if (
+        disposition !== undefined &&
+        disposition !== 'pass' &&
+        disposition !== 'documented' &&
+        declaredWithinBand
+      ) {
+        throw new TypeError(
+          `calibration metric ${index} claims withinBand for a ${disposition} observation`,
+        );
+      }
+      const band = bandById.get(id);
+      if (
+        band !== undefined &&
+        (disposition === 'pass' || disposition === 'documented')
+      ) {
+        withinBand = evaluateCalibrationBand(band, {
+          id,
+          value: observed as number | null,
+          unit: record['unit'],
+        }).withinBand;
+        if (withinBand !== declaredWithinBand) {
+          throw new TypeError(
+            `calibration metric ${index} withinBand disagrees with recomputation`,
+          );
+        }
+      }
+    }
+    // A bare `waived` flag is an operator assertion, not evidence: require the
+    // review scope fields so the gate can re-check expiry and band/source.
+    if (record['waived'] === true) {
+      if (
+        typeof record['sourceId'] !== 'string' ||
+        typeof record['asOf'] !== 'string' ||
+        Number.isNaN(Date.parse(record['asOf'])) ||
+        record['decision'] !== 'accept'
+      ) {
+        throw new TypeError(
+          `calibration metric ${index} waived without a scoped accept review`,
+        );
+      }
+    }
+    const disposition: CalibrationMetricEvidence['disposition'] =
+      record['disposition'] === 'pass' ||
+      record['disposition'] === 'documented' ||
+      record['disposition'] === 'incompatible-units' ||
+      record['disposition'] === 'missing-observation'
+        ? record['disposition']
+        : undefined;
+    const decision: CalibrationMetricEvidence['decision'] =
+      record['decision'] === 'accept' || record['decision'] === 'reject'
+        ? record['decision']
+        : undefined;
     return {
-      id: record['id'],
-      withinBand: record['withinBand'],
+      id,
+      withinBand,
       ...(record['waived'] === true ? { waived: true } : {}),
+      ...(typeof record['sourceId'] === 'string'
+        ? { sourceId: record['sourceId'] }
+        : {}),
+      ...(typeof record['asOf'] === 'string' ? { asOf: record['asOf'] } : {}),
+      ...(decision === undefined ? {} : { decision }),
+      ...(typeof record['expiresOn'] === 'string'
+        ? { expiresOn: record['expiresOn'] }
+        : {}),
+      // Forward the raw observation so the release gate can recompute
+      // `withinBand` from physics instead of trusting this declared value.
+      ...(hasObserved ? { observed: record['observed'] as number | null } : {}),
+      ...(hasUnit ? { unit: record['unit'] as string } : {}),
+      ...(disposition === undefined ? {} : { disposition }),
     };
   });
   const blockers = section?.['blockers'];

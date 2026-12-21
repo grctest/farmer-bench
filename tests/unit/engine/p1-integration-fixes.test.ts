@@ -2,6 +2,10 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { createRun, endPhase } from '../../../src/farmbench/engine/facade.ts';
+import {
+  DIESEL_PRICE_CENTS_PER_L,
+  FUEL_DELIVERY_FEE_CENTS_PER_L,
+} from '../../../src/farmbench/engine/fuel-pricing.ts';
 import { createLaborSystem } from '../../../src/farmbench/engine/labor-system.ts';
 import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
 import {

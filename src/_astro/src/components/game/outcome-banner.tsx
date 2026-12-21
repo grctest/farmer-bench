@@ -1,5 +1,6 @@
 import type { PreviewResult } from '@/api/types.ts';
-import { explainCode } from '@/game/language';
+import { toolCapabilityLabel } from '@/game/entity-label';
+import { explainCode, nextValidAction } from '@/game/language';
 import { money, shortHash } from '@/lib/format';
 
 // @lat: [[web-client#Web client#Components#Outcome banner]]
@@ -68,6 +69,11 @@ const HELD_CODES = new Set([
   'ADVICE_EXPIRED',
   'NO_CREW',
   'EXTERNAL_LABOR_DISABLED',
+  'HOUSING_FULL',
+  'HOUSING_CAP_EXCEEDED',
+  'SPAN_EXCEEDED',
+  'HIERARCHY_INVALID',
+  'WINDOW_OVERLAP',
 ]);
 
 const HELD_PREFIXES = ['CAPACITY'] as const;
@@ -182,6 +188,37 @@ const TRUNCATION_DETAIL_KEYS = new Set([
   'preview',
 ]);
 
+/** Rows the player must never lose to the cap: money and due dates. */
+const RECEIPT_PRIORITY = /charge|due|amount|cost|fee|net|total|shortfall|payment|penalt/i;
+
+/**
+ * Attributed deltas from the engine's own result details. Charge and due-day
+ * rows sort ahead of the cap, and a capped receipt names what it left out
+ * instead of dropping rows silently.
+ */
+function receiptRows(
+  details: OutcomeResult['details'],
+): readonly (readonly [string, unknown])[] {
+  const entries = Object.entries(details ?? {}).filter(
+    ([key]) => !NARRATED_DETAIL_KEYS.has(key) && !TRUNCATION_DETAIL_KEYS.has(key),
+  );
+  if (entries.length <= MAX_RECEIPT_ROWS) return entries;
+  const ranked = [
+    ...entries.filter(([key]) => RECEIPT_PRIORITY.test(key)),
+    ...entries.filter(([key]) => !RECEIPT_PRIORITY.test(key)),
+  ];
+  const kept = ranked.slice(0, MAX_RECEIPT_ROWS - 1);
+  const keptKeys = new Set(kept.map(([key]) => key));
+  const dropped = entries.filter(([key]) => !keptKeys.has(key));
+  return [
+    ...kept,
+    [
+      'more',
+      `${dropped.length} more: ${dropped.map(([key]) => detailLabel(key)).join(', ')}`,
+    ] as const,
+  ];
+}
+
 /** One bounded tool result the engine had to cut, with its own metadata. */
 export interface TruncationDetail {
   readonly bytes?: number;
@@ -214,16 +251,68 @@ export function formatBytes(value: number): string {
   return `${Math.round((value / (1024 * 1024)) * 10) / 10} MB`;
 }
 
-/** Attributed deltas from the engine's own result details. */
-function receiptRows(
-  details: OutcomeResult['details'],
-): readonly (readonly [string, string | number | boolean])[] {
-  return Object.entries(details ?? {})
-    .filter(
-      ([key]) =>
-        !NARRATED_DETAIL_KEYS.has(key) && !TRUNCATION_DETAIL_KEYS.has(key),
-    )
-    .slice(0, MAX_RECEIPT_ROWS);
+/**
+ * Unit suffix for a numeric detail key, so a bare number never reaches the
+ * player: hours, days, acres, weights and volumes keep their unit even when
+ * the engine only publishes the count.
+ */
+function detailUnit(key: string): string {
+  if (/hours?$/i.test(key)) return ' h';
+  if (/days?$/i.test(key)) return ' d';
+  if (/weeks?$/i.test(key)) return ' wk';
+  if (/months?$/i.test(key)) return ' mo';
+  if (/years?$/i.test(key)) return ' y';
+  if (/acres?$/i.test(key)) return ' ac';
+  if (/hectares?$/i.test(key)) return ' ha';
+  if (/(kg|kilograms?)$/i.test(key)) return ' kg';
+  if (/(lbs?|pounds?)$/i.test(key)) return ' lb';
+  if (/(bu|bushels?)$/i.test(key)) return ' bu';
+  if (/(litres?|liters?)$/i.test(key)) return ' L';
+  if (/(km|kilometres?|kilometers?)$/i.test(key)) return ' km';
+  if (/heads?$/i.test(key)) return ' head';
+  return '';
+}
+
+/**
+ * A detail value as player text. Engine details are declared scalar, but a
+ * structured value (such as a window object) must never print as
+ * `[object Object]`. Numbers carry their unit: money for cents, a byte size
+ * for byte counts, a per-cent sign for percentages, and a named unit for the
+ * other counted keys. A missing value is named, never printed as `null`.
+ */
+function detailValue(key: string, value: unknown): string {
+  if (value === null || value === undefined) return 'Not published';
+  if (typeof value === 'number') {
+    if (/cents$/i.test(key)) return money(value);
+    if (/bytes$/i.test(key)) return formatBytes(value);
+    if (/(pct|percent)$/i.test(key)) return `${Math.round(value * 10) / 10}%`;
+    return `${value}${detailUnit(key)}`;
+  }
+  if (typeof value === 'string') return value;
+  if (typeof value === 'boolean') return value ? 'yes' : 'no';
+  if (Array.isArray(value)) return value.map((entry) => detailValue(key, entry)).join(', ');
+  if (value !== null && typeof value === 'object') {
+    if (/(window|range)$/i.test(key)) {
+      const range = dayRange(value);
+      if (range !== undefined) return range;
+    }
+    return Object.entries(value as Record<string, unknown>)
+      .map(([entryKey, entry]) => `${detailLabel(entryKey)}: ${detailValue(entryKey, entry)}`)
+      .join(' · ');
+  }
+  return String(value);
+}
+
+/** `{ startDay: 4, endDay: 9 }` as a day range, with no invented bound. */
+function dayRange(value: unknown): string | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const record = value as Record<string, unknown>;
+  const start = record['startDay'] ?? record['openDay'] ?? record['fromDay'];
+  const end = record['endDay'] ?? record['closeDay'] ?? record['toDay'];
+  if (typeof start !== 'number' && typeof end !== 'number') return undefined;
+  return `day ${typeof start === 'number' ? start : 'not published'}-${
+    typeof end === 'number' ? end : 'not published'
+  }`;
 }
 
 function detailLabel(key: string): string {
@@ -254,7 +343,7 @@ function lienAssetOf(details: OutcomeResult['details']): string | undefined {
 function lienToolLabel(tool: string): string {
   if (tool === 'release_lien') return 'Release the lien';
   if (tool === 'pay_off_lien') return 'Pay off the lien';
-  return `Open ${tool}`;
+  return toolCapabilityLabel(tool);
 }
 
 function reopenText(opens: string): string {
@@ -291,6 +380,7 @@ function WitnessStrip({ result }: { result: OutcomeResult }) {
   const num = (key: string): number | undefined =>
     typeof record[key] === 'number' ? (record[key] as number) : undefined;
   const after = text('stateHash') ?? text('previewDigest');
+  const stateHash = text('stateHash');
   const before = text('stateHashBefore');
   const nav = num('navCents');
   const navBefore = num('navCentsBefore');
@@ -300,6 +390,13 @@ function WitnessStrip({ result }: { result: OutcomeResult }) {
     'originalFingerprint',
   );
   const newFingerprint = stringField(record['details'], 'newFingerprint');
+  const fingerprint = newFingerprint ?? originalFingerprint ?? stateHash;
+  const settledLabel =
+    stateHash === undefined
+      ? undefined
+      : dedupe === 'cached'
+        ? 'already settled (replayed)'
+        : 'settled this call';
   const rolledBack = record['rolledBack'] === true;
   const failedIndex = num('failedIndex');
   const ignored = Array.isArray(record['ignoredArgs'])
@@ -361,9 +458,14 @@ function WitnessStrip({ result }: { result: OutcomeResult }) {
           </span>
         </p>
       )}
-      {dedupe !== 'conflict' ||
-      originalFingerprint === undefined ||
-      newFingerprint === undefined ? null : (
+      {settledLabel === undefined ? null : (
+        <p>
+          <span className="rounded border px-1">{settledLabel}</span>
+        </p>
+      )}
+      {dedupe === 'conflict' &&
+      originalFingerprint !== undefined &&
+      newFingerprint !== undefined ? (
         <p className="flex flex-wrap items-center gap-1 font-mono">
           <span className="text-muted-foreground">Fingerprint</span>
           <span title={originalFingerprint}>
@@ -371,6 +473,22 @@ function WitnessStrip({ result }: { result: OutcomeResult }) {
           </span>
           <span aria-hidden="true">→</span>
           <span title={newFingerprint}>{shortHash(newFingerprint)}</span>
+        </p>
+      ) : fingerprint === undefined ? null : (
+        <p className="flex flex-wrap items-center gap-1">
+          <span className="text-muted-foreground">Fingerprint</span>
+          <span className="font-mono" title={fingerprint}>
+            {shortHash(fingerprint)}
+          </span>
+          <button
+            type="button"
+            className="fb-focus min-h-11 rounded border px-2 text-[10px] hover:bg-muted"
+            onClick={() => {
+              void navigator.clipboard?.writeText(fingerprint);
+            }}
+          >
+            Copy full fingerprint
+          </button>
         </p>
       )}
       {rolledBack ? (
@@ -385,9 +503,10 @@ function WitnessStrip({ result }: { result: OutcomeResult }) {
           {ignored.map((key) => (
             <span
               key={key}
+              title={key}
               className="rounded border px-1 font-mono line-through"
             >
-              {key}
+              {detailLabel(key)}
             </span>
           ))}
         </p>
@@ -448,18 +567,39 @@ function OutcomeIcon({ kind }: { kind: OutcomeKind }) {
   );
 }
 
+function firstSentence(text: string): string {
+  return text.split(/(?<=[.!?])\s+/)[0] ?? text;
+}
+
 function explanationFor(result: OutcomeResult, outcome: OutcomeKind): string {
   const code = result.code;
-  if (code !== undefined && isHeldCode(code)) return explainCode(code);
+  if (code !== undefined && isHeldCode(code)) {
+    return firstSentence(explainCode(code));
+  }
   const nested = nestedResults(result)?.find(
     (entry) => entry.code !== undefined && isHeldCode(entry.code),
   );
   if (outcome === 'held' && nested?.code !== undefined) {
-    return explainCode(nested.code);
+    return firstSentence(explainCode(nested.code));
   }
-  if (code !== undefined) return explainCode(code);
+  if (code !== undefined) return firstSentence(explainCode(code));
   if (result.message !== undefined) return result.message;
   return outcome === 'ok' ? 'Done.' : 'The action did not go through.';
+}
+
+/** The engine's unblock instruction, shown only when it published one. */
+function unblockFor(result: OutcomeResult, outcome: OutcomeKind): string | undefined {
+  if (outcome === 'ok') return undefined;
+  const own = result.code;
+  if (own !== undefined && (isHeldCode(own) || outcome === 'failed')) {
+    return nextValidAction(own);
+  }
+  const nested = nestedResults(result)?.find(
+    (entry) =>
+      entry.code !== undefined &&
+      (isHeldCode(entry.code) || outcome === 'failed'),
+  );
+  return nested?.code === undefined ? undefined : nextValidAction(nested.code);
 }
 
 /**
@@ -487,6 +627,14 @@ export function OutcomeBanner({
         <span>{headlineFor(result, outcome)}</span>
       </p>
       <p className="mt-1">{explanationFor(result, outcome)}</p>
+      {(() => {
+        const unblock = unblockFor(result, outcome);
+        return unblock === undefined ? null : (
+          <p className="mt-1">
+            <span className="font-medium">Next valid action:</span> {unblock}
+          </p>
+        );
+      })()}
       {(() => {
         const reason = stringField(result.details, 'reason');
         const tillage = stringField(result.details, 'tillageSystem');
@@ -550,14 +698,16 @@ export function OutcomeBanner({
           );
         })()
       ) : enablingTool === undefined ? null : onOpenTool === undefined ? (
-        <p className="mt-1 text-muted-foreground">Next step: {enablingTool}</p>
+        <p className="mt-1 text-muted-foreground">
+          Next step: {toolCapabilityLabel(enablingTool)}
+        </p>
       ) : (
         <button
           type="button"
           onClick={() => onOpenTool(enablingTool)}
           className="mt-1 rounded border px-2 py-0.5 text-[11px] hover:bg-muted"
         >
-          Open {enablingTool}
+          {toolCapabilityLabel(enablingTool)}
         </button>
       )}
       {(() => {
@@ -573,7 +723,27 @@ export function OutcomeBanner({
               {cut.limit === undefined
                 ? ''
                 : ` of ${formatBytes(cut.limit)} limit`}
-              {cut.digest === undefined ? '' : ` · digest ${cut.digest}`}
+              {cut.digest === undefined ? (
+                ''
+              ) : (
+                <>
+                  {' · digest '}
+                  <span className="font-mono" title={cut.digest}>
+                    {shortHash(cut.digest)}
+                  </span>
+                  <button
+                    type="button"
+                    className="fb-focus ml-1 min-h-11 rounded border px-2 text-[10px] hover:bg-muted"
+                    onClick={() => {
+                      if (cut.digest !== undefined) {
+                        void navigator.clipboard?.writeText(cut.digest);
+                      }
+                    }}
+                  >
+                    Copy full digest
+                  </button>
+                </>
+              )}
             </p>
             <p className="text-muted-foreground">
               The full payload exceeded the tool-result limit. Use a narrower
@@ -601,7 +771,9 @@ export function OutcomeBanner({
             {rows.map(([key, value]) => (
               <div key={key} className="contents">
                 <dt className="text-muted-foreground">{detailLabel(key)}</dt>
-                <dd className="text-right tabular-nums">{String(value)}</dd>
+                <dd className="text-right tabular-nums">
+                  {detailValue(key, value)}
+                </dd>
               </div>
             ))}
           </dl>
@@ -609,9 +781,12 @@ export function OutcomeBanner({
       })()}
       <WitnessStrip result={result} />
       {code === undefined ? null : (
-        <p className="mt-1 font-mono text-[10px] text-muted-foreground">
-          Code: {code}
-        </p>
+        <details className="mt-1">
+          <summary className="cursor-pointer text-[10px] text-muted-foreground">
+            Technical code
+          </summary>
+          <p className="font-mono text-[10px] text-muted-foreground">{code}</p>
+        </details>
       )}
     </div>
   );

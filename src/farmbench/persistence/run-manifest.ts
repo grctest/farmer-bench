@@ -16,7 +16,11 @@ import type {
   PerturbationProfileId,
 } from '../engine/state/types.ts';
 import type { ObservabilityLevel } from '../runner/observability.ts';
-import { runProvenanceFromState } from '../runner/run-provenance.ts';
+import type { RunProvenance } from '../runner/run-provenance.ts';
+import {
+  hasRunProvenanceSeam,
+  runProvenanceFromState,
+} from '../runner/run-provenance.ts';
 import { writeFileAtomic } from './atomic-write.ts';
 import { decodeJsonArtifact, PersistedDataError } from './persisted-json.ts';
 
@@ -85,8 +89,9 @@ export async function writeRunManifest(
   runId: string,
   state: FarmState,
   catalogHash: string,
+  options: { readonly provenance?: RunProvenance } = {},
 ): Promise<void> {
-  const provenance = runProvenanceFromState(state);
+  const provenance = options.provenance ?? runProvenanceFromState(state);
   const manifest = {
     runId,
     stateHash: canonicalHash(state),
@@ -112,15 +117,12 @@ export async function verifyRunManifest(
 ): Promise<boolean> {
   try {
     assertStateInvariants(state);
-  } catch (error) {
-    if (
-      error instanceof TypeError ||
-      (error instanceof PersistedDataError &&
-        error.code === 'INVALID_PERSISTED_DATA')
-    ) {
-      return false;
-    }
-    throw error;
+  } catch {
+    // Invariant failures are validation verdicts, never operational errors:
+    // every error class from the validator (TypeError, RangeError, typed
+    // PersistedDataError, ...) means the state is not trustworthy, so it is
+    // reported as a failed verification instead of escaping to the caller.
+    return false;
   }
   try {
     const raw = await readFile(join(runDirectory, 'manifest.json'), 'utf8');
@@ -131,13 +133,20 @@ export async function verifyRunManifest(
     if (!isRunManifest(decoded)) return false;
     const manifest = decoded;
     const provenance = runProvenanceFromState(state);
+    // A migrated/labelled manifest is the durable record of the fidelity a run
+    // was executed at: the label is descriptive and can be absent from the
+    // reloaded state (the non-enumerable seam is not serialized). When the
+    // state carries no explicit seam, trust the manifest's label rather than
+    // reporting a false tamper verdict; a present seam must still agree.
+    const stateHasSeam = hasRunProvenanceSeam(state);
     const provenanceMatches =
       (manifest.rulesetId === undefined ||
         manifest.rulesetId === 'realism_v1') &&
       (manifest.difficulty === undefined ||
         manifest.difficulty === provenance.difficulty) &&
       (manifest.observabilityLevel === undefined ||
-        manifest.observabilityLevel === provenance.observabilityLevel) &&
+        manifest.observabilityLevel === provenance.observabilityLevel ||
+        !stateHasSeam) &&
       (manifest.perturbationProfile === undefined ||
         manifest.perturbationProfile === provenance.perturbationProfile);
     return (

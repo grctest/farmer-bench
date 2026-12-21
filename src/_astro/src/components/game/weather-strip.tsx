@@ -40,8 +40,22 @@ function windowLabel(window: Record<string, unknown>): string | undefined {
     : (WINDOW_CAUSE[code] ?? `${status} - ${code}`);
 }
 
+function bandRange(
+  band: { p10: number; p50: number; p90: number } | undefined,
+  unit: string,
+  digits = 0,
+): string | undefined {
+  if (band === undefined) return undefined;
+  return `${band.p10.toFixed(digits)}-${band.p90.toFixed(digits)}${unit}`;
+}
+
 function DayCell({ day }: { day: WeatherDayView }) {
   const band = day.band;
+  // Every band the engine published is shown; a missing one is named rather
+  // than silently dropped, so the row cannot read as fully certain.
+  const tMinBand = bandRange(band?.tMinC, '°');
+  const tMaxBand = bandRange(band?.tMaxC, '°');
+  const precipBand = bandRange(band?.precipMm, 'mm', 1);
   return (
     <div className="rounded border px-1 py-0.5 text-center text-[10px]">
       <div className="font-medium">
@@ -52,16 +66,25 @@ function DayCell({ day }: { day: WeatherDayView }) {
       </div>
       <div className={`tabular-nums ${MUTED}`}>{day.precipMm.toFixed(1)}mm</div>
       <div className={`tabular-nums ${MUTED}`} title="Engine 80% band">
-        {band?.tMinC === undefined
-          ? 'band n/p'
-          : `${Math.round(band.tMinC.p10)}-${Math.round(band.tMinC.p90)}°`}
+        {tMinBand === undefined && tMaxBand === undefined
+          ? 'temp band n/p'
+          : `${tMinBand ?? '?'} / ${tMaxBand ?? '?'}`}
       </div>
-      {day.estimate === true ? (
-        <div className="uppercase tracking-wide" title={EST_TITLE}>
-          <span className="border-b border-dotted">est.</span>
-        </div>
-      ) : (
+      <div className={`tabular-nums ${MUTED}`} title="Engine 80% precip band">
+        {precipBand === undefined ? 'precip band n/p' : precipBand}
+      </div>
+      <div className={`tabular-nums ${MUTED}`} title="Daily mean, from the weather projection">
+        wind {day.windMs.toFixed(1)}m/s · {Math.round(day.relativeHumidityPct)}%RH ·{' '}
+        {day.solarMj.toFixed(1)}MJ
+      </div>
+      {day.basis === 'settled' ? (
         <div className={`uppercase tracking-wide ${MUTED}`}>settled</div>
+      ) : (
+        <div className="uppercase tracking-wide" title={EST_TITLE}>
+          <span className="border-b border-dotted">
+            {day.basis === 'engine-band' ? 'band' : 'est.'}
+          </span>
+        </div>
       )}
     </div>
   );
@@ -135,10 +158,18 @@ export function WeatherStrip({
               : ` · trigger ${num(heatDome, 'triggerTempC')}°C`}
           </span>
         )}
-        {num(spike, 'probabilityPct') === undefined ? null : (
+        {num(spike, 'probabilityPct') === undefined ? (
+          <span className={`${CHIP} ${MUTED}`}>heat spike not reported</span>
+        ) : (
           <span className={CHIP}>
-            heat spike {num(spike, 'probabilityPct')}% · +
-            {num(spike, 'minUpliftC') ?? '?'}-{num(spike, 'maxUpliftC') ?? '?'}
+            heat spike {num(spike, 'probabilityPct')}%
+            {num(spike, 'probabilityPct') === 0
+              ? ''
+              : ` · about 1 in ${Math.max(
+                  1,
+                  Math.round(100 / (num(spike, 'probabilityPct') ?? 1)),
+                )}`}{' '}
+            · +{num(spike, 'minUpliftC') ?? '?'}-{num(spike, 'maxUpliftC') ?? '?'}
             °C
             {Array.isArray(spike['activeMonths'])
               ? ` · months ${(spike['activeMonths'] as readonly unknown[]).join(',')}`
@@ -155,11 +186,44 @@ export function WeatherStrip({
         {(['spray', 'harvest', 'outdoor'] as const).map((key) => {
           const label = windowLabel(asRecord(workWindow[key]));
           return label === undefined ? null : (
-            <span key={key} className={CHIP}>
+            <span
+              key={key}
+              className={CHIP}
+              aria-label={`${key} work window: ${label}`}
+            >
               {key}: {label}
             </span>
           );
         })}
+        {(() => {
+          // One overall verdict with its causes in the accessible name, so a
+          // player does not have to infer the day's state from three chips.
+          const rows = (['spray', 'harvest', 'outdoor'] as const).flatMap(
+            (key) => {
+              const window = asRecord(workWindow[key]);
+              const status = text(window, 'status');
+              return status === undefined
+                ? []
+                : [{ key, status, label: windowLabel(window) ?? status }];
+            },
+          );
+          if (rows.length === 0) return null;
+          const overall = rows.some((row) => row.status === 'closed')
+            ? 'Closed'
+            : rows.some((row) => row.status !== 'open')
+              ? 'Restricted'
+              : 'Open';
+          const causes = rows.map((row) => `${row.key} ${row.label}`).join(', ');
+          return (
+            <span
+              className={`${CHIP} font-medium`}
+              aria-label={`Work window ${overall}: ${causes}`}
+              title={causes}
+            >
+              {overall}
+            </span>
+          );
+        })()}
         {Object.keys(workWindow).length === 0 ? (
           <span className={MUTED}>Work-window verdicts not published.</span>
         ) : (

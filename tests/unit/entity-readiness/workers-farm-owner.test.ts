@@ -12,6 +12,7 @@ import {
   ownerLaborCostCents,
   ownerWorkOutcome,
 } from '../../../src/farmbench/engine/labor.ts';
+import { createLaborSystem } from '../../../src/farmbench/engine/labor-system.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import {
@@ -168,7 +169,6 @@ describe('FO-03 owner work outcome and zero-cost authority', () => {
       true,
     );
   });
-
 });
 
 describe('FO-05 owner view in default observation', () => {
@@ -181,7 +181,6 @@ describe('FO-05 owner view in default observation', () => {
     expect(owner?.capacityMultiplier).toBe(1);
     expect(owner?.directReports).toBe(0);
   });
-
 });
 describe('runner call replay', () => {
   test('a retried callId does not invoke the tool twice', async () => {

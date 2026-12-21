@@ -78,13 +78,39 @@ export type SalesSliceDraft = {
   }[];
 };
 
+/**
+ * Slice keys that must survive the budget: the saleable state itself and the
+ * agent's own resting orders, which are pending decisions rather than advice.
+ */
+export const SALES_SLICE_FLOOR: readonly (keyof SalesObservation)[] = [
+  'saleableLots',
+  'assetSales',
+  'parkedOrders',
+];
+
 /** Applies the bounded, deterministic sales-slice character budget. */
 export function boundSalesSlices(
   slices: SalesSliceDraft,
 ): SalesObservation | undefined {
+  const floor = new Set<string>(SALES_SLICE_FLOOR);
   for (const key of SALES_SLICE_PRUNE_ORDER) {
     if (JSON.stringify(slices).length <= SALES_SLICE_CHAR_BUDGET) break;
+    if (floor.has(key) || !(key in slices)) continue;
+    // Never prune the view to empty: the last populated slice stays.
+    if (Object.keys(slices).length <= 1) break;
     delete slices[key];
+  }
+  // Floor slices alone can still exceed the budget; trim their rows, keeping
+  // at least one, so the sales view is degraded rather than erased.
+  for (const key of SALES_SLICE_FLOOR) {
+    const value = slices[key];
+    if (!Array.isArray(value)) continue;
+    while (
+      JSON.stringify(slices).length > SALES_SLICE_CHAR_BUDGET &&
+      value.length > 1
+    ) {
+      value.pop();
+    }
   }
   return Object.keys(slices).length === 0
     ? undefined

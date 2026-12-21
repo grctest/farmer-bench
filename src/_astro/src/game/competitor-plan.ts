@@ -207,7 +207,11 @@ export interface BasisRow {
 /** Basis quotes by buyer, only publishing figures the records carry. */
 export function basisPanel(records: readonly EntityRecordView[]): BasisRow[] {
   return records
-    .filter((record) => /basis/i.test(record.kind))
+    .filter(
+      (record) =>
+        /basis/i.test(record.kind) ||
+        Object.keys(record.fields ?? {}).some((key) => /basis/i.test(key)),
+    )
     .map((record) => {
       const facts = factsOf(record);
       const basisCents = firstNumber(facts, /basisCents|basis.*cents/i);

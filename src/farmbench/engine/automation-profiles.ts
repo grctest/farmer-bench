@@ -174,9 +174,7 @@ export function automationRepairCostCents(
   const condition = Number.isFinite(conditionPct)
     ? Math.max(0, Math.min(100, conditionPct))
     : 100;
-  return Math.round(
-    (profile.annualMaintenanceCents * (100 - condition)) / 100,
-  );
+  return Math.round((profile.annualMaintenanceCents * (100 - condition)) / 100);
 }
 
 /**

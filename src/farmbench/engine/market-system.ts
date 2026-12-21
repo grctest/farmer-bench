@@ -91,6 +91,7 @@ import type { FarmState, OptionsPositionState } from './state/types.ts';
 import {
   advanceWetHoldingClocks,
   binMixingSpreadPct,
+  expireAerationEquilibria,
   binPrepSpoilageMultiplier,
   isRootWeightUnit,
   SILO_HEATING_LOSS_RATE_PER_DAY,
@@ -100,6 +101,7 @@ import {
 import { advanceSupplyShocks } from './supply-shocks.ts';
 import { systemSeed } from './system-seed.ts';
 import type { TickSystem } from './tick.ts';
+import { spotSaleFrictionCents } from './transaction-friction.ts';
 import {
   finishedGoodSaleGate,
   gradedLotSettlementBlock,
@@ -118,6 +120,24 @@ declare module './state/advanced-systems-state.ts' {
     readonly pnlCents?: number;
     /** Maintenance floor at the last nightly mark, in cents. */
     readonly marginFloorCents?: number;
+  }
+}
+
+declare module './state/record-state.ts' {
+  interface ScheduledItemState {
+    /**
+     * Receivable value lost when a processor pickup was missed or short. The
+     * sending tool stamps it once on the scheduled row; Night settlement posts
+     * the matching `losses` write-off so the reduced payout cannot stay as a
+     * dead receivable. Absent stays neutral for legacy rows.
+     */
+    readonly missedPickupCents?: number;
+    /**
+     * Pickup misses recorded on this row. Purpose: the write-off once-key is
+     * per miss, so a row that misses twice cannot leave its second shortfall
+     * unposted behind the first key.
+     */
+    readonly pickupMissCount?: number;
   }
 }
 
@@ -529,6 +549,7 @@ export function createMarketSystem(
       if (wetHolding.inventory !== next.inventory) {
         next = { ...next, inventory: [...wetHolding.inventory] };
       }
+      next = expireAerationEquilibria(next);
       if (wetHolding.limitsReached.length > 0) {
         next = {
           ...next,
@@ -1005,7 +1026,12 @@ export function deliveryMissKey(buyer: string): string {
   return `delivery_miss:${buyer}`;
 }
 
-/** Cash penalty still owed to a buyer from missed delivery windows. */
+/**
+ * Legacy funds-key reader retained for save compatibility. Delivery-window
+ * misses now post a once-keyed cash loss and remove the booking, and
+ * `getBuyerStanding` no longer prices the dead funds key; this helper is not on
+ * any live settlement path.
+ */
 export function deliveryMissPenaltyCents(
   funds: Readonly<Record<string, number>> | undefined,
   buyer: string,
@@ -1141,6 +1167,38 @@ function settleProcessingItems(
   let next = state;
   for (const item of due) {
     const amount = item.amountCents ?? 0;
+    // A missed/short pickup leaves a booked receivable that will never be
+    // collected. Write it off exactly once against `losses` so the receivable
+    // does not linger as phantom NAV after the scheduled amount was reduced.
+    const missed = item.missedPickupCents;
+    if (Number.isSafeInteger(missed) && (missed as number) > 0) {
+      const writeOffLedger = postLedgerEntry(
+        next.ledger,
+        clock,
+        `Processor missed pickup write-off: ${item.id}`,
+        [
+          {
+            accountId: 'losses',
+            direction: 'debit',
+            amountCents: missed as number,
+          },
+          {
+            accountId: 'receivables',
+            direction: 'credit',
+            amountCents: missed as number,
+          },
+        ],
+        `PROCESSING-MISSED-PICKUP:${item.id}:${item.pickupMissCount ?? 0}`,
+      );
+      next = {
+        ...next,
+        ledger: writeOffLedger,
+        finance: {
+          ...next.finance,
+          cashCents: accountBalanceCents(writeOffLedger, 'cash'),
+        },
+      };
+    }
     if (amount > 0) {
       const ledger = postLedgerEntry(
         next.ledger,
@@ -1154,6 +1212,7 @@ function settleProcessingItems(
             amountCents: amount,
           },
         ],
+        `PROCESSING-PAYMENT:${item.id}`,
       );
       next = {
         ...next,
@@ -1168,6 +1227,24 @@ function settleProcessingItems(
       ...next,
       scheduled: next.scheduled.filter((entry) => entry.id !== item.id),
     };
+    // A settled pickup closes the herd's pickup history: the date is recorded
+    // and a clean pickup clears the miss counter (a rescheduled miss keeps it).
+    if (item.sourceHerdId !== undefined) {
+      const cleanPickup = (item.missedPickupCents ?? 0) <= 0;
+      next = {
+        ...next,
+        livestock: next.livestock.map((herd) =>
+          herd.id === item.sourceHerdId
+            ? {
+                ...herd,
+                lastPickupYearIndex: clock.yearIndex,
+                lastPickupDay: clock.day,
+                ...(cleanPickup ? { pickupMisses: 0 } : {}),
+              }
+            : herd,
+        ),
+      };
+    }
   }
   return next;
 }
@@ -1405,6 +1482,7 @@ function enforceFuturesMaintenance(
       clock,
       `Futures liquidated: ${position.id}`,
       entries,
+      `FUTURES-LIQUIDATION:${position.id}`,
     );
     next = {
       ...next,
@@ -1470,6 +1548,109 @@ export function counterpartySalePriceCents(
  */
 export function futuresMarginAssetCents(state: FarmState): number {
   return accountBalanceCents(state.ledger, 'margin');
+}
+
+/**
+ * Mark-to-market claim on open futures and option positions, in cents. Futures
+ * carry no premium at entry so their fair value is unrealized P&L at the engine
+ * mark; an option's fair value is its signed mark (long asset, short liability),
+ * with the premium already reflected in cash at open. Both marks are recomputed
+ * from market state and calendar, never from a caller quote. This is the single
+ * authority NAV uses to lift `margin` off par to a live mark.
+ */
+export function openPositionMarkToMarketCents(
+  state: FarmState,
+  clock: SimClock = state.clock,
+): number {
+  const market = state.market ?? createMarketState();
+  let total = 0;
+  for (const position of market.positions ?? []) {
+    const mark = futuresMarkPriceCents(
+      market,
+      position,
+      clock.yearIndex,
+      clock.day,
+    );
+    const direction = position.side === 'long' ? 1 : -1;
+    const pnl = Math.round(
+      (mark - position.entryPriceCents) * position.quantityBu * direction,
+    );
+    if (Number.isSafeInteger(pnl)) total += pnl;
+  }
+  for (const position of state.options?.positions ?? []) {
+    if (position.status !== 'open') continue;
+    const markValueCents = optionMarkValueCents(
+      position,
+      marketPrice(market, position.underlyingCropId),
+      clock.yearIndex,
+      clock.day,
+    );
+    if (Number.isSafeInteger(markValueCents)) total += markValueCents;
+  }
+  return Number.isSafeInteger(total) ? total : 0;
+}
+
+/**
+ * Next sequence for a run-local id family, above every live and settled id in
+ * state. Unlike `length + 1`, a settled/deleted row cannot cause id reuse and a
+ * replay cannot mint a collision; ids are state-scoped rather than count-based.
+ */
+export function nextMonotonicSequence(
+  prefix: string,
+  taken: Iterable<string>,
+): number {
+  let highest = 0;
+  for (const id of taken) {
+    if (!id.startsWith(prefix)) continue;
+    const tail = id.slice(prefix.length);
+    const separator = tail.lastIndexOf('-');
+    const digits = separator >= 0 ? tail.slice(separator + 1) : tail;
+    if (!/^\d+$/.test(digits)) continue;
+    const sequence = Number(digits);
+    if (Number.isSafeInteger(sequence) && sequence > highest) {
+      highest = sequence;
+    }
+  }
+  return highest + 1;
+}
+
+/** State-scoped futures position id (never recycled after settlement). */
+export function nextFuturesPositionId(
+  state: FarmState,
+  clock: SimClock = state.clock,
+): string {
+  const market = state.market ?? createMarketState();
+  // Settlement removes a position but leaves its exchange-fee postings in the
+  // ledger, so the high-water must read those too: a count of live positions
+  // would re-mint a closed id and the fee once-key would waive the new fee.
+  const ledgerIds = state.ledger.postings
+    .map((posting) => posting.onceKey)
+    .filter((key): key is string => typeof key === 'string')
+    .map((key) => {
+      const at = key.indexOf('FUT-');
+      if (at < 0) return '';
+      const tail = key.slice(at);
+      const colon = tail.indexOf(':');
+      return colon < 0 ? tail : tail.slice(0, colon);
+    })
+    .filter((id) => id.length > 0);
+  const sequence = nextMonotonicSequence('FUT-', [
+    ...(market.positions ?? []).map((position) => position.id),
+    ...ledgerIds,
+  ]);
+  return `FUT-${clock.yearIndex}-${clock.day}-${String(sequence).padStart(3, '0')}`;
+}
+
+/** State-scoped scheduled-row id (never recycled after a Night settlement). */
+export function nextScheduledRowId(
+  state: FarmState,
+  clock: SimClock = state.clock,
+): string {
+  const sequence = nextMonotonicSequence(
+    'SCHED-',
+    state.scheduled.map((item) => item.id),
+  );
+  return `SCHED-${clock.yearIndex}-${clock.day}-${String(sequence).padStart(4, '0')}`;
 }
 
 /** Pre-sale block returned by the Night limit-order gate. */
@@ -1718,16 +1899,60 @@ export function settleLimitOrdersNight(
           haulReservedQuantity(next, candidate.id) >
           1e-9 && candidate.unit === 'bu',
     );
-    const lot =
-      (item.inventoryLotId === undefined
-        ? undefined
-        : saleable.find((candidate) => candidate.id === item.inventoryLotId)) ??
-      (item.productId === undefined
-        ? undefined
-        : saleable.find(
-            (candidate) => candidate.productId === item.productId,
-          )) ??
-      (item.productId === undefined ? saleable[0] : undefined);
+    // A named lot is an exact identity: if it is missing or no longer
+    // saleable, reject the order rather than substituting another lot. An
+    // unnamed order must name a product; never liquidate saleable[0].
+    let lot: (typeof saleable)[number] | undefined;
+    if (item.inventoryLotId !== undefined) {
+      lot = saleable.find((candidate) => candidate.id === item.inventoryLotId);
+      const lotMismatch =
+        lot !== undefined &&
+        item.productId !== undefined &&
+        lot.productId !== item.productId;
+      if (lot === undefined || lotMismatch) {
+        next = appendBoundedMarketNotices(
+          {
+            ...next,
+            scheduled: next.scheduled.filter((entry) => entry.id !== item.id),
+          },
+          [
+            {
+              id: `NOTICE-LIMIT-REJECTED-${item.id}`,
+              day: clock.day,
+              yearIndex: clock.yearIndex,
+              phase: clock.phase,
+              code: 'LIMIT_ORDER_LOT_MISSING',
+              message: lotMismatch
+                ? `Limit order ${item.id} rejected: productId disagrees with the named lot product`
+                : `Limit order ${item.id} rejected: named lot ${item.inventoryLotId} is missing or unsaleable; no substitute lot was sold`,
+            },
+          ],
+        );
+        continue;
+      }
+    } else if (item.productId !== undefined) {
+      lot = saleable.find(
+        (candidate) => candidate.productId === item.productId,
+      );
+    } else {
+      next = appendBoundedMarketNotices(
+        {
+          ...next,
+          scheduled: next.scheduled.filter((entry) => entry.id !== item.id),
+        },
+        [
+          {
+            id: `NOTICE-LIMIT-REJECTED-${item.id}`,
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code: 'LIMIT_ORDER_LOT_MISSING',
+            message: `Limit order ${item.id} rejected: no lot or product identity`,
+          },
+        ],
+      );
+      continue;
+    }
     const limitCents = item.amountCents ?? 0;
     const crop = item.productId ?? lot?.productId;
     const closeCents = crop === undefined ? 0 : marketPrice(market, crop);
@@ -1798,14 +2023,56 @@ export function settleLimitOrdersNight(
         // amount was only the crossing threshold.
         true,
       );
-      next = appendBoundedMarketNotices(sold.state, [
+      // One friction authority for every sale path: a Night limit fill must
+      // not be a friction-free second price for the same lot the spot tool
+      // charges fee and slippage on. The fill settles at one price, so there
+      // is no bid/ask spread to charge.
+      let soldState = sold.state;
+      const friction = spotSaleFrictionCents({
+        quantity: handling.paidQuantityBu,
+        bidUnitCents: quoteCents,
+        askUnitCents: quoteCents,
+        revenueCents: sold.revenueCents,
+      });
+      if (friction.totalCents > 0) {
+        const frictionLedger = postLedgerEntry(
+          soldState.ledger,
+          clock,
+          `Limit order friction: ${crop}`,
+          [
+            {
+              accountId: 'marketing',
+              direction: 'debit',
+              amountCents: friction.totalCents,
+            },
+            {
+              accountId: 'cash',
+              direction: 'credit',
+              amountCents: friction.totalCents,
+            },
+          ],
+        );
+        soldState = {
+          ...soldState,
+          ledger: frictionLedger,
+          finance: {
+            ...soldState.finance,
+            cashCents: accountBalanceCents(frictionLedger, 'cash'),
+          },
+        };
+      }
+      const requestedQuantity = item.quantity ?? fillQuantity;
+      const remainingAfterFill = canFill
+        ? Math.max(0, requestedQuantity - fillQuantity)
+        : 0;
+      next = appendBoundedMarketNotices(soldState, [
         {
           id: `NOTICE-LIMIT-FILLED-${item.id}`,
           day: clock.day,
           yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: 'LIMIT_ORDER_FILLED',
-          message: `Limit order ${item.id} filled ${fillQuantity} ${crop} at the authoritative spot quote ${quoteCents}c (limit ${limitCents}c)`,
+          message: `Limit order ${item.id} filled ${fillQuantity} ${crop} at the authoritative spot quote ${quoteCents}c (limit ${limitCents}c)${remainingAfterFill > 0 && !due ? `; ${remainingAfterFill} remains resting` : ''}`,
         },
       ]);
       next = recordBuyerSale(next, 'elevator', sold.revenueCents);
@@ -1822,9 +2089,22 @@ export function settleLimitOrdersNight(
       ]);
     }
     if (canFill || due) {
+      // A partial fill keeps its remainder resting until the due day; only a
+      // fully filled or expired order leaves the queue.
+      const requestedQuantity = item.quantity ?? fillQuantity;
+      const remainingQuantity = canFill
+        ? Math.max(0, requestedQuantity - fillQuantity)
+        : 0;
+      const keepRemainder = !due && remainingQuantity > 1e-9;
       next = {
         ...next,
-        scheduled: next.scheduled.filter((entry) => entry.id !== item.id),
+        scheduled: keepRemainder
+          ? next.scheduled.map((entry) =>
+              entry.id === item.id
+                ? { ...entry, quantity: remainingQuantity }
+                : entry,
+            )
+          : next.scheduled.filter((entry) => entry.id !== item.id),
       };
     }
   }
@@ -2016,6 +2296,7 @@ export function settleExpiredFutures(
               clock,
               `Futures margin release: ${position.id}`,
               futuresSettlementEntries(marginCents, 0),
+              `FUTURES-RELEASE:${position.id}`,
             )
           : next.ledger;
       next = {
@@ -2061,6 +2342,7 @@ export function settleExpiredFutures(
       clock,
       `Futures expiry: ${position.id}`,
       futuresSettlementEntries(position.marginCents, pnlCents),
+      `FUTURES-EXPIRY:${position.id}`,
     );
     next = {
       ...next,

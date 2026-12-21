@@ -107,10 +107,7 @@ describe('WP-S01 one standing key per buyer', () => {
   test('a processor id resolves through the processor authority', () => {
     const state = baseState();
     const processorId = catalog.markets.processors?.[0]?.id;
-    const key = standingKeyForBuyer(
-      state,
-      processorReputationKey(processorId),
-    );
+    const key = standingKeyForBuyer(state, processorReputationKey(processorId));
     expect(key).toBe(resolveBuyerStandingKey(state, COUNTERPARTY.processor));
   });
 });
@@ -138,11 +135,7 @@ describe('WP-S01 one score: a sale moves the standing the next quote reads', () 
 
   test('sales through every alias land on the same score', () => {
     const state = baseState();
-    const viaSpot = recordBuyerSale(
-      state,
-      SPOT_ELEVATOR_CHANNEL_ID,
-      5_000_000,
-    );
+    const viaSpot = recordBuyerSale(state, SPOT_ELEVATOR_CHANNEL_ID, 5_000_000);
     const viaStaff = recordBuyerSale(
       state,
       COUNTERPARTY.elevatorStaff,
@@ -179,7 +172,11 @@ describe('WP-S01 legacy records under an alias still read as one buyer', () => {
       COUNTERPARTY.elevator,
     ).deliveryMissPenaltyCents;
     const aliased = getBuyerStanding(
-      withMissFunds(baseState(), `delivery_miss:${SPOT_ELEVATOR_CHANNEL_ID}`, 100),
+      withMissFunds(
+        baseState(),
+        `delivery_miss:${SPOT_ELEVATOR_CHANNEL_ID}`,
+        100,
+      ),
       COUNTERPARTY.elevator,
     ).deliveryMissPenaltyCents;
     expect(aliased).toBe(canonical);
@@ -200,12 +197,12 @@ describe('WP-S01 a blacklisted buyer is still refused before pricing', () => {
       expect(buyerStandingBlock(state, COUNTERPARTY.elevator)?.code).toBe(
         'BUYER_SUSPENDED',
       );
-      expect(
-        buyerStandingBlock(state, SPOT_ELEVATOR_CHANNEL_ID)?.code,
-      ).toBe('BUYER_SUSPENDED');
-      expect(getBuyerStanding(state, COUNTERPARTY.elevator).blacklistCause).toBe(
-        'list',
+      expect(buyerStandingBlock(state, SPOT_ELEVATOR_CHANNEL_ID)?.code).toBe(
+        'BUYER_SUSPENDED',
       );
+      expect(
+        getBuyerStanding(state, COUNTERPARTY.elevator).blacklistCause,
+      ).toBe('list');
     }
   });
 

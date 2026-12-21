@@ -24,6 +24,7 @@ import {
   harvestTestWeightLbPerBu,
   hasOpenContractForCrop,
   residueKgHaForHarvest,
+  resolvedSeedGerminationPct,
   STRAW_HARVEST_RECOVERY_FRACTION,
   STUBBLE_RESIDUE_FRACTION,
   seedLotEstablishmentFactor,
@@ -33,6 +34,7 @@ import {
   harvestBeeHazardFactor,
   harvestPollinationValueFactor,
   harvestShatterFactor,
+  maltingBarleyHarvestSettlement,
   sclerotiniaHarvestSettlement,
 } from './crop-completion-harvest.ts';
 import { settleCropNutrientsAtHarvest } from './crop-nutrients.ts';
@@ -43,6 +45,7 @@ import {
 } from './crop-operations.ts';
 import {
   canolaShatterPct,
+  forageMaturityFeedFactor,
   fusariumTimingAdjustment,
   grainMoistureBandsForCrop,
   grainTestWeightBand,
@@ -89,6 +92,11 @@ import {
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { COMBINE_ROTOR_LOSS_BASE_PCT, dayOrdinal } from './machinery.ts';
 import type { SplitNStage } from './nutrient-timing.ts';
+import {
+  PEST_PROFILES,
+  pestSettledValueFactor,
+  profileForCropState,
+} from './pests.ts';
 import { handHarvestLabourRequirementForCrop } from './scheduler/capacity.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
 import { applyNutrients } from './soil.ts';
@@ -112,12 +120,20 @@ import {
   contractSettlementMode,
   ipBackedContractFactor,
 } from './timing-curves.ts';
-import { dailyWeather, fieldWeatherProfileForField } from './weather.ts';
+import {
+  dailyWeather,
+  fieldWeatherProfileForField,
+  weatherForField,
+  weatherForRunDay,
+} from './weather.ts';
 import {
   birdDamagePctForExposure,
   wildlifeDamageRemainingForSpecies,
 } from './wildlife.ts';
-import { lodgingPercentFromWeather } from './yield.ts';
+import {
+  diseaseSeverityYieldFactor,
+  lodgingPercentFromWeather,
+} from './yield.ts';
 
 /** Shared zone de ops constant used across crop zone commit calculations. */
 export const ZONE_DE_OPS: ReadonlySet<string> = new Set([
@@ -208,6 +224,42 @@ function zonesOf(field: FarmState['fields'][number]): ZoneWithCrop[] | null {
   return [...zones];
 }
 
+/**
+ * One authority for growing-crop blockers on a field: the whole-field stand
+ * plus every management-zone stand. Land-sale guards must use this helper so a
+ * zoned stand cannot be destroyed with the field it occupies. A zone whose
+ * status is failed/fallow/terminated is not a growing stand.
+ */
+export function standingCropOnField(field: FarmState['fields'][number]): {
+  readonly wholeField: boolean;
+  readonly zoneIds: readonly string[];
+  readonly cropIds: readonly string[];
+} {
+  const zoneIds: string[] = [];
+  const cropIds: string[] = [];
+  for (const zone of zonesOf(field) ?? []) {
+    if (
+      zone.cropStand === undefined ||
+      zone.standStatus === 'failed' ||
+      zone.standStatus === 'fallow' ||
+      zone.standStatus === 'terminated'
+    ) {
+      continue;
+    }
+    zoneIds.push(zone.id);
+    if (zone.cropStand.cropId.length > 0) cropIds.push(zone.cropStand.cropId);
+  }
+  const wholeField = field.cropStand !== undefined;
+  if (wholeField && field.cropStand?.cropId.length) {
+    cropIds.push(field.cropStand.cropId);
+  }
+  return {
+    wholeField,
+    zoneIds,
+    cropIds: [...new Set(cropIds)],
+  };
+}
+
 function writeZones(
   state: FarmState,
   fieldId: string,
@@ -281,6 +333,16 @@ export interface ZonedHarvestSettlement {
   readonly dockageCentsPerUnit: number;
   readonly fieldLossPct: number;
   readonly valueFactor: number;
+  /** Malting protein/germination and DON refusal stamped on the zoned lot. */
+  readonly proteinPct: number | undefined;
+  readonly germinationPct: number | undefined;
+  readonly fusariumRejected: boolean;
+  /** Forage maturity feed factor at a perennial forage cut. */
+  readonly forageFeedFactor: number;
+  readonly diseasePressure: number;
+  readonly sprayedAtHead: boolean;
+  readonly sprayedProtectant: boolean;
+  readonly beeHazardLoss: boolean;
   readonly gradeCeiling: string | null;
   readonly gradeCeilingPct: number;
   readonly minTestWeightLbPerBu: number;
@@ -469,9 +531,12 @@ export function settleZonedHarvest(input: {
   let diseaseValueFactor = 1;
   let diseaseGrade: string | null = null;
   let donRiskPct: number | undefined;
+  let sprayedAtHead = false;
+  let sprayedProtectant = false;
+  let fusariumRejected = false;
   const harvestSprays = completedHarvestSprays(state, field.id, stand, clock);
   if (cropId === 'winter_wheat' || cropId === 'barley') {
-    const sprayedAtHead = fungicideSprayedAtHead({
+    sprayedAtHead = fungicideSprayedAtHead({
       sprays: harvestSprays,
       ...(stand.predictedFloweringDay === undefined
         ? {}
@@ -483,7 +548,15 @@ export function settleZonedHarvest(input: {
     const wetnessShare =
       stand.leafWetnessHours === undefined
         ? 1
-        : Math.max(0, Math.min(1, stand.leafWetnessHours / 15));
+        : Math.max(
+            0,
+            Math.min(
+              1,
+              stand.leafWetnessHours /
+                (PEST_PROFILES['fusarium_head_blight']
+                  ?.leafWetnessThresholdHours ?? 15),
+            ),
+          );
     diseasePressure = Math.max(
       0,
       Math.min(1, (stand.infectionPressure ?? 0) * wetnessShare),
@@ -497,6 +570,7 @@ export function settleZonedHarvest(input: {
     diseaseGrade = timing.grade;
     donRiskPct =
       diseasePressure > 0 ? Math.round(diseasePressure * 100) : undefined;
+    if (cropId === 'barley') fusariumRejected = timing.grade === 'sample';
   } else if (cropId === 'dry_bean' || cropId === 'sunflower') {
     // Sclerotinia settles on the zoned path exactly as on the whole field:
     // same profile band, same protectant window, same grade ceiling.
@@ -505,17 +579,103 @@ export function settleZonedHarvest(input: {
       stand,
       sprays: harvestSprays,
     });
+    sprayedProtectant = sclerotinia.sprayedProtectant;
     diseasePressure = sclerotinia.diseasePressure;
     diseaseValueFactor = sclerotinia.diseaseFactor;
     diseaseGrade = sclerotinia.diseaseGrade;
+  } else if (
+    (cropId === 'corn' || cropId === 'corn_early' || cropId === 'soybean') &&
+    (stand.infectionPressure ?? 0) > 0
+  ) {
+    // Humidity-driven leaf disease reaches a zoned corn/soybean lot exactly as
+    // it reaches the whole-field lot: same pressure, profile and grade ceiling.
+    diseasePressure = Math.max(0, Math.min(1, stand.infectionPressure ?? 0));
+    const candidate = profileForCropState(
+      cropId,
+      { weeds: 0, insects: 0, disease: diseasePressure },
+      {
+        ...(stand.stage === undefined ? {} : { stage: stand.stage }),
+        ...(field.cropQuality?.settledPestProfileId === undefined
+          ? {}
+          : { persistedProfileId: field.cropQuality.settledPestProfileId }),
+      },
+    );
+    const diseaseProfile =
+      candidate?.kind === 'disease' ? candidate : undefined;
+    diseaseValueFactor = diseaseSeverityYieldFactor(
+      diseasePressure,
+      diseaseProfile?.maxYieldLossPct,
+    );
+    diseaseGrade = diseaseValueFactor < 0.92 ? 'US No. 2' : null;
   }
   // A bloom insecticide with colonies foraging destroys pollination on both
   // paths; fold it into the same disease factor the whole-field path uses.
-  diseaseValueFactor *= harvestBeeHazardFactor({
+  const beeHazard = harvestBeeHazardFactor({
     state,
     sprays: harvestSprays,
     clock,
-  }).factor;
+  });
+  const beeHazardLoss = beeHazard.beeHazardLoss;
+  diseaseValueFactor *= beeHazard.factor;
+  const settlementProfile = profileForCropState(
+    cropId,
+    { weeds: 0, insects: 0, disease: diseasePressure },
+    {
+      ...(stand.stage === undefined ? {} : { stage: stand.stage }),
+      ...(field.cropQuality?.settledPestProfileId === undefined
+        ? {}
+        : { persistedProfileId: field.cropQuality.settledPestProfileId }),
+    },
+  );
+  const pestValueFactor =
+    settlementProfile === undefined ||
+    settlementProfile.kind === 'disease' ||
+    diseasePressure <= 0
+      ? 1
+      : pestSettledValueFactor({
+          profile: settlementProfile,
+          pressure: diseasePressure,
+        });
+  // Malting barley and perennial-forage maturity are the two remaining value
+  // channels a zoned harvest used to drop. Both reuse the whole-field helpers.
+  const zonedSeedLot =
+    typeof zone.seedLotId === 'string'
+      ? state.inventory.find((lot) => lot.id === zone.seedLotId)?.seedLot
+      : undefined;
+  const germinationPct = resolvedSeedGerminationPct(zonedSeedLot, clock);
+  // Zones carry no separate protein-program seam, so the state-derived soil N
+  // supply is the only authority; callers cannot mint a malting premium here.
+  const zoneProteinInputs =
+    cropId === 'barley' && zoneSoil.nitrogenKgHa !== undefined
+      ? {
+          nitrogenRateLbAc: 0,
+          soilNSupplyLbAc:
+            Math.round((zoneSoil.nitrogenKgHa / 1.12085) * 10) / 10,
+        }
+      : undefined;
+  const malting = maltingBarleyHarvestSettlement({
+    cropId,
+    ...(zoneProteinInputs === undefined
+      ? {}
+      : { proteinInputs: zoneProteinInputs }),
+    harvestMoisturePct: moisturePct,
+    germinationPct,
+    cumulativeQuality: stand.cumulativeQuality,
+  });
+  let maltingFactor = malting.factor;
+  let maltingGrade = malting.grade;
+  if (fusariumRejected) {
+    maltingGrade = 'feed';
+    maltingFactor = Math.min(maltingFactor, 0.7);
+  }
+  const forageFeedFactor =
+    cropId === 'alfalfa'
+      ? forageMaturityFeedFactor({
+          daysDelayed,
+          cumulativeQuality: stand.cumulativeQuality,
+          standAgeYears: clock.yearIndex - stand.plantingYear + 1,
+        })
+      : 1;
   const sproutDamagePct =
     cropId === 'winter_wheat'
       ? sproutDamagePctForHarvest({
@@ -550,13 +710,29 @@ export function settleZonedHarvest(input: {
   // The zone carries the same hive service and bloom weather as the field it
   // sits in. Hive density is priced over the whole field, so two zones cannot
   // each claim the full apiary.
+  // Pollination at zone harvest reads the same field-resolved, regime-aware
+  // weather as the flowering gate; cutWeather still prices moisture/lodging.
+  const pollinationWeather = weatherForField({
+    seed: input.seed ?? 'farmbench',
+    ...(state.climate === undefined ? {} : { climate: state.climate }),
+    yearIndex: clock.yearIndex,
+    day: clock.day,
+    fieldId: field.id,
+    profile: weatherProfile,
+    regional: weatherForRunDay({
+      seed: input.seed ?? 'farmbench',
+      climate: state.climate,
+      yearIndex: clock.yearIndex,
+      day: clock.day,
+    }),
+  });
   const pollinationFactor = harvestPollinationValueFactor({
     state,
     fieldId: field.id,
     cropId,
     acres: field.acres,
     clock,
-    weather: cutWeather,
+    weather: pollinationWeather,
   });
   const valueFactor =
     quality.valueFactor *
@@ -564,13 +740,17 @@ export function settleZonedHarvest(input: {
     sproutFactor *
     overN.valueFactor *
     contractFactor *
-    pollinationFactor;
+    pollinationFactor *
+    pestValueFactor *
+    maltingFactor *
+    forageFeedFactor;
   const gradeCeiling = worstGrade([
     quality.grade,
     diseaseGrade,
     sproutGrade,
     birdGrade,
     shatterGrade,
+    maltingGrade,
   ]);
   const grainStorageQuality =
     moisturePct !== null &&
@@ -667,6 +847,14 @@ export function settleZonedHarvest(input: {
     dockageCentsPerUnit,
     fieldLossPct,
     valueFactor,
+    proteinPct: malting.proteinPct,
+    germinationPct: malting.germinationPct,
+    fusariumRejected,
+    forageFeedFactor,
+    diseasePressure,
+    sprayedAtHead,
+    sprayedProtectant,
+    beeHazardLoss,
     gradeCeiling,
     gradeCeilingPct: moistureBands.gradeCeilingPct,
     minTestWeightLbPerBu: testWeightBand.minTestWeightLbPerBu,
@@ -796,6 +984,35 @@ export function applyZoneDECommit(
         typeof catalogCrop?.yield_ceiling?.quantity === 'number'
           ? catalogCrop.yield_ceiling.quantity
           : 100;
+      // Derive stand kind, cut count, stand life and sale unit from the crop
+      // definition exactly as the whole-field planter does. Without these, a
+      // zoned alfalfa was annual/one-cut/fallow-after-harvest and a zoned dry
+      // bean was minted in bushels instead of the catalog's pounds.
+      const isFlower = isFlowerCropId(cropId);
+      const perennial = catalogCrop?.gdd.basis === 'per_cut' && !isFlower;
+      const standKind: 'annual' | 'perennial' = perennial
+        ? 'perennial'
+        : 'annual';
+      const catalogYieldUnit =
+        catalogCrop?.yield_ceiling?.unit.split('/')[0] ??
+        catalogCrop?.yield_ceiling?.unit ??
+        (isFlower ? 'bunch' : 'lb');
+      const expectedCutsPerYear = isFlower
+        ? (catalogCrop?.cutting?.expected_cuts_per_year ?? 1)
+        : perennial && catalogCrop?.harvest.kind === 'months'
+          ? catalogCrop.harvest.months.length
+          : 1;
+      const standLifeYears =
+        catalogCrop?.stand_life_years ?? (perennial ? 4 : 1);
+      const referencePrice = zoneReferencePrice(
+        effectData,
+        cropId,
+        zone,
+        crops,
+      );
+      const establishmentCostCentsPerAcre = perennial
+        ? Math.round(catalogMaxYield * referencePrice * 0.5)
+        : 0;
       // Same catalog authority the whole-field planter prices into its realised
       // ceiling; null means the crop publishes no establishment haircut.
       const finalStandFraction =
@@ -877,12 +1094,12 @@ export function applyZoneDECommit(
                 soilTempC: field.soil.temperatureC,
                 catalogMaxYield,
                 ...(varietyId === undefined ? {} : { varietyId }),
-                referencePriceCentsPerUnit: zoneReferencePrice(
-                  effectData,
-                  cropId,
-                  zone,
-                  crops,
-                ),
+                referencePriceCentsPerUnit: referencePrice,
+                yieldUnit: catalogYieldUnit,
+                kind: standKind,
+                standLifeYears,
+                establishmentCostCentsPerAcre,
+                expectedCutsPerYear,
                 ...(gddTarget === undefined ? {} : { gddTarget }),
                 ...(baseTempC === undefined ? {} : { baseTempC }),
                 ...(upperTempC === undefined ? {} : { upperTempC }),
@@ -890,12 +1107,7 @@ export function applyZoneDECommit(
                   ? {}
                   : { varietyYieldFactor }),
                 ...(isFlowerCropId(cropId) && catalogCrop?.cutting !== undefined
-                  ? {
-                      cuttingPlan: catalogCrop.cutting,
-                      yieldUnit:
-                        catalogCrop.yield_ceiling?.unit.split('/')[0] ??
-                        'bunch',
-                    }
+                  ? { cuttingPlan: catalogCrop.cutting }
                   : {}),
                 ...(populationFactor === undefined ? {} : { populationFactor }),
                 ...(finalStandFraction === null ||
@@ -929,12 +1141,12 @@ export function applyZoneDECommit(
                 soilTempC: field.soil.temperatureC,
                 catalogMaxYield,
                 ...(varietyId === undefined ? {} : { varietyId }),
-                referencePriceCentsPerUnit: zoneReferencePrice(
-                  effectData,
-                  cropId,
-                  zone,
-                  crops,
-                ),
+                referencePriceCentsPerUnit: referencePrice,
+                yieldUnit: catalogYieldUnit,
+                kind: standKind,
+                standLifeYears,
+                establishmentCostCentsPerAcre,
+                expectedCutsPerYear,
                 ...(gddTarget === undefined ? {} : { gddTarget }),
                 ...(baseTempC === undefined ? {} : { baseTempC }),
                 ...(upperTempC === undefined ? {} : { upperTempC }),
@@ -942,12 +1154,7 @@ export function applyZoneDECommit(
                   ? {}
                   : { varietyYieldFactor }),
                 ...(isFlowerCropId(cropId) && catalogCrop?.cutting !== undefined
-                  ? {
-                      cuttingPlan: catalogCrop.cutting,
-                      yieldUnit:
-                        catalogCrop.yield_ceiling?.unit.split('/')[0] ??
-                        'bunch',
-                    }
+                  ? { cuttingPlan: catalogCrop.cutting }
                   : {}),
                 ...(populationFactor === undefined ? {} : { populationFactor }),
                 ...(finalStandFraction === null ||
@@ -1108,6 +1315,29 @@ export function applyZoneDECommit(
                 ...(settlement.donRiskPct === undefined
                   ? {}
                   : { donRiskPct: settlement.donRiskPct }),
+                ...(settlement.proteinPct === undefined
+                  ? {}
+                  : { proteinPct: settlement.proteinPct }),
+                ...(settlement.germinationPct === undefined
+                  ? {}
+                  : { germinationPct: settlement.germinationPct }),
+                ...(settlement.fusariumRejected
+                  ? { fusariumRejected: true }
+                  : {}),
+                ...(settlement.forageFeedFactor === 1
+                  ? {}
+                  : { forageFeedFactor: settlement.forageFeedFactor }),
+                ...(settlement.diseasePressure > 0
+                  ? { diseasePressure: settlement.diseasePressure }
+                  : {}),
+                ...(settlement.sprayedAtHead ? { sprayedAtHead: true } : {}),
+                ...(settlement.sprayedProtectant
+                  ? { sprayedProtectant: true }
+                  : {}),
+                ...(settlement.beeHazardLoss ? { beeHazardLoss: true } : {}),
+                ...(settlement.shatterFactor >= 1
+                  ? {}
+                  : { shatterFactor: settlement.shatterFactor }),
               }),
           ...(flowerQuality === undefined
             ? {}
@@ -1227,6 +1457,12 @@ export function applyZoneDECommit(
               ...(lot.donRiskPct === undefined
                 ? {}
                 : { donRiskPct: lot.donRiskPct }),
+              ...(lot.fusariumRejected === undefined
+                ? {}
+                : { fusariumRejected: lot.fusariumRejected }),
+              ...(lot.germinationPct === undefined
+                ? {}
+                : { germinationPct: lot.germinationPct }),
               ...(lot.harvestReport === undefined
                 ? {}
                 : { harvestReport: lot.harvestReport }),

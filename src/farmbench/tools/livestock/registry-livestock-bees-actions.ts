@@ -3,8 +3,10 @@
 import {
   allocateColonyId,
   splitGate,
+  splitRecoveryUntilTick,
   withColonyHighWater,
 } from '../../engine/apiary-gates.ts';
+import { harvestCapacityPreview } from '../../engine/apiary-harvest-capacity.ts';
 import {
   apiaryExtractionLabour,
   apiaryGeographyFromLandscape,
@@ -28,7 +30,11 @@ import {
   SMOKE_TAINT_MITIGATION_PCT,
   winterFeedRationKg,
 } from '../../engine/bees.ts';
-import { calibratedVarroaTreatmentCentsPerHive } from '../../engine/calibrated-livestock.ts';
+import {
+  calibratedVarroaTreatmentCentsPerHive,
+  loadedWageCentsPerHour,
+} from '../../engine/calibrated-livestock.ts';
+import { clockAtTick } from '../../engine/clock.ts';
 import {
   BEE_CHORE_HOURS,
   type BeeChore,
@@ -58,7 +64,6 @@ import {
 } from './registry-apiary-upkeep.ts';
 
 type ApiaryTreatEntry = FarmState['apiary'][number] & {
-  readonly forcedTreatmentPenalty?: number;
   readonly calibratedTreatmentEfficacyPct?: number;
 };
 
@@ -150,11 +155,8 @@ export function manageBeesPlace(
       ? repositionCost({
           colonies: 1,
           distanceKm: planDistanceKm,
-          labourRateCentsPerHour: numberArg(
-            input,
-            'labourRateCentsPerHour',
-            1800,
-          ),
+          // Loaded wage is a state/calibration authority, never caller input.
+          labourRateCentsPerHour: loadedWageCentsPerHour(),
         })
       : null;
   if (moveCost !== null && state.finance.cashCents < moveCost.costCents) {
@@ -193,6 +195,7 @@ export function manageBeesPlace(
     'waterDistanceKm',
     'shadePct',
     'windbreak',
+    'labourRateCentsPerHour',
   ].filter((key) => input[key] !== undefined);
   const placementFactor =
     Math.round(
@@ -757,7 +760,6 @@ export function manageBeesTreat(
             lastUpdateYearIndex: state.clock.yearIndex,
             lastUpdateDay: state.clock.day,
           },
-          forcedTreatmentPenalty: standingHit,
         }
       : {}),
   };
@@ -801,8 +803,6 @@ export function manageBeesTreat(
     ? upsertApiarySeam({ ...state, apiary, inventory, ledger }, colonyId, {
         colonyId,
         forcedTreatmentPenalty: standingHit,
-      } as Parameters<typeof upsertApiarySeam>[2] & {
-        readonly forcedTreatmentPenalty: number;
       })
     : { ...state, apiary, inventory, ledger };
   return {
@@ -1149,6 +1149,10 @@ export function manageBeesSplit(
     quantity: lot.quantity - 1,
     valueCents: lot.valueCents - splitCostCents,
   };
+  const splitRecoveryTick = splitRecoveryUntilTick(
+    state.clock.ticks,
+    rules.requeening_recovery_days,
+  );
   const apiary = [...state.apiary];
   apiary[colonyIndex] = {
     ...source,
@@ -1161,6 +1165,7 @@ export function manageBeesSplit(
     syrupReserveValueCents: parentSyrupReserveValueCents,
     winterFeedDeficitKg: parentWinterFeedDeficitKg,
     valueCents: parentValueCents,
+    lastSplitTick: splitRecoveryTick,
   };
   apiary.push({
     colony: {
@@ -1180,6 +1185,7 @@ export function manageBeesSplit(
     syrupReserveValueCents: daughterSyrupReserveValueCents,
     winterFeedDeficitKg: daughterWinterFeedDeficitKg,
     valueCents: daughterValueCents,
+    lastSplitTick: splitRecoveryTick,
   });
   const ledger = postLedgerEntry(
     state.ledger,
@@ -1213,6 +1219,8 @@ export function manageBeesSplit(
       daughterHoneyKg,
       splitCostCents,
       daughterQueenStatus: 'queenless',
+      splitRecoveryUntilTick: splitRecoveryTick,
+      splitRecoveryUntilDay: clockAtTick(splitRecoveryTick).day,
     },
   };
 }
@@ -1291,6 +1299,7 @@ export function manageBeesReposition(
     'waterDistanceKm',
     'shadePct',
     'windbreak',
+    'labourRateCentsPerHour',
   ].filter((key) => input[key] !== undefined);
   const planned = briefing.seam !== undefined || movePlan !== undefined;
   const stress = hiveMoveStress({
@@ -1298,10 +1307,23 @@ export function manageBeesReposition(
     nightMove: movePlan?.nightMove,
     phase: state.clock.phase,
   });
+  const requestedDistanceKm =
+    movePlan?.distanceKm ?? numberArg(input, 'distanceKm', 1);
+  if (!Number.isFinite(requestedDistanceKm) || requestedDistanceKm < 0) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        distanceKm: requestedDistanceKm,
+        reason: 'distance must be finite and non-negative',
+      },
+    };
+  }
   const cost = repositionCost({
     colonies: 1,
-    distanceKm: movePlan?.distanceKm ?? numberArg(input, 'distanceKm', 1),
-    labourRateCentsPerHour: numberArg(input, 'labourRateCentsPerHour', 1800),
+    distanceKm: requestedDistanceKm,
+    // Loaded wage is a state/calibration authority, never caller input.
+    labourRateCentsPerHour: loadedWageCentsPerHour(),
   });
   if (state.finance.cashCents < cost.costCents) {
     return {
@@ -1441,11 +1463,16 @@ export function manageBeesExtraction(
     (total, entry) => total + entry.colony.honeyKg,
     0,
   );
+  // Same capacity read as the harvest ticket: a quote that hides the storage
+  // or extraction ceiling would promise honey the harvest cannot take.
+  const capacityPreview = harvestCapacityPreview(state);
   const requestedKg = numberArg(input, 'quantityKg', Number.NaN);
-  const quotedKg =
+  const quotedKg = Math.min(
+    capacityPreview.gates.harvestableKg,
     Number.isFinite(requestedKg) && requestedKg > 0
       ? Math.min(honeyKg, requestedKg)
-      : honeyKg;
+      : honeyKg,
+  );
   const labour = apiaryExtractionLabour({
     honeyKg: quotedKg,
     workers: state.labour?.workers,
@@ -1461,6 +1488,17 @@ export function manageBeesExtraction(
       honeyKg: Math.round(honeyKg * 100) / 100,
       quotedKg: Math.round(quotedKg * 100) / 100,
       ...labour,
+      extractionCapacityKg: capacityPreview.gates.extractionCapacityKg,
+      storageCapacityKg: capacityPreview.gates.storageCapacityKg,
+      capacityBound:
+        capacityPreview.gates.extractionBinding ||
+        capacityPreview.gates.storageBinding,
+      unharvestedKg:
+        Math.round(
+          (capacityPreview.totalHoneyKg - capacityPreview.gates.harvestableKg) *
+            100,
+        ) / 100,
+      capacityNote: capacityPreview.gates.note,
       advisoryOnly: true,
       mintsLot: false,
       enablingTool: 'manage_bees action=harvest',
@@ -1506,7 +1544,8 @@ export function manageBeesCleanStorage(
         0,
         (entry.smokeTaintPct ?? 0) - SMOKE_TAINT_MITIGATION_PCT,
       ),
-      smokeTaintMitigationPct: SMOKE_TAINT_MITIGATION_PCT,
+      // Mitigation is applied here once; the Night settlement must not apply
+      // the same credit again from a persisted field.
     };
   });
   if (apiary.length === 0) {

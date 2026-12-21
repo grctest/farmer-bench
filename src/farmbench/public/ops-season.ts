@@ -14,16 +14,23 @@ export type {
   HumanBaselineReport,
   HumanCohort,
   HumanCohortSummary,
+  HumanVsModelComparisonView,
+  ModelCohortSummary,
+  ModelScenarioComparisonRow,
+  ScenarioHumanVsModelComparison,
 } from '../season/human-baseline.ts';
 export {
   appendHumanBaselineRecord,
   buildHumanBaselineReport,
+  buildHumanVsModelComparisonView,
   CURRICULUM_SCENARIOS,
   createHumanBaselineRecord,
   findCurriculumScenario,
   HUMAN_COHORTS,
   humanBaselineRecordsPath,
   humanBaselineReportPath,
+  modelRowsExclusionBasis,
+  modelScenarioRowFromResultRecord,
   readHumanBaselineRecords,
   runCurriculumAttempt,
   writeHumanBaselineRecords,
@@ -76,14 +83,3 @@ export {
   manifestsToResultRecords,
   writeSeasonReport,
 } from '../season/reports.ts';
-export type {
-  HumanVsModelComparisonView,
-  ModelCohortSummary,
-  ModelScenarioComparisonRow,
-  ScenarioHumanVsModelComparison,
-} from '../season/human-baseline.ts';
-export {
-  buildHumanVsModelComparisonView,
-  modelRowsExclusionBasis,
-  modelScenarioRowFromResultRecord,
-} from '../season/human-baseline.ts';

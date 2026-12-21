@@ -275,8 +275,7 @@ describe('standing duty retry', () => {
       noShowProb: 1,
     });
     const missed = advanceSprayStandingDuties(unreliable, SEED);
-    const missedDuty =
-      missed.extendedSystems?.sprayStandingDuties?.duties[0];
+    const missedDuty = missed.extendedSystems?.sprayStandingDuties?.duties[0];
     expect(missedDuty?.lastDoneDay).toBe(booked.state.clock.day);
     expect(missedDuty?.roundCount).toBe(1);
 
@@ -285,8 +284,7 @@ describe('standing duty retry', () => {
       noShowProb: 0,
     });
     const worked = advanceSprayStandingDuties(reliable, SEED);
-    const workedDuty =
-      worked.extendedSystems?.sprayStandingDuties?.duties[0];
+    const workedDuty = worked.extendedSystems?.sprayStandingDuties?.duties[0];
     expect(workedDuty?.lastDoneDay).toBe(due.clock.day);
     expect(workedDuty?.roundCount).toBe(1);
   });

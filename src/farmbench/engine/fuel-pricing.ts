@@ -2,13 +2,13 @@
 import type { Phase } from './clock.ts';
 import {
   ignoredLotOutletArgs,
-  refusedLotDisposal,
   type RefusedLotDisposal,
+  refusedLotDisposal,
 } from './food-safety.ts';
 import {
   hasLedgerOnceKey,
-  postOnceKeyedLedgerEntry,
   type LedgerState,
+  postOnceKeyedLedgerEntry,
 } from './ledger.ts';
 
 // @lat: [[machinery-labor#Machinery, labor, and stores#Fuel and logistics]]
@@ -72,7 +72,9 @@ export interface FuelLotQualityView {
 /** Outcome of the shared fuel-lot exit gate (sale/burn/collateral/hire/feed/insurance). */
 export interface FuelLotGate {
   readonly allowed: boolean;
-  readonly code?: typeof FUEL_CONTAMINATED_CODE | typeof FUEL_GRADE_MISMATCH_CODE;
+  readonly code?:
+    | typeof FUEL_CONTAMINATED_CODE
+    | typeof FUEL_GRADE_MISMATCH_CODE;
   readonly detail?: string;
 }
 
@@ -107,7 +109,8 @@ export function fuelLotExitGate(
     return {
       allowed: false,
       code: FUEL_CONTAMINATED_CODE,
-      detail: `diesel lot is stamped contaminated; dispose or remediate before sale, burn, collateral, hire, feed diversion or insurance`,
+      detail:
+        'diesel lot is stamped contaminated; dispose or remediate before sale, burn, collateral, hire, feed diversion or insurance',
     };
   }
   if (options.requireWinter === true && lot.fuelGrade !== 'winter') {

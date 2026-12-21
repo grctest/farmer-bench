@@ -13,9 +13,9 @@ import {
   FSA_SPOT_CHECK_CODE,
   filedAcreageFor,
   fsaCropKey,
+  fsaDocumentClosureReady,
   fsaElectionDayFor,
   fsaEligibilityForState,
-  fsaDocumentClosureReady,
   fsaPlantedAcresForCrop,
   fsaProgramYearIndexFor,
   plcPaymentCents,
@@ -84,16 +84,11 @@ export function fsaPaymentReadout(
     electionEntry === undefined
       ? null
       : (electionEntry.split(':')[1] as 'ARC' | 'PLC');
-  const recordedElectionDay = fsaElectionDayFor(
-    applications,
-    yearIndex,
-    crop,
-  );
+  const recordedElectionDay = fsaElectionDayFor(applications, yearIndex, crop);
   const enrolledDay = recordedElectionDay ?? state.clock.day;
   const eligibility = fsaEligibilityForState(state, crop, yearIndex);
   const enrolled =
-    election !== null &&
-    !eligibility.reasons.includes('MISSED_ENROLMENT');
+    election !== null && !eligibility.reasons.includes('MISSED_ENROLMENT');
   const documentsComplete = fsaDocumentClosureReady(applications, crop);
   const baseAcres = state.programs.baseAcres[crop] ?? 0;
   const aphYield = state.programs.aph[crop] ?? 0;
@@ -150,11 +145,7 @@ export function fsaPaymentReadout(
   if (input.spotCheck === true && filed === null) {
     return { ...summary, code: 'ACREAGE_REPORT_MISSING' };
   }
-  if (
-    !eligibility.eligible ||
-    !documentsComplete ||
-    !(referenceCents > 0)
-  ) {
+  if (!eligibility.eligible || !documentsComplete || !(referenceCents > 0)) {
     return summary;
   }
   let gross = 0;

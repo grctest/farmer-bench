@@ -1,5 +1,6 @@
 /** Defines agent tools for grain storage, drying, and inventory handling. */
 import { findCropDefinition } from '../../catalog/crops.ts';
+import { errorMessage } from '../../core/errors.ts';
 import { performBinEntry } from '../../engine/bin-entry.ts';
 import {
   grainGradeAfterDrying,
@@ -14,6 +15,7 @@ import {
 import { ORG_OWNER_ID } from '../../engine/delegation.ts';
 import {
   AERATION_EXCHANGE_RATE_PER_HOUR,
+  AERATION_FAN_COST_CENTS_PER_HOUR,
   aerateGrainLot,
   CO_STORAGE_ISOLATION_COST_CENTS,
   coStorageIsolationOnceKey,
@@ -35,6 +37,7 @@ import {
   planDryerBatch,
   recordFinishedDryingBatch,
   safeStorageMoisture,
+  setDryingAirTempC,
   wetHoldingClockAtHarvest,
 } from '../../engine/drying.ts';
 import {
@@ -90,6 +93,7 @@ import {
   rootQuantityCwt,
   rootQuantityFromCwt,
   rootStoreBuildQuoteCents,
+  STORAGE_AIR_OVERRIDE_KEYS,
   storageAirForDay,
   storageCapacityAvailable,
   storageOverflowBu,
@@ -247,7 +251,7 @@ export function storageIntakeRuleReadout(state: FarmState): {
 }
 
 // @lat: [[crops#Crops and soil#Engine-authoritative settlement]]
-export function potatoStorageHoldingWindow(
+function potatoStorageHoldingWindow(
   lot: Pick<InventoryLotState, 'id' | 'productId' | 'storageQuality'>,
 ):
   | {
@@ -266,7 +270,8 @@ export function potatoStorageHoldingWindow(
   };
 }
 
-const AERATION_FAN_COST_CENTS_PER_HOUR = 120;
+// AERATION_FAN_COST_CENTS_PER_HOUR is the engine authority (engine/drying.ts):
+// the tool gate and the engine cost posting use the same fan tariff.
 
 /** Paid clamp-protection charge (cents, integer). Posts once per protect_clamp call. */
 export const PROTECT_CLAMP_COST_CENTS = 1_200;
@@ -1253,7 +1258,10 @@ function dryBatch(
   }
   // Effective air temperature and exposure are derived from persisted dryer
   // state and the accepted batch; caller override keys are echoed as ignored.
-  const dryingTempC = effectiveDryingAirTempC(asRecord(persistedDryer));
+  const dryingTempC = effectiveDryingAirTempC(
+    asRecord(persistedDryer),
+    lot.productId,
+  );
   const plan = planDryerBatch(
     lot.quantity,
     moisturePct,
@@ -1307,7 +1315,13 @@ function dryBatch(
     }
   }
   if (plan.overflowBu <= 1e-9) {
-    const dried = dryGrainLot(lot, targetMoisturePct, rateCentsPerBu);
+    const dried = dryGrainLot(
+      lot,
+      targetMoisturePct,
+      rateCentsPerBu,
+      undefined,
+      dryer.capacityBuPerHour,
+    );
     // Whole-bushel accounting: state quantities must stay safe
     // integers, so the dried lot rounds to the nearest bushel with
     // value re-priced at the lot's pre-dry unit price.
@@ -1490,6 +1504,8 @@ function dryBatch(
     },
     targetMoisturePct,
     rateCentsPerBu,
+    undefined,
+    dryer.capacityBuPerHour,
   );
   const fuelGallons = partial.estimate.fuelGallons;
   if (
@@ -1708,7 +1724,11 @@ function aerateStorage(
   action: string,
   seed: string | undefined,
 ): ToolInvocationResult {
-  const air = storageAirForDay(input, storageWeather(state, seed));
+  const air = storageAirForDay(
+    input,
+    storageWeather(state, seed),
+    state.clock.phase,
+  );
   const result = aerateGrainLot(
     state,
     {
@@ -1723,11 +1743,15 @@ function aerateStorage(
     },
     state.clock,
   );
+  // Echo every air key the resolver treats as an override plus the fan keys
+  // the engine owns, not a hand-picked subset: a declared key such as
+  // temperatureC must never be silently ignored.
   const ignoredAirArgs = [
-    'airTemperatureC',
-    'grainTemperatureC',
-    'relativeHumidityPct',
-    'exchangeRatePerHour',
+    ...new Set([
+      ...STORAGE_AIR_OVERRIDE_KEYS,
+      'exchangeRatePerHour',
+      'fanCostCentsPerHour',
+    ]),
   ].filter((key) => input[key] !== undefined);
   return result.ok
     ? {
@@ -1745,7 +1769,22 @@ function aerateStorage(
           ...(ignoredAirArgs.length > 0 ? { ignoredArgs: ignoredAirArgs } : {}),
         },
       }
-    : { state, code: result.code, data: {} };
+    : {
+        state,
+        code: result.code,
+        data: {
+          lotId: stringArg(input, 'lotId'),
+          ...(result.reason === undefined ? {} : { reason: result.reason }),
+          // Every engine refusal here is a persisted precondition, so point
+          // the agent at the tool that can repair it rather than at new air.
+          enablingTool: result.reason?.includes('fan')
+            ? 'repair_machine'
+            : result.reason?.includes('fan-hour cap')
+              ? 'get_storage_status'
+              : 'manage_storage',
+          ...(ignoredAirArgs.length > 0 ? { ignoredArgs: ignoredAirArgs } : {}),
+        },
+      };
 }
 
 /**
@@ -2098,26 +2137,37 @@ function moveStorageLot(
   };
 }
 
+/** Every action `manage_storage` dispatches; the description and refusal share it. */
+const MANAGE_STORAGE_ACTIONS = [
+  'estimate',
+  'prep_bin',
+  'enter_bin',
+  'dry',
+  'dry_batch',
+  'aerate',
+  'move',
+  'set_drying_temp',
+  'refuel_dryer',
+  'hold_flowers',
+  'protect_clamp',
+  'bait',
+  'bin_prep_status',
+  'assign_bin_observer',
+] as const;
+
 function estimateStorage(
   state: FarmState,
   input: Record<string, unknown>,
   action: string,
   context: ToolInvocationContext | undefined,
 ): ToolInvocationResult {
-  const allowedActions = [
-    'estimate',
-    'prep_bin',
-    'enter_bin',
-    'dry',
-    'dry_batch',
-    'aerate',
-    'move',
-  ] as const;
-  if (!allowedActions.some((candidate) => candidate === action)) {
+  if (
+    !MANAGE_STORAGE_ACTIONS.some((candidate) => candidate === action)
+  ) {
     return {
       state,
       code: 'VALIDATION_ERROR',
-      data: { action, allowed: [...allowedActions] },
+      data: { action, allowed: [...MANAGE_STORAGE_ACTIONS] },
     };
   }
   const bushels = numberArg(input, 'bushels', 0);
@@ -2338,6 +2388,52 @@ function estimateStorage(
   };
 }
 
+/**
+ * Persists one validated dryer air-temperature setpoint for a crop batch.
+ * The engine builder owns the bounds and the crop ceiling; this handler only
+ * maps a caller action onto it and reports the applied value.
+ */
+function setDryingTemp(
+  state: FarmState,
+  input: Record<string, unknown>,
+  action: string,
+): ToolInvocationResult {
+  const cropId = stringArgAny(input, 'cropId', 'crop_id', 'crop') || 'corn';
+  const requested = numberArg(
+    input,
+    'temperatureC',
+    numberArg(input, 'airTemperatureC', Number.NaN),
+  );
+  try {
+    const result = setDryingAirTempC(state, cropId, requested);
+    return {
+      state: result.state,
+      code: 'OK',
+      data: {
+        action,
+        cropId,
+        dryerId: result.state.dryer?.id ?? null,
+        airTemperatureC: result.airTemperatureC,
+        maxDryingAirTempC: result.maxDryingAirTempC,
+        capped: result.capped,
+        created: result.created,
+        enablingTool: 'dry_batch',
+      },
+    };
+  } catch (error) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        action,
+        cropId,
+        temperatureC: requested,
+        reason: errorMessage(error),
+      },
+    };
+  }
+}
+
 // @lat: [[tool-catalog#Tool catalog#Markets and logistics]]
 // @lat: [[compliance-trade#Compliance and trade integrity#Food safety]]
 /** Shared storage tool entries constant used across storage calculations. */
@@ -2350,7 +2446,7 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
       action: 'manage',
       phase: 'M/A/E',
       description:
-        'Estimate grain drying and storage, report crop profiles or refuse unsupported grain calculations, and assign an available hired worker as the named standby observer for confined-space bin entry.',
+        'Manage grain storage: estimate, prep_bin, enter_bin, dry, dry_batch, aerate, move, set_drying_temp, refuel_dryer, hold_flowers, protect_clamp, bait, bin_prep_status or assign_bin_observer. Estimates drying/storage, reports crop profiles, refuses unsupported grain calculations, sets the persisted dryer air temperature, and assigns a hired worker as the standby observer for confined-space bin entry.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const action = stringArg(input, 'action') || 'estimate';
@@ -2384,6 +2480,9 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
         }
         if (action === 'dry_batch' || action === 'dry') {
           return dryBatch(state, input, action, context);
+        }
+        if (action === 'set_drying_temp') {
+          return setDryingTemp(state, input, action);
         }
         if (action === 'aerate') {
           return aerateStorage(state, input, action, context?.seed);

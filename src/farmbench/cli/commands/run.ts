@@ -110,6 +110,9 @@ async function persistScoredRun(
     readonly finalState?: FarmState;
   },
   strictFlags: StrictRunFlags,
+  observability:
+    | import('../../runner/observability.ts').ObservabilityLevel
+    | undefined,
   environment: FarmBenchEnvironment,
 ): Promise<void> {
   const settings = loadSettings(environment);
@@ -157,6 +160,15 @@ async function persistScoredRun(
       runId,
       terminalState,
       opening.catalogHash,
+      observability === undefined
+        ? {}
+        : {
+            provenance: (
+              await import('../../runner/run-provenance.ts')
+            ).mergeRunProvenance(terminalState.runConfig, {
+              observabilityLevel: observability,
+            }),
+          },
     );
     await writeRunArchiveManifest(opened.directory, runId);
   } finally {
@@ -339,6 +351,7 @@ export async function runRunCommand(
               : {}),
           },
           strictFlags,
+          resolvedObservability,
           environment,
         );
       } catch (error) {

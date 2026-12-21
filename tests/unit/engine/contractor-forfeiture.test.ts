@@ -33,7 +33,8 @@ function booking(
   const state = starter();
   const field = state.fields.find(
     (candidate) =>
-      candidate.energyUse === undefined && candidate.enterpriseUse === undefined,
+      candidate.energyUse === undefined &&
+      candidate.enterpriseUse === undefined,
   );
   if (field === undefined) throw new Error('no hireable field');
   return {
@@ -81,10 +82,7 @@ describe('contractor booking forfeiture', () => {
     const item = booking();
     const clock = lapseClock(base);
     const state = drainCash({ ...base, clock, scheduled: [item] }, 0);
-    const payableBefore = accountBalanceCents(
-      state.ledger,
-      'accounts_payable',
-    );
+    const payableBefore = accountBalanceCents(state.ledger, 'accounts_payable');
     const expenseBefore = accountBalanceCents(
       state.ledger,
       'contractor_expense',
@@ -124,10 +122,7 @@ describe('contractor booking forfeiture', () => {
     const item = booking();
     const clock = lapseClock(base);
     const state = drainCash({ ...base, clock, scheduled: [item] }, 50_000);
-    const payableBefore = accountBalanceCents(
-      state.ledger,
-      'accounts_payable',
-    );
+    const payableBefore = accountBalanceCents(state.ledger, 'accounts_payable');
     const expenseBefore = accountBalanceCents(
       state.ledger,
       'contractor_expense',

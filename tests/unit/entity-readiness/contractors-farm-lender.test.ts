@@ -403,6 +403,25 @@ describe('FL-04 / FL-10 no-filing bypass and stale breach markers', () => {
     const rolled = rolloverOperatingLine(breached, clockOf(breached, 275));
     expect(applicationsOf(rolled)).toContain('line_frozen:0');
   });
+
+  test('positive: a clean rollover restores a previously frozen line', async () => {
+    const run = await createRun({ seed: 'fl10-restore' });
+    const preFreezeCents = run.state.finance.operatingLineCents;
+    const frozen: FarmState = {
+      ...run.state,
+      finance: { ...run.state.finance, operatingLineCents: 1_000_000 },
+      programsState: {
+        applications: ['line_frozen:0'],
+        funds: { 'operating_line_pre_freeze:0': preFreezeCents },
+      },
+    };
+    const filed = fileAllDocuments(frozen, 10, 1);
+    const restored = rolloverOperatingLine(
+      filed.state,
+      clockOf(filed.state, 275, 1),
+    );
+    expect(restored.finance.operatingLineCents).toBe(preFreezeCents);
+  });
 });
 
 describe('FL-06 lien sale gate on structures and specialty lots', () => {

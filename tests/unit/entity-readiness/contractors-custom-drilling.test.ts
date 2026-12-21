@@ -2,7 +2,11 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { sharedAjv } from '../../../src/farmbench/catalog/validate.ts';
-import { clockAtTick, PHASES, type Phase } from '../../../src/farmbench/engine/clock.ts';
+import {
+  clockAtTick,
+  PHASES,
+  type Phase,
+} from '../../../src/farmbench/engine/clock.ts';
 import { contractorWeekQuote } from '../../../src/farmbench/engine/contractor-capacity.ts';
 import {
   CONTRACTOR_BOOKING_KIND,

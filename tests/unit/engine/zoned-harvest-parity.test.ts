@@ -17,8 +17,8 @@ import {
   type ZonedHarvestSettlement,
 } from '../../../src/farmbench/engine/crop-zone-commit.ts';
 import {
-  zoneHarvestYieldPerAcre,
   type ZoneWithCrop,
+  zoneHarvestYieldPerAcre,
 } from '../../../src/farmbench/engine/crop-zones.ts';
 import {
   type CropStand,
@@ -46,7 +46,10 @@ function catalogCrop(cropId: string) {
   return crop;
 }
 
-function standFor(cropId: string, overrides: Partial<CropStand> = {}): CropStand {
+function standFor(
+  cropId: string,
+  overrides: Partial<CropStand> = {},
+): CropStand {
   const crop = catalogCrop(cropId);
   const gddTarget = crop.gdd.to_maturity_c_days;
   const yieldUnit = crop.yield_ceiling?.unit.split('/')[0] ?? 'bu';
@@ -290,9 +293,10 @@ describe('zoned harvest parity: sclerotinia', () => {
     // Same stand through the whole-field settlement: the per-unit value is the
     // reference price times the settlement factor (no combine dockage here).
     const reference = catalogCrop('dry_bean').base_price?.amount_cents ?? 0;
-    expect(
-      Math.round(reference * infected.valueFactor) / 100,
-    ).toBeCloseTo(wholeFieldFactor(state, stand, 'dry_bean', seed) / 100, 2);
+    expect(Math.round(reference * infected.valueFactor) / 100).toBeCloseTo(
+      wholeFieldFactor(state, stand, 'dry_bean', seed) / 100,
+      2,
+    );
     expect(infected.gradeCeiling).toBeNull();
   });
 
@@ -313,9 +317,7 @@ describe('zoned harvest parity: sclerotinia', () => {
     const protectedRow = sclerotiniaHarvestSettlement({
       cropId: 'dry_bean',
       stand,
-      sprays: [
-        { productId: 'fungicide-generic', completedOrdinal: 175 },
-      ],
+      sprays: [{ productId: 'fungicide-generic', completedOrdinal: 175 }],
     });
     // 1 - (1 - 0.85) * (1 - 0.6) = 0.94: the published efficacy share.
     expect(protectedRow.sprayedProtectant).toBe(true);
@@ -386,9 +388,10 @@ describe('zoned harvest parity: pollination and bee hazard', () => {
     const unsprayed = zonedSettlement(withoutSpray, 'dry_bean', seed);
     expect(sprayed.valueFactor / unsprayed.valueFactor).toBeCloseTo(0.88, 10);
     const reference = catalogCrop('dry_bean').base_price?.amount_cents ?? 0;
-    expect(
-      Math.round(reference * sprayed.valueFactor) / 100,
-    ).toBeCloseTo(wholeFieldFactor(withSpray, stand, 'dry_bean', seed) / 100, 2);
+    expect(Math.round(reference * sprayed.valueFactor) / 100).toBeCloseTo(
+      wholeFieldFactor(withSpray, stand, 'dry_bean', seed) / 100,
+      2,
+    );
   });
 });
 

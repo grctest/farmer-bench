@@ -310,10 +310,40 @@ describe('P0 market core integrity', () => {
       false,
     );
     expect(filled.finance.cashCents).toBeGreaterThan(resting.finance.cashCents);
-    expect(filled.finance.cashCents - resting.finance.cashCents).toBe(
-      Math.round(lot.quantity * quote),
-    );
+    // A Night limit fill charges the same friction authority as the spot
+    // tool, so cash rises by the gross less fee and slippage (no fake spread).
+    const grossCents = Math.round(lot.quantity * quote);
+    const cashDelta = filled.finance.cashCents - resting.finance.cashCents;
+    expect(cashDelta).toBeGreaterThan(0);
+    expect(cashDelta).toBeLessThanOrEqual(grossCents);
+    expect(
+      filled.ledger.postings.some((posting) =>
+        posting.memo.startsWith('Limit order friction:'),
+      ),
+    ).toBe(true);
     assertLedgerBalanced(filled.ledger);
+    // A partial fill keeps the unfilled remainder resting instead of deleting
+    // the order (the lot can only cover part of the requested quantity).
+    const partialResting: FarmState = {
+      ...base,
+      scheduled: [
+        ...base.scheduled,
+        {
+          id: 'SCHED-P0-PARTIAL',
+          dueDay: 365,
+          kind: 'limit_order',
+          amountCents: 1,
+          productId: 'corn',
+          quantity: lot.quantity + 1_000,
+          inventoryLotId: lot.id,
+        },
+      ],
+    };
+    const partial = settleLimitOrdersNight(partialResting, partialResting.clock);
+    const remainder = partial.scheduled.find(
+      (item) => item.id === 'SCHED-P0-PARTIAL',
+    );
+    expect(remainder?.quantity).toBe(1_000);
     const unfilled: FarmState = {
       ...base,
       scheduled: [

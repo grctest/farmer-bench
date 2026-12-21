@@ -6,6 +6,8 @@ export interface RetainedEvidenceRecord {
   readonly runId: string;
   readonly seasonId: string;
   readonly modelKey: string;
+  /** Effective run seed; a replacement must reuse the failed attempt's seed. */
+  readonly seed?: string;
   readonly archivePath?: string;
   readonly transcriptPath?: string;
   readonly failed?: boolean;
@@ -106,6 +108,7 @@ export function assertReplacementChain(
   assertReplacementOnlyForHarnessError({
     failed,
     replacement,
-    sameSeed: failed.seasonId === replacement.seasonId,
+    // Seed identity, not season identity; an unknown seed fails closed.
+    sameSeed: failed.seed !== undefined && failed.seed === replacement.seed,
   });
 }

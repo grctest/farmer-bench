@@ -23,13 +23,17 @@ interface Pin {
   /** Substrings that must be present exactly once (single authority). */
   readonly single: readonly string[];
   /** Substrings with a minimum occurrence count (shared-helper fan-out). */
-  readonly repeated: readonly { readonly token: string; readonly min: number }[];
+  readonly repeated: readonly {
+    readonly token: string;
+    readonly min: number;
+  }[];
 }
 
 const PINS: readonly Pin[] = [
   {
     id: 'F-S3',
-    description: 'duplicate-rinsate guard posts at most one disposal per machine and day',
+    description:
+      'duplicate-rinsate guard posts at most one disposal per machine and day',
     file: 'src/farmbench/engine/sprayer-hygiene.ts',
     required: [
       'export function rinsateRecordIdFor(',
@@ -43,7 +47,8 @@ const PINS: readonly Pin[] = [
   },
   {
     id: 'F-S5',
-    description: 'cleaning machine A strips only A residue and recomputes field pressure from the other machines',
+    description:
+      'cleaning machine A strips only A residue and recomputes field pressure from the other machines',
     file: 'src/farmbench/engine/sprayer-hygiene.ts',
     required: [
       'export function registerSprayer(',
@@ -66,7 +71,8 @@ const PINS: readonly Pin[] = [
   },
   {
     id: 'F-05-02',
-    description: 'one L-<order.id>-ELEV receipt id helper is shared by every haul completion hook',
+    description:
+      'one L-<order.id>-ELEV receipt id helper is shared by every haul completion hook',
     file: 'src/farmbench/engine/crop-haul.ts',
     required: [
       'export function haulReceiptLotId(orderId: string): string {',
@@ -105,14 +111,17 @@ function pinFailures(pin: Pin, text: string): string[] {
   for (const rule of pin.repeated) {
     const count = occurrences(text, rule.token);
     if (count < rule.min) {
-      failures.push(`shared helper appears ${count} times (need ${rule.min}): ${rule.token}`);
+      failures.push(
+        `shared helper appears ${count} times (need ${rule.min}): ${rule.token}`,
+      );
     }
   }
   return failures;
 }
 
 const sources = new Map<string, string>();
-const failures: { readonly id: string; readonly reasons: readonly string[] }[] = [];
+const failures: { readonly id: string; readonly reasons: readonly string[] }[] =
+  [];
 for (const pin of PINS) {
   let text = sources.get(pin.file);
   if (text === undefined) {

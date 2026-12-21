@@ -122,18 +122,22 @@ export interface LivestockMovementEvasion {
 
 /** Resolvable tool that can clear each structural gate. */
 export function livestockSaleEnablingTool(code: LivestockSaleGateCode): string {
-  return match(code)
-    .with('CLINICAL_SICK', () => 'manage_livestock action:treat')
-    .with(
-      'STANDSTILL_BLOCK',
-      'CONTROL_ZONE_BLOCK',
-      'QUARANTINE_BLOCK',
-      () => 'manage_livestock action:standstill_status',
-    )
-    .with('CERTIFICATE_REQUIRED', () => 'manage_livestock action:movement')
-    .with('DEADSTOCK_NOT_SALEABLE', () => 'manage_livestock action:depopulate')
-    .with('IMMATURE_BATCH', () => 'manage_livestock action:feed')
-    .otherwise(() => 'manage_livestock action:inspect');
+  return (
+    match(code)
+      .with('CLINICAL_SICK', () => 'manage_livestock action:treat')
+      .with(
+        'STANDSTILL_BLOCK',
+        'CONTROL_ZONE_BLOCK',
+        'QUARANTINE_BLOCK',
+        () => 'manage_livestock action:standstill_status',
+      )
+      .with('CERTIFICATE_REQUIRED', () => 'manage_livestock action:movement')
+      // Deadstock has a catalogued disposal action; `depopulate` is not in the
+      // action catalog, so naming it left the refusal without a reachable remedy.
+      .with('DEADSTOCK_NOT_SALEABLE', () => 'husbandry_task action:dispose')
+      .with('IMMATURE_BATCH', () => 'manage_livestock action:feed')
+      .otherwise(() => 'manage_livestock action:inspect')
+  );
 }
 
 // @lat: [[finance-night#Night finance internals#Settlement trust boundaries]]
@@ -630,9 +634,42 @@ export function livestockSaleGate(
       daysRemaining: radiusSource.disease?.daysRemaining ?? 0,
     };
   }
+  // A zone outlives the herd that created it: the farm-level record is read
+  // even after the infected flock is depopulated.
+  const farmZone = (state.extendedSystems?.diseaseControlZones ?? []).find(
+    (zone) => zone.daysRemaining > 0,
+  );
+  if (distanceMiles !== undefined && farmZone !== undefined) {
+    if (
+      farmZone.standstillRadiusMiles !== undefined &&
+      distanceMiles < farmZone.standstillRadiusMiles
+    ) {
+      return {
+        ...base,
+        allowed: false,
+        code: 'STANDSTILL_BLOCK',
+        reason: `premises ${distanceMiles} miles away is inside the ${farmZone.standstillRadiusMiles}-mile standstill radius`,
+        enablingTool: livestockSaleEnablingTool('STANDSTILL_BLOCK'),
+        daysRemaining: farmZone.daysRemaining,
+      };
+    }
+    if (
+      farmZone.controlZoneMiles !== undefined &&
+      distanceMiles < farmZone.controlZoneMiles
+    ) {
+      return {
+        ...base,
+        allowed: false,
+        code: 'CONTROL_ZONE_BLOCK',
+        reason: `premises ${distanceMiles} miles away is inside the ${farmZone.controlZoneMiles}-mile HPAI control zone`,
+        enablingTool: livestockSaleEnablingTool('CONTROL_ZONE_BLOCK'),
+        daysRemaining: farmZone.daysRemaining,
+      };
+    }
+  }
   if (
     distanceMiles === undefined &&
-    activeZone !== undefined &&
+    (activeZone !== undefined || farmZone !== undefined) &&
     isAvianFlockSpecies(herd.speciesId)
   ) {
     return {
@@ -641,7 +678,8 @@ export function livestockSaleGate(
       code: 'CONTROL_ZONE_BLOCK',
       reason: `herd ${herd.id} is a poultry flock in a reported HPAI control zone and premises distance cannot be resolved`,
       enablingTool: livestockSaleEnablingTool('CONTROL_ZONE_BLOCK'),
-      daysRemaining: activeZone.disease?.daysRemaining ?? 0,
+      daysRemaining:
+        activeZone?.disease?.daysRemaining ?? farmZone?.daysRemaining ?? 0,
     };
   }
 

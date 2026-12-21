@@ -19,8 +19,8 @@ import {
   isFrostTenderCrop,
 } from '../../../src/farmbench/engine/water-rights.ts';
 import {
-  FROST_CROP_HARDINESS_C as WEATHER_FROST_CROP_HARDINESS_C,
   frostHarvestGate,
+  FROST_CROP_HARDINESS_C as WEATHER_FROST_CROP_HARDINESS_C,
 } from '../../../src/farmbench/engine/weather.ts';
 
 // @lat: [[unit-engine#Engine unit tests#frost-hardiness-authority]]
@@ -83,9 +83,9 @@ describe('a -1 C forecast is damaging in both frost paths', () => {
     // was listed. Both now resolve through the same table.
     expect(isFrostTenderCrop('sunflower')).toBe(true);
     expect(isFrostTenderCrop('sunflower_flowers')).toBe(true);
-    expect(frostHarvestGate({ cropId: 'sunflower', forecastMinC: -1 }).gated).toBe(
-      true,
-    );
+    expect(
+      frostHarvestGate({ cropId: 'sunflower', forecastMinC: -1 }).gated,
+    ).toBe(true);
     const kill = evaluateCropKillGates({
       stage: 'flowering',
       cropId: 'sunflower',
@@ -126,9 +126,9 @@ describe('a crop missing from the table keeps the documented default', () => {
     expect(hardinessThresholdC(UNLISTED_CROP_ID)).toBe(
       DEFAULT_FROST_HARDINESS_C,
     );
-    expect(frostHarvestGate({ cropId: UNLISTED_CROP_ID, forecastMinC: -1 }).gated).toBe(
-      false,
-    );
+    expect(
+      frostHarvestGate({ cropId: UNLISTED_CROP_ID, forecastMinC: -1 }).gated,
+    ).toBe(false);
     const graded = evaluateCropKillGates({
       stage: 'emergence',
       cropId: UNLISTED_CROP_ID,

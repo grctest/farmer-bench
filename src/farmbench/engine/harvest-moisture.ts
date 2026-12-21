@@ -315,10 +315,15 @@ export function estimateCalibratedHarvestMoisturePct(
 }
 
 /**
- * Aeration humidity source decision (M7-19 follow-up): caller-supplied
- * bin-air RH wins, generated weather RH is the fallback now that the weather
- * path emits it (task C), and neutral VPD is the last resort. Returns the
- * chosen RH plus where it came from so callers can log provenance.
+ * ADVISORY drydown-humidity resolver — NOT the lot-aeration boundary.
+ *
+ * It reports caller RH first, then generated weather RH, then neutral VPD, and
+ * records the source for provenance. That is the pre-harvest moisture estimate
+ * policy only. The live bin-aeration path is `storage-logistics.ts#storageAirForDay`
+ * (used by `drying.ts#aerateGrainLot`): it must resolve RH through this helper
+ * with the caller override *ignored* and echoed in `ignoredArgs`, mapping
+ * `'neutral'` to its existing default. Callers must never pass a caller RH here
+ * to decide fan air. Kept reachable for that wiring and its parity tests.
  */
 export function resolveAerationHumidity(input: {
   readonly callerRelativeHumidityPct?: number;

@@ -1,2 +1,2 @@
 v6:8354331b22effce36fe1f2c56c763dcb0cdc06d2
-{"path":"src/farmbench/cli/commands/verify-bundle.ts","symbols":[{"name":"runVerifyBundleCommand","kind":"function","startLine":6,"endLine":33,"signature":"async function runVerifyBundleCommand("}],"timings":{"readMs":2.41390599999977,"hashMs":0.04768999999942025,"cacheReadMs":1.477086999999301,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.31409999999959837}}
+{"path":"src/farmbench/cli/commands/verify-bundle.ts","symbols":[{"name":"runVerifyBundleCommand","kind":"function","startLine":6,"endLine":33,"signature":"async function runVerifyBundleCommand("}],"timings":{"readMs":16.71972399999504,"hashMs":0.06145999999716878,"cacheReadMs":10.005822000006447,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.29998799999884795}}

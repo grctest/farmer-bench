@@ -74,8 +74,34 @@ function ActionChip({
         <span className="text-sm font-medium leading-tight">
           {action.label}
         </span>
-        <span className="shrink-0 text-[10px] uppercase tracking-wide text-muted-foreground">
-          {verbTag(action.verb)}
+        <span
+          className={`shrink-0 text-[10px] uppercase tracking-wide ${
+            action.available
+              ? 'text-muted-foreground'
+              : 'flex items-center gap-0.5 text-warning'
+          }`}
+        >
+          {action.available ? (
+            verbTag(action.verb)
+          ) : (
+            <>
+              <svg
+                viewBox="0 0 24 24"
+                className="h-3 w-3"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <path
+                  d="M7 10V7a5 5 0 0 1 10 0v3"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                />
+                <rect x="5" y="10" width="14" height="10" rx="2" fill="currentColor" />
+              </svg>
+              Locked
+            </>
+          )}
         </span>
       </span>
       <span

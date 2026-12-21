@@ -32,6 +32,13 @@ const CHORES = [
   ['lane_culvert_check', 'Lane / culvert check', 'Check lanes and culverts.'],
   ['water_rounds', 'Water rounds', 'Multiple water rounds.'],
 ] as const;
+/** Chores that are really field operations, so they are never read as errands. */
+const FIELD_OPERATION_CHORES = new Set([
+  'spray',
+  'spray_guard',
+  'harvest_support',
+  'forage_cut_check',
+]);
 
 export function WorkerTaskWizard({
   context,
@@ -49,6 +56,7 @@ export function WorkerTaskWizard({
   const [chore, setChore] = useState<string>(CHORES[0][0]);
   const [workerId, setWorkerId] = useState<string | undefined>(workers[0]?.id);
   const [hours, setHours] = useState(4);
+  const [instructions, setInstructions] = useState('');
   const worker = workers.find((entry) => entry.id === workerId) ?? workers[0];
   const choreInfo = CHORES.find((entry) => entry[0] === chore) ?? CHORES[0];
   const readiness = asRecord(context.desks?.readiness);
@@ -62,6 +70,9 @@ export function WorkerTaskWizard({
   const skillShort = shortfall !== undefined;
   const wage = taskWageEstimate(worker, hours);
   const wageCents = wage.baseCents;
+  const hoursToday = worker?.hoursToday;
+  const shiftHours = worker?.shiftHours;
+  const fatigueNow = worker?.fatigue;
   const action = actions.find((entry) => entry.toolName === 'assign_task');
   const canNext =
     state.step === 0
@@ -80,6 +91,9 @@ export function WorkerTaskWizard({
     pick(/^(kind|task|task_kind)$/, chore);
     pick(/^(worker_id|workerId|operator_id|operatorId)$/, worker.id);
     pick(/^(hours|duration|hours_worked)$/, hours);
+    if (instructions.trim().length > 0) {
+      pick(/^(instructions|instruction|notes|note|details)$/, instructions.trim());
+    }
     onOpenAction(action.id, prefill);
     onClose();
   };
@@ -110,10 +124,26 @@ export function WorkerTaskWizard({
               { label: 'Chore', value: choreInfo[1] },
               { label: 'Worker', value: worker?.name ?? '—' },
               { label: 'Hours', value: String(hours) },
+              ...(hoursToday === undefined
+                ? []
+                : [
+                    {
+                      label: 'Hours today',
+                      value: `${hoursToday} → ${hoursToday + hours}${
+                        shiftHours === undefined ? '' : ` of ${shiftHours}`
+                      }`,
+                    },
+                  ]),
+              ...(fatigueNow === undefined
+                ? []
+                : [{ label: 'Fatigue now', value: `${fatigueNow}%` }]),
               {
                 label: 'Wage / hour',
                 value: money(worker?.wageCentsPerHour ?? 0),
               },
+              ...(instructions.trim().length === 0
+                ? []
+                : [{ label: 'Instructions', value: instructions.trim() }]),
             ]}
             netCents={wageCents}
             netLabel="Base wage"
@@ -154,8 +184,10 @@ export function WorkerTaskWizard({
                   onClick={() => setChore(id)}
                   className="flex w-full flex-wrap items-baseline gap-2 rounded px-2 py-1 text-left text-xs hover:bg-muted aria-pressed:bg-muted"
                 >
-                  <span className="font-mono">{id}</span>
                   <span>{label}</span>
+                  {FIELD_OPERATION_CHORES.has(id) ? (
+                    <span className="text-warning">field operation</span>
+                  ) : null}
                   <span className="text-muted-foreground">{hint}</span>
                 </button>
               </li>
@@ -182,7 +214,6 @@ export function WorkerTaskWizard({
                     className="w-full space-y-1 rounded border px-2 py-1 text-left text-xs hover:bg-muted aria-pressed:bg-muted"
                   >
                     <span className="flex flex-wrap items-baseline gap-2">
-                      <span className="font-mono">{entry.id}</span>
                       <span>{entry.name}</span>
                       {entry.role === undefined ? null : (
                         <span className="text-muted-foreground">
@@ -270,6 +301,19 @@ export function WorkerTaskWizard({
             Base wage: {money(wageCents)} ({hours}h ×{' '}
             {money(worker?.wageCentsPerHour ?? 0)}/h).
           </p>
+          <label className="block space-y-1 text-xs">
+            <span className="text-muted-foreground">
+              Instructions (optional - vague instructions cost extra hours)
+            </span>
+            <textarea
+              aria-label="Instructions"
+              rows={2}
+              value={instructions}
+              onChange={(event) => setInstructions(event.target.value)}
+              className="w-full rounded border bg-background px-2 py-1"
+              placeholder="e.g. Spray the north 40 only; skip the buffer."
+            />
+          </label>
         </div>
       )}
     </ChoreWizard>

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { isDefined } from 'remeda';
 import type { EntityRecordView, TurnContext } from '@/api/types.ts';
 import { MetricGauge } from '@/components/common/game-ui';
 import { Badge } from '@/components/ui/badge';
@@ -7,6 +8,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { fieldRisk } from '@/game/crop-plan';
 import { asRecord } from '@/game/format.ts';
+import { explainCode } from '@/game/language';
 import { wildlifeFieldChips } from '@/game/pest-plan';
 import { liveMetricsFor, type RecordMetric } from '@/game/record-context';
 import { sensorRows } from '@/game/sensor-plan';
@@ -416,18 +418,25 @@ export function GreenhouseBoard({
                 )}
               </p>
               {action === undefined ? null : (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="mt-1"
-                  disabled={!action.available}
-                  title={action.reason ?? action.description}
-                  onClick={() =>
-                    onOpenAction(action.id, { field_id: house.fieldId })
-                  }
-                >
-                  {action.label}
-                </Button>
+                <>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="mt-1 min-h-11"
+                    disabled={!action.available}
+                    title={action.reason ?? action.description}
+                    onClick={() =>
+                      onOpenAction(action.id, { field_id: house.fieldId })
+                    }
+                  >
+                    {action.label}
+                  </Button>
+                  {!action.available && action.reason !== undefined ? (
+                    <span className="text-[10px] text-muted-foreground">
+                      {action.reason}
+                    </span>
+                  ) : null}
+                </>
               )}
             </div>
           ))}
@@ -490,18 +499,25 @@ export function CompanionRibbon({
           Nitrogen credit settles when the companion is terminated or grazed.
         </span>
         {related.map((action) => (
-          <Button
-            key={action.id}
-            size="sm"
-            variant="outline"
-            disabled={!action.available}
-            title={action.reason ?? action.description}
-            onClick={() =>
-              onOpenAction(action.id, { field_id: rows[0]?.fieldId })
-            }
-          >
-            {action.label}
-          </Button>
+          <span key={action.id} className="flex flex-col items-start gap-0.5">
+            <Button
+              size="sm"
+              variant="outline"
+              className="min-h-11"
+              disabled={!action.available}
+              title={action.reason ?? action.description}
+              onClick={() =>
+                onOpenAction(action.id, { field_id: rows[0]?.fieldId })
+              }
+            >
+              {action.label}
+            </Button>
+            {!action.available && action.reason !== undefined ? (
+              <span className="text-[10px] text-muted-foreground">
+                {action.reason}
+              </span>
+            ) : null}
+          </span>
         ))}
       </div>
     </div>
@@ -524,6 +540,10 @@ export interface ZoneRow {
   readonly quality?: number;
   /** True when a work order recorded this zone's commit bit. */
   readonly committed?: boolean;
+  /** Operation and crew of the work order that committed this zone. */
+  readonly assignedOperation?: string;
+  readonly assignedWorker?: string;
+  readonly assignedAcres?: number;
   /** Strip rows the engine allocated to this zone, from the spatial view. */
   readonly stripRows?: number;
   /** Cells inside those strips. */
@@ -589,6 +609,27 @@ export function zoneRows(context: TurnContext): ZoneRow[] {
       ),
     ),
   );
+  const assigned = new Map<
+    string,
+    {
+      readonly assignedOperation: string;
+      readonly assignedWorker?: string;
+      readonly assignedAcres?: number;
+    }
+  >();
+  for (const order of context.workOrders ?? []) {
+    for (const zoneId of order.committedZones ?? []) {
+      const key = `${order.fieldId}:${zoneId}`;
+      if (assigned.has(key)) continue;
+      assigned.set(key, {
+        assignedOperation: order.operation,
+        ...(order.operatorId === null
+          ? {}
+          : { assignedWorker: order.operatorId }),
+        assignedAcres: order.acres,
+      });
+    }
+  }
   context.fields.forEach((raw, index) => {
     const field = asRecord(raw);
     const fieldId =
@@ -628,6 +669,7 @@ export function zoneRows(context: TurnContext): ZoneRow[] {
         ...(committed.has(`${fieldId}:${zone['id']}`)
           ? { committed: true }
           : {}),
+        ...(assigned.get(`${fieldId}:${zone['id']}`) ?? {}),
         ...(fieldAcres === undefined ? {} : { fieldAcres }),
         ...(fieldAcres === undefined || fieldAcres <= 0
           ? {}
@@ -664,11 +706,14 @@ export interface FieldStripOverlay {
   readonly bands: readonly {
     readonly zoneId: string;
     readonly startRow: number;
+    readonly startCol: number;
     readonly rows: number;
+    readonly cols: number;
     readonly cells: number;
   }[];
   readonly headlandRows?: number;
   readonly fieldRows?: number;
+  readonly fieldAcres?: number;
   readonly fieldCells?: number;
   readonly reconcile?: boolean;
   readonly unavailable?: string;
@@ -690,11 +735,26 @@ export function fieldStripOverlays(context: TurnContext): FieldStripOverlay[] {
         zone.strips.map((strip) => ({
           zoneId: zone.zoneId,
           startRow: strip.startRow,
+          startCol: strip.startCol,
           rows: strip.rows,
+          cols: strip.cols,
           cells: strip.rows * strip.cols,
         })),
       )
       .sort((left, right) => left.startRow - right.startRow);
+    const fieldRecord = context.fields
+      .map(asRecord)
+      .find(
+        (entry) =>
+          entry['fieldId'] === field.fieldId ||
+          entry['field_id'] === field.fieldId ||
+          entry['id'] === field.fieldId,
+      );
+    const rawFieldAcres = fieldRecord?.['acres'];
+    const fieldAcres =
+      typeof rawFieldAcres === 'number' && Number.isFinite(rawFieldAcres)
+        ? rawFieldAcres
+        : undefined;
     overlays.push({
       fieldId: field.fieldId,
       bands,
@@ -704,6 +764,7 @@ export function fieldStripOverlays(context: TurnContext): FieldStripOverlay[] {
       ...(field.heightCells === undefined
         ? {}
         : { fieldRows: field.heightCells }),
+      ...(fieldAcres === undefined ? {} : { fieldAcres }),
       ...(field.fieldCells === undefined
         ? {}
         : { fieldCells: field.fieldCells }),
@@ -729,10 +790,49 @@ export function ZoneBoard({
   onOpenAction,
 }: Pick<DeskProps, 'context' | 'actions' | 'onOpenAction'>) {
   const rows = zoneRows(context);
-  if (rows.length === 0) return null;
+  const [sortKey, setSortKey] = useState<'weight' | 'acres' | 'quality'>(
+    'weight',
+  );
+  const [shownCount, setShownCount] = useState(25);
+  if (rows.length === 0) {
+    return (
+      <Card>
+        <CardContent className="space-y-1">
+          <h3 className="font-medium">Zone board</h3>
+          <p className="text-xs text-muted-foreground">
+            No zones reported. A field with no zone layout - a Standard or
+            legacy farm - is worked as one block; per-zone rows, strips and
+            quality appear here once the engine publishes a zone split.
+          </p>
+        </CardContent>
+      </Card>
+    );
+  }
   const overlays = fieldStripOverlays(context);
   const zeroRows = rows.filter((row) => row.stripNeutral === true);
   const fieldsWithZones = new Set(rows.map((row) => row.fieldId)).size;
+  const sortedRows = [...rows].sort((left, right) =>
+    sortKey === 'acres'
+      ? right.acres - left.acres || left.fieldId.localeCompare(right.fieldId)
+      : sortKey === 'quality'
+        ? (right.quality ?? -1) - (left.quality ?? -1) ||
+          left.fieldId.localeCompare(right.fieldId)
+        : (right.weightSharePct ?? -1) - (left.weightSharePct ?? -1) ||
+          left.fieldId.localeCompare(right.fieldId),
+  );
+  const visibleRows = sortedRows.slice(0, shownCount);
+  const totalAcres = rows.reduce((sum, row) => sum + row.acres, 0);
+  const totalStripRows = rows.some((row) => row.stripRows !== undefined)
+    ? rows.reduce((sum, row) => sum + (row.stripRows ?? 0), 0)
+    : undefined;
+  const totalStripCells = rows.some((row) => row.stripCells !== undefined)
+    ? rows.reduce((sum, row) => sum + (row.stripCells ?? 0), 0)
+    : undefined;
+  const settledQuality = rows
+    .flatMap((row) => (row.quality === undefined ? [] : [row.quality]))
+    .sort((left, right) => left - right);
+  const lowestQuality = settledQuality[0];
+  const highestQuality = settledQuality[settledQuality.length - 1];
   const zoneTools = actions
     .filter((action) => ZONE_TOOL.test(action.toolName))
     .sort(
@@ -750,7 +850,45 @@ export function ZoneBoard({
             {fieldsWithZones} field{fieldsWithZones === 1 ? '' : 's'} · field
             quality is weighted by acres
           </p>
+          <label className="flex items-center gap-1 text-[11px] text-muted-foreground">
+            <span>Sort</span>
+            <select
+              aria-label="Sort zone rows"
+              className="fb-focus rounded border bg-background px-1 py-0.5 text-[10px]"
+              value={sortKey}
+              onChange={(event) =>
+                setSortKey(
+                  event.target.value === 'acres'
+                    ? 'acres'
+                    : event.target.value === 'quality'
+                      ? 'quality'
+                      : 'weight',
+                )
+              }
+            >
+              <option value="weight">Weight share</option>
+              <option value="acres">Acres</option>
+              <option value="quality">Quality</option>
+            </select>
+          </label>
         </div>
+        <p className="text-[11px] text-muted-foreground">
+          Totals: {rows.length} zone{rows.length === 1 ? '' : 's'} ·{' '}
+          {Math.round(totalAcres * 10) / 10} ac
+          {totalStripRows === undefined ? '' : ` · ${totalStripRows} strip rows`}
+          {totalStripCells === undefined
+            ? ''
+            : ` · ${totalStripCells.toLocaleString('en-US')} cells`}
+        </p>
+        {settledQuality.length <= 1 ||
+        lowestQuality === undefined ||
+        highestQuality === undefined ? null : (
+          <p className="text-[11px] text-muted-foreground">
+            Settled quality ranges {Math.round(lowestQuality * 1000) / 10}% to{' '}
+            {Math.round(highestQuality * 1000) / 10}% - the acre-weighted mean
+            hides a low outlier; sort by quality to see it.
+          </p>
+        )}
         <div className="max-h-80 overflow-auto">
           <table className="w-full text-xs">
             <caption className="pb-1 text-left text-[11px] text-muted-foreground">
@@ -797,7 +935,7 @@ export function ZoneBoard({
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => (
+              {visibleRows.map((row) => (
                 <tr key={`${row.fieldId}:${row.id}`} className="border-t">
                   <td className="px-1 py-0.5 font-mono">{row.fieldId}</td>
                   <td className="px-1 py-0.5 font-mono">{row.id}</td>
@@ -839,6 +977,17 @@ export function ZoneBoard({
                         committed
                       </Badge>
                     ) : null}
+                    {row.assignedOperation === undefined ? null : (
+                      <span className="ml-1 text-muted-foreground">
+                        {row.assignedOperation}
+                        {row.assignedWorker === undefined
+                          ? ''
+                          : ` · ${row.assignedWorker}`}
+                        {row.assignedAcres === undefined
+                          ? ''
+                          : ` · ${row.assignedAcres} ac`}
+                      </span>
+                    )}
                   </td>
                   <td className="px-1 py-0.5 text-right tabular-nums">
                     {row.quality === undefined
@@ -855,6 +1004,21 @@ export function ZoneBoard({
             </tbody>
           </table>
         </div>
+        {visibleRows.length >= rows.length ? null : (
+          <div className="flex flex-wrap items-center gap-2 text-[11px]">
+            <span className="text-muted-foreground">
+              Showing {visibleRows.length} of {rows.length} zones.
+            </span>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="min-h-11"
+              onClick={() => setShownCount((value) => value + 25)}
+            >
+              Show 25 more
+            </Button>
+          </div>
+        )}
         {zeroRows.length === 0 ? null : (
           <p className="text-[11px]">
             <Badge variant="outline">zero rows</Badge>{' '}
@@ -881,13 +1045,29 @@ export function ZoneBoard({
                 band.rows <= 1
                   ? String(band.startRow)
                   : `${band.startRow}–${band.startRow + band.rows - 1}`;
+              const colRange = (band: { startCol: number; cols: number }) =>
+                band.cols <= 0
+                  ? ''
+                  : band.cols <= 1
+                    ? ` · col ${band.startCol}`
+                    : ` · cols ${band.startCol}–${band.startCol + band.cols - 1}`;
               const bandText = overlay.bands
                 .map(
                   (band) =>
-                    `${band.zoneId} ${band.rows} row${band.rows === 1 ? '' : 's'} (${bandRange(band)})`,
+                    `${band.zoneId} ${band.rows} row${band.rows === 1 ? '' : 's'} (${bandRange(band)})${colRange(band)}`,
                 )
                 .join(' · ');
               const headlandRows = overlay.headlandRows ?? 0;
+              const headlandAcres =
+                overlay.fieldAcres === undefined ||
+                overlay.fieldRows === undefined ||
+                overlay.fieldRows <= 0 ||
+                headlandRows <= 0
+                  ? undefined
+                  : Math.round(
+                      ((overlay.fieldAcres * headlandRows) / overlay.fieldRows) *
+                        10,
+                    ) / 10;
               return (
                 <div key={overlay.fieldId} className="space-y-0.5">
                   <p className="font-mono text-[10px] text-muted-foreground">
@@ -902,7 +1082,7 @@ export function ZoneBoard({
                       <div
                         className="flex h-3 w-full overflow-hidden rounded border"
                         role="img"
-                        aria-label={`${overlay.fieldId} strips: ${bandText}${headlandRows > 0 ? ` · headland ${headlandRows} rows` : ''}`}
+                        aria-label={`${overlay.fieldId} strips: ${bandText}${headlandRows > 0 ? ` · headland ${headlandRows} rows${headlandAcres === undefined ? '' : ` (~${headlandAcres} ac)`}` : ''}`}
                       >
                         {overlay.bands.map((band, index) => (
                           <div
@@ -931,7 +1111,7 @@ export function ZoneBoard({
                       <p className="text-[11px] text-muted-foreground">
                         {bandText}
                         {headlandRows > 0
-                          ? ` · headland ${headlandRows} rows`
+                          ? ` · headland ${headlandRows} rows${headlandAcres === undefined ? '' : ` (~${headlandAcres} ac)`}`
                           : ''}
                         {overlay.fieldCells === undefined
                           ? ''
@@ -1031,6 +1211,13 @@ export function ZoneBoard({
   );
 }
 
+/** One published forecast interval: low, likely and high. */
+interface ForecastBand {
+  readonly p10: number;
+  readonly p50: number;
+  readonly p90: number;
+}
+
 /** One field's environment readout, every value mirrored from the observation. */
 export interface FieldEnvironmentRow {
   readonly fieldId: string;
@@ -1044,12 +1231,16 @@ export interface FieldEnvironmentRow {
   readonly seasonPrecipMm?: number;
   readonly seasonAnchorGapMm?: number;
   readonly soilTexture?: string;
+  readonly compaction?: number;
+  readonly deepCompaction?: number;
+  readonly rootingDepthCm?: number;
+  readonly residueKgHa?: number;
   readonly infiltrationCapacityMmPerHour?: number;
   readonly microclimate?: {
-    readonly relativeElevationM: number;
-    readonly frostPocketOffsetC: number;
-    readonly drydownRatePctPerDay: number;
-    readonly hailRiskMultiplier: number;
+    readonly relativeElevationM?: number;
+    readonly frostPocketOffsetC?: number;
+    readonly drydownRatePctPerDay?: number;
+    readonly hailRiskMultiplier?: number;
     readonly explicit: boolean;
   };
   readonly trafficable?: boolean;
@@ -1060,6 +1251,14 @@ export interface FieldEnvironmentRow {
     readonly driftCode?: string;
     readonly driftRisk?: number;
     readonly driftTolerance?: number;
+    readonly enablingTool?: string;
+    readonly forecast?: {
+      readonly targetDay: number;
+      readonly tMinC?: ForecastBand;
+      readonly tMaxC?: ForecastBand;
+      readonly windMs?: ForecastBand;
+      readonly precipMm?: ForecastBand;
+    };
   };
 }
 
@@ -1107,6 +1306,33 @@ export function fieldEnvironmentRows(
       return typeof value === 'string' && value.length > 0 ? value : undefined;
     };
     const drift = asRecord(spray['driftDecision']);
+    const forecast = asRecord(spray['forecastBand']);
+    const band = (key: string): ForecastBand | undefined => {
+      const raw = asRecord(forecast[key]);
+      return typeof raw['p10'] === 'number' &&
+        typeof raw['p50'] === 'number' &&
+        typeof raw['p90'] === 'number'
+        ? { p10: raw['p10'], p50: raw['p50'], p90: raw['p90'] }
+        : undefined;
+    };
+    const forecastTargetDay =
+      typeof forecast['targetDay'] === 'number'
+        ? forecast['targetDay']
+        : undefined;
+    const tMinBand = band('tMinC');
+    const tMaxBand = band('tMaxC');
+    const windBand = band('windMs');
+    const precipBand = band('precipMm');
+    const forecastBand =
+      forecastTargetDay === undefined
+        ? undefined
+        : {
+            targetDay: forecastTargetDay,
+            ...(tMinBand === undefined ? {} : { tMinC: tMinBand }),
+            ...(tMaxBand === undefined ? {} : { tMaxC: tMaxBand }),
+            ...(windBand === undefined ? {} : { windMs: windBand }),
+            ...(precipBand === undefined ? {} : { precipMm: precipBand }),
+          };
     const sprayStop =
       sprayText('workWindowStatus') === undefined
         ? undefined
@@ -1122,6 +1348,12 @@ export function fieldEnvironmentRows(
             ...(typeof drift['tolerance'] !== 'number'
               ? {}
               : { driftTolerance: drift['tolerance'] }),
+            ...(sprayText('enablingTool') === undefined
+              ? {}
+              : { enablingTool: sprayText('enablingTool') }),
+            ...(forecastBand === undefined
+              ? {}
+              : { forecast: forecastBand }),
           };
     return {
       fieldId,
@@ -1155,6 +1387,18 @@ export function fieldEnvironmentRows(
       ...(text('soilTexture') === undefined
         ? {}
         : { soilTexture: text('soilTexture') }),
+      ...(number('compaction') === undefined
+        ? {}
+        : { compaction: number('compaction') }),
+      ...(number('deepCompaction') === undefined
+        ? {}
+        : { deepCompaction: number('deepCompaction') }),
+      ...(number('rootingDepthCm') === undefined
+        ? {}
+        : { rootingDepthCm: number('rootingDepthCm') }),
+      ...(number('residueKgHa') === undefined
+        ? {}
+        : { residueKgHa: number('residueKgHa') }),
       ...(number('infiltrationCapacityMmPerHour') === undefined
         ? {}
         : {
@@ -1169,10 +1413,14 @@ export function fieldEnvironmentRows(
         ? {}
         : {
             microclimate: {
-              relativeElevationM: elevation ?? 0,
-              frostPocketOffsetC: frost ?? 0,
-              drydownRatePctPerDay: drydown ?? 0,
-              hailRiskMultiplier: hail ?? 1,
+              ...(elevation === undefined
+                ? {}
+                : { relativeElevationM: elevation }),
+              ...(frost === undefined ? {} : { frostPocketOffsetC: frost }),
+              ...(drydown === undefined
+                ? {}
+                : { drydownRatePctPerDay: drydown }),
+              ...(hail === undefined ? {} : { hailRiskMultiplier: hail }),
               explicit: micro['explicit'] === true,
             },
           }),
@@ -1189,6 +1437,10 @@ export function fieldEnvironmentRows(
 
 const ENV_ROW = 'text-[11px] text-muted-foreground';
 
+function forecastBandText(band: ForecastBand, unit: string): string {
+  return `${band.p10}–${band.p90}${unit} (likely ${band.p50}${unit})`;
+}
+
 /**
  * Field water and microclimate board: soil-water band, ponding, drainage
  * retention, season rain against the regional normal and the microclimate
@@ -1197,7 +1449,8 @@ const ENV_ROW = 'text-[11px] text-muted-foreground';
  */
 export function FieldEnvironmentBoard({ context }: { context: TurnContext }) {
   const allRows = fieldEnvironmentRows(context);
-  const rows = allRows.slice(0, 6);
+  const [showAllFields, setShowAllFields] = useState(false);
+  const rows = showAllFields ? allRows : allRows.slice(0, 6);
   if (rows.length === 0) return null;
   return (
     <Card>
@@ -1208,6 +1461,40 @@ export function FieldEnvironmentBoard({ context }: { context: TurnContext }) {
             Water band, ponding, drainage and microclimate per field.
           </p>
         </div>
+        {(() => {
+          const week = context.weather.days.slice(0, 7);
+          if (week.length === 0) return null;
+          const firstFrost = week.findIndex(
+            (day) => day.tMinC !== undefined && day.tMinC <= 0,
+          );
+          const missing = week.some((day) => day.tMinC === undefined);
+          return (
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
+              <span>7-day lows:</span>
+              {week.map((day) => (
+                <span
+                  key={day.offset}
+                  className={
+                    day.tMinC !== undefined && day.tMinC <= 0
+                      ? 'text-destructive'
+                      : ''
+                  }
+                >
+                  {day.offset === 0 ? 'today' : `+${day.offset}d`}{' '}
+                  {day.tMinC === undefined ? 'not published' : `${day.tMinC} °C`}
+                </span>
+              ))}
+              <span>
+                ·{' '}
+                {firstFrost >= 0
+                  ? `frost possible in ${firstFrost} day${firstFrost === 1 ? '' : 's'} - cover or harvest sensitive crops`
+                  : missing
+                    ? 'frost cannot be ruled out - some days are not published'
+                    : 'no frost in the published 7-day forecast'}
+              </span>
+            </p>
+          );
+        })()}
         <div className="grid gap-2 md:grid-cols-2">
           {rows.map((row) => (
             <section
@@ -1255,6 +1542,34 @@ export function FieldEnvironmentBoard({ context }: { context: TurnContext }) {
                   ? 'Field capacity / wilting point not published.'
                   : `Field capacity ${Math.round(row.fieldCapacityMm)} mm · wilting point ${Math.round(row.wiltingPointMm)} mm.`}
               </p>
+              {row.compaction === undefined &&
+              row.deepCompaction === undefined &&
+              row.rootingDepthCm === undefined &&
+              row.residueKgHa === undefined ? (
+                <p className={ENV_ROW}>Soil structure not published.</p>
+              ) : (
+                <p className={ENV_ROW}>
+                  Soil structure:{' '}
+                  {[
+                    row.compaction === undefined
+                      ? undefined
+                      : `topsoil compaction ${Math.round(row.compaction * 100)}%`,
+                    row.deepCompaction === undefined
+                      ? undefined
+                      : `deep compaction ${Math.round(row.deepCompaction * 100)}%`,
+                    row.rootingDepthCm === undefined
+                      ? undefined
+                      : `rooting depth ${row.rootingDepthCm} cm`,
+                    row.residueKgHa === undefined
+                      ? undefined
+                      : `residue ${Math.round(row.residueKgHa)} kg/ha`,
+                  ]
+                    .filter(isDefined)
+                    .join(' · ')}
+                  . Compaction caps how deep roots and water can go; residue
+                  feeds organic matter, which speeds herbicide carryover decay.
+                </p>
+              )}
               <p className={ENV_ROW}>
                 {row.pondedMm === undefined || row.pondedMm <= 0
                   ? 'No ponding reported.'
@@ -1265,7 +1580,7 @@ export function FieldEnvironmentBoard({ context }: { context: TurnContext }) {
                   ? 'Drainage retention not reported.'
                   : `Drainage retained ${Math.round(
                       row.drainageRetainedFraction * 100,
-                    )}%${row.drainageBasis === undefined ? '' : ` - ${row.drainageBasis}`}.`}
+                    )}% of the day's water${row.drainageBasis === undefined ? '' : ` - ${row.drainageBasis}`}. Retention is what a controlled outlet holds back; it lowers the water table but leaves compaction already in the soil.`}
               </p>
               <p className={ENV_ROW}>
                 {row.seasonPrecipMm === undefined
@@ -1286,11 +1601,26 @@ export function FieldEnvironmentBoard({ context }: { context: TurnContext }) {
                 <p className={ENV_ROW}>Microclimate profile not published.</p>
               ) : (
                 <p className={ENV_ROW}>
-                  Microclimate{row.microclimate.explicit ? ' (explicit)' : ''}:
-                  elevation {row.microclimate.relativeElevationM} m · frost
-                  pocket {row.microclimate.frostPocketOffsetC} °C · drydown{' '}
-                  {row.microclimate.drydownRatePctPerDay}%/day · hail ×
-                  {row.microclimate.hailRiskMultiplier}
+                  Microclimate{row.microclimate.explicit ? ' (explicit)' : ''}:{' '}
+                  {[
+                    row.microclimate.relativeElevationM === undefined
+                      ? undefined
+                      : `elevation ${row.microclimate.relativeElevationM} m`,
+                    row.microclimate.frostPocketOffsetC === undefined
+                      ? undefined
+                      : `frost pocket ${row.microclimate.frostPocketOffsetC} °C`,
+                    row.microclimate.drydownRatePctPerDay === undefined
+                      ? undefined
+                      : `drydown ${row.microclimate.drydownRatePctPerDay}%/day`,
+                    row.microclimate.hailRiskMultiplier === undefined
+                      ? undefined
+                      : `hail ×${row.microclimate.hailRiskMultiplier}`,
+                  ]
+                    .filter(isDefined)
+                    .join(' · ') || 'no values published'}
+                  . Elevation and the frost pocket shift this field&apos;s low
+                  temperature; drydown is how fast it dries; hail multiplies
+                  storm loss.
                 </p>
               )}
               {row.trafficabilityReason === undefined ? null : (
@@ -1298,28 +1628,67 @@ export function FieldEnvironmentBoard({ context }: { context: TurnContext }) {
                   {row.trafficabilityReason}
                 </p>
               )}
-              <p className={ENV_ROW}>
-                {row.sprayStop === undefined
-                  ? 'Spray stop not reported.'
-                  : `Spray: ${row.sprayStop.workWindowStatus} (${row.sprayStop.workWindowCode})${
-                      row.sprayStop.driftCode === undefined
+              {row.sprayStop === undefined ? (
+                <p className={ENV_ROW}>Spray stop not reported.</p>
+              ) : (
+                <div className={ENV_ROW}>
+                  <p>
+                    Spray window: {row.sprayStop.workWindowStatus} -{' '}
+                    {explainCode(row.sprayStop.workWindowCode)}
+                  </p>
+                  {row.sprayStop.driftCode === undefined ? null : (
+                    <p>
+                      Drift: {explainCode(row.sprayStop.driftCode)}
+                      {row.sprayStop.driftRisk === undefined
                         ? ''
-                        : ` · drift ${row.sprayStop.driftCode}${
-                            row.sprayStop.driftRisk === undefined
-                              ? ''
-                              : ` risk ${row.sprayStop.driftRisk}`
-                          }${
-                            row.sprayStop.driftTolerance === undefined
-                              ? ''
-                              : ` / tolerance ${row.sprayStop.driftTolerance}`
-                          }`
-                    }.`}
-              </p>
+                        : ` Risk ${Math.round(row.sprayStop.driftRisk * 100)}%`}
+                      {row.sprayStop.driftTolerance === undefined
+                        ? ''
+                        : ` against a ${Math.round(row.sprayStop.driftTolerance * 100)}% tolerance`}
+                      .
+                    </p>
+                  )}
+                  {row.sprayStop.forecast === undefined ? null : (
+                    <p>
+                      Tomorrow (day {row.sprayStop.forecast.targetDay}):{' '}
+                      {[
+                        row.sprayStop.forecast.tMinC === undefined
+                          ? undefined
+                          : `low ${forecastBandText(row.sprayStop.forecast.tMinC, ' °C')}`,
+                        row.sprayStop.forecast.tMaxC === undefined
+                          ? undefined
+                          : `high ${forecastBandText(row.sprayStop.forecast.tMaxC, ' °C')}`,
+                        row.sprayStop.forecast.windMs === undefined
+                          ? undefined
+                          : `wind ${forecastBandText(row.sprayStop.forecast.windMs, ' m/s')}`,
+                        row.sprayStop.forecast.precipMm === undefined
+                          ? undefined
+                          : `rain ${forecastBandText(row.sprayStop.forecast.precipMm, ' mm')}`,
+                      ]
+                        .filter(isDefined)
+                        .join(' · ')}
+                      . Advisory forecast, not a settlement input.
+                    </p>
+                  )}
+                </div>
+              )}
             </section>
           ))}
         </div>
         {allRows.length > 6 ? (
-          <p className={ENV_ROW}>Showing 6 of {allRows.length} fields.</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <p className={ENV_ROW}>
+              Showing {rows.length} of {allRows.length} fields.
+            </p>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="min-h-11"
+              onClick={() => setShowAllFields((value) => !value)}
+            >
+              {showAllFields ? 'Show fewer' : 'Show all'}
+            </Button>
+          </div>
         ) : null}
       </CardContent>
     </Card>
@@ -1331,10 +1700,13 @@ export function FieldDesk({ context, actions, onOpenAction }: DeskProps) {
   const [selected, setSelected] = useState<EntityRecordView | undefined>();
 
   const fieldRows = context.fields.map(asRecord);
-  const acres = fieldRows.reduce(
-    (sum, row) => sum + Number(row['acres'] ?? 0),
-    0,
+  const acresReported = fieldRows.flatMap((row) =>
+    typeof row['acres'] === 'number' && Number.isFinite(row['acres'])
+      ? [row['acres']]
+      : [],
   );
+  const acres = acresReported.reduce((sum, value) => sum + value, 0);
+  const acresUnknown = fieldRows.length - acresReported.length;
   const cropIds = new Set<string>();
   for (const row of fieldRows) {
     const cropId = asRecord(row['crop'])['id'] ?? row['cropId'];
@@ -1412,7 +1784,14 @@ export function FieldDesk({ context, actions, onOpenAction }: DeskProps) {
         </div>
         <div className="flex flex-wrap gap-2">
           <StatChip label="Fields" value={context.fields.length} />
-          <StatChip label="Acres" value={Math.round(acres * 10) / 10} />
+          <StatChip
+            label="Acres"
+            value={
+              acresUnknown === 0
+                ? Math.round(acres * 10) / 10
+                : `${Math.round(acres * 10) / 10} + ${acresUnknown} unknown`
+            }
+          />
           <StatChip label="Planted / fallow" value={`${planted} / ${fallow}`} />
           <StatChip label="Crops" value={cropIds.size} />
         </div>
@@ -1599,8 +1978,10 @@ export function FieldDesk({ context, actions, onOpenAction }: DeskProps) {
                             key={`${row.kind}:${row.id}`}
                             className="flex flex-wrap items-baseline gap-2 rounded border px-2 py-1"
                           >
+                            <Badge variant="outline">
+                              {titleCase(row.kind)}
+                            </Badge>
                             <span className="font-mono">{row.id}</span>
-                            <Badge variant="outline">{row.kind}</Badge>
                             <span className="text-muted-foreground">
                               {row.status ?? 'status not published'}
                             </span>
@@ -1627,7 +2008,7 @@ export function FieldDesk({ context, actions, onOpenAction }: DeskProps) {
                               }`}
                             >
                               {row.expired === true
-                                ? 'expired - replace it'
+                                ? 'expired - replace it; the scouting band is back to the farm estimate'
                                 : row.daysLeft === undefined
                                   ? row.lifetimeDays === undefined
                                     ? 'expiry not published'

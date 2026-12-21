@@ -59,9 +59,8 @@ async function listedLots(
 ): Promise<readonly ListedLot[]> {
   const listed = await invokeTool(session, 'get_land_auctions', {});
   expect(listed.code).toBe('OK');
-  return (
-    listed.data as { landAuctions: { lots: readonly ListedLot[] } }
-  ).landAuctions.lots;
+  return (listed.data as { landAuctions: { lots: readonly ListedLot[] } })
+    .landAuctions.lots;
 }
 
 describe('published lease-auction pricing', () => {

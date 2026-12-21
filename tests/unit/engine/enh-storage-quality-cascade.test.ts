@@ -300,7 +300,10 @@ describe('storage quality cascade', () => {
     // The persisted lot is the one the readout reports; the input lot is
     // untouched (the engine returns state, it does not mutate in place).
     expect(aeratedLot.moisturePct).toBe(aerationData['moisturePct'] as number);
-    expect(aeratedLot.grainTemperatureC).toBe(
+    // Aeration records the resolved fan air separately; the bin's own grain
+    // temperature reading is never overwritten with it.
+    expect(aeratedLot.grainTemperatureC).toBe(original.grainTemperatureC);
+    expect(aeratedLot.lastAerationAir?.airTemperatureC).toBe(
       aerationData['airTemperatureC'] as number,
     );
     expect(aeratedLot.aerationEquilibriumTargetPct).toBe(

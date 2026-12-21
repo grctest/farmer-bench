@@ -3,8 +3,8 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
-import { clockAtTick, PHASES } from '../../../src/farmbench/engine/clock.ts';
 import { sprayEfficacyForField } from '../../../src/farmbench/engine/agronomy-spray-efficacy.ts';
+import { clockAtTick, PHASES } from '../../../src/farmbench/engine/clock.ts';
 import {
   dayOrdinal,
   MACHINE_SERVICE_INTERVAL_HOURS,

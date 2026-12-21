@@ -3,9 +3,9 @@
  * year/regime resolution and single active disaster campaign.
  */
 import { describe, expect, test } from 'bun:test';
+import { uniform } from '../../../src/farmbench/core/rng.ts';
 import { HAIL_BACKGROUND_INTENSITY_SHARE } from '../../../src/farmbench/engine/agronomy.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
-import { uniform } from '../../../src/farmbench/core/rng.ts';
 import type { ClimateRegimeState } from '../../../src/farmbench/engine/state/advanced-systems-state.ts';
 import type {
   ClimateState,

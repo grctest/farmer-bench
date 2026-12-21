@@ -3,6 +3,7 @@
 import type { CropDefinition } from '../catalog/schemas.ts';
 import {
   seedPopulationBandFor,
+  seedPopulationForCrop,
   seedRateSeedsPerAcre,
 } from '../catalog/seed-populations.ts';
 import {
@@ -34,6 +35,7 @@ import {
   rotationAcceptance,
   type StrictPolicy,
 } from '../engine/field-history.ts';
+import { isFlowerCropId } from '../engine/flower-contract.ts';
 import {
   consumeSeedInventoryForPlantOrder,
   refugeRequirementForSeedProduct,
@@ -135,11 +137,16 @@ function seedPopulationOutcome(input: {
           ((input.targetPlantsPerAcre ?? 0) * input.bookedAcres),
       )
     : Math.min(1, input.seedUnits / input.targetUnits);
-  if (popFactor >= 0.2) return { popFactor };
+  // A transplant batch is capped by the trays the structure can hold
+  // (`MAX_TRANSPLANT_CELLS`), so its population factor legitimately scales the
+  // stand down instead of being refused against a full-field target. Only a
+  // batch that establishes nothing is refused; the non-transplant seed path
+  // keeps its 20% floor.
+  if (input.transplantBatch ? popFactor > 0 : popFactor >= 0.2) {
+    return { popFactor };
+  }
   const minimumUnits = Math.ceil(
-    input.transplantBatch
-      ? (input.targetPlantsPerAcre ?? 0) * input.bookedAcres * 0.2
-      : input.targetUnits * 0.2,
+    input.transplantBatch ? 1 : input.targetUnits * 0.2,
   );
   return {
     popFactor,
@@ -148,8 +155,7 @@ function seedPopulationOutcome(input: {
       data: input.transplantBatch
         ? {
             field: 'transplantCells',
-            reason:
-              'transplantCells must provide at least 20% of target population',
+            reason: 'transplantCells must establish a positive population',
             transplantCells: input.transplantCells,
             minimumTransplantCells: minimumUnits,
           }
@@ -780,7 +786,14 @@ export function createPlantingWorkOrder(
     varietyId.length === 0
       ? undefined
       : context?.catalog?.varieties.varieties.find(
-          (candidate) => candidate.id === varietyId,
+          (candidate) =>
+            candidate.id === varietyId &&
+            // S-5: a catalog variety may only price/alter the crop it belongs
+            // to; corn_early keeps its documented corn exception.
+            (candidate.crop_id === crop.id ||
+              (crop.id === 'corn_early' &&
+                candidate.crop_id === 'corn' &&
+                candidate.id.startsWith('corn_early_'))),
         );
   const variety =
     varietyId.length === 0
@@ -1057,6 +1070,26 @@ export function createPlantingWorkOrder(
       }
     }
   }
+  // FLW-02: a flower stand persists its catalog population target even when
+  // the caller names none, so emergence/replant advice has a live baseline.
+  const flowerPopulation = isFlowerCropId(crop.id)
+    ? seedPopulationForCrop(crop)
+    : undefined;
+  const flowerTargetPopulation =
+    flowerPopulation?.accepted === true
+      ? Math.round(
+          (flowerPopulation.band.basis === 'final_stand'
+            ? (flowerPopulation.finalStandSeedsPerAcre ??
+              flowerPopulation.plantedSeedsPerAcre)
+            : flowerPopulation.plantedSeedsPerAcre) ?? 0,
+        )
+      : undefined;
+  const effectiveTargetPopulation =
+    targetPopulationValue !== undefined
+      ? targetPopulationValue
+      : flowerTargetPopulation !== undefined && flowerTargetPopulation > 0
+        ? flowerTargetPopulation
+        : undefined;
   const targetUnits = seedRate.quantity * field.acres;
   const targetSeedsPerAcre = seedRateSeedsPerAcre(crop.id, seedRate);
   if (
@@ -1404,9 +1437,9 @@ export function createPlantingWorkOrder(
     ...(planterDepthValue === undefined
       ? {}
       : { planterDepthIn: planterDepthValue }),
-    ...(targetPopulationValue === undefined
+    ...(effectiveTargetPopulation === undefined
       ? {}
-      : { targetPopulationPerAcre: targetPopulationValue }),
+      : { targetPopulationPerAcre: effectiveTargetPopulation }),
     ...(failedStand && replantRequested ? { replant: true } : {}),
     ...(varietyEffect === undefined ? {} : varietyEffect),
     ...(seedLotId === undefined ? {} : { seedLotId }),

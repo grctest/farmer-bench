@@ -23,7 +23,7 @@ import {
 import { createCompetitorSystem } from '../engine/competitor-arena.ts';
 import { assertRegisteredToolsInstalled } from '../engine/enabling-tool-integrity.ts';
 import type { FarmRun, RunSnapshot } from '../engine/facade.ts';
-import { navSnapshot } from '../engine/facade.ts';
+import { navSnapshot, stateHash } from '../engine/facade.ts';
 import { externalLaborAllowed } from '../engine/labour-management.ts';
 import { enableMarketRhythm } from '../engine/market-rhythm.ts';
 import type { TranscriptObservation } from '../engine/observe.ts';
@@ -368,6 +368,10 @@ export interface ToolFailureData {
   readonly rawCode?: string;
   readonly rolledBack?: boolean;
   readonly failedIndex?: number;
+  /** Cash immediately before the call; published on every failure receipt. */
+  readonly cashBeforeCents?: number;
+  /** Cash after the call; equal to the before value when nothing committed. */
+  readonly cashAfterCents?: number;
 }
 
 /** Tool envelope; `ok` narrows success data, `TData` types known payloads. */
@@ -447,7 +451,8 @@ export function createSession(
     ...(options.inspectionProbability === undefined
       ? {}
       : { inspectionProbability: options.inspectionProbability }),
-    ...(sessionRun.catalog.competitors === undefined
+    ...(sessionRun.catalog.competitors === undefined ||
+    sessionRun.state.competitors === undefined
       ? {}
       : {
           competitors: createCompetitorSystem(sessionRun.catalog.competitors),
@@ -663,17 +668,20 @@ export function sessionOperatorTelemetry(
 }
 
 /**
- * Whole-state digest for an envelope. Delegates to the uncached
- * `canonicalHash` so an in-place nested mutation can never reuse a stale
- * subtree encoding; the digest is byte-identical to `stateHash`.
+ * Whole-state digest for an envelope. Delegates to the engine's uncached
+ * `stateHash` so envelope identity has exactly one definition.
  */
 function envelopeStateHash(state: FarmState): string {
-  return canonicalHash(state);
+  return stateHash(state);
 }
 
 /** Returns the cached snapshot, recomputing only when the run state changed. */
 function snapshotCached(session: ToolSession): RunSnapshot {
-  if (isCacheVerificationEnabled()) verifySnapshotCache(session);
+  // Object identity is not proof that the bytes are unchanged: a tool that
+  // mutates the state in place keeps the same object. Re-hash the live state
+  // on every cache hit (the same check the verification flag performs) and
+  // drop the cached entry when it no longer matches.
+  verifySnapshotCache(session);
   const cached = session.snapshotCache;
   if (cached !== null && cached.state === session.run.state) {
     return {
@@ -867,7 +875,8 @@ function clampSleepToHorizon(
   );
   const remaining = session.horizonEndAbsoluteDay - current;
   if (remaining >= request.wakeInDays) return request;
-  return { ...request, wakeInDays: Math.max(1, remaining) };
+  // Never force a minimum of one day: at the horizon that advances past it.
+  return { ...request, wakeInDays: Math.max(0, remaining) };
 }
 
 /** Minimal session view needed to derive a content-addressed idempotency key. */
@@ -977,7 +986,9 @@ async function invokeToolInternal(
   callId: string | undefined,
   countRound: boolean,
 ): Promise<ToolEnvelope> {
+  const cashBeforeCents = session.run.state.finance.cashCents;
   const before = snapshotCached(session);
+  const cacheKey = idempotencyKey(session, name, args, callId);
   const result = await invokeToolDispatch(
     session,
     name,
@@ -985,9 +996,27 @@ async function invokeToolInternal(
     callId,
     countRound,
   );
-  if (result.stateHash !== before.stateHash) return result;
+  // A replay returns the stored envelope unchanged: decorating it with this
+  // call's "before" state would describe the original call's after, and the
+  // duplicate would no longer equal the response it repeats.
+  if (session.idempotency.get(cacheKey) === result) return result;
+  // A failure receipt always carries the balance line, even when nothing was
+  // committed: the player can then see before = after instead of guessing.
+  const receipt: ToolEnvelope = result.ok
+    ? result
+    : {
+        ...result,
+        data: {
+          ...(result.data !== null && typeof result.data === 'object'
+            ? result.data
+            : {}),
+          cashBeforeCents,
+          cashAfterCents: session.run.state.finance.cashCents,
+        } as ToolFailureData,
+      };
+  if (receipt.stateHash !== before.stateHash) return receipt;
   return {
-    ...result,
+    ...receipt,
     stateHashBefore: before.stateHash,
     navCentsBefore: before.navCents,
   };
@@ -1773,28 +1802,38 @@ export async function invokeBatch(
       index !== calls.length - 1,
   );
   if (misplacedIndex !== -1) {
-    return [
+    // The whole batch is refused. Emit one rejection per native call so every
+    // tool_call already recorded by the session gets its own tool response.
+    return calls.map((call, index) =>
       rejectedToolEnvelope(
         session,
         'PHASE_ADVANCEMENT_NOT_FINAL',
-        { index: misplacedIndex, name: calls[misplacedIndex]?.name },
+        {
+          index,
+          name: call.name,
+          misplacedIndex,
+          misplacedName: calls[misplacedIndex]?.name,
+        },
         { chargeRound: false },
       ),
-    ];
+    );
   }
   if (calls.length > 1 && calls.some(isCertificationExamCall)) {
-    return [
+    // Same rule for batched certification exams: N calls in, N envelopes out.
+    return calls.map((call, index) =>
       rejectedToolEnvelope(
         session,
         'VALIDATION_ERROR',
         {
+          index,
+          name: call.name,
           reason:
             'certification exams must be invoked alone so a failed exam can commit its fee and retry cooldown',
           isolatedCallRequired: true,
         },
         { chargeRound: false },
       ),
-    ];
+    );
   }
   const snapshot = snapshotSessionMutable(session);
   const snapshotRun = snapshot.run;

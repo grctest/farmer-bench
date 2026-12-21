@@ -86,9 +86,7 @@ describe('complaint reputation mirror (neighbour-town NT-01 / neighbour-creek NC
       { kind: 'noise', magnitude: 1 },
     );
     expect(next.neighbours).toEqual(state.neighbours);
-    expect(
-      next.reputation?.counterparties[key],
-    ).toBeUndefined();
+    expect(next.reputation?.counterparties[key]).toBeUndefined();
   });
 
   test('negative: the file_complaint tool mirrors exactly once', () => {
@@ -104,9 +102,9 @@ describe('complaint reputation mirror (neighbour-town NT-01 / neighbour-creek NC
       magnitude: 1,
     });
     expect(result.code).toBe('OK');
-    expect(
-      reputationScoreOf(result.state, key) - graphBefore,
-    ).toBe(standingOf(result.state, neighbourId) - rowBefore);
+    expect(reputationScoreOf(result.state, key) - graphBefore).toBe(
+      standingOf(result.state, neighbourId) - rowBefore,
+    );
   });
 });
 
@@ -163,9 +161,7 @@ describe('processor standing keys (processor PR-01)', () => {
     expect(getProcessorReputationScore(both, 'P-1')).toBeLessThan(
       getProcessorReputationScore(both, 'P-2'),
     );
-    expect(
-      both.reputation?.counterparties['processor:P-1'],
-    ).toBeDefined();
+    expect(both.reputation?.counterparties['processor:P-1']).toBeDefined();
   });
 
   test('negative: no processor id keeps the base key authority', () => {

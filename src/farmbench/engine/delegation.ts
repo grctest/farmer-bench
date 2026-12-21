@@ -5,7 +5,11 @@
  */
 
 import { uniqueNoticeId } from '../core/ids.ts';
-import { assertWithholdingReconciled, workerAvailable } from './labor.ts';
+import {
+  assertWithholdingReconciled,
+  failedTaskWithholdingCents,
+  workerAvailable,
+} from './labor.ts';
 import { appendOperationsLogEntry } from './operations-log.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
 import type { TaskAssignmentState } from './state/foundation-seams.ts';
@@ -269,6 +273,12 @@ export function verifyTask(
   outcome: 'ok' | 'bad',
   reviewerId: string,
 ): OrgResult {
+  // Fail closed on an unrecognised verdict: a typo must not silently become an
+  // approving review (LCF-02). The tool schema advertises the closed enum, but
+  // the engine is the authority and rejects anything else at its boundary.
+  if (outcome !== 'ok' && outcome !== 'bad') {
+    return { ok: false, code: 'VALIDATION_ERROR' };
+  }
   const task = (state.taskAssignments ?? []).find(
     (entry) => entry.id === taskId,
   );
@@ -400,14 +410,17 @@ export function verifyTask(
   );
   const labour = state.labour;
   const subject = labour?.workers.find((worker) => worker.id === task.workerId);
-  // A successful owner review reopens the failed ticket, so wages escrowed for
-  // it return to the payable bill. The release is bounded by the amounts this
-  // task could have withheld and by what the worker seam still holds.
+  // Any manager review closes the once-keyed escrow for a failed ticket: the
+  // quality consequence is already recorded on the ticket and worker seam
+  // (`reviewState`, rework), so a `bad` verdict must not strand the hold in a
+  // terminal `verified` ticket that can never be reopened (LCF-01). The release
+  // is bounded by the same task-derived amount the Night hold used and by what
+  // the worker seam still holds.
   const releaseCents =
-    reopeningFailed && outcome === 'ok' && subject !== undefined
+    failedCritical && subject !== undefined
       ? Math.min(
           subject.withheldPayCents ?? 0,
-          Math.max(0, Math.round((task.hours ?? 0) * subject.hourlyWageCents)),
+          failedTaskWithholdingCents(subject, task.hours),
         )
       : 0;
   const workers =
@@ -846,6 +859,12 @@ export function delegateWorkOrder(
     (candidate) => candidate.id === workerId && candidate.employed,
   );
   if (worker === undefined) return { ok: false, code: 'UNKNOWN_WORKER' };
+  // A foreman may only hand work to one of its own standing reports. The owner
+  // is exempt. This must precede the operation allowlist and spend checks so an
+  // out-of-tree hand never inherits a foreman's authority (LCF-04).
+  if (managerId !== ORG_OWNER_ID && managerFor(state, workerId) !== managerId) {
+    return { ok: false, code: 'NOT_TASK_MANAGER' };
+  }
   if (order.operatorId === workerId) {
     return { ok: true, state };
   }

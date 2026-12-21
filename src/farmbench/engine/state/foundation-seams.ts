@@ -10,6 +10,7 @@ export const FOUNDATION_BOUNDS = {
   maxWorkerSeams: 32,
   maxFarmPlans: 12,
   maxSyncProtocols: 8,
+  maxEmbryoTransfers: 8,
   maxLandEnrollments: 12,
   maxApiarySeams: 40,
   maxTaskAssignments: 120,
@@ -460,6 +461,8 @@ export interface ApiarySeamState {
   readonly extractionCapacityKg?: number;
   readonly storageCapacityKg?: number;
   readonly buyerChannelId?: string;
+  /** Standing hit from a forced mite treatment; the buyer-standing derivation reads it. */
+  readonly forcedTreatmentPenalty?: number;
 }
 
 // @lat: [[machinery-labor#Machinery, labor, and stores#Worker performance and coaching]]
@@ -564,6 +567,26 @@ export interface HealthEpisodeState {
    * by the Night tick stamper (`MATVEC-<lot>-<year>-<day>`) and the sale gate.
    */
   readonly materialLotId?: string;
+}
+
+/** Retained farm-level disease control zones; bounded like other seams. */
+export const MAX_DISEASE_CONTROL_ZONES = 8;
+
+/**
+ * Farm-level reportable-disease zone (HPAI control radius, ASF standstill).
+ * Purpose: persisted on the farm rather than on one herd, so depopulating the
+ * infected flock cannot erase a zone that still restricts every other
+ * premises. Owner: reportable livestock disease. Sync: mirrors the herd
+ * disease record's radius and remaining days until they expire.
+ */
+export interface DiseaseControlZoneState {
+  readonly id: string;
+  readonly pathogen: string;
+  readonly controlZoneMiles?: number;
+  readonly standstillRadiusMiles?: number;
+  readonly daysRemaining: number;
+  readonly orderedYearIndex: number;
+  readonly orderedDay: number;
 }
 
 /** Tick-level labour reserve / bond. Draws stay in labour. */

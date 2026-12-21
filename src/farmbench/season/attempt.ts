@@ -59,6 +59,7 @@ import {
   buildResultProvenance,
   canonicalModelSettingsJson,
   normalizeRunUsage,
+  portableProvenanceHash,
   type ResultProvenance,
 } from '../runner/results.ts';
 import { DEFAULT_STANCE } from '../runner/stance.ts';
@@ -406,9 +407,7 @@ function buildAttemptProvenance(input: {
     ...(input.options.difficulty === undefined
       ? {}
       : { difficulty: input.options.difficulty }),
-    ...(observability === undefined || observability === 'missing'
-      ? {}
-      : { observability }),
+    ...(observability === undefined ? {} : { observability }),
     ...(input.dayOptions.perturbation === undefined
       ? {}
       : { perturbation: input.dayOptions.perturbation }),
@@ -629,6 +628,10 @@ async function executeAttemptInner(
       ) - startAbsoluteDay,
     );
     const farmOutcome = DAY_OUTCOME_TO_FARM_OUTCOME[outcome];
+    if (farmOutcome === undefined) {
+      // Fail closed: an unmapped day outcome must never score as completed.
+      throw new HarnessError(`unmapped day outcome ${String(outcome)}`);
+    }
     const score = scoreFarmRun(openingState, session.run.state, farmOutcome);
     const failure = seasonFailureClass(outcome, failureClass);
     const navBasis: NavBasis =
@@ -784,9 +787,14 @@ async function executeAttemptInner(
         contentHash: attemptContentHash(sealedCore),
       };
     }
+    // Additive portable seal outside the scored core: machine-independent
+    // evidence that survives without this host's run directory. Readers
+    // recompute and reject a mismatch.
+    const sealedManifest: AttemptManifest & { readonly portableSeal: string } =
+      { ...manifest, portableSeal: portableProvenanceHash(manifest) };
     return {
       attempt,
-      manifest,
+      manifest: sealedManifest,
       ...(manifest.archivePath === undefined
         ? {}
         : { archivePath: manifest.archivePath }),

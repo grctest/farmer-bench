@@ -1,5 +1,9 @@
 /** Defines simulation phases, their interaction windows, and crop-year clock advancement. */
-import { DAYS_PER_CROP_YEAR, PHASES_PER_DAY } from '../core/calendar.ts';
+import {
+  absoluteRunDay,
+  DAYS_PER_CROP_YEAR,
+  PHASES_PER_DAY,
+} from '../core/calendar.ts';
 
 export const PHASES = ['morning', 'afternoon', 'evening', 'night'] as const;
 
@@ -96,8 +100,18 @@ export function clockAtTick(tick: number): SimClock {
   };
 }
 
-/** Advances one phase-end tick and rolls the fixed 365-day crop calendar forward. */
-export function advancePhase(clock: SimClock): SimClock {
+/**
+ * Zero-based absolute run day for cross-year countdowns and HUD labels. The
+ * crop-year `day` resets at 365, so any "days remaining" arithmetic must use
+ * this instead of comparing bare day numbers.
+ */
+export function clockRunDay(clock: SimClock): number {
+  return absoluteRunDay(clock.yearIndex, clock.day);
+}
+
+/** Advances one phase-end tick and rolls the fixed 365-day crop calendar forward. */ export function advancePhase(
+  clock: SimClock,
+): SimClock {
   if (
     !Number.isSafeInteger(clock.yearIndex) ||
     clock.yearIndex < 0 ||

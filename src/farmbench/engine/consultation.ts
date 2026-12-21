@@ -15,6 +15,12 @@ import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { LENDER_FILED_DOC_PREFIX } from './lender.ts';
 import { assessCopperRisk } from './livestock-nutrition.ts';
 import {
+  assessFeedHazard,
+  evaluateRation,
+  SPECIES_RATIONS,
+  TMR_COMPONENTS,
+} from './livestock-ration.ts';
+import {
   adjustReputation,
   COUNTERPARTY,
   counterpartyReputationMultipliers,
@@ -691,9 +697,13 @@ export function advanceConsultationNight(
             ? 'no_action'
             : 'change_plan';
     }
+    // A declared conflict of interest discounts a confident product/plan
+    // recommendation for every advice domain that can emit one, not only crop
+    // (NUT-H3). The conflict is still disclosed on the record via
+    // `conflictNoted`; the recovery path is the registered second-opinion tool.
     if (
       specialist.conflict &&
-      request.topic === 'crop' &&
+      (request.topic === 'crop' || request.topic === 'nutrition') &&
       (suggestion === 'treat' || suggestion === 'change_plan')
     ) {
       suggestion = 'seek_second_opinion';
@@ -917,16 +927,96 @@ export function applyNutritionistAdvice(
       data: { reason: 'no backed feed lot for the ration' },
     };
   }
-  const mineralLot = feedLots.find(
-    (lot) =>
-      lot.productId === 'mineral-mix' || lot.productId === 'sheep-mineral',
+  // Build the component set from the species' published ration card, not from
+  // an arbitrary two-lot slice. A dairy ration drawn from fewer than the four
+  // TMR components (or a bare `tmr-ration` label) could never be complete, so
+  // the paid advice always degraded the herd it claimed to improve (NUT-H2).
+  const rationSpec = SPECIES_RATIONS[herd.speciesId];
+  const requiredComponents: readonly string[] =
+    herd.speciesId === 'dairy_cow'
+      ? TMR_COMPONENTS
+      : (rationSpec?.required ?? []);
+  const forbidden = rationSpec?.forbidden ?? [];
+  const onRationCard = new Set<string>([
+    ...requiredComponents,
+    ...(rationSpec?.required ?? []),
+    ...(rationSpec?.substitutes ?? []),
+  ]);
+  const selectedLots: (typeof feedLots)[number][] = [];
+  for (const component of requiredComponents) {
+    const lot = feedLots.find(
+      (candidate) =>
+        candidate.productId === component &&
+        !selectedLots.some((chosen) => chosen.id === candidate.id),
+    );
+    if (lot !== undefined) selectedLots.push(lot);
+  }
+  // Bounded on-card top-up lots for species whose card has a single line or
+  // whose complete card is satisfied; never a cross-species or forbidden SKU.
+  const lotCap = Math.max(4, requiredComponents.length + 2);
+  for (const lot of feedLots) {
+    if (selectedLots.length >= lotCap) break;
+    if (selectedLots.some((chosen) => chosen.id === lot.id)) continue;
+    if (!onRationCard.has(lot.productId)) continue;
+    if (forbidden.some((component) => component === lot.productId)) continue;
+    selectedLots.push(lot);
+  }
+  const components = selectedLots.map((lot) => lot.productId);
+  const completeness = evaluateRation(
+    herd.speciesId,
+    components,
+    herd.daysSinceBirth,
+    herd.speciesId === 'dairy_cow' ? components : undefined,
   );
-  const selectedLots = [
-    ...feedLots.filter((lot) => lot !== mineralLot).slice(0, 2),
-    ...(mineralLot === undefined ? [] : [mineralLot]),
-  ];
+  if (!completeness.complete) {
+    // Mirror the feed tool: a refusal is a registered `PRECONDITION_FAILED`
+    // with the domain code carried in `data`, and nothing is mutated.
+    return {
+      ok: false,
+      state,
+      code: 'PRECONDITION_FAILED',
+      data: {
+        rejectionCode: completeness.code ?? 'RATION_INCOMPLETE',
+        consultationId,
+        herdId: herd.id,
+        missingComponents: completeness.missing,
+        outputMultiplier: completeness.outputMultiplier,
+        enablingTool: 'manage_livestock action=feed',
+      },
+    };
+  }
+  // The same feed-hazard authority the feed tool uses gates every component.
+  // The consult path is a managed transition (`abruptSwitch: false`), so it
+  // never stamps a fresh acidosis window; `rationSwitchPenalty` still reads any
+  // earlier abrupt switch from the herd seam.
   let copperChecked = false;
   for (const lot of selectedLots) {
+    const hazard = assessFeedHazard({
+      speciesId: herd.speciesId,
+      productId: lot.productId,
+      moldRisk: 'none',
+      abruptSwitch: false,
+    });
+    if (
+      hazard.code === 'MYCOTOXIN_RISK' ||
+      hazard.code === 'COPPER_TOXICITY' ||
+      hazard.code === 'SPECIES_CROSS_USE'
+    ) {
+      return {
+        ok: false,
+        state,
+        code: 'PRECONDITION_FAILED',
+        data: {
+          rejectionCode: 'FEED_HAZARD_REFUSED',
+          consultationId,
+          herdId: herd.id,
+          lotId: lot.id,
+          hazard: hazard.code,
+          hazardNote: hazard.note,
+          enablingTool: 'manage_livestock action=manage_feed_safety',
+        },
+      };
+    }
     if (lot.productId !== 'mineral-mix' && lot.productId !== 'sheep-mineral') {
       continue;
     }
@@ -1012,10 +1102,35 @@ export function applyNutritionistAdvice(
       };
     })
     .filter((lot) => lot.quantity > 1e-9);
-  const rationId = `RATION-${record.id}-${record.suggestion}`;
-  const components = selectedLots
+  // Re-check completeness against what was actually drawn: a lot that cannot
+  // cover a whole kilogram must not leave a half-written ration on the herd.
+  const appliedComponents = selectedLots
     .filter((lot) => (takeByLot.get(lot.id) ?? 0) >= 1)
     .map((lot) => lot.productId);
+  const appliedCompleteness = evaluateRation(
+    herd.speciesId,
+    appliedComponents,
+    herd.daysSinceBirth,
+    herd.speciesId === 'dairy_cow' ? appliedComponents : undefined,
+  );
+  if (!appliedCompleteness.complete) {
+    return {
+      ok: false,
+      state,
+      code: 'PRECONDITION_FAILED',
+      data: {
+        rejectionCode: 'RATION_INCOMPLETE',
+        consultationId,
+        herdId: herd.id,
+        missingComponents: appliedCompleteness.missing,
+        enablingTool: 'manage_livestock action=feed',
+      },
+    };
+  }
+  const rationId = `RATION-${record.id}-${record.suggestion}`;
+  // No fresh abrupt ration-change stamp: this consult path is a managed
+  // transition, so `rationSwitchPenalty` only sees any earlier abrupt switch
+  // already persisted on the herd feedLot seam (NUT-H2).
   const livestock = state.livestock.map((candidate) =>
     candidate.id === herd.id
       ? {
@@ -1030,9 +1145,7 @@ export function applyNutritionistAdvice(
             feedLotId:
               selectedLots.find((lot) => (takeByLot.get(lot.id) ?? 0) >= 1)
                 ?.id ?? '',
-            components,
-            lastRationChangeYearIndex: state.clock.yearIndex,
-            lastRationChangeDay: state.clock.day,
+            components: appliedComponents,
           },
           minerals: {
             ...(candidate.minerals ?? {}),
@@ -1052,7 +1165,7 @@ export function applyNutritionistAdvice(
       suggestion: record.suggestion,
       confidence,
       rationId,
-      components,
+      components: appliedComponents,
       feedValueCents,
       copperChecked,
     },
@@ -1180,11 +1293,28 @@ export function resolveSecondOpinion(
  * Next enabling tool a consult points the agent toward.
  * Purpose: turns a paid advisory request or reply into an actionable next step
  * without publishing hidden truth; health advice routes to the vet procedure,
- * and crop suggestions name the real gated tool that must still be invoked.
+ * nutrition advice routes to its ration/feed actions, and crop suggestions name
+ * the real gated tool that must still be invoked.
  * Owner: consultation domain. Sync: must name a registered tool/action.
  */
 export function consultEnablingTool(request: ConsultationRecord): string {
   if (request.topic === 'health') return 'manage_livestock action=call_vet';
+  if (request.topic === 'nutrition') {
+    // A paid nutrition reply is consumed by the ration/mineral actions, never
+    // by a crop tool. Naming a spray/plan tool strands the advice until it
+    // expires (NUT-H1). Both actions are registered and state-derived.
+    return match(request.suggestion)
+      .with(undefined, () => 'manage_consultation action=status')
+      .with('treat', () => 'manage_consultation action=apply_advice')
+      .with('change_plan', () => 'manage_consultation action=apply_advice')
+      .with('investigate', () => 'manage_livestock action=feed')
+      .with(
+        'seek_second_opinion',
+        () => 'manage_consultation action=resolve_second_opinion',
+      )
+      .with('no_action', () => 'none')
+      .otherwise(() => 'manage_consultation action=status');
+  }
   return match(request.suggestion)
     .with(undefined, () => 'manage_consultation action=status')
     .with('treat', () => 'spray_field')

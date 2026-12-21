@@ -267,9 +267,7 @@ describe('dairy cooler-failure authority', () => {
       notices: [coolerNotice(state)],
     };
     expect(
-      enterpriseAlerts(noticeOnly).some((row) =>
-        row.id.endsWith(':COOLER'),
-      ),
+      enterpriseAlerts(noticeOnly).some((row) => row.id.endsWith(':COOLER')),
     ).toBe(false);
     const eventActive: FarmState = {
       ...state,

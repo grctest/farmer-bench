@@ -233,8 +233,7 @@ export function variableRatePrescription(input: {
       rateKgHa,
       // rateKgHa is kg per hectare; acres / 2.47105 converts acres to
       // hectares before multiplying.
-      totalKg:
-        Math.round(((rateKgHa * zone.acres) / 2.47105) * 1000) / 1000,
+      totalKg: Math.round(((rateKgHa * zone.acres) / 2.47105) * 1000) / 1000,
     };
   });
   const totalKg = zones.reduce((sum, zone) => sum + zone.totalKg, 0);

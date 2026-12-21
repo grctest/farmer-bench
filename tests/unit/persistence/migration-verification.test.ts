@@ -86,7 +86,9 @@ function readJournalMode(db: Database): string {
 function storedRowHashes(db: Database, table: 'ledger' | 'events'): unknown[] {
   const statement = db.prepare(`SELECT row_hash FROM ${table}`);
   try {
-    return statement.all().map((row) => (row as { row_hash: unknown }).row_hash);
+    return statement
+      .all()
+      .map((row) => (row as { row_hash: unknown }).row_hash);
   } finally {
     statement.finalize();
   }
@@ -181,9 +183,7 @@ function createLegacyStore(
         'INSERT INTO memory_snapshot (snapshot_id, run_id, memory_json) VALUES (?, ?, ?)',
         snapshotId,
         RUN_ID,
-        canonicalStringify(
-          state.memory ?? { sections: {}, scratchpad: '' },
-        ),
+        canonicalStringify(state.memory ?? { sections: {}, scratchpad: '' }),
       );
       for (const posting of state.ledger.postings) {
         runSql(

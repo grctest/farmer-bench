@@ -1,3 +1,4 @@
+import { canonicalHash } from '../core/canonical.ts';
 import { FarmBenchValidationError as CatalogError } from '../core/errors.ts';
 import {
   OPERATOR_EVIDENCE_CONTENT_HASH,
@@ -142,6 +143,30 @@ export async function verifyOperatorEvidenceIntegrity(
       'operator evidence contentHash is missing or invalid',
     );
   }
+  // The declared field is self-attested: an editor can change the data while
+  // leaving the field intact. Recompute the digest of the canonical JSON body
+  // excluding `contentHash` and require both values to equal the pin.
+  let recomputedHash: string;
+  try {
+    const { contentHash: _declaredBodyHash, ...body } = record;
+    void _declaredBodyHash;
+    recomputedHash = canonicalHash(body);
+  } catch (error) {
+    return failure(
+      file,
+      expectedHash,
+      declared,
+      `operator evidence body cannot be canonically hashed: ${detail(error)}`,
+    );
+  }
+  if (recomputedHash !== expectedHash) {
+    return failure(
+      file,
+      expectedHash,
+      declared,
+      `operator evidence body hash mismatch: recomputed ${recomputedHash}, expected ${expectedHash}`,
+    );
+  }
   if (declared !== expectedHash) {
     return failure(
       file,
@@ -156,6 +181,7 @@ export async function verifyOperatorEvidenceIntegrity(
     declaredHash: declared,
     matches: true,
     verified: true,
-    reason: 'operator evidence contentHash matches the register',
+    reason:
+      'operator evidence body hash and declared contentHash both match the register',
   };
 }

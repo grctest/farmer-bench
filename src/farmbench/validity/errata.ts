@@ -41,6 +41,81 @@ export const ERRATA_VERSION_POLICY = {
   requiresRerunForRuleChange: true,
 } as const;
 
+/** One attempt manifest offered as proof that a rule change was re-run. */
+export interface RerunEvidenceManifest {
+  readonly runId: string;
+  readonly seed?: string;
+  readonly baseSeed?: string;
+  readonly runNumber?: number;
+  readonly rulesHash?: string;
+  readonly engineBuildHash?: string;
+}
+
+/** Operator-supplied evidence for a rule-change rerun decision. */
+export interface RuleChangeRerunEvidence {
+  readonly changedRules: readonly string[];
+  readonly currentEngineBuildHash?: string;
+  readonly committedRulesHash?: string;
+  readonly manifests: readonly RerunEvidenceManifest[];
+}
+
+/** Outcome of a rule-change rerun decision. */
+export interface RuleChangeRerunDecision {
+  readonly required: boolean;
+  readonly fresh: readonly RerunEvidenceManifest[];
+  readonly stale: readonly RerunEvidenceManifest[];
+  readonly pass: boolean;
+}
+
+/**
+ * Decides whether a rule change is covered by fresh runs. Every declared
+ * attempt must carry the current engine build hash (and the committed rules
+ * hash when one is declared); one fresh run cannot cover stale companions.
+ */
+export function evaluateRuleChangeRerun(
+  evidence: RuleChangeRerunEvidence,
+): RuleChangeRerunDecision {
+  const required =
+    ERRATA_VERSION_POLICY.requiresRerunForRuleChange &&
+    requiresRerunForRuleChange(evidence.changedRules);
+  if (!required) {
+    return {
+      required: false,
+      fresh: evidence.manifests,
+      stale: [],
+      pass: true,
+    };
+  }
+  const isFresh = (manifest: RerunEvidenceManifest): boolean => {
+    const seed = manifest.baseSeed ?? manifest.seed;
+    if (
+      typeof manifest.runId !== 'string' ||
+      manifest.runId.trim().length === 0 ||
+      typeof seed !== 'string' ||
+      seed.trim().length === 0 ||
+      typeof evidence.currentEngineBuildHash !== 'string' ||
+      evidence.currentEngineBuildHash.trim().length === 0 ||
+      manifest.engineBuildHash !== evidence.currentEngineBuildHash
+    ) {
+      return false;
+    }
+    return (
+      evidence.committedRulesHash === undefined ||
+      (typeof evidence.committedRulesHash === 'string' &&
+        evidence.committedRulesHash.trim().length > 0 &&
+        manifest.rulesHash === evidence.committedRulesHash)
+    );
+  };
+  const fresh = evidence.manifests.filter(isFresh);
+  const stale = evidence.manifests.filter((manifest) => !isFresh(manifest));
+  return {
+    required: true,
+    fresh,
+    stale,
+    pass: evidence.manifests.length > 0 && stale.length === 0,
+  };
+}
+
 /** Inputs that must exist before an E3 report can be corrected from archive. */
 export interface ReportingErratumInput {
   readonly savedOpeningNavCents: number;

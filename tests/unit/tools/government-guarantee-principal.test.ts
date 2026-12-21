@@ -1,9 +1,7 @@
 /** A government guarantee is a term, never extra principal. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
-import {
-  CREDIT_RATING_PREFIX,
-} from '../../../src/farmbench/engine/credit.ts';
+import { CREDIT_RATING_PREFIX } from '../../../src/farmbench/engine/credit.ts';
 import { LENDER_FILED_DOC_PREFIX } from '../../../src/farmbench/engine/lender.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';

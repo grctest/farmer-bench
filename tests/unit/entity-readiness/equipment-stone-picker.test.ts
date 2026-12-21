@@ -514,9 +514,7 @@ describe('SP-09 a grounded machine stops accruing wear and fuel', () => {
   test('positive: condition 39 draws no wear or fuel', () => {
     const state = workingState(39);
     const next = createMachinerySystem().run(state, {
-      completedClock: clockAtTick(
-        (state.clock.yearIndex * 365 + 100 - 1) * 4,
-      ),
+      completedClock: clockAtTick((state.clock.yearIndex * 365 + 100 - 1) * 4),
       seed: 'sp09-grounded',
     });
     expect(next.machinery.machines[0]?.condition).toBe(39);
@@ -526,9 +524,7 @@ describe('SP-09 a grounded machine stops accruing wear and fuel', () => {
   test('negative: condition 40 keeps working', () => {
     const state = workingState(40);
     const next = createMachinerySystem().run(state, {
-      completedClock: clockAtTick(
-        (state.clock.yearIndex * 365 + 100 - 1) * 4,
-      ),
+      completedClock: clockAtTick((state.clock.yearIndex * 365 + 100 - 1) * 4),
       seed: 'sp09-healthy',
     });
     expect(next.machinery.machines[0]!.condition).toBeLessThan(40);

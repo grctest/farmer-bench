@@ -8,7 +8,6 @@ import { applyEffects } from '../engine/effects.ts';
 import { isFertilizerProductId } from '../engine/fertilizer.ts';
 import type { StrictPolicy } from '../engine/field-history.ts';
 import { forageFieldCutThisYear } from '../engine/forage.ts';
-import { activeAdviceReads } from '../engine/info-state.ts';
 import { CONSTRUCT_CONDITION_GAIN_PCT } from '../engine/infrastructure-assets.ts';
 import { accountBalanceCents, postLedgerEntry } from '../engine/ledger.ts';
 import { COMBINE_SETTING_WINDOWS } from '../engine/machinery.ts';
@@ -1008,7 +1007,8 @@ export function createOperationWorkOrder(
   const weatherSignal =
     adviceSignal?.ok === true &&
     (adviceSignal.signal.topic === 'storm' ||
-      adviceSignal.signal.topic === 'heat')
+      adviceSignal.signal.topic === 'heat' ||
+      adviceSignal.signal.topic === 'frost')
       ? adviceSignal.signal
       : undefined;
   const adviceSignalView =
@@ -1038,10 +1038,23 @@ export function createOperationWorkOrder(
             weatherSignal.topic === 'heat' &&
             weatherSignal.observation.value >= 32,
         };
+  // PW-H3: storm is a binary engine event. Gate on the persisted categorical
+  // ground truth when the delivered signal carries it; otherwise on the rounded
+  // observation (the grounded truth is exactly 0 or 1 and the noise is
+  // fidelity-scaled). The noisy value stays in `adviceSignalView` for
+  // disclosure only, never as the binary verdict.
+  const stormTopicData =
+    weatherSignal !== undefined && 'topicData' in weatherSignal
+      ? (weatherSignal.topicData as { storm?: unknown } | undefined)
+      : undefined;
+  const isStorm =
+    typeof stormTopicData?.storm === 'boolean'
+      ? stormTopicData.storm
+      : Math.round(weatherSignal?.observation.value ?? 0) >= 1;
   if (
     weatherSignal !== undefined &&
     weatherSignal.topic === 'storm' &&
-    weatherSignal.observation.value >= 1
+    isStorm
   ) {
     return {
       state,
@@ -1073,32 +1086,42 @@ export function createOperationWorkOrder(
     };
   }
   if (operation === 'harvest') {
-    const current = {
-      yearIndex: state.clock.yearIndex,
-      day: state.clock.day,
-    };
-    const frostRead = activeAdviceReads(
-      state.extendedSystems?.infoNetwork?.adviceReads,
-      current,
-    ).find(
-      (read) =>
-        read.sourceId === 'paid_weather_service' &&
-        read.minTempC !== undefined &&
-        frostHarvestGate({
-          cropId: field.cropStand?.cropId ?? '',
-          forecastMinC: read.minTempC,
-          protectedBufferC: frostBufferC(field),
-        }).gated,
+    // PW-H1: the frost verdict consumes the persisted, fidelity-scaled
+    // delivered decision through `adviceSaleDecision`, never the raw forecast
+    // point from a provisional active-advice-read scan. Every retained
+    // delivered signal is checked (plus the caller's ref) so omitting a
+    // signalRef cannot skip the gate; `frostHarvestGate` stays the sole verdict
+    // authority and the gated value is the one disclosed in `adviceSignalView`.
+    const deliveredRefs = Object.keys(
+      state.extendedSystems?.infoNetwork?.deliveredSignals ?? {},
     );
-    if (frostRead !== undefined) {
+    const decisionRefs = Array.from(
+      new Set([
+        ...deliveredRefs,
+        ...(adviceSignalRef.length > 0 ? [adviceSignalRef] : []),
+      ]),
+    );
+    const frostDecision = decisionRefs
+      .map((ref) => adviceSaleDecision(state, ref, adviceCurrent))
+      .find(
+        (resolution) =>
+          resolution.ok &&
+          resolution.signal.topic === 'frost' &&
+          frostHarvestGate({
+            cropId: field.cropStand?.cropId ?? '',
+            forecastMinC: resolution.signal.observation.value,
+            protectedBufferC: frostBufferC(field),
+          }).gated,
+      );
+    if (frostDecision !== undefined && frostDecision.ok) {
       return {
         state,
         code: 'FROST_RISK',
         data: {
           fieldId,
-          day: frostRead.observedAt.day,
-          adviceReadId: frostRead.id,
-          sourceId: frostRead.sourceId,
+          day: frostDecision.signal.observedAt.day,
+          signalRef: frostDecision.signal.signalRef,
+          sourceId: frostDecision.signal.sourceId,
           enablingTool: 'get_advice',
         },
       };
@@ -2668,12 +2691,28 @@ function activateCropWorkOrderCore(
   }
   const input = asRecord(args);
   const machineId = stringArgAny(input, 'machineId', 'machine_id');
-  const operatorId = stringArgAny(
+  const callerOperatorId = stringArgAny(
     input,
     'operatorId',
     'operator',
     'operator_id',
   );
+  // The certifying operator is a persisted fact: prefer a task assignment bound
+  // to this order, then an operator already stamped on the order. A caller may
+  // only supply the binding when no state authority exists; when one exists the
+  // caller keys are echoed as ignored so nobody can claim owner certification.
+  const assignmentWorkerId = proposed.state.taskAssignments?.find(
+    (assignment) => assignment.workOrderId === order.id,
+  )?.workerId;
+  const persistedOperatorId = assignmentWorkerId ?? order.operatorId ?? '';
+  const operatorId =
+    persistedOperatorId.length > 0 ? persistedOperatorId : callerOperatorId;
+  const ignoredOperatorArgs =
+    persistedOperatorId.length > 0
+      ? ['operatorId', 'operator', 'operator_id'].filter(
+          (key) => input[key] !== undefined,
+        )
+      : [];
   if (machineId.length === 0 && operatorId.length === 0) {
     if (options.requireRunnable !== true) {
       return withActivationView(
@@ -2727,7 +2766,19 @@ function activateCropWorkOrderCore(
       : undefined,
   );
   if (activated.code === 'OK' || activated.code === 'QUEUED') {
-    return withActivationView(activated, activated.state, order.id);
+    return withActivationView(
+      {
+        ...activated,
+        data: {
+          ...asRecord(activated.data),
+          ...(ignoredOperatorArgs.length === 0
+            ? {}
+            : { ignoredArgs: ignoredOperatorArgs }),
+        },
+      },
+      activated.state,
+      order.id,
+    );
   }
   // Capability and power gates are compliance failures, not capacity pressure:
   // reject them outright with the configuring tool so no stand/cash is minted.

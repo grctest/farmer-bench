@@ -20,10 +20,7 @@ function requireTool(name: string) {
   return tool;
 }
 
-function completedHarvestOrder(
-  id: string,
-  machineId: string,
-): WorkOrderState {
+function completedHarvestOrder(id: string, machineId: string): WorkOrderState {
   const created = createWorkOrder({
     id,
     operation: 'harvest',

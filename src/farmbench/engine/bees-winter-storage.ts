@@ -3,6 +3,7 @@
 import {
   advanceHoneyStorage,
   apiaryStorageQuality,
+  HONEY_STORAGE_DEFAULTS,
   smokeHoneyTaintRisk,
 } from './apiary-quality.ts';
 import type { ApiaryState, ColonyState } from './bees.ts';
@@ -105,14 +106,18 @@ export function settleApiaryWinterAndStorage(input: {
     };
   }
   const ambientHumidity = wx.relativeHumidityPct ?? 55;
+  // The storage clock only runs while a colony holds honey: empty months must
+  // not age the honey harvested later, so zero honey resets the counter.
+  const honeyPresent = colony.honeyKg > 0;
   const storage = advanceHoneyStorage({
-    storageTempC: entry.storageTempC ?? 15,
-    storageHumidityPct: entry.storageHumidityPct ?? 55,
-    storageDays: entry.storageDays ?? 0,
+    storageTempC: entry.storageTempC ?? HONEY_STORAGE_DEFAULTS.tempC,
+    storageHumidityPct:
+      entry.storageHumidityPct ?? HONEY_STORAGE_DEFAULTS.humidityPct,
+    storageDays: honeyPresent ? (entry.storageDays ?? 0) : 0,
     ambientHumidityPct: ambientHumidity,
     ambientTempC: wx.tMaxC,
     day,
-    advanceDay: night,
+    advanceDay: night && honeyPresent,
   });
   const { tempC: storageTempC, humidityPct: storageHumidityPct } = storage;
   const storageDays = storage.days;

@@ -67,11 +67,11 @@ describe('T12-02 one authority per published table', () => {
     expect(aggressive?.navCents).toBeGreaterThan(0);
   });
 
-  test('MILK_SCC_THRESHOLDS is the one published 200/250/400k tier table', () => {
+  test('MILK_SCC_THRESHOLDS is the one published 200/250/750k tier table', () => {
     expect(MILK_SCC_THRESHOLDS).toEqual({
       elevated: 200,
       mastitis: 250,
-      limit: 400,
+      limit: 750,
     });
     const reasonsAt = (scc: number) =>
       milkGrade({ fatPct: 3.5, proteinPct: 3, scc }).reasons;

@@ -8,9 +8,9 @@ import {
   FORAGE_DEARTH_FLOOR,
 } from '../../../src/farmbench/engine/apiary-quality.ts';
 import { createApiarySystem } from '../../../src/farmbench/engine/bees.ts';
+import { beeChoreWorkerAvailable } from '../../../src/farmbench/engine/labor-system.ts';
 import type { CropStand } from '../../../src/farmbench/engine/phenology.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
-import { beeChoreWorkerAvailable } from '../../../src/farmbench/engine/labor-system.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { dailyWeather } from '../../../src/farmbench/engine/weather.ts';
 import { manageApiaryContracts } from '../../../src/farmbench/tools/livestock/registry-apiary-contracts.ts';
@@ -416,11 +416,7 @@ describe('solo keeper apiary chore labor', () => {
         colony: { ...entry.colony, honeyKg: 12 },
       })),
     };
-    const harvested = manageBees(
-      state,
-      { action: 'harvest' },
-      { catalog },
-    );
+    const harvested = manageBees(state, { action: 'harvest' }, { catalog });
     expect(harvested.code).toBe('OK');
   });
 
@@ -704,7 +700,8 @@ describe('shearing is committable and rewarded', () => {
     // The clip is the fleece: one wool lot is minted and the collectable
     // bucket is consumed, so it is not double-credited.
     expect(
-      shorn.state.livestock.find((herd) => herd.id === 'H-SH')?.productUnits ?? 0,
+      shorn.state.livestock.find((herd) => herd.id === 'H-SH')?.productUnits ??
+        0,
     ).toBe(0);
     expect(
       shorn.state.inventory.filter((lot) => lot.productId === 'wool'),

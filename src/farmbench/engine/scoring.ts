@@ -18,6 +18,7 @@ import {
 } from './crop-valuation.ts';
 import { energyCapacityFactor } from './diversified-enterprises.ts';
 import { ecosystemCreditsNavCents } from './ecosystem-markets.ts';
+import { lotGradeHoldQuarantineBlock } from './food-safety.ts';
 import { type InsolvencyRecovery, insolvencyRecovery } from './fsa.ts';
 import { SENSOR_CATALOG, sensorResidualCents } from './info-sensors.ts';
 import { addInfoDays, compareInfoDates } from './info-state.ts';
@@ -33,7 +34,10 @@ import {
 } from './ledger.ts';
 import { isLandMortgageLoanId } from './lender.ts';
 import { totalWeanedHeadPremiumCents } from './livestock-value.ts';
-import { futuresMarginAssetCents } from './market-system.ts';
+import {
+  futuresMarginAssetCents,
+  openPositionMarkToMarketCents,
+} from './market-system.ts';
 import { powerAvailable } from './power-system.ts';
 import { zoneCropValues } from './realism/zone-nav.ts';
 import {
@@ -132,7 +136,9 @@ export const NAV_BUCKET_BASES = {
   land: 'resale',
   receivables: 'par',
   prepaidExpenses: 'par',
-  coopEquity: 'par',
+  // Co-op equity is already valued at the published illiquidity haircut by
+  // `coopEquityValueCents`, so the bucket is not at par.
+  coopEquity: 'basis',
   automationAssets: 'basis',
   sensors: 'basis',
   waterRights: 'basis',
@@ -198,7 +204,7 @@ export const NAV_BUCKET_PRODUCERS = {
   sensors: { seam: 'sensors[] (purchased sensing hardware)', optIn: false },
   waterRights: { seam: 'water.rights[] (held allocations)', optIn: false },
   margin: {
-    seam: 'market positions margin (futuresMarginAssetCents)',
+    seam: 'market positions margin (futuresMarginAssetCents) plus live futures/option marks (openPositionMarkToMarketCents)',
     optIn: false,
   },
   ecosystemCredits: {
@@ -289,13 +295,9 @@ function defaultEcosystemCreditsCents(
     ) {
       return sum;
     }
-    return (
-      sum +
-      Math.max(
-        0,
-        (record.settlementQuoteCents ?? 0) - (record.registryFeeCents ?? 0),
-      )
-    );
+    // The registry fee was already paid in cash at enrollment; subtracting it
+    // again here would double-count it against the credit receivable.
+    return sum + Math.max(0, record.settlementQuoteCents ?? 0);
   }, 0);
 }
 
@@ -669,6 +671,9 @@ export function environmentalQualityBreakdown(
 
   let herdConditionCents = 0;
   const openingHerds = openingState?.livestock ?? [];
+  // `livestockNavValueCents` is the single authority: a bought herd with no
+  // opening record is priced from the live cull quote and state health/condition,
+  // so its NAV delta here is no longer silently zero.
   for (const herd of state.livestock ?? []) {
     const openingHerd = openingHerds.find(
       (candidate) => candidate.id === herd.id,
@@ -762,6 +767,33 @@ export function environmentalQualityCents(
   return environmentalQualityBreakdown(state, openingState).totalCents;
 }
 
+/**
+ * Haircut carried by lots the farm cannot sell at book: a persisted refusal,
+ * an unresolved hold/quarantine, or an unsound grade. These lots still exist
+ * physically but their book value is not realizable, so they must not sit at
+ * par in inventory NAV. The same canonical food-safety block the outlets read
+ * decides which lots qualify. Residue failures are deliberately omitted here:
+ * `residueComplianceCents` already prices that seam once.
+ */
+function refusedLotNavHaircutCents(state: FarmState): number {
+  let haircut = 0;
+  for (const lot of state.inventory ?? []) {
+    const value = bounded(lot.valueCents, 0, Number.MAX_SAFE_INTEGER, 0);
+    if (value <= 0) continue;
+    const block = lotGradeHoldQuarantineBlock(lot, state.clock);
+    const refusalReason = (lot as { readonly refusalReason?: string | null })
+      .refusalReason;
+    // Residue holds are already priced once by `residueComplianceCents`;
+    // counting them here would haircut the same lot twice.
+    const refused =
+      (block !== null && block.code !== 'RESIDUE_HOLD_ACTIVE') ||
+      (typeof refusalReason === 'string' && refusalReason.length > 0);
+    if (!refused) continue;
+    haircut += Math.round(value * (block?.code === 'UNSOUND_LOT' ? 1 : 0.5));
+  }
+  return haircut;
+}
+
 /** Collects raw bucket sums once; haircuts are applied later by assembleNav. */
 function collectRawSums(
   state: FarmState,
@@ -776,7 +808,8 @@ function collectRawSums(
     state.livestock.reduce(
       (total, herd) => total + (herd.feedReserveValueCents ?? 0),
       0,
-    );
+    ) -
+    refusedLotNavHaircutCents(state);
   const machinery = state.machinery.machines.reduce(
     (total, machine) => total + machine.resaleValueCents,
     0,
@@ -816,7 +849,13 @@ function collectRawSums(
   const automation = automationCapitalCents(state);
   const sensors = sensorCapitalCents(state);
   const waterRights = waterRightCapitalCents(state);
-  const margin = futuresMarginAssetCents(state);
+  // Margin collateral is cash on the ledger; open futures and option positions
+  // carry a live mark-to-market claim (or liability) on top of it. Both come
+  // from the one market-system authority so NAV and terminal settlement price
+  // the same positions, never at par when an unrealized move exists.
+  const margin =
+    futuresMarginAssetCents(state) +
+    openPositionMarkToMarketCents(state, state.clock);
   const ecosystemCredits =
     pricers.ecosystemCredits?.(state) ??
     defaultEcosystemCreditsCents(state, pricers.ecosystemPrograms ?? []);
@@ -1062,6 +1101,8 @@ export const FORCED_LIQUIDATION_HAIRCUTS = {
   perennial: 0.85,
   receivables: 1,
   prepaid: 1,
+  // Co-op equity already carries the published 15% illiquidity haircut in the
+  // pricer, so forced liquidation applies no second redemption discount.
   coop: 1,
   automation: 0.6,
   sensors: 0.5,
@@ -1107,8 +1148,13 @@ const RAW_HAIRCUTS: Record<NavHaircutBucket, number> = {
   leaseRent: 1,
 };
 
-/** Versioned scoring-policy identity for publication provenance. */
-export const SCORING_POLICY_VERSION = 'farmbench-scoring-v3';
+/** Versioned scoring-policy identity for publication provenance.
+ *
+ * v4: mark-to-market NAV for open futures/option positions, no-opening-herd
+ * state-derived valuation, and the refused-lot inventory haircut change the
+ * component semantics, so sealed v3 scores are not comparable.
+ */
+export const SCORING_POLICY_VERSION = 'farmbench-scoring-v4';
 
 // @lat: [[provenance-integrity#Provenance and integrity#Canonical hashing]]
 // @lat: [[design-decisions#Design decisions#Hash order]]
@@ -1580,7 +1626,13 @@ function outstandingObligationsCents(state: FarmState): number {
     taxes +
     mortgages +
     contractedLeaseRentCents(state) +
-    (state.labour?.wagesPayableCents ?? 0)
+    (state.labour?.wagesPayableCents ?? 0) +
+    // Wages held in escrow for a bad-review ticket remain an obligation until
+    // `verifyTask` releases them; omitting them overstates NAV.
+    (state.labour?.workers ?? []).reduce(
+      (total, worker) => total + (worker.withheldPayCents ?? 0),
+      0,
+    )
   );
 }
 

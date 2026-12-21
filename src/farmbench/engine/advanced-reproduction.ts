@@ -14,8 +14,8 @@ import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import {
   BREEDING_WINDOWS,
-  FEEDLOT_NOT_BREEDABLE,
   breedingReady,
+  FEEDLOT_NOT_BREEDABLE,
 } from './livestock-breeding.ts';
 import {
   resolveCalvingGenetics,
@@ -44,7 +44,8 @@ declare module './state/herd-state.ts' {
     readonly donorGenetics?: DonorGeneticsStamp;
   }
   interface HerdState {
-    readonly embryoDonorGenetics?: DonorGeneticsStamp;
+    /** Donor stamp carried by an embryo-transfer pregnancy; cleared at birth. */
+    readonly embryoDonorGenetics?: DonorGeneticsStamp | undefined;
   }
 }
 
@@ -176,16 +177,35 @@ export function scheduleSyncProtocol(
     return { ok: false, code: 'BREEDING_NOT_READY' };
   }
   const protocols = herd.advancedReproduction?.protocols ?? [];
-  if (protocols.length >= FOUNDATION_BOUNDS.maxSyncProtocols) {
-    return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
-  }
   if (protocols.some((entry) => !entry.completed)) {
     return { ok: false, code: 'PRECONDITION_FAILED' };
   }
+  // The cap bounds retained history, not a herd's lifetime: when the ledger is
+  // full, retire the oldest completed records so a new protocol can start.
+  const retained =
+    protocols.length < FOUNDATION_BOUNDS.maxSyncProtocols
+      ? protocols
+      : (() => {
+          const excess =
+            protocols.length - FOUNDATION_BOUNDS.maxSyncProtocols + 1;
+          let dropped = 0;
+          return protocols.filter((entry) => {
+            if (entry.completed && dropped < excess) {
+              dropped += 1;
+              return false;
+            }
+            return true;
+          });
+        })();
   if (state.finance.cashCents < profile.costCents) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
-  const id = `SYNC-${herdId}-Y${clock.yearIndex}-${protocols.length + 1}`;
+  const nextIndex =
+    protocols.reduce((max, entry) => {
+      const suffix = Number(entry.id.slice(entry.id.lastIndexOf('-') + 1));
+      return Number.isFinite(suffix) ? Math.max(max, suffix) : max;
+    }, 0) + 1;
+  const id = `SYNC-${herdId}-Y${clock.yearIndex}-${nextIndex}`;
   const startedDate = calendarDateFromRunDay(clock.day);
   const aiOrdinal =
     monthDayToOrdinal(startedDate.month, startedDate.day, clock.yearIndex) +
@@ -216,7 +236,7 @@ export function scheduleSyncProtocol(
           ? {
               ...candidate,
               advancedReproduction: {
-                protocols: [...protocols, record],
+                protocols: [...retained, record],
                 transfers: candidate.advancedReproduction?.transfers ?? [],
               },
             }
@@ -256,8 +276,7 @@ export function advanceReproductionNight(
                           ? { ...entry, completed: true, succeeded: false }
                           : entry,
                       ) ?? [],
-                    transfers:
-                      candidate.advancedReproduction?.transfers ?? [],
+                    transfers: candidate.advancedReproduction?.transfers ?? [],
                   },
                 },
           ),
@@ -392,11 +411,19 @@ export function transferEmbryo(
   ) {
     return { ok: false, code: 'BREEDING_NOT_READY' };
   }
+  // Same age/condition floor as natural service and timed AI: a recipient
+  // that is too young or too thin cannot carry the embryo.
+  if (!isBreedingReady(recipient)) {
+    return { ok: false, code: 'BREEDING_NOT_READY' };
+  }
   const transfers = recipient.advancedReproduction?.transfers ?? [];
   const globalTransfers = state.livestock.reduce(
     (count, herd) => count + (herd.advancedReproduction?.transfers.length ?? 0),
     0,
   );
+  if (globalTransfers >= FOUNDATION_BOUNDS.maxEmbryoTransfers) {
+    return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
+  }
   if (state.finance.cashCents < EMBRYO_TRANSFER_COST_CENTS) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
@@ -419,6 +446,12 @@ export function transferEmbryo(
     succeeded,
     donorGenetics: stamp,
   };
+  const gestationDays =
+    BREEDING_WINDOWS[breedable(recipient.speciesId) ?? 'cow']?.gestationDays ??
+    283;
+  const dueOrdinal = clock.day + gestationDays;
+  const dueYearOffset = Math.floor((dueOrdinal - 1) / DAYS_PER_CROP_YEAR);
+  const dueDay = dueOrdinal - dueYearOffset * DAYS_PER_CROP_YEAR;
   const paid = pay(
     state,
     clock,
@@ -457,18 +490,13 @@ export function transferEmbryo(
               ...paid.scheduled,
               {
                 id: `BREED-ET-${recipientHerdId}-${clock.yearIndex}-${clock.day}`,
-                dueDay: Math.min(
-                  365,
-                  clock.day +
-                    (BREEDING_WINDOWS[breedable(recipient.speciesId) ?? 'cow']
-                      ?.gestationDays ?? 283),
-                ),
+                dueDay,
                 kind: 'parturition',
                 // Forecast only: the recipient's `breeding.daysBred` drives
                 // the real Night birth; this row is a due-date projection.
                 forecastOnly: true as const,
                 amountCents: null,
-                dueYearIndex: clock.yearIndex,
+                dueYearIndex: clock.yearIndex + dueYearOffset,
                 productId: recipient.speciesId,
                 quantity: 1,
                 unit: 'head',

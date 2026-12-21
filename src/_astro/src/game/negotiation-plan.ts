@@ -67,7 +67,7 @@ function positionNote(
   if (position === 'inside') {
     return `The ${subject} sits inside the accepted band. ${bandRange(band)}`;
   }
-  return `The ${subject} is ${position} the accepted band, so the hidden reservation price must sit outside it too. Held as a finding. ${bandRange(band)}`;
+  return `The ${subject} is ${position} the accepted band. Held as a finding about the published band, not a reading of the counterparty's minimum. ${bandRange(band)}`;
 }
 
 /** Response bubble: the latest table answer plus the band reason in plain words. */

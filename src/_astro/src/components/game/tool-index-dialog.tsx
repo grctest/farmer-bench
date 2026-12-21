@@ -35,7 +35,7 @@ function ToolRow({
       <button
         type="button"
         onClick={() => onChoose(action)}
-        className="flex w-full flex-wrap items-baseline gap-2 px-3 py-2 text-left text-sm hover:bg-muted"
+        className="flex min-h-11 w-full flex-wrap items-baseline gap-2 px-3 py-2 text-left text-sm hover:bg-muted"
       >
         <span className="font-medium">{action.label}</span>
         <span className="rounded border px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
@@ -72,7 +72,7 @@ export function ToolIndexDialog({
   onChoose: (action: GameActionView) => void;
   onClose: () => void;
 }) {
-  const dialogRef = useFocusTrap<HTMLDivElement>(open);
+  const dialogRef = useFocusTrap<HTMLDivElement>(open, onClose);
   const listRef = useListRef(null);
   const [query, setQuery] = useState('');
   const [domain, setDomain] = useState('');
@@ -130,7 +130,12 @@ export function ToolIndexDialog({
               Every tool available in this phase, not just the guided chores.
             </p>
           </div>
-          <Button size="sm" variant="outline" onClick={onClose}>
+          <Button
+            size="sm"
+            variant="outline"
+            className="min-h-11 min-w-11"
+            onClick={onClose}
+          >
             Close
           </Button>
         </div>

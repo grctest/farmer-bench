@@ -1031,7 +1031,6 @@ expectTypeOf(mycotoxinRiskIndex).not.toBeAny();
 expectTypeOf(neglectUpliftPct).not.toBeAny();
 expectTypeOf(nextWeekWithCapacity).not.toBeAny();
 expectTypeOf(openedInputResaleCents).not.toBeAny();
-expectTypeOf(ownerOffFarmIncomeCents).not.toBeAny();
 expectTypeOf(ownerWorkOutcome).not.toBeAny();
 expectTypeOf(partsLeadDays).not.toBeAny();
 expectTypeOf(phaseAncillaryCapCents).not.toBeAny();

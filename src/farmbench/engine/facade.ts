@@ -98,7 +98,7 @@ export interface CreateRunOptions extends RunConfigSelection {
   catalog?: LoadedCatalogBundle;
   /** Full resolved config override; explicit selection fields win. */
   runConfig?: RunConfigState;
-  /** Seed the NPC arena even when no non-default run label is supplied. */
+  /** Set false to run without the NPC arena; the catalog's competitor set is seeded otherwise. */
   competitors?: boolean;
   /** Validate state invariants on every tick, not only Night close. */
   validateAlways?: boolean;
@@ -194,7 +194,7 @@ export async function createRun(options: CreateRunOptions): Promise<FarmRun> {
       : { cellM: config.spatial.cellM }),
   });
   state = applyRunConfigToState(state, config, catalog);
-  if (catalog.competitors !== undefined) {
+  if (catalog.competitors !== undefined && options.competitors !== false) {
     state = {
       ...state,
       competitors: createCompetitorArenaState(
@@ -308,7 +308,8 @@ export function endPhase(
     crops: run.catalog.crops,
     events: run.catalog.events,
     grainHandling: run.catalog.grainHandling,
-    ...(run.catalog.competitors === undefined
+    ...(run.catalog.competitors === undefined ||
+    run.state.competitors === undefined
       ? {}
       : { competitors: createCompetitorSystem(run.catalog.competitors) }),
   };

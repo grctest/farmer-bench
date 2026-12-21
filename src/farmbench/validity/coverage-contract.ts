@@ -257,9 +257,8 @@ export function buildCoverageContract(
         ? null
         : {
             held: metamorphicSuite.pass,
-            failures: metamorphicSuite.results.filter(
-              (result) => !result.pass,
-            ).length,
+            failures: metamorphicSuite.results.filter((result) => !result.pass)
+              .length,
           };
   const margins: CoverageMargin[] = [
     marginFor('exploit-bots', exploitBots, exploitMargin),

@@ -1,5 +1,6 @@
 /** Id allocators must clear every persisted reference, not just live collections. */
 import { describe, expect, test } from 'bun:test';
+import type { FieldId } from '../../../src/farmbench/core/ids.ts';
 import { nextFieldId, nextMachineId } from '../../../src/farmbench/core/ids.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
@@ -35,9 +36,7 @@ describe('shared id allocators', () => {
     expect(
       nextMachineId({
         machinery: { machines: [] },
-        workOrders: [
-          { machineId: null, lastMachineId: 'M-3', status: 'complete' },
-        ],
+        workOrders: [{ machineId: null, lastMachineId: 'M-3' }],
       }),
     ).toBe('M-4');
     expect(
@@ -49,10 +48,10 @@ describe('shared id allocators', () => {
   });
 
   test('field ids clear live fields and persisted lease references', () => {
-    expect(nextFieldId({ fields: [{ id: 'F-001' }] })).toBe('F-002');
-    expect(
-      nextFieldId({ fields: [{ id: 'F-001' }, { id: 'F-003' }] }),
-    ).toBe('F-004');
+    expect(nextFieldId({ fields: [{ id: 'F-001' }] })).toBe('F-002' as FieldId);
+    expect(nextFieldId({ fields: [{ id: 'F-001' }, { id: 'F-003' }] })).toBe(
+      'F-004' as FieldId,
+    );
     expect(
       nextFieldId({
         fields: [{ id: 'F-001' }],
@@ -60,14 +59,14 @@ describe('shared id allocators', () => {
           agreements: [{ leaseId: 'LEASE-1', pastureFieldId: 'F-004' }],
         },
       }),
-    ).toBe('F-005');
+    ).toBe('F-005' as FieldId);
     expect(
       nextFieldId({
         fields: [{ id: 'F-001' }],
         leases: { agreements: [{ leaseId: 'LEASE-1', parcelId: 'F-006' }] },
-        workOrders: [{ fieldId: 'F-008', status: 'complete' }],
+        workOrders: [{ fieldId: 'F-008' }],
       }),
-    ).toBe('F-009');
+    ).toBe('F-009' as FieldId);
   });
 });
 

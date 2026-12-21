@@ -108,10 +108,15 @@ export function runTick(
   // Night-close/validateAlways cadence below because it is O(state).
   assertSummaryInvariants(current);
   if (FARMBENCH_VALIDATE_SUMMARY) {
-    assertNoticeStableIdReemission(
-      `SUMMARY-${current.clock.yearIndex}-${current.clock.day}-${current.clock.phase}`,
-      current.notices,
-    );
+    // Check the persisted notices, not a synthetic key that is never in the
+    // list: each unique event key must re-emit its stable id with no twin.
+    const checkedKeys = new Set<string>();
+    for (const notice of current.notices) {
+      const eventKey = notice.id.replace(/-\d+$/, '');
+      if (checkedKeys.has(eventKey)) continue;
+      checkedKeys.add(eventKey);
+      assertNoticeStableIdReemission(eventKey, current.notices);
+    }
   }
   if (options.validate ?? true) {
     assertStateInvariants(current);

@@ -353,10 +353,7 @@ export function grazeCoverCrop(
     days,
   });
   const requestedForageKgHa = FORAGE_KG_PER_HEAD_DAY * herd.head * days;
-  const forageIntakeFraction = Math.min(
-    1,
-    consumedKgHa / requestedForageKgHa,
-  );
+  const forageIntakeFraction = Math.min(1, consumedKgHa / requestedForageKgHa);
   const manureKgHa =
     MANURE_KG_PER_HEAD_DAY * herd.head * days * forageIntakeFraction;
   const record: CoverGrazingRecord = {

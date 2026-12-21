@@ -174,7 +174,14 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     targetArg: 'field_id',
     targetEntity: 'field',
     fixedArgs: { operation: 'till' },
-    extraInputs: ['machine_id', 'operator', 'depthCm', 'passes'],
+    extraInputs: [
+      'machine_id',
+      'operator',
+      'depthCm',
+      'passes',
+      'deepDepthCm',
+      'shankSpacingCm',
+    ],
   },
   {
     id: 'stone-pick',
@@ -268,7 +275,21 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     toolName: 'harvest_field',
     targetArg: 'field_id',
     targetEntity: 'field',
-    extraInputs: ['machine_id', 'operator'],
+    // Header scope, mismatch acknowledgement and the combine settings are the
+    // decision the pass turns on; without them they hide under More arguments.
+    extraInputs: [
+      'machine_id',
+      'operator',
+      'headerId',
+      'mismatchOverride',
+      'cylinderConcaveMm',
+      'fanRpm',
+      'groundSpeedKph',
+      'rotorSpeedRpm',
+      'sieveOpeningMm',
+      'frostOverride',
+      'trafficOverride',
+    ],
   },
   {
     id: 'terminate',
@@ -355,6 +376,17 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     extraInputs: ['amendmentId'],
   },
   {
+    id: 'establish-perennial-block',
+    verb: 'crops',
+    label: 'Establish a perennial block',
+    description:
+      'Plant a priced orchard or vine block and choose its training system.',
+    toolName: 'establish_perennial_block',
+    targetArg: 'field_id',
+    targetEntity: 'field',
+    extraInputs: ['cropId', 'trainingSystem'],
+  },
+  {
     id: 'tillage',
     verb: 'crops',
     label: 'Set tillage system',
@@ -362,6 +394,7 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     toolName: 'set_tillage_system',
     targetArg: 'field_id',
     targetEntity: 'field',
+    extraInputs: ['tillageSystem'],
   },
   {
     id: 'pasture',
@@ -371,6 +404,41 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     toolName: 'manage_pasture',
     targetArg: 'field_id',
     targetEntity: 'field',
+  },
+  {
+    id: 'pasture-rotate',
+    verb: 'animals',
+    label: 'Rotate paddocks',
+    description: 'Move the herd to the next paddock.',
+    toolName: 'rotate_pasture',
+  },
+  {
+    id: 'pasture-graze',
+    verb: 'animals',
+    label: 'Graze a paddock',
+    description: 'Turn the herd into a paddock.',
+    toolName: 'graze_paddock',
+  },
+  {
+    id: 'pasture-rotation-check',
+    verb: 'animals',
+    label: 'Check the rotation',
+    description: 'Read paddock rest, cover and the next move.',
+    toolName: 'check_rotation',
+  },
+  {
+    id: 'pasture-fence-check',
+    verb: 'animals',
+    label: 'Check fences',
+    description: 'Inspect paddock fencing before a move.',
+    toolName: 'fence_check',
+  },
+  {
+    id: 'pasture-heat-water',
+    verb: 'animals',
+    label: 'Heat paddock water',
+    description: 'Keep trough water open on a freezing day.',
+    toolName: 'heat_paddock_water',
   },
   {
     id: 'lease-pasture',
@@ -397,6 +465,14 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     targetArg: 'herd_id',
     targetEntity: 'herd',
     fixedArgs: { action: 'feed' },
+    extraInputs: [
+      'inventoryLotId',
+      'quantityKg',
+      'rationId',
+      'bunkCmPerHead',
+      'transitionDays',
+      'moldRisk',
+    ],
   },
   {
     id: 'water',
@@ -427,6 +503,18 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     targetArg: 'herd_id',
     targetEntity: 'herd',
     fixedArgs: { action: 'collect' },
+  },
+  {
+    id: 'minerals',
+    verb: 'animals',
+    label: 'Supplement minerals',
+    description:
+      'Dose a herd from a mineral lot; sheep need the sheep bag, not the cattle mix.',
+    toolName: 'manage_livestock',
+    targetArg: 'herd_id',
+    targetEntity: 'herd',
+    fixedArgs: { action: 'minerals' },
+    extraInputs: ['inventoryLotId', 'quantityKg'],
   },
   {
     id: 'herd-status',
@@ -623,6 +711,15 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     fixedArgs: { task: 'shear' },
   },
   {
+    id: 'shear-wool',
+    verb: 'animals',
+    label: 'Shear wool',
+    description: 'Take the fleece and grade it from the pre-shear herd.',
+    toolName: 'shear_wool',
+    targetArg: 'herd_id',
+    targetEntity: 'herd',
+  },
+  {
     id: 'husbandry-bedding',
     verb: 'animals',
     label: 'Set bedding',
@@ -708,6 +805,15 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     label: 'Assign a task',
     description: 'Give a worker a one-off chore for a number of hours.',
     toolName: 'assign_task',
+  },
+  {
+    id: 'respond-complaint',
+    verb: 'people',
+    label: 'Respond to a complaint',
+    description:
+      'Answer a neighbour complaint, pay the priced mitigation and restore standing.',
+    toolName: 'respond_to_complaint',
+    extraInputs: ['complaintId'],
   },
   {
     id: 'sell-spot',
@@ -825,10 +931,10 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
   {
     id: 'dispose',
     verb: 'market',
-    label: 'Dispose or compost waste',
-    description: 'Collect waste or start compost.',
+    label: 'Collect waste',
+    description:
+      'Collect waste from the farm. Composting and deadstock disposal use their own entries.',
     toolName: 'collect_waste',
-    extraInputs: ['method'],
   },
   {
     id: 'dry-grain',
@@ -839,11 +945,28 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     fixedArgs: { action: 'dry_batch' },
   },
   {
+    id: 'hold-produce',
+    verb: 'market',
+    label: 'Record produce holding',
+    description:
+      'Record the temperature and humidity of a fresh-produce holding lot; the cool window prices loss at Night.',
+    toolName: 'hold_produce',
+  },
+  {
     id: 'forecast',
     verb: 'market',
-    label: 'Submit a price forecast',
-    description: 'Record your own forecast for scoring.',
+    label: 'Submit a forecast',
+    description: 'Record your own weather or price forecast for scoring.',
     toolName: 'submit_forecast',
+    extraInputs: [
+      'subjectId',
+      'variable',
+      'value',
+      'p10',
+      'p90',
+      'targetDay',
+      'horizonDays',
+    ],
   },
   {
     id: 'request-advice',
@@ -910,12 +1033,14 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     label: 'Run a residue test',
     description: 'Check a lot for residues before sale.',
     toolName: 'run_residue_test',
+    extraInputs: ['lotId', 'testKind', 'sampleId'],
   },
   {
     id: 'sample-lot',
     verb: 'market',
     label: 'Sample a lot',
-    description: 'Test weight, protein and quality.',
+    description:
+      'Record a lot sample for its identity evidence and quality gates.',
     toolName: 'sample_lot',
   },
   {
@@ -1092,7 +1217,7 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     toolName: 'install_wildlife_control',
     targetArg: 'field_id',
     targetEntity: 'field',
-    extraInputs: ['control_id', 'controlId'],
+    extraInputs: ['control_id', 'controlId', 'advisoryOnly'],
   },
   {
     id: 'manage-bees',
@@ -1107,6 +1232,13 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     label: 'Check fish ponds',
     description: 'Grow-out days, survival, oxygen and harvest readiness.',
     toolName: 'get_fish_pond_status',
+  },
+  {
+    id: 'fish-pond-care',
+    verb: 'animals',
+    label: 'Care for a fish pond',
+    description: 'Feed, aerate or treat a stocked pond.',
+    toolName: 'manage_fish_pond',
   },
   {
     id: 'stock-fish-pond',
@@ -1242,6 +1374,7 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     label: 'Bid on a land auction',
     description: 'Bid for a parcel at auction.',
     toolName: 'bid_on_land_auction',
+    extraInputs: ['auctionId', 'bidCents', 'bidCentsPerAcre'],
   },
   {
     id: 'buy-land',
@@ -1281,6 +1414,24 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     label: 'Build a digester',
     description: 'Add a biogas digester.',
     toolName: 'build_digester',
+  },
+  {
+    id: 'settle-biogas-revenue',
+    verb: 'market',
+    label: 'Collect biogas revenue',
+    description:
+      'Collect one year of contract revenue from the installed digester.',
+    toolName: 'settle_biogas_revenue',
+  },
+  {
+    id: 'apply-digestate',
+    verb: 'crops',
+    label: 'Apply digestate',
+    description:
+      'Spread digester digestate on a field for nitrogen and organic residue.',
+    toolName: 'apply_digestate',
+    targetArg: 'field_id',
+    targetEntity: 'field',
   },
   {
     id: 'eco-credits',
@@ -1388,6 +1539,14 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
       'Pay the operating debt in full to obtain the posted lien payoff.',
     toolName: 'pay_off_lien',
     extraInputs: ['collateral_id'],
+  },
+  {
+    id: 'warehouse-receipt',
+    verb: 'market',
+    label: 'Record a warehouse receipt',
+    description:
+      'File stored grain as collateral with its warehouse receipt.',
+    toolName: 'record_warehouse_receipt',
   },
   {
     id: 'borrow',
@@ -1587,6 +1746,149 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     extraInputs: ['batchId', 'frostOverride'],
   },
   {
+    id: 'build-fish-pond',
+    verb: 'animals',
+    label: 'Build a fish pond',
+    description: 'Build a pond on an owned, unoccupied field.',
+    toolName: 'build_fish_pond',
+    targetArg: 'field_id',
+    targetEntity: 'field',
+    extraInputs: ['acres'],
+  },
+  {
+    id: 'plant-intercrop',
+    verb: 'crops',
+    label: 'Plant an intercrop companion',
+    description: 'Interseed a companion into a standing crop.',
+    toolName: 'plant_intercrop',
+    targetArg: 'field_id',
+    targetEntity: 'field',
+    extraInputs: ['companionId'],
+  },
+  {
+    id: 'terminate-intercrop',
+    verb: 'crops',
+    label: 'Terminate an intercrop companion',
+    description: 'End a companion crop and bank its nitrogen credit.',
+    toolName: 'terminate_intercrop',
+    targetArg: 'field_id',
+    targetEntity: 'field',
+  },
+  {
+    id: 'donate',
+    verb: 'market',
+    label: 'Donate to the food bank or town',
+    description: 'Give cash or product; the intake cap and standing rules apply.',
+    toolName: 'donate',
+    extraInputs: ['neighbourId', 'product', 'lotId', 'quantity'],
+  },
+  {
+    id: 'consult',
+    verb: 'specialist',
+    label: 'Consult a specialist',
+    description: 'Request, read or follow up a paid specialist consultation.',
+    toolName: 'manage_consultation',
+    extraInputs: ['specialistId', 'topic', 'brief'],
+  },
+  {
+    id: 'mix-tmr',
+    verb: 'animals',
+    label: 'Mix a TMR ration',
+    description: 'Mix hay, silage, grain, protein and mineral lots into a TMR.',
+    toolName: 'mix_tmr',
+    extraInputs: [
+      'machineId',
+      'herdId',
+      'hayLotId',
+      'hayKg',
+      'silageLotId',
+      'silageKg',
+      'grainLotId',
+      'grainKg',
+      'proteinLotId',
+      'proteinKg',
+      'mineralLotId',
+      'mineralKg',
+      'padWaterFraction',
+      'padTemperatureC',
+      'silageFrozen',
+      'haySoaked',
+      'trafficOverride',
+    ],
+  },
+  {
+    id: 'roll-futures',
+    verb: 'market',
+    label: 'Roll a futures position',
+    description: 'Move an open futures position to a later delivery day.',
+    toolName: 'roll_futures',
+    extraInputs: ['positionId', 'deliveryDay'],
+  },
+  {
+    id: 'farm-plan-status',
+    verb: 'market',
+    label: 'Read the farm plan',
+    description: 'See the filed plan and its current status.',
+    toolName: 'get_farm_plan_status',
+    extraInputs: ['planId'],
+  },
+  {
+    id: 'predation',
+    verb: 'animals',
+    label: 'Manage predation and hygiene',
+    description:
+      'Register a herd, install controls, assign a guardian, dispose of deadstock or run a hygiene round.',
+    toolName: 'manage_predation',
+    targetArg: 'herd_id',
+    targetEntity: 'herd',
+    extraInputs: [
+      'action',
+      'guardianHerdId',
+      'controlId',
+      'permit',
+      'disposalMethod',
+    ],
+  },
+  {
+    id: 'hta-price',
+    verb: 'market',
+    label: 'Price an HTA contract',
+    description: 'Lock the delivery reference price on an open HTA contract.',
+    toolName: 'price_hta',
+    extraInputs: ['contractId', 'signalRef'],
+  },
+  {
+    id: 'process-animals',
+    verb: 'animals',
+    label: 'Process animals into product',
+    description: 'Consume cull or processing head and mint a catalog-priced lot.',
+    toolName: 'process_livestock',
+    targetArg: 'herd_id',
+    targetEntity: 'herd',
+    extraInputs: ['headCount', 'product'],
+  },
+  {
+    id: 'husbandry-dispose',
+    verb: 'animals',
+    label: 'Dispose of deadstock',
+    description: 'Record deadstock disposal with its method and fee.',
+    toolName: 'husbandry_task',
+    targetArg: 'herd_id',
+    targetEntity: 'herd',
+    fixedArgs: { task: 'dispose' },
+  },
+  {
+    id: 'walk-guardian-dogs',
+    verb: 'animals',
+    label: 'Walk the guardian dogs',
+    description: 'Run the daily guardian patrol to keep protection fresh.',
+    toolName: 'perform_species_chore',
+    targetArg: 'herd_id',
+    targetEntity: 'herd',
+    fixedArgs: { choreId: 'walk_guardian_dogs' },
+    extraInputs: ['operatorId'],
+  },
+  {
     id: 'advance-phase',
     verb: 'advance',
     label: 'Finish this phase',
@@ -1600,7 +1902,425 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     description: 'Advance a whole day.',
     toolName: 'advance_one_day',
   },
+  {
+    id: 'aerate-grain',
+    verb: 'market',
+    label: 'Aerate stored grain',
+    description:
+      'Run the bin fan to cool or dry a lot using today’s air; the engine prices the fan hours.',
+    toolName: 'manage_storage',
+    fixedArgs: { action: 'aerate' },
+    extraInputs: ['lotId', 'airflowHours'],
+  },
+  {
+    id: 'water-ops-status',
+    verb: 'animals',
+    label: 'Read water operations',
+    description:
+      'Frost protection, stock water, heaters, pivots, outlets and winterisation in one read.',
+    toolName: 'manage_water_ops',
+    fixedArgs: { action: 'status' },
+  },
+  {
+    id: 'frost-protect',
+    verb: 'crops',
+    label: 'Arm frost protection',
+    description: 'Arm frost protection for the next night on a field.',
+    toolName: 'manage_water_ops',
+    targetArg: 'field_id',
+    targetEntity: 'field',
+    fixedArgs: { action: 'frost' },
+  },
+  {
+    id: 'stock-water-check',
+    verb: 'animals',
+    label: 'Check stock water',
+    description: 'Check a herd’s stock water and trough.',
+    toolName: 'manage_water_ops',
+    targetArg: 'herd_id',
+    targetEntity: 'herd',
+    fixedArgs: { action: 'trough' },
+  },
+  {
+    id: 'trough-heater',
+    verb: 'animals',
+    label: 'Install a trough heater',
+    description: 'Heat a herd’s trough so it does not freeze.',
+    toolName: 'manage_water_ops',
+    targetArg: 'herd_id',
+    targetEntity: 'herd',
+    fixedArgs: { action: 'heater' },
+  },
+  {
+    id: 'pivot-service',
+    verb: 'crops',
+    label: 'Service a pivot',
+    description:
+      'Service pivot uniformity; service does not winterise the system.',
+    toolName: 'manage_water_ops',
+    targetArg: 'field_id',
+    targetEntity: 'field',
+    fixedArgs: { action: 'pivot' },
+  },
+  {
+    id: 'winterise-water',
+    verb: 'crops',
+    label: 'Winterise irrigation',
+    description: 'Close out an irrigated field before the hard-freeze deadline.',
+    toolName: 'manage_water_ops',
+    targetArg: 'field_id',
+    targetEntity: 'field',
+    fixedArgs: { action: 'winterise' },
+  },
+  {
+    id: 'drainage-outlet',
+    verb: 'crops',
+    label: 'Set the drainage outlet',
+    description: 'Choose free or controlled drainage for a field.',
+    toolName: 'manage_water_ops',
+    targetArg: 'field_id',
+    targetEntity: 'field',
+    fixedArgs: { action: 'outlet' },
+    extraInputs: ['mode'],
+  },
+  {
+    id: 'drainage-block',
+    verb: 'crops',
+    label: 'Block a tile outlet',
+    description: 'Hold water back by blocking the tile outlet.',
+    toolName: 'manage_water_ops',
+    targetArg: 'field_id',
+    targetEntity: 'field',
+    fixedArgs: { action: 'block' },
+  },
+  {
+    id: 'drainage-unblock',
+    verb: 'crops',
+    label: 'Unblock a tile outlet',
+    description: 'Reopen a blocked tile outlet so the field drains.',
+    toolName: 'manage_water_ops',
+    targetArg: 'field_id',
+    targetEntity: 'field',
+    fixedArgs: { action: 'unblock' },
+  },
+  {
+    id: 'manage-forage',
+    verb: 'forage',
+    label: 'Manage forage',
+    description:
+      'Move, store or test forage; the lab test returns RFV for a lot.',
+    toolName: 'manage_forage',
+    extraInputs: [
+      'action',
+      'operation',
+      'lotId',
+      'storageId',
+      'fieldId',
+      'cropId',
+      'targetHeadDays',
+      'note',
+      'budget',
+    ],
+  },
+  {
+    id: 'force-majeure',
+    verb: 'market',
+    label: 'Read force majeure',
+    description: 'See the force-majeure gate inputs and its status.',
+    toolName: 'get_force_majeure',
+  },
+  {
+    id: 'forecast-calibration',
+    verb: 'market',
+    label: 'Read forecast calibration',
+    description: 'How your past forecasts resolved: count, resolved and spread.',
+    toolName: 'get_forecast_calibration',
+  },
+  {
+    id: 'lease-create',
+    verb: 'market',
+    label: 'Lease a parcel',
+    description:
+      'Lease a catalog parcel for cash rent; the rent defaults to the local cash-rent band.',
+    toolName: 'create_lease',
+    extraInputs: ['parcelId', 'acres', 'landlordId'],
+  },
+  {
+    id: 'crop-share-settle',
+    verb: 'market',
+    label: 'Settle a crop-share lease',
+    description:
+      'Schedule a crop-share or flex settlement; the Night pass posts the landlord share.',
+    toolName: 'settle_crop_share',
+    extraInputs: [
+      'leaseId',
+      'structure',
+      'bushels',
+      'priceCentsPerUnit',
+      'landlordSharePct',
+    ],
+  },
+  {
+    id: 'delegate-order',
+    verb: 'people',
+    label: 'Delegate a work order',
+    description: 'Hand a queued order to a qualified hired hand.',
+    toolName: 'delegate_work_order',
+    extraInputs: ['workOrderId', 'workerId', 'managerId'],
+  },
+  {
+    id: 'reinstruct-task',
+    verb: 'people',
+    label: 'Re-instruct a task',
+    description:
+      'Rewrite a refused or blocked task; the instruction is scored again.',
+    toolName: 'reinstruct_task',
+    extraInputs: ['taskId', 'instructionText', 'managerId'],
+  },
+  {
+    id: 'org-chart',
+    verb: 'people',
+    label: 'Read the org chart',
+    description: 'Who supervises whom, with each hand’s direct reports.',
+    toolName: 'get_org_chart',
+  },
+  {
+    id: 'task-queue',
+    verb: 'people',
+    label: 'Read the task queue',
+    description: 'Delegated task state, progress and review outcome.',
+    toolName: 'get_task_queue',
+    extraInputs: ['status'],
+  },
+  {
+    id: 'delegation-status',
+    verb: 'people',
+    label: 'Read delegation records',
+    description: 'Persisted manager-to-worker delegations and their status.',
+    toolName: 'get_delegation_status',
+    extraInputs: ['workerId', 'status'],
+  },
+  {
+    id: 'configure-machine',
+    verb: 'market',
+    label: 'Configure a machine',
+    description:
+      'Attach an implement or header to a power unit, or preview the pairing.',
+    toolName: 'configure_machine',
+    extraInputs: [
+      'machineId',
+      'attachmentId',
+      'headerId',
+      'cropId',
+      'operation',
+    ],
+  },
+  {
+    id: 'buy-automation',
+    verb: 'market',
+    label: 'Buy automation',
+    description:
+      'Purchase a capital automation asset after its scale gate; small farms are refused.',
+    toolName: 'buy_automation',
+    extraInputs: ['assetKind', 'linkedId'],
+  },
+  {
+    id: 'install-tile',
+    verb: 'crops',
+    label: 'Install tile drainage',
+    description:
+      'Install subsurface drainage on a field at catalog cost; the drained field reopens sooner.',
+    toolName: 'install_tile',
+    targetArg: 'field_id',
+    targetEntity: 'field',
+    extraInputs: ['waterwayFraction', 'wetSpotFraction'],
+  },
+  {
+    id: 'repair-tile',
+    verb: 'crops',
+    label: 'Repair a tile blowout',
+    description: 'Repair a blown tile run and restore drainage capacity.',
+    toolName: 'repair_tile',
+    targetArg: 'field_id',
+    targetEntity: 'field',
+  },
+  {
+    id: 'test-well',
+    verb: 'animals',
+    label: 'Test a well',
+    description: 'Test a well or pump and record the service fee.',
+    toolName: 'test_well',
+    targetArg: 'field_id',
+    targetEntity: 'field',
+    extraInputs: ['wellId'],
+  },
+  {
+    id: 'pause-work-order',
+    verb: 'people',
+    label: 'Pause a work order',
+    description: 'Hold an active work order and record why.',
+    toolName: 'pause_work_order',
+    extraInputs: ['reason'],
+  },
+  {
+    id: 'assign-report',
+    verb: 'people',
+    label: 'Assign a reporting line',
+    description: 'Place a hand under a foreman or back under the owner.',
+    toolName: 'assign_report',
+  },
+  {
+    id: 'emergency-micro',
+    verb: 'market',
+    label: 'Draw an emergency micro-loan',
+    description:
+      'Draw against the capped emergency line; the Night pass accrues its charge.',
+    toolName: 'request_emergency_micro',
+  },
 ];
+
+/**
+ * Inputs for tools whose handler reads a key the provider schema does not
+ * declare. Every key below is read by the named handler, so the form never
+ * invents an argument the engine would ignore.
+ */
+const SYNTHETIC_INPUTS: Readonly<Record<string, readonly GameInput[]>> = {
+  'aerate-grain': [
+    {
+      key: 'airflowHours',
+      label: 'Fan hours',
+      kind: 'number',
+      min: 1,
+      max: 24,
+      step: 1,
+      integer: true,
+      unit: 'hours',
+      defaultValue: 24,
+      hint: 'The daily fan cap is 24 hours; the engine trims to what the bin has left.',
+    },
+  ],
+  'hold-produce': [
+    {
+      key: 'lotId',
+      label: 'Produce lot',
+      kind: 'text',
+      hint: 'A fresh-produce lot currently in storage.',
+    },
+    {
+      key: 'temperatureC',
+      label: 'Holding temperature',
+      kind: 'number',
+      min: -30,
+      max: 50,
+      step: 0.5,
+      unit: '°C',
+      hint: 'The measured air temperature around the lot.',
+    },
+    {
+      key: 'relativeHumidityPct',
+      label: 'Relative humidity',
+      kind: 'number',
+      min: 0,
+      max: 100,
+      step: 1,
+      unit: '%',
+      hint: 'The measured humidity around the lot.',
+    },
+  ],
+  'fish-pond-care': [
+    {
+      key: 'pondId',
+      label: 'Pond',
+      kind: 'text',
+      hint: 'The stocked pond to work.',
+    },
+    {
+      key: 'action',
+      label: 'Pond action',
+      kind: 'select',
+      options: [
+        { value: 'care', label: 'Care (feed, water, inspect)' },
+        { value: 'aerate', label: 'Aerate (paid)' },
+        { value: 'treat', label: 'Treat disease pressure (paid)' },
+        { value: 'repair', label: 'Repair structure (paid per point)' },
+      ],
+      defaultValue: 'care',
+    },
+    {
+      key: 'ration',
+      label: 'Feed ration',
+      kind: 'select',
+      optional: true,
+      options: [
+        { value: 'plan', label: 'Plan (recommended)' },
+        { value: 'under', label: 'Under-feed' },
+        { value: 'over', label: 'Over-feed' },
+      ],
+    },
+    {
+      key: 'points',
+      label: 'Repair points',
+      kind: 'number',
+      min: 0,
+      step: 1,
+      integer: true,
+      optional: true,
+      hint: 'Only for a repair; the engine prices each point.',
+    },
+  ],
+  'warehouse-receipt': [
+    {
+      key: 'lotId',
+      label: 'Grain lot',
+      kind: 'text',
+      hint: 'A stored lot id; filing makes it eligible collateral.',
+    },
+  ],
+  'assign-report': [
+    {
+      key: 'workerId',
+      label: 'Worker',
+      kind: 'text',
+      hint: 'An employed hand to place under a manager.',
+    },
+    {
+      key: 'managerId',
+      label: 'Reports to',
+      kind: 'text',
+      allowEmpty: true,
+      hint: 'A hired foreman id; leave blank to report to the owner.',
+    },
+  ],
+  'husbandry-dispose': [
+    {
+      key: 'method',
+      label: 'Disposal method',
+      kind: 'select',
+      options: [
+        { value: 'render', label: 'Rendering (pickup)' },
+        {
+          value: 'compost',
+          label: 'Compost (needs bedding within 30 days)',
+        },
+      ],
+      defaultValue: 'render',
+      hint: 'Compost is refused without recent bedding; rendering always works.',
+    },
+  ],
+  'emergency-micro': [
+    {
+      key: 'amountCents',
+      label: 'Draw amount',
+      kind: 'number',
+      min: 1,
+      max: 500000,
+      step: 100,
+      integer: true,
+      unit: 'cents',
+      hint: 'The engine caps the draw at $5,000 and refuses when no open loan or distress qualifies.',
+    },
+  ],
+};
 
 function fieldTargets(context: TurnContext): GameTarget[] {
   return context.fields.map((field, index) => {
@@ -1889,6 +2609,19 @@ function entityDetail(
   return undefined;
 }
 
+/**
+ * Input families that name the same records under a different word, so a
+ * curated `operatorId` or `donorHerdId` gets the worker or herd picker instead
+ * of a blind text box.
+ */
+const FAMILY_ALIASES: Readonly<Record<string, readonly string[]>> = {
+  operator: ['worker'],
+  donorherd: ['herd'],
+  recipientherd: ['herd'],
+  sire: ['herd'],
+  dam: ['herd'],
+};
+
 function entityOptions(
   context: TurnContext,
   key: string,
@@ -1901,11 +2634,19 @@ function entityOptions(
   const leaf = leafKey(key);
   const family = argFamily(leaf);
   const kind = entityKindFor(leaf);
+  const aliases = FAMILY_ALIASES[family] ?? [];
+  const byAlias =
+    aliases.length === 0
+      ? undefined
+      : Object.entries(all).find(([entry]) =>
+          aliases.includes(argFamily(entry)),
+        )?.[1];
   const options =
     all[leaf] ??
     all[`${leaf}Id`] ??
     all[`${leaf}_id`] ??
     Object.entries(all).find(([entry]) => argFamily(entry) === family)?.[1] ??
+    byAlias ??
     (kind === undefined
       ? undefined
       : (all[kind] ??
@@ -1914,12 +2655,13 @@ function entityOptions(
         all[`${kind}s`]));
   if (options === undefined || options.length === 0) return undefined;
   const isProduct = family === 'product';
+  const detailFamily = kind ?? aliases[0] ?? family;
   return options.map((option) => {
     const detail =
       option.detail ??
       (isProduct
         ? productDetail(context, option.value)
-        : entityDetail(context, kind ?? family, option.value));
+        : entityDetail(context, detailFamily, option.value));
     const category = isProduct
       ? productCategory(context, option.value)
       : undefined;
@@ -2004,9 +2746,19 @@ function dynamicOptions(
       : context.crops.map((raw) => {
           const record = asRecord(raw);
           const id = pickString(record, ['cropId', 'crop_id', 'id']) ?? 'crop';
+          const close = context.marketPrices.find(
+            (entry) => entry.productId === id,
+          );
           return {
             value: id,
             label: pickString(record, ['name', 'label']) ?? id,
+            ...(close === undefined
+              ? {}
+              : {
+                  detail: `${money(close.priceCents)}${
+                    close.unit === undefined ? '' : `/${close.unit}`
+                  } close`,
+                }),
           };
         });
   }
@@ -2294,7 +3046,7 @@ function inputForArg(
       return {
         ...base,
         kind: 'list',
-        placeholder: 'Comma-separated values',
+        placeholder: `Comma-separated ${base.label.toLowerCase()}`,
       };
     }
     return undefined;
@@ -2565,6 +3317,15 @@ export function choiceIssues(
   const value = numberFor('value');
   const low = numberFor('p10');
   const high = numberFor('p90');
+  // The engine refuses a half-given interval, so catch it before Review
+  // instead of surfacing a server error after the money is committed.
+  if ((low === undefined) !== (high === undefined)) {
+    const missingKey = low === undefined ? lowKey : highKey;
+    const givenKey = low === undefined ? highKey : lowKey;
+    if (missingKey !== undefined && givenKey !== undefined) {
+      errors[missingKey] = 'Give both bounds (p10 and p90) or neither.';
+    }
+  }
   if (low !== undefined && high !== undefined && low > high) {
     if (highKey !== undefined)
       errors[highKey] = 'High bound must be at least the low bound.';
@@ -2663,6 +3424,18 @@ export function buildGameActions(
       false,
       curated.optional ?? [],
     );
+    const inputFamilies = new Set(inputs.map((input) => argFamily(input.key)));
+    const pickable = new Set(['workerId', 'lotId']);
+    const syntheticInputs = (SYNTHETIC_INPUTS[definition.id] ?? [])
+      .filter((input) => !inputFamilies.has(argFamily(input.key)))
+      .map((input) => {
+        if (!pickable.has(input.key) || input.kind !== 'text') return input;
+        const options = entityOptions(context, input.key);
+        return options === undefined || options.length === 0
+          ? input
+          : { ...input, kind: 'select' as const, options };
+      });
+    const mergedInputs = [...inputs, ...syntheticInputs];
     const needsTarget =
       definition.targetEntity !== undefined && targets.length === 0;
     const available = tool.available && !needsTarget;
@@ -2680,11 +3453,11 @@ export function buildGameActions(
             reason: needsTarget
               ? `No ${definition.targetEntity ?? 'target'} to choose`
               : tool.prerequisite === undefined
-                ? 'Not available in this phase'
+                ? 'Not available yet'
                 : `Requires ${tool.prerequisite}`,
           }),
       targets,
-      inputs,
+      inputs: mergedInputs,
       acceptsDryRun: tool.acceptsDryRun,
       readOnly: tool.readOnly,
       risk: riskFor(tool),
@@ -2926,6 +3699,16 @@ export function suggestedInputValue(input: {
     return typeof quantity === 'number' && quantity > 0
       ? Math.round(quantity * 100) / 100
       : undefined;
+  }
+  if (input.action.id === 'forecast' && family === 'value') {
+    const variable = String(input.choice.values['variable'] ?? '');
+    if (variable !== 'price') return undefined;
+    const subject = String(input.choice.values['subjectId'] ?? '');
+    if (subject.length === 0) return undefined;
+    const close = input.context.marketPrices.find(
+      (entry) => entry.productId === subject,
+    );
+    return close?.priceCents;
   }
   if (family !== 'seedunits') return undefined;
   const field = input.context.fields.find((entry) => {

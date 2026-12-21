@@ -308,4 +308,23 @@ describe('NAV total reconciles with its buckets', () => {
     expect(value.cents).toBe(computeNav(run.state).total);
     expect(value.bucketBases).toEqual(navBasisLabels(computeNav(run.state)));
   });
+
+  test('co-op equity labels match the applied valuation in both bases', async () => {
+    const run = await openingRun();
+    const member: FarmState = {
+      ...run.state,
+      extendedSystems: {
+        ...(run.state.extendedSystems ?? {}),
+        coop: { equityCents: 100_000, membershipShares: 1 },
+      } as NonNullable<FarmState['extendedSystems']>,
+    };
+    const holding = computeNav(member);
+    const forced = forcedLiquidationBreakdown(member);
+    // The published 15% illiquidity haircut is applied once by the pricer...
+    expect(holding.coopEquity).toBe(85_000);
+    expect(navBasisLabels(holding)['coopEquity']).toBe('basis');
+    expect(navBasisLabels(forced)['coopEquity']).toBe('basis');
+    // ...and forced liquidation does not discount it a second time.
+    expect(forced.coopEquity).toBe(holding.coopEquity);
+  });
 });

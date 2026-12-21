@@ -55,10 +55,11 @@ const CODE_TEXT: Record<string, string> = {
   USE_APIARY_TOOL: 'Use the apiary tools for bees.',
   DUPLICATE_RELEASE: 'That beneficial is already released on this field.',
   DUPLICATE_CONTROL:
-    'That wildlife control is already installed on this field; strengthen or remove the existing one.',
+    'That control is already installed here; adjust or remove the existing one.',
   BELOW_ECONOMIC_THRESHOLD:
     'Pressure is below the break-even threshold: this control costs more than the damage it prevents. Scout again or install with the override.',
-  RECORD_CAP_EXCEEDED: 'The record limit is reached; settle or archive first.',
+  RECORD_CAP_EXCEEDED:
+    'The record limit is reached; settle, archive or retire a record first.',
   UNKNOWN_PRODUCT:
     'That product or species was not recognized. Check the catalogue in the desk.',
   PERMIT_REQUIRED:
@@ -100,9 +101,9 @@ const CODE_TEXT: Record<string, string> = {
   COOLER_FULL:
     'The flower cooler is full. Sell or process some bunches before adding more.',
   ALREADY_ENROLLED:
-    'Already enrolled. Open the existing contract in the Programs desk instead of applying again.',
+    'Already enrolled. Open the existing contract instead of applying again.',
   ALREADY_FILED:
-    'This application is already on file. Check its status in the Programs desk.',
+    'This application is already on file. Check its status in the desk where you filed it.',
   PROGRAM_CONFLICT:
     'Another program conflicts with this one. Review the existing contract before switching.',
   CLAIM_DENIED:
@@ -156,6 +157,10 @@ const CODE_TEXT: Record<string, string> = {
     'Copper in the ration or spray is near the toxic limit. Reduce it or expect a withdrawal.',
   WATER_SETBACK_VIOLATION:
     'The water setback is too short for this application. Widen the buffer or move the spray away from the water.',
+  setback_breach:
+    'A setback distance was breached. Widen the buffer or move the application away from the water, well or house.',
+  setback_unknown:
+    'The required setback distances are unknown for this state. Check the state distance table before applying.',
   LABEL_VIOLATION:
     'The label does not allow this rate, crop or timing. Check the product label before applying.',
   DRIFT_RISK_EXCEEDED:
@@ -165,7 +170,7 @@ const CODE_TEXT: Record<string, string> = {
   INTAKE_CAPACITY_EXCEEDED:
     'The intake is full for today. Wait for the daily reset or split the delivery.',
   CAPACITY_EXCEEDED:
-    'This needs more owner hours than remain today. Nothing was paid. Try a shorter job or tomorrow.',
+    'This needs more capacity than remains. Nothing was paid. Try a smaller job, clear the line or continue tomorrow.',
   NO_WORK_EVIDENCE:
     'Custom-work pay needs a completed harvest work order bound to a machine. Nothing was paid.',
   NO_OFFER:
@@ -199,7 +204,7 @@ const CODE_TEXT: Record<string, string> = {
   SOURCE_UNAVAILABLE_DROUGHT:
     'The water source is cut off in this drought. Compare another source or wait for the drought band to ease.',
   DUPLICATE_SENSOR:
-    'That field already carries this device. One probe per field; replace the existing one instead.',
+    'That site already carries this device. One device per site; replace the existing one instead.',
   INSPECTION_DEFECT:
     'The inspection found a defect and the asset may have failed. Repair it before relying on it again.',
   GRID_DOWN:
@@ -540,6 +545,8 @@ const CODE_TEXT: Record<string, string> = {
     'The delivery was deferred to a later day. Check the new date.',
   DELIVERY_REJECTED:
     'The delivery was rejected. Read the reason and fix the lot before hauling again.',
+  DELIVERY_WELFARE_BELOW_FLOOR:
+    'The load’s welfare is below the delivery floor, so the processor refused it. Improve transport conditions or delay the delivery.',
   DELIVERY_SCHEDULED: 'The delivery is scheduled.',
   DEPOPULATION_ORDER:
     'A depopulation order is in force. Contact the vet or agency before moving or selling animals.',
@@ -702,6 +709,8 @@ const CODE_TEXT: Record<string, string> = {
   LATE_NOTICE: 'A notice is late. Check the deadline list and act on it.',
   LEAD_TIME_EXCEEDS_HORIZON:
     'The lead time runs past the season horizon, so the order would never arrive. Order earlier or shorten the lead.',
+  LEAD_TIME_AFTER_PLANTING_WINDOW:
+    'The machine would arrive after this crop’s final planting day. Order earlier or choose used equipment that is ready now.',
   LEASE_UNAVAILABLE:
     'That lease is not available. Check the land desk for open leases.',
   LICENSE_REQUIRED: 'A licence is required. Obtain it before retrying.',
@@ -813,7 +822,7 @@ const CODE_TEXT: Record<string, string> = {
   NO_PERENNIAL_BLOCK:
     'There is no perennial block on that field. Plant one first.',
   NO_POWER_EXPORT:
-    'The grid cannot take power right now, so nothing was exported.',
+    'The meter has nothing to export right now, so nothing was sent to the grid.',
   NO_PROVENANCE:
     'That lot has no provenance record. Log its origin before selling.',
   NO_REPAIR_NEEDED: 'That machine needs no repair right now.',
@@ -850,6 +859,8 @@ const CODE_TEXT: Record<string, string> = {
     'Payroll was late and a penalty was assessed. Run payroll on time.',
   PERIOD_CLOSED: 'The accounting period is closed. Reopen it before posting.',
   PHASE_NOT_ALLOWED:
+    'That action is not allowed in this phase. Check the phase list and try it in the right one.',
+  WRONG_PHASE:
     'That action is not allowed in this phase. Check the phase list and try it in the right one.',
   PIPE_BURST_ACTIVE:
     'A pipe burst is active. Repair it before more water is lost.',
@@ -892,7 +903,7 @@ const CODE_TEXT: Record<string, string> = {
     'A safety incident was recorded. Review it and fix the cause.',
   SAFETY_INSPECTION_DONE: 'The safety inspection was completed.',
   SCALE_NOT_MET:
-    'So many days do not meet the scale needed to fully cover the farm load. Add a power unit or shed load.',
+    'The scale requirement is not met. Check the minimum size, power or head count for this action, or add capacity.',
   SCOUT_REQUIRED: 'Scout the field first: the reading is stale or missing.',
   SEED_INVENTORY_SHORTAGE:
     'Seed inventory is short. Order more before planting the rest.',
@@ -936,7 +947,8 @@ const CODE_TEXT: Record<string, string> = {
     'Spring frost road limits cap axle weight. Lighten the load or wait.',
   STAGE_WINDOW:
     'The crop is outside the stage window for that operation. Check the growth stage.',
-  STALE_PAUSED_ORDER: 'A paused order went stale. Resume or cancel it.',
+  STALE_PAUSED_ORDER:
+    'A paused order went stale and was cancelled. Start a new order if you still need it.',
   STAND_PLAN_REQUIRED:
     'A stand plan is required before planting that seed. Set the plan first.',
   STOCK_OUT: 'That item is out of stock. Restock it or pick another.',
@@ -948,6 +960,8 @@ const CODE_TEXT: Record<string, string> = {
     'A structure was damaged by the storm. Inspect and repair it.',
   TANK_FULL:
     'The tank is full. Unload it or pick another tank before adding more.',
+  TANK_OVERFILL:
+    'The tank cannot hold that much. Reduce the litres or empty the tank first.',
   TASK_NOT_DUE: 'That task is not due yet.',
   TASK_NOT_REVIEWABLE: 'That task cannot be reviewed in its current state.',
   TASK_NO_SHOW: 'A worker did not show for the task. Reassign it.',
@@ -1003,7 +1017,8 @@ const CODE_TEXT: Record<string, string> = {
   USED_UNAVAILABLE:
     'No used equipment is available right now. Check the dealer again later.',
   USE_MANAGE_LIVESTOCK: 'Use the livestock tools for that herd action.',
-  VET_SCRIPT_REQUIRED: 'This needs a vet prescription first. Call the vet.',
+  VET_SCRIPT_REQUIRED:
+    'This needs a vet prescription first. Have the vet issue the script, then retry.',
   WASTE_INSPECTION:
     'A waste inspection is due. Check the manure and storage records before it arrives.',
   WATER_RIGHT_ACREAGE_EXCEEDED:
@@ -1055,6 +1070,77 @@ const CODE_TEXT: Record<string, string> = {
   ZONE_NOT_MATURE: 'The crop in that zone is not mature. Wait for it.',
   ZONE_PHI_BLOCKED:
     'A pre-harvest interval blocks harvest in that zone. Wait out the PHI.',
+  // Registered tool codes that had no player copy (second pass).
+  VERIFY_ISSUE:
+    'The verification found an issue. Read the finding, fix it, then refile.',
+  VERIFY_PASS: 'The verification passed; the record is accepted.',
+  VERIFY_RESEED:
+    'The verification asked for a reseed. Check the stand and replant the skipped rows.',
+  MISSING_RECORD_REFILE:
+    'A required record is missing. File it, then resubmit the request.',
+  PREREQUISITE:
+    'A prerequisite is missing. Complete the named step first, then retry.',
+  POLLINATION_WINDOW_ELAPSED:
+    'The pollination window has passed. Book hives for the next bloom or cancel the contract.',
+  CONTRACT_CANCELLED:
+    'The contract was cancelled. Check the contract book for the settlement and any fee.',
+  WORK_ORDER_NOT_COMPLETE:
+    'The work order is not complete yet. Finish the job before settling or closing it.',
+  UNKNOWN_WORK_ORDER:
+    'That work order was not found. Refresh the work-order list.',
+  PLANTING_BLOCKED:
+    'Planting is blocked on that field. Clear the crop, contract or zone restriction first.',
+  TOP_DRESS_CUTOFF:
+    'Top-dressing is past the crop’s cutoff stage. The remaining nitrogen cannot be used.',
+  PRICE_OUT_OF_BAND:
+    'The price is outside the published band. Adjust it toward the market or expect a refusal.',
+  FUEL_REQUIRED: 'The machine has no fuel for this job. Refuel it first.',
+  NO_FUEL_TANK: 'That machine has no fuel tank to fill. Check the machine type.',
+  FUEL_RESERVE_INSUFFICIENT:
+    'The fuel reserve is too low for this job. Refill before starting.',
+  TANK_MIX_INCOMPATIBLE:
+    'That tank mix has incompatible products. Remove the conflicting one before spraying.',
+  TANK_MIX_TOO_LARGE:
+    'The tank mix has too many products. Keep at most four.',
+  SPRAYER_SETUP_OUT_OF_BOUNDS:
+    'The sprayer setup is out of bounds. Check pressure, boom height and nozzle.',
+  COMBINE_SETUP_OUT_OF_BOUNDS:
+    'The combine settings are out of bounds. Adjust concave, fan and rotor speed.',
+  RENT_RENEGOTIATION_ACCEPTED:
+    'The landlord accepted the rent renegotiation. The new terms apply from the agreed day.',
+  RENT_RENEGOTIATION_REFUSED:
+    'The landlord refused the rent renegotiation. Continue on the current terms or give notice.',
+  WEED_SEEDBANK_HIGH:
+    'The weed seedbank is high. Rotate modes of action and keep the pass timely.',
+  ROOT_HOLDING_WINDOW_EXCEEDED:
+    'The root crop waited too long in holding. Grade or sell it before it loses value.',
+  STALE_OFFER:
+    'That pollination offer is stale. Refresh the apiary desk before accepting it.',
+  NO_LIVING_COLONIES:
+    'No living colony is left. Restock or split an existing hive first.',
+  INSUFFICIENT_HEAD:
+    'Not enough animals in the herd for that group. Lower the head count.',
+  OVERDOSE_RISK:
+    'That dose is above the safe rate. Lower it before treating.',
+  UNDERDOSE_RISK:
+    'That dose is below the effective rate. Raise it or the treatment may fail.',
+  DYSTOCIA_LOSS:
+    'A difficult birth lost the calf or dam. Check the calving records before breeding again.',
+  LAMBING_KIT_SHORT:
+    'The lambing kit is short. Stock the listed supplies before the next birth.',
+  BIN_SPOILAGE_RESPONSE:
+    'The bin is spoiling. Dry, aerate or move the grain now.',
+  SESSION_NOT_LAPSED:
+    'That negotiation session is still open. Close it before opening another.',
+  CERT_EXAM_FAILED:
+    'The certification exam was not passed. Study again before retrying.',
+  CERT_RETRY_COOLDOWN:
+    'The exam retry is on cooldown. Wait for the cooldown to end.',
+  COOP_CALL_PAID: 'The co-op capital call was paid.',
+  NO_RESIDUE:
+    'There is no residue record for that lot. Test it before relying on a clean result.',
+  SPRAY_DRIFT_RECORD:
+    'A drift record was logged for that pass. Check the buffer and neighbour note.',
 };
 
 const CODE_PREFIXES: readonly (readonly [string, string])[] = [
@@ -1078,6 +1164,18 @@ export function explainCode(code: string | undefined): string {
   return `${words.charAt(0).toUpperCase()}${words.slice(1)}.`;
 }
 
+/**
+ * The unblock instruction at the point of choice: the second sentence of a
+ * known plain-language explanation, which is where the recovery path lives.
+ * Unknown codes have no published instruction, so nothing is invented.
+ */
+export function nextValidAction(code: string | undefined): string | undefined {
+  if (code === undefined || CODE_TEXT[code] === undefined) return undefined;
+  const text = explainCode(code);
+  const sentences = text.split(/(?<=[.!?])\s+/);
+  return sentences.length > 1 ? sentences.slice(1).join(' ') : text;
+}
+
 export function toolCategory(tool: string): JournalCategory {
   const name = tool.toLowerCase();
   if (
@@ -1095,7 +1193,7 @@ export function toolCategory(tool: string): JournalCategory {
     return 'animals';
   }
   if (
-    /(market|sell|buy|price|financ|loan|ledger|tax|contract|elevator|input|rent|lease|insurance)/.test(
+    /(market|sell|buy|price|financ|loan|ledger|tax|contract|elevator|input|rent|lease|insurance|farm-plan|variance)/.test(
       name,
     )
   ) {

@@ -1,0 +1,333 @@
+/**
+ * Harvest gates shared by `harvest_field` and the immediate contractor
+ * combine. Purpose: one authority for trafficability, the catalog harvest
+ * window, frost risk and hand-labour coverage, so a paid contractor pass can
+ * never bypass a gate the farm's own harvest tool enforces. Owner: work-order
+ * harvest gating; Sync: `registry-work-order-harvest.ts` and
+ * `registry/machinery/hire-contractor.ts` both call `harvestGateOutcome`.
+ */
+
+import { cropCalendarWindow } from '../catalog/crops.ts';
+import { logisticsFor } from '../engine/harvest-logistics.ts';
+import { frostBufferC } from '../engine/protected-cultivation.ts';
+import { requiredHarvestHorizonDays } from '../engine/run-config.ts';
+import {
+  handHarvestLabourRequirementForCrop,
+  type HandHarvestLabourRequirement,
+} from '../engine/scheduler/capacity.ts';
+import type { FieldState } from '../engine/state/field-state.ts';
+import type { FarmState } from '../engine/state/types.ts';
+import {
+  dailyWeather,
+  forecastWeatherWithConfidence,
+  frostHarvestGate,
+} from '../engine/weather.ts';
+
+/** Crop fields the shared harvest-window gate reads. */
+export type HarvestWindowCrop = {
+  readonly id: string;
+  readonly harvest:
+    | {
+        readonly kind: 'date_range';
+        readonly window: Parameters<typeof cropCalendarWindow>[0];
+        readonly year_offset?: number;
+      }
+    | { readonly kind: string };
+};
+
+// @lat: [[crop-operations#Crop operations#Hauling and storage#Hauling, drying, and harvest intake]]
+/**
+ * Harvest horizon (run days) to a crop's harvest window: the single horizon
+ * authority harvest planning reads, so winter wheat advertises its 730-day
+ * requirement at booking. Delegates to `requiredHarvestHorizonDays`, falling
+ * back to 365 days for crops without a published requirement.
+ */
+export function harvestHorizonDaysForCrop(
+  cropId: string,
+  yearOffset?: number,
+): number {
+  return requiredHarvestHorizonDays(cropId, yearOffset ?? 0) ?? 365;
+}
+
+/**
+ * Catalog harvest-window gate shared by whole-field and zoned harvest. Dry
+ * beans and sugar beets publish a dated window, and a year-offset window needs
+ * a horizon a 365-day run cannot reach; an early mature stand waits instead of
+ * silently paying shatter/delay loss. Other crops keep their legacy
+ * maturity/trafficability/frost-only gating.
+ */
+export function harvestWindowBlock(
+  state: FarmState,
+  fieldId: string,
+  crop: HarvestWindowCrop | undefined,
+  seasonExtensionDays = 0,
+): { readonly code: string; readonly data: Record<string, unknown> } | null {
+  if (crop === undefined) return null;
+  const harvest = crop.harvest;
+  const datedHarvest =
+    harvest.kind === 'date_range' && 'window' in harvest ? harvest : undefined;
+  if (
+    datedHarvest === undefined ||
+    (crop.id !== 'dry_bean' &&
+      crop.id !== 'sugar_beet' &&
+      (datedHarvest.year_offset ?? 0) < 1)
+  ) {
+    return null;
+  }
+  const yearOffset = datedHarvest.year_offset ?? 0;
+  const window = cropCalendarWindow(datedHarvest.window, yearOffset);
+  const absoluteDay = state.clock.yearIndex * 365 + state.clock.day;
+  const startOrdinal = yearOffset >= 1 ? 365 + window.startDay : window.startDay;
+  const endOrdinal = window.endDay;
+  const outside =
+    yearOffset >= 1
+      ? absoluteDay < startOrdinal || absoluteDay > endOrdinal
+      : state.clock.day < window.startDay || state.clock.day > window.endDay;
+  if (!outside) return null;
+  return {
+    code: 'OUTSIDE_HARVEST_WINDOW',
+    data: {
+      fieldId,
+      cropId: crop.id,
+      day: state.clock.day,
+      yearIndex: state.clock.yearIndex,
+      absoluteDay,
+      window,
+      ...(seasonExtensionDays > 0 ? { seasonExtensionDays } : {}),
+      ...(yearOffset >= 1
+        ? {
+            requiredHorizonDays: requiredHarvestHorizonDays(crop.id, yearOffset),
+            horizonDays: harvestHorizonDaysForCrop(crop.id, yearOffset),
+            yearOffset,
+            reason: 'year-offset harvest is unreachable in a 365-day run',
+          }
+        : {}),
+      enablingTool: 'end_day',
+    },
+  };
+}
+
+/**
+ * Coldest forecast minimum across the near-term harvest horizon. Purpose: a
+ * root-crop frost decision must see a freeze arriving before the lift finishes,
+ * not just today's observed minimum. Owner: work-order harvest gating; Sync:
+ * derived from the seeded forecast, never from a caller-supplied forecastMinC.
+ */
+export function forwardHarvestForecastMinC(
+  seed: string,
+  issuedDay: number,
+  lastDay: number,
+): number {
+  let coldest = Number.POSITIVE_INFINITY;
+  for (let horizonDays = 0; horizonDays <= 4; horizonDays += 1) {
+    const targetDay = Math.min(365, issuedDay + horizonDays);
+    if (targetDay > lastDay) break;
+    const forecast = forecastWeatherWithConfidence(
+      seed,
+      targetDay,
+      targetDay - issuedDay,
+      issuedDay,
+    );
+    coldest = Math.min(coldest, forecast.point.tMinC);
+  }
+  return Number.isFinite(coldest)
+    ? coldest
+    : dailyWeather(seed, issuedDay).tMinC;
+}
+
+export interface HarvestFrostOutcome {
+  readonly forecastMinC: number | undefined;
+  readonly gated: boolean;
+  readonly requiresOverride: boolean;
+  readonly qualityRisk: number;
+  readonly warnings: readonly string[];
+}
+
+/**
+ * Frost verdict for one harvest crop. Purpose: the seeded weather is
+ * authoritative (a caller forecast cannot clear frost risk), and the same
+ * forecast/override inputs produce the same verdict on every harvest path.
+ */
+export function harvestFrostOutcome(input: {
+  readonly state: FarmState;
+  readonly field: FieldState;
+  readonly cropId: string;
+  readonly crop?: HarvestWindowCrop;
+  readonly seed?: string;
+  readonly frostOverride?: boolean;
+}): HarvestFrostOutcome {
+  let forecastMinC: number | undefined;
+  if (typeof input.seed === 'string' && input.seed.length > 0) {
+    const cropHarvest = input.crop?.harvest;
+    const harvestEndDay =
+      cropHarvest !== undefined &&
+      cropHarvest.kind === 'date_range' &&
+      'window' in cropHarvest
+        ? cropCalendarWindow(cropHarvest.window, cropHarvest.year_offset ?? 0)
+            .endDay
+        : input.state.clock.day;
+    forecastMinC =
+      input.cropId === 'sugar_beet'
+        ? forwardHarvestForecastMinC(
+            input.seed,
+            input.state.clock.day,
+            harvestEndDay,
+          )
+        : dailyWeather(input.seed, input.state.clock.day).tMinC;
+  }
+  const gate = frostHarvestGate({
+    cropId: input.cropId,
+    ...(forecastMinC === undefined ? {} : { forecastMinC }),
+    ...(input.frostOverride === undefined
+      ? {}
+      : { override: input.frostOverride }),
+    protectedBufferC: frostBufferC(input.field),
+  });
+  return {
+    forecastMinC,
+    gated: gate.gated,
+    requiresOverride: gate.requiresOverride,
+    qualityRisk: gate.qualityRisk,
+    warnings: gate.warnings,
+  };
+}
+
+/**
+ * FROST_RISK refusal shared by every harvest path. The sugar-beet notice names
+ * the horizon reason; other crops keep the plain override request.
+ */
+export function harvestFrostRefusal(
+  fieldId: string,
+  cropId: string,
+  frost: HarvestFrostOutcome,
+): { readonly code: 'FROST_RISK'; readonly data: Record<string, unknown> } {
+  return {
+    code: 'FROST_RISK',
+    data: {
+      fieldId,
+      cropId,
+      forecastMinC: frost.forecastMinC,
+      qualityRisk: frost.qualityRisk,
+      warnings: frost.warnings,
+      requiresOverride: true,
+      ...(cropId === 'sugar_beet'
+        ? {
+            notice: {
+              code: 'FROST_BEFORE_COMPLETION',
+              message:
+                'A forecast freeze falls inside the remaining sugar-beet harvest horizon; book an explicit frost override to lift with a graded quality risk.',
+              forecastMinC: frost.forecastMinC,
+              enablingTool: 'harvest_field',
+            },
+          }
+        : {}),
+    },
+  };
+}
+
+/**
+ * True when a booked crew window covers today's hand harvest with enough
+ * pickers. Purpose: a hand-picked lot cannot settle free through the machine
+ * work order. Owner: harvest logistics; Sync: crew terms are written by
+ * `bookCustomCrew` from the catalog-derived hand-harvest requirement.
+ */
+export function handHarvestCrewCovers(
+  state: FarmState,
+  cropId: string,
+  day: number,
+  requiredCrew: number,
+): boolean {
+  return logisticsFor(state).crews.some(
+    (crew) =>
+      crew.cropId === cropId &&
+      (crew.crewSize ?? 0) >= requiredCrew &&
+      day >= crew.startDay &&
+      day < crew.startDay + crew.days,
+  );
+}
+
+export type HarvestGateOutcome =
+  | {
+      readonly kind: 'blocked';
+      readonly code: string;
+      readonly data: Record<string, unknown>;
+    }
+  | {
+      readonly kind: 'ok';
+      readonly frost: HarvestFrostOutcome;
+      readonly handLabour: HandHarvestLabourRequirement | null;
+      readonly handLabourCovered: boolean;
+    };
+
+/**
+ * The one harvest gate set: trafficability (with override), the catalog dated
+ * window, frost risk (with override) and hand-labour coverage. Callers decide
+ * how to surface a hand-labour shortfall (`harvest_field` queues the order;
+ * the contractor path refuses), but the blocking gates return identical
+ * codes and data on every path.
+ */
+export function harvestGateOutcome(input: {
+  readonly state: FarmState;
+  readonly field: FieldState;
+  readonly cropId: string;
+  readonly crop?: HarvestWindowCrop;
+  readonly seed?: string;
+  readonly args: Record<string, unknown>;
+  readonly seasonExtensionDays?: number;
+}): HarvestGateOutcome {
+  const { state, field } = input;
+  const trafficOverride = input.args['trafficOverride'] === true;
+  if (!field.trafficable && !trafficOverride) {
+    return {
+      kind: 'blocked',
+      code: 'FIELD_NOT_TRAFFICABLE',
+      data: { fieldId: field.id },
+    };
+  }
+  const windowBlock = harvestWindowBlock(
+    state,
+    field.id,
+    input.crop,
+    input.seasonExtensionDays ?? 0,
+  );
+  if (windowBlock !== null) {
+    return {
+      kind: 'blocked',
+      code: windowBlock.code,
+      data: windowBlock.data,
+    };
+  }
+  const frostOverrideRaw =
+    input.args['frostOverride'] ?? input.args['frost_override'];
+  const frost = harvestFrostOutcome({
+    state,
+    field,
+    cropId: input.cropId,
+    ...(input.crop === undefined ? {} : { crop: input.crop }),
+    ...(input.seed === undefined ? {} : { seed: input.seed }),
+    ...(typeof frostOverrideRaw === 'boolean'
+      ? { frostOverride: frostOverrideRaw }
+      : {}),
+  });
+  if (frost.requiresOverride) {
+    const refusal = harvestFrostRefusal(field.id, input.cropId, frost);
+    return { kind: 'blocked', code: refusal.code, data: refusal.data };
+  }
+  const handLabour = handHarvestLabourRequirementForCrop(
+    input.cropId,
+    field.acres,
+  );
+  return {
+    kind: 'ok',
+    frost,
+    handLabour,
+    handLabourCovered:
+      handLabour === null ||
+      handHarvestCrewCovers(
+        state,
+        input.cropId,
+        state.clock.day,
+        handLabour.crewSize,
+      ),
+  };
+}

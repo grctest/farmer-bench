@@ -7,6 +7,7 @@ import {
 } from '../../../src/farmbench/engine/calibrated-finance.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { createFinanceSystem } from '../../../src/farmbench/engine/finance-system.ts';
+import { fsaPaymentReadout } from '../../../src/farmbench/engine/fsa.ts';
 import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
 import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
 import {
@@ -18,7 +19,6 @@ import {
   fsaReceivableValuation,
   plcPaymentCents,
 } from '../../../src/farmbench/engine/programs.ts';
-import { fsaPaymentReadout } from '../../../src/farmbench/engine/fsa.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
   createSession,
@@ -183,13 +183,11 @@ describe('FSA ARC/PLC Night posting', () => {
 
     const govBefore = accountBalanceCents(ineligible.ledger, 'gov_payments');
     const settled = nightTick(ineligible, 215);
-    expect(settled.notices.some((notice) => notice.code === 'FSA_PAYMENT')).toBe(
-      false,
-    );
     expect(
-      settled.notices.some(
-        (notice) => notice.code === 'FSA_PAYMENT_WITHHELD',
-      ),
+      settled.notices.some((notice) => notice.code === 'FSA_PAYMENT'),
+    ).toBe(false);
+    expect(
+      settled.notices.some((notice) => notice.code === 'FSA_PAYMENT_WITHHELD'),
     ).toBe(true);
     expect(accountBalanceCents(settled.ledger, 'gov_payments')).toBe(govBefore);
   });

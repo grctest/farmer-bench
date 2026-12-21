@@ -299,22 +299,44 @@ export function ActionWizard({
         {onBack === undefined ||
         stage === 'receipt' ||
         (stage === 'step' && activeStep === 0) ? null : (
-          <Button size="sm" variant="outline" onClick={onBack}>
+          <Button
+            size="sm"
+            variant="outline"
+            className="min-h-11"
+            onClick={onBack}
+          >
             Back
           </Button>
         )}
         {stage === 'step' && onNext !== undefined ? (
-          <Button size="sm" onClick={onNext} disabled={!canNext}>
+          <Button
+            size="sm"
+            className="min-h-11"
+            onClick={onNext}
+            disabled={!canNext}
+          >
             {nextLabel}
           </Button>
         ) : null}
         {stage === 'preview' && onConfirm !== undefined ? (
-          <Button size="sm" onClick={onConfirm} disabled={busy} autoFocus>
+          <Button
+            size="sm"
+            className="min-h-11"
+            onClick={onConfirm}
+            disabled={busy}
+            autoFocus
+          >
             {busy ? 'Working…' : confirmLabel}
           </Button>
         ) : null}
         {stage === 'receipt' && onClose !== undefined ? (
-          <Button size="sm" variant="outline" onClick={onClose} autoFocus>
+          <Button
+            size="sm"
+            variant="outline"
+            className="min-h-11"
+            onClick={onClose}
+            autoFocus
+          >
             {closeLabel}
           </Button>
         ) : null}

@@ -4,11 +4,11 @@ import {
   EQUIPMENT_OPERATIONS,
   loadEquipmentCatalog,
 } from '../../src/farmbench/catalog/equipment.ts';
+import { clockAtTick, PHASES } from '../../src/farmbench/engine/clock.ts';
 import {
   contractorAdjustedRemainingPct,
   contractorWeekQuote,
 } from '../../src/farmbench/engine/contractor-capacity.ts';
-import { clockAtTick, PHASES } from '../../src/farmbench/engine/clock.ts';
 import { evaluateDisasterAid } from '../../src/farmbench/engine/disaster-aid.ts';
 import { createRun } from '../../src/farmbench/engine/facade.ts';
 import { leaseRentNight } from '../../src/farmbench/engine/finance/obligations-night.ts';
@@ -213,8 +213,7 @@ describe('lease renegotiation and lender covenant', () => {
     const withClock: FarmState = {
       ...run.state,
       clock: clockAtTick(
-        (1 * 365 + 307 - 1) * 4 +
-          PHASES.indexOf(run.state.clock.phase),
+        (1 * 365 + 307 - 1) * 4 + PHASES.indexOf(run.state.clock.phase),
       ),
     };
     const loan = {

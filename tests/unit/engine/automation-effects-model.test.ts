@@ -198,9 +198,9 @@ describe('automation effects honour their model', () => {
       warmResult.state.extendedSystems?.automationAssets?.assets[0]
         ?.conditionPct,
     ).toBe(100);
-    expect(
-      warmResult.executions.some((execution) => execution.applied),
-    ).toBe(false);
+    expect(warmResult.executions.some((execution) => execution.applied)).toBe(
+      false,
+    );
 
     const frost = staged(320);
     const frostResult = runNightAutomations(frost, frost.clock, 'farmbench');

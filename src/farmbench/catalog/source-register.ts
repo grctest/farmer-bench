@@ -1,4 +1,6 @@
 /** Registers one row per sourced constant with provenance and tolerance. */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { FarmBenchValidationError as CatalogError } from '../core/errors.ts';
 export type SourceConfidence = 'low' | 'medium' | 'high';
 
@@ -9,9 +11,14 @@ export type EvidenceKind =
   | 'internal-model';
 
 // @lat: [[catalog-domains#Catalog domains#Registers and realism data#Operator evidence content hash]]
-/** Declared content hash of the checked-in operator calibration evidence file. */
+/**
+ * Pinned digest of the checked-in operator calibration evidence file: the
+ * canonical hash of its JSON body with the `contentHash` field removed. The
+ * verifier recomputes this from file bytes and also requires the declared
+ * field to equal it, so editing the data without repinning cannot pass.
+ */
 export const OPERATOR_EVIDENCE_CONTENT_HASH =
-  '7086791c66521f73016de63ead223e41d34b5e8758c4ce2c837521b28da1bc2f';
+  'ea23b9a4b3cdabd76ea5c23a083825dad9816d8f9a4e93a0836dc8410f0bae34';
 
 export interface EvidenceKindCounts {
   readonly retrieval: number;
@@ -1509,6 +1516,46 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     testId: 'biofixes-provisional-provenance',
     owner: 'beneficials',
   },
+  {
+    constantId: 'EXCHANGE_FEE_BPS',
+    source: 'internal_engine_constant',
+    citation: 'src/farmbench/engine/markets.ts#EXCHANGE_FEE_BPS',
+    tolerancePct: null,
+    retrievedAtIso: null,
+    url: null,
+    confidence: 'low',
+    unit: 'basis points',
+    edition: 'engine constant inventory (review 2026-12-19)',
+    applicableRange: 'commodity exchange fee on notional cents',
+    owner: 'markets',
+  },
+  {
+    constantId: 'AUCTION_COMMISSION_RATE',
+    source: 'internal_engine_constant',
+    citation: 'src/farmbench/engine/machinery.ts#AUCTION_COMMISSION_RATE',
+    tolerancePct: null,
+    retrievedAtIso: null,
+    url: null,
+    confidence: 'low',
+    unit: 'fraction',
+    edition: 'engine constant inventory (review 2026-12-19)',
+    applicableRange: 'machinery auction commission on gross cents',
+    owner: 'machinery',
+  },
+  {
+    constantId: 'MALTING_PREMIUM_CENTS_PER_BU',
+    source: 'internal_engine_constant',
+    citation:
+      'src/farmbench/engine/market-sale-paths.ts#MALTING_PREMIUM_CENTS_PER_BU',
+    tolerancePct: null,
+    retrievedAtIso: null,
+    url: null,
+    confidence: 'low',
+    unit: 'cents/bushel',
+    edition: 'engine constant inventory (review 2026-12-19)',
+    applicableRange: 'malting premium over the feed barley quote',
+    owner: 'marketing',
+  },
 ];
 
 // @lat: [[marketing-channels#Marketing channels#Fish price catalog authority]]
@@ -1647,6 +1694,21 @@ export const NON_REQUIRED_SOURCE_CONSTANTS: readonly NonRequiredSourceConstant[]
       reason:
         'Provisional efficacy band exercised by biofixes-provisional-provenance; no calibration band applies.',
     },
+    {
+      constantId: 'EXCHANGE_FEE_BPS',
+      reason:
+        'Engine settlement fee registered from the constant inventory; the inventory binding check covers it, no calibration band applies.',
+    },
+    {
+      constantId: 'AUCTION_COMMISSION_RATE',
+      reason:
+        'Engine auction commission registered from the constant inventory; the inventory binding check covers it, no calibration band applies.',
+    },
+    {
+      constantId: 'MALTING_PREMIUM_CENTS_PER_BU',
+      reason:
+        'Engine malting premium registered from the constant inventory; the inventory binding check covers it, no calibration band applies.',
+    },
   ];
 
 /**
@@ -1736,6 +1798,48 @@ export function assertSourceRegister(records: readonly SourceRecord[]): void {
   }
 }
 
+/**
+ * Resolves every register citation shaped `src/farmbench/<file>.ts#Symbol`
+ * against the shipped source: the file must exist and export the symbol. Rows
+ * citing research notes are not path-resolvable and stay with the register
+ * review. A phantom source row fails here instead of passing every load check.
+ */
+export function assertSourceRegisterCitationsResolve(
+  rootDirectory: string,
+  records: readonly SourceRecord[] = SOURCE_REGISTER,
+): void {
+  const fileText = new Map<string, string>();
+  for (const record of records) {
+    const match =
+      /^src\/farmbench\/([^#\s]+\.ts)#([A-Za-z_][A-Za-z0-9_]*)$/.exec(
+        record.citation,
+      );
+    if (match === null) continue;
+    const file = match[1] as string;
+    const symbol = match[2] as string;
+    let text = fileText.get(file);
+    if (text === undefined) {
+      try {
+        text = readFileSync(join(rootDirectory, file), 'utf8');
+      } catch {
+        throw new CatalogError(
+          `source ${record.constantId} cites a missing file ${file}`,
+        );
+      }
+      fileText.set(file, text);
+    }
+    if (
+      !new RegExp(
+        `export\\s+(?:const|let|function|class|interface|type|enum)\\s+${symbol}\\b`,
+      ).test(text)
+    ) {
+      throw new CatalogError(
+        `source ${record.constantId} cites ${file} which does not export ${symbol}`,
+      );
+    }
+  }
+}
+
 /** Finds the source row for a constant, or null when untracked. */
 export function findSource(
   records: readonly SourceRecord[],
@@ -1806,10 +1910,6 @@ export interface SourceRetrievalEvidence {
   readonly retrievalBacked: boolean;
 }
 
-export interface SourceRetrievalEvidenceOptions {
-  readonly requireFor: readonly string[];
-}
-
 export function retrievalEvidenceFor(
   record: SourceRecord,
 ): SourceRetrievalEvidence {
@@ -1819,22 +1919,6 @@ export function retrievalEvidenceFor(
     retrievedAtIso: record.retrievedAtIso,
     retrievalBacked: record.url !== null && record.retrievedAtIso !== null,
   };
-}
-
-export function assertSourceRetrievalEvidence(
-  records: readonly SourceRecord[],
-  options: SourceRetrievalEvidenceOptions,
-): void {
-  const byId = new Map(records.map((record) => [record.constantId, record]));
-  for (const constantId of options.requireFor) {
-    const record = byId.get(constantId);
-    if (record === undefined) {
-      throw new CatalogError(`source ${constantId} is not registered`);
-    }
-    if (!retrievalEvidenceFor(record).retrievalBacked) {
-      throw new CatalogError(`source ${constantId} has no retrieval evidence`);
-    }
-  }
 }
 
 export interface SourceProvenanceEvidence {

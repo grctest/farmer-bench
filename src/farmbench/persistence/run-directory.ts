@@ -2,9 +2,11 @@
 import { randomUUID } from 'node:crypto';
 import {
   type FileHandle,
+  link,
   mkdir,
   open,
   readFile,
+  rm,
   unlink,
 } from 'node:fs/promises';
 import { hostname } from 'node:os';
@@ -208,6 +210,8 @@ export function formatLockReclaimEvidence(
  * Reclaims a lock only when it is provably stale: same host (recorded by this
  * code path) and the owning PID no longer exists. Legacy locks without a host
  * are never reclaimed automatically — an operator can force-unlock instead.
+ * The compare-and-unlink is made atomic with a hard-link claim on the exact
+ * inode, so the lock cannot be swapped for a live one between check and removal.
  */
 async function reclaimStaleLock(lockPath: string): Promise<boolean> {
   let raw: string;
@@ -220,8 +224,28 @@ async function reclaimStaleLock(lockPath: string): Promise<boolean> {
   const record = parseLockRecord(raw);
   if (record === null || record.hostname !== hostname()) return false;
   if (!isProvablyDead(record.pid)) return false;
-  await unlink(lockPath);
-  return true;
+
+  // Claim the inode atomically; a replacement lock is a different inode.
+  const claimPath = `${lockPath}.${randomUUID()}.claim`;
+  try {
+    await link(lockPath, claimPath);
+  } catch (error) {
+    if (isErrnoException(error) && error.code === 'ENOENT') return true;
+    throw error;
+  }
+  try {
+    const claimed = await readFile(claimPath, 'utf8');
+    if (claimed !== raw) return false;
+    try {
+      await unlink(lockPath);
+    } catch (error) {
+      if (isErrnoException(error) && error.code === 'ENOENT') return true;
+      throw error;
+    }
+    return true;
+  } finally {
+    await rm(claimPath, { force: true });
+  }
 }
 
 /** Operator escape hatch: removes a lock regardless of liveness. */

@@ -5,7 +5,12 @@
 import { FORAGE_DEARTH_GRACE_TICKS } from './apiary-gates.ts';
 import type { ApiaryState } from './bees.ts';
 import { loadedWageCentsPerHour } from './calibrated-livestock.ts';
+import { droughtActiveForState } from './events.ts';
 import { type WorkerState, workerAvailable } from './labor.ts';
+import { BLOOM_CROPS } from './pollination-crops.ts';
+import type { FarmState } from './state/types.ts';
+import { droughtSeverityForState } from './water-rights.ts';
+import { weatherForStateRead } from './weather.ts';
 
 // @lat: [[enterprise-economics#Enterprise economics#Apiary quality]]
 /** Calibrated extraction throughput (kg honey per worker-day). */
@@ -32,7 +37,7 @@ export const FORAGE_MAX_BLOOM_TEMP_C = 35;
 /**
  * Optimal upper foraging temperature (degrees C, calibrated).
  * Owner: engine/apiary-quality.ts. Sync: must stay below FORAGE_MAX_BLOOM_TEMP_C
- * (38 C) and above FORAGE_MIN_BLOOM_TEMP_C (12 C).
+ * (35 C) and above FORAGE_MIN_BLOOM_TEMP_C (12 C).
  */
 export const FORAGE_OPTIMAL_MAX_TEMP_C = 32;
 
@@ -348,6 +353,19 @@ export function honeyStorageTempC(ambientC: number): number {
   return Math.round((15 + (ambientC - 15) * 0.6) * 10) / 10;
 }
 
+/**
+ * One default table for a colony with no measured storage climate. Purpose:
+ * settlement, harvest, the storage action and every readout must price the
+ * same unmeasured lot identically. Owner: apiary quality; sync with the
+ * `ApiaryState` storage fields.
+ */
+export const HONEY_STORAGE_DEFAULTS = {
+  tempC: 15,
+  humidityPct: 55,
+  moisturePct: 17.5,
+  floralPurityPct: 92,
+} as const;
+
 // @lat: [[livestock#Livestock and apiary#Apiary#Winter ration and honey storage]]
 /** Rolls the bounded per-season storage climate forward by one weather day. */
 export function advanceHoneyStorage(input: {
@@ -498,6 +516,34 @@ export function forageIndex(input: {
   );
 }
 
+/**
+ * Weather-limited flight factor shared by apiary settlement and every forage
+ * readout (BEE-01). Bloom and dearth are applied by the caller as a separate
+ * multiplier, so the published index is the same number settlement uses for
+ * the same weather, smoke and drought.
+ */
+export function settlementForageIndex(input: {
+  readonly weather: ApiaryProjectionWeather | undefined;
+  readonly smokeIndex?: number | undefined;
+  readonly droughtActive?: boolean | undefined;
+  readonly droughtSeverity?: number | undefined;
+}): number {
+  const weather = input.weather;
+  return forageIndex({
+    tMaxC: weather?.tMaxC ?? 10,
+    tMinC: weather?.tMinC ?? 0,
+    windMs: weather?.windMs ?? 0,
+    precipMm: weather?.precipMm ?? 0,
+    blooming: true,
+    ...(input.smokeIndex === undefined
+      ? {}
+      : { smokeIndex: input.smokeIndex }),
+    ...(input.droughtActive === true
+      ? { droughtSeverity: input.droughtSeverity ?? 0 }
+      : {}),
+  });
+}
+
 // @lat: [[scoring#Scoring and benchmark#Settlement trust boundaries]]
 /** Structured buyer standing exchanged between apiary quality callers. */
 export interface BuyerStanding {
@@ -551,11 +597,14 @@ export function buyerStanding(input: {
   readonly missedContracts: number;
   readonly residueViolations: number;
   readonly yearsTrading?: number;
+  /** Accumulated standing hit (e.g. forced treatments), subtracted from the score. */
+  readonly standingPenalty?: number;
 }): BuyerStanding {
   for (const [label, value] of [
     ['delivered contracts', input.deliveredContracts],
     ['missed contracts', input.missedContracts],
     ['residue violations', input.residueViolations],
+    ['standing penalty', input.standingPenalty ?? 0],
   ] as const) {
     if (!Number.isFinite(value) || value < 0) {
       throw new RangeError(`${label} must be finite and non-negative`);
@@ -572,7 +621,8 @@ export function buyerStanding(input: {
         50 +
           (fulfilment - 0.8) * 100 +
           Math.min(20, years * 4) -
-          input.residueViolations * 18,
+          input.residueViolations * 18 -
+          (input.standingPenalty ?? 0),
       ),
     ),
   );
@@ -703,18 +753,6 @@ export function repositionCost(input: {
   };
 }
 
-/** Hive-site kinds that interact with stock, sprayers and water. */
-export const HIVE_SITE_CONSTRAINTS = [
-  'yard',
-  'near_bloom',
-  'spray_adjacent',
-  'stock_route',
-  'water_point',
-] as const;
-
-/** Named hive site constraint variant used across apiary quality. */
-export type HiveSiteConstraint = (typeof HIVE_SITE_CONSTRAINTS)[number];
-
 /** Structured hive siting assessment exchanged between apiary quality callers. */
 export interface HiveSitingAssessment {
   readonly allowed: boolean;
@@ -723,9 +761,9 @@ export interface HiveSitingAssessment {
     | 'SITING_STOCK_HAZARD'
     | 'SITING_WATER_HAZARD'
     | 'SITING_SPRAYER_ROUTE';
-  /** Per-tick colony health cost while sited here. */
+  /** Per-day colony health cost while sited here; the tick settles a quarter. */
   readonly colonyHealthPerDay: number;
-  /** Per-tick livestock health cost while hives sit on the route. */
+  /** Per-day livestock health cost while hives sit on the route; the tick settles a quarter. */
   readonly herdHealthPerDay: number;
   /** Bounded 0..1 share of honey/value lost to this siting while occupied. */
   readonly hazardFactor: number;
@@ -807,7 +845,7 @@ export function assessHiveSiting(
   const proximity = neighbourProximity(neighbourDistanceKm);
   if (siteKind === 'stock_route') {
     return {
-      allowed: true,
+      allowed: false,
       code: 'SITING_STOCK_HAZARD',
       colonyHealthPerDay: 1.5,
       herdHealthPerDay: 1,
@@ -819,7 +857,7 @@ export function assessHiveSiting(
   }
   if (siteKind === 'water_point') {
     return {
-      allowed: true,
+      allowed: false,
       code: 'SITING_WATER_HAZARD',
       colonyHealthPerDay: 1.5,
       herdHealthPerDay: 0.6,
@@ -831,7 +869,7 @@ export function assessHiveSiting(
   }
   if (siteKind === 'spray_adjacent') {
     return {
-      allowed: true,
+      allowed: false,
       code: 'SITING_SPRAYER_ROUTE',
       colonyHealthPerDay: 0.375,
       herdHealthPerDay: 0,
@@ -872,15 +910,8 @@ export function driftExposureForPlacement(
     : 0;
 }
 
-/** Bloom crops whose acreage pays hive placement. */
-export const BLOOM_CROPS = [
-  'canola',
-  'sunflower',
-  'pumpkin',
-  'potato',
-  'alfalfa',
-  'cover_mix',
-] as const;
+/** Bloom crops whose acreage pays hive placement, from the shared authority. */
+export { BLOOM_CROPS } from './pollination-crops.ts';
 
 /** Structured bloom bonus exchanged between apiary quality callers. */
 export interface BloomBonus {
@@ -1195,6 +1226,55 @@ function apiaryProjectionContext(
   };
 }
 
+/**
+ * One state-authoritative forage readout for a colony (BEE-01). Uses real
+ * state-read weather, the seam-field bloom, work-window smoke and the shared
+ * drought authority, so the published index matches the settlement inputs.
+ * Weather is never fabricated: when the seed/weather is unavailable the
+ * projection says so instead of pretending a 10 C day.
+ */
+export function forageReadoutFor(
+  state: FarmState,
+  entry: ApiaryState,
+  seed?: string,
+): ApiaryObservationProjection & { readonly forageBasis: string } {
+  const weather = weatherForStateRead({
+    seed,
+    climate: state.climate,
+    yearIndex: state.clock.yearIndex,
+    day: state.clock.day,
+    ...(state.events === undefined ? {} : { events: state.events }),
+  });
+  const droughtActive = droughtActiveForState(state, state.clock);
+  const droughtSeverity = droughtSeverityForState(state);
+  const smokeIndex = state.extendedSystems?.workWindow?.today?.smokeIndex;
+  const projectionWeather =
+    weather === undefined
+      ? undefined
+      : {
+          tMaxC: weather.tMaxC,
+          tMinC: weather.tMinC,
+          windMs: weather.windMs,
+          precipMm: weather.precipMm,
+          ...(smokeIndex === undefined ? {} : { smokeIndex }),
+        };
+  const projection = apiaryObservationProjection({
+    entry,
+    clock: state.clock,
+    fields: state.fields,
+    apiarySeams: state.apiarySeams,
+    ...(projectionWeather === undefined ? {} : { weather: projectionWeather }),
+    ...(droughtActive ? { droughtActive: true, droughtSeverity } : {}),
+  });
+  return {
+    ...projection,
+    forageBasis:
+      projectionWeather === undefined
+        ? 'weather unavailable for this state read'
+        : 'state-read weather, seam-field bloom, work-window smoke, shared drought',
+  };
+}
+
 export function apiaryObservationProjection(
   entry: ApiaryState,
   source?: ApiaryProjectionSource | ApiaryProjectionWeather,
@@ -1275,12 +1355,8 @@ export function apiaryObservationProjection(
   );
   const forageDearthTicks = Math.max(0, entry.forageDearthTicks ?? 0);
   const weather = input.weather;
-  const forage = forageIndex({
-    tMaxC: weather?.tMaxC ?? 10,
-    tMinC: weather?.tMinC ?? 0,
-    windMs: weather?.windMs ?? 0,
-    precipMm: weather?.precipMm ?? 0,
-    blooming: bloomActive,
+  const forage = settlementForageIndex({
+    weather,
     ...(weather?.smokeIndex === undefined
       ? {}
       : { smokeIndex: weather.smokeIndex }),

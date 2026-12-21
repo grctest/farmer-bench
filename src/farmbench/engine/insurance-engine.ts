@@ -6,6 +6,7 @@ import {
   type RmaCoverageLevel,
   type RmaCropId,
   rmaClaimTimeliness,
+  rmaDeadlineRunDay,
   rmaFinalPlantingDay,
   rmaHarvestPriceCentsPerBu,
   rmaPreventedPlantingFactor,
@@ -17,6 +18,7 @@ import { COMPLIANCE_FILING_REQUIREMENTS } from './compliance-system.ts';
 import {
   DISASTER_AID_NOTICE_DAYS,
   FORAGE_DISASTER_EVENTS,
+  farmAcreageForAid,
 } from './disaster-aid.ts';
 import { isFlowerCropId } from './flower-contract.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
@@ -53,12 +55,12 @@ export function cropPolicyActiveFor(
   return activePolicies.some((policy) => (policy.cropId ?? 'corn') === cropId);
 }
 
-/** RMA calendar deadlines used by catalog-bound crop policies. */
+/** RMA calendar deadlines in crop-year run days, converted from the Jan-based table. */
 export const RMA_INSURANCE_DEADLINES = {
-  salesClosingDay: RMA_DEADLINES.salesClosingDay,
-  acreageReportDay: RMA_DEADLINES.acreageReportDay,
-  premiumDueDay: RMA_DEADLINES.premiumDueDay,
-  dec10CutoffDay: RMA_DEADLINES.dec10CutoffDay,
+  salesClosingDay: rmaDeadlineRunDay(RMA_DEADLINES.salesClosingDay),
+  acreageReportDay: rmaDeadlineRunDay(RMA_DEADLINES.acreageReportDay),
+  premiumDueDay: rmaDeadlineRunDay(RMA_DEADLINES.premiumDueDay),
+  dec10CutoffDay: rmaDeadlineRunDay(RMA_DEADLINES.dec10CutoffDay),
 } as const;
 
 /**
@@ -305,7 +307,10 @@ export function createInsurancePolicy(input: {
     input.insuredAcres;
   const premiumCents =
     input.premiumCents ?? Math.round(liability * input.premiumRate * 100);
-  const deadlines = input.deadlines ?? RMA_DEADLINES;
+  // The policy record stores crop-year run days: the Jan-based RMA table is
+  // converted once by RMA_INSURANCE_DEADLINES, and an explicit caller override
+  // is already expected in run days.
+  const deadlines = input.deadlines ?? RMA_INSURANCE_DEADLINES;
   const calibratedCrop =
     input.cropId !== undefined && Object.hasOwn(RMA_CROP_PROFILES, input.cropId)
       ? (input.cropId as RmaCropId)
@@ -708,13 +713,22 @@ export function settleDuePreventedPlanting(
         ? item.quantity
         : (next.programsState?.funds?.[preventedPlantingAcresKey(dedupeKey)] ??
           item.quantity);
+    // Re-check the acreage multiplier against real farmland at settlement. The
+    // filing-time cap is not enough on its own: state can change and a crafted
+    // or legacy claim marker must not mint an indemnity on acres the farm
+    // never had. Fail closed and consume the item with a notice.
+    const eligibleAcres = farmAcreageForAid(state);
+    const overFarmAcres =
+      persistedAcres !== undefined && persistedAcres > eligibleAcres;
     if (
       blocked !== null ||
       persistedAcres === undefined ||
-      persistedAcres <= 0
+      persistedAcres <= 0 ||
+      overFarmAcres
     ) {
-      const reason =
-        blocked === null
+      const reason = overFarmAcres
+        ? `${persistedAcres} claimed acres exceed the ${eligibleAcres} acres on the farm`
+        : blocked === null
           ? 'no persisted claim for the acres'
           : blocked.code === 'CROP_PLANTED'
             ? `${blocked.acres} acres of ${crop} stand`
@@ -731,8 +745,9 @@ export function settleDuePreventedPlanting(
             day: clock.day,
             yearIndex: clock.yearIndex,
             phase: clock.phase,
-            code:
-              blocked === null
+            code: overFarmAcres
+              ? 'PREVENTED_PLANTING_ACRES_OVER_FARM'
+              : blocked === null
                 ? 'PREVENTED_PLANTING_CLAIM_MISSING'
                 : 'PREVENTED_PLANTING_ACRES_PLANTED',
             message: `Prevented-planting indemnity dropped for ${item.id}: ${reason}`,
@@ -761,6 +776,7 @@ export function settleDuePreventedPlanting(
           amountCents,
         },
       ],
+      `INSURANCE-PP:${item.id}`,
     );
     next = {
       ...next,
@@ -1189,10 +1205,15 @@ export function coverageVoidForFilings(
     );
     if (requirement === undefined) continue;
     const filedDay = complianceFiledDay(applications, filingId, yearIndex);
-    if (
-      filedDay === null ||
-      (requirement.dueDay !== undefined && filedDay > requirement.dueDay)
-    ) {
+    // The sales-closing filing must use the same authority as enrollment:
+    // both read the run-day conversion of the Jan-based RMA deadline, so a
+    // compliance due day on a different basis cannot silently void a policy.
+    // Other voiding filings keep their compliance due day.
+    const dueDay =
+      filingId === 'insurance_sales_closing'
+        ? RMA_INSURANCE_DEADLINES.salesClosingDay
+        : requirement.dueDay;
+    if (filedDay === null || (dueDay !== undefined && filedDay > dueDay)) {
       reasons.push(filingId);
     }
   }

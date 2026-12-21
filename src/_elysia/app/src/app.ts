@@ -1,5 +1,6 @@
 import { openapi } from '@elysia/openapi';
 import { Elysia } from 'elysia';
+import { ConsumedTokenStore } from './auth/consumed-tokens.ts';
 import {
   DEFAULT_OPERATOR_SESSION_IDLE_MS,
   OperatorSessionStore,
@@ -69,7 +70,12 @@ export async function createServerApp(
         dev: context.dev,
         ...(options.tokenSecret === undefined
           ? {}
-          : { tokenSecret: options.tokenSecret }),
+          : {
+              tokenSecret: options.tokenSecret,
+              // Exchange ids must remain consumed across restarts and across
+              // instances pointed at the same data dir.
+              consumedTokens: new ConsumedTokenStore(context.dataDir),
+            }),
         sessions: operatorSessions,
         secureCookies: options.secureCookies === true,
         headers,

@@ -121,6 +121,15 @@ export interface TranscriptEntry {
   readonly actualModel?: string;
   readonly provider?: string;
   readonly toolCalls: readonly string[];
+  /**
+   * Alias → canonical name pairs actually translated this round, retained so a
+   * perturbation round-trip is auditable instead of being discarded. Absent
+   * when no call name changed.
+   */
+  readonly toolCallTranslations?: readonly {
+    readonly requested: string;
+    readonly canonical: string;
+  }[];
   /** Canonical argument digests aligned with `toolCalls`. */
   readonly toolCallArgHashes?: readonly string[];
   readonly toolCallIds?: readonly string[];
@@ -1117,6 +1126,14 @@ export async function runProviderDay(
       const canonicalCalls = rawCalls.map((call) =>
         translatePerturbedCall(call, options.perturbation),
       );
+      // Keep the alias→canonical pairs that actually changed, so the
+      // translation is visible to the transcript instead of being dropped.
+      const toolCallTranslations = rawCalls.flatMap((call, index) => {
+        const canonical = canonicalCalls[index]?.name;
+        return canonical !== undefined && canonical !== call.name
+          ? [{ requested: call.name, canonical }]
+          : [];
+      });
       const toolCallArgHashes = canonicalCalls.map((call) =>
         canonicalHash({ name: call.name, args: call.args ?? {} }),
       );
@@ -1245,6 +1262,9 @@ export async function runProviderDay(
             actualModel,
             provider: adapter.name,
             toolCalls: canonicalCalls.map((call) => call.name),
+            ...(toolCallTranslations.length === 0
+              ? {}
+              : { toolCallTranslations }),
             toolCallArgHashes,
             ...(toolCallIds === undefined ? {} : { toolCallIds }),
             usage,

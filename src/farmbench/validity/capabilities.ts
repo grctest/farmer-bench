@@ -356,7 +356,8 @@ export function capabilityEnforcementReport(input: {
           exposedTools: input.exposedTools,
         })
       : null;
-  const declaredToolsOnly = measured?.declaredToolsOnly ?? false;
+  const declaredToolsOnly =
+    measured?.declaredToolsOnly ?? input.declaredToolsOnly ?? false;
   return {
     declaredToolsOnly,
     forbiddenCapabilities,

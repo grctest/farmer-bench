@@ -31,7 +31,9 @@ export type ValueBasis =
   | 'measured'
   | 'estimated'
   | 'stale'
-  | 'unavailable';
+  | 'unavailable'
+  /** Finite, but past the exact-integer range: the display cannot vouch it. */
+  | 'unsafe';
 
 /** A formatted value plus the basis a player should read it under. */
 export interface HonestValue {
@@ -46,6 +48,7 @@ const BASIS_TAGS: Record<ValueBasis, string> = {
   estimated: 'est.',
   stale: 'stale',
   unavailable: 'n/a',
+  unsafe: 'unsafe',
 };
 
 /** Short tag for a basis, for chips next to a number. */
@@ -62,13 +65,24 @@ function isFiniteNumber(value: number | undefined): value is number {
   return value !== undefined && Number.isFinite(value);
 }
 
+/**
+ * A finite integer beyond 2^53 cannot round-trip through a display: the
+ * formatted text may differ from the value it claims to show. Such a value
+ * keeps its number but loses the caller's vouching basis.
+ */
+function safeBasis(value: number, basis: ValueBasis): ValueBasis {
+  return Number.isInteger(value) && !Number.isSafeInteger(value)
+    ? 'unsafe'
+    : basis;
+}
+
 /** Money in cents, never `$NaN`: non-finite input is unavailable, not zero. */
 export function formatMoney(
   cents: number | undefined,
   basis: ValueBasis = 'settled',
 ): HonestValue {
   if (!isFiniteNumber(cents)) return UNAVAILABLE;
-  return { text: money(cents), basis };
+  return { text: money(cents), basis: safeBasis(cents, basis) };
 }
 
 /** A quantity with its unit, never `NaN`: non-finite input is unavailable. */
@@ -81,9 +95,10 @@ export function formatQuantity(
   const formatted = new Intl.NumberFormat('en-US', {
     maximumFractionDigits: 2,
   }).format(value);
-  if (unit === undefined) return { text: formatted, basis };
+  const safe = safeBasis(value, basis);
+  if (unit === undefined) return { text: formatted, basis: safe };
   const text = unit === '%' ? `${formatted}%` : `${formatted} ${unit}`;
-  return { text, basis };
+  return { text, basis: safe };
 }
 
 /** Age of a record in days; a missing age is unavailable, never "just now". */

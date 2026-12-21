@@ -172,4 +172,3 @@ describe('event-linked disaster aid', () => {
     expect(rejected.code).toBe('VALIDATION_ERROR');
   });
 });
-

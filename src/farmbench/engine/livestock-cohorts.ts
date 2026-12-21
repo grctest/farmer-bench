@@ -61,14 +61,6 @@ export const SENTINEL_SAMPLE_CAP = 250;
 export const ANIMAL_IDS_PER_OP_CAP = 100;
 /** Default observation page size for animals/movements. */
 export const ANIMAL_PAGE_LIMIT = 50;
-/**
- * Max movement records retained per herd.
- * Mirrors HERD_MOVEMENT_CAP in livestock-movements.ts, the single authority.
- * Kept as a local literal because importing that module closes an engine
- * module cycle (cohorts -> movements -> ... -> cohorts) that reads this
- * constant before movements has initialised.
- */
-export const MOVEMENT_RECORD_CAP = 256;
 /** Genetics ledger cap (bounded; dead records archived first). */
 export const GENETICS_LEDGER_CAP = 400;
 /** Withdrawal block error codes for individual ops. */
@@ -998,7 +990,15 @@ export function appendGeneticsRecord(
   const rows = [...(state?.records ?? [])];
   // Validate pedigree depth: truncate ancestor chains beyond the cap.
   void PEDIGREE_DEPTH_CAP;
-  rows.push(normalizeGeneticsBirthDate(record));
+  const normalized = normalizeGeneticsBirthDate(record);
+  // Ids are the record's identity: a repeat write replaces the row instead of
+  // duplicating it (duplicates double-counted pedigree and EPD averages).
+  const existing = rows.findIndex((row) => row.id === normalized.id);
+  if (existing >= 0) {
+    rows[existing] = normalized;
+    return { ...state, records: rows };
+  }
+  rows.push(normalized);
   while (rows.length > GENETICS_LEDGER_CAP) {
     const deadIdx = rows.findIndex(
       (geneticsRecord) =>
@@ -1345,9 +1345,8 @@ export function calveAnimals(
   const litterPerDam = Math.max(
     1,
     Math.round(
-      REPRODUCTION_CURVES[
-        herdBreedingSpecies(opts.speciesId) ?? 'cow'
-      ]?.litterSize ?? 1,
+      REPRODUCTION_CURVES[herdBreedingSpecies(opts.speciesId) ?? 'cow']
+        ?.litterSize ?? 1,
     ),
   );
   const newborns: AnimalState[] = [];
@@ -1631,8 +1630,7 @@ export function cullClassForHerd(
       somaticCellCount: scc,
       mastitisCases: mastitis,
     });
-    const highScc =
-      scc * 1000 >= CALIBRATED_DAIRY.sccPenaltyMinCellsPerMl;
+    const highScc = scc * 1000 >= CALIBRATED_DAIRY.sccPenaltyMinCellsPerMl;
     const chronicMastitis = mastitis >= 3;
     const lactating =
       lactationDay > 0 && lactationDay <= CALIBRATED_DAIRY.lactationDays;
@@ -1773,8 +1771,7 @@ export function saleGateForHerd(
       return {
         allowed: false,
         code: 'ANIMAL_NOT_FOUND',
-        blockedIds:
-          missing.length > 0 ? missing : [...new Set(animalIds)],
+        blockedIds: missing.length > 0 ? missing : [...new Set(animalIds)],
         withdrawalTicksRemaining: 0,
         blockingTreatmentId: null,
       };
@@ -1849,14 +1846,9 @@ export function saleGateForHerd(
   );
   for (const r of groupRecords) {
     if (r.groupId !== herd.id) continue;
-    if (
-      r.animalIds !== undefined &&
-      r.animalIds.length > 0
-    ) {
+    if (r.animalIds !== undefined && r.animalIds.length > 0) {
       const wanted =
-        animalIds === undefined
-          ? activeIndividualIds
-          : new Set(animalIds);
+        animalIds === undefined ? activeIndividualIds : new Set(animalIds);
       if (wanted.size > 0 && !r.animalIds.some((id) => wanted.has(id))) {
         continue;
       }

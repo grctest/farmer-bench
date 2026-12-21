@@ -75,7 +75,8 @@ import {
 } from '../src/farmbench/engine/spatial/weather-field.ts';
 import { DEFAULT_TILE_SYSTEM } from '../src/farmbench/engine/tile-drainage.ts';
 import {
-  floweringHeatFactor,
+  FLOWERING_HEAT_RULES,
+  floweringHeatYieldFactor,
   greenSnapFactor,
   PLANTING_SLOPES,
   shatterLossFactor,
@@ -92,12 +93,17 @@ import {
   CALIBRATION_DEVIATION_REVIEWS,
   CALIBRATION_SOURCE_EXCLUSIONS,
   type CalibrationObservation,
+  calibrateCatalogRevenue,
   calibrationAcceptanceGate,
   calibrationEvidence,
   catalogCropRevenueCents,
+  deviationReviewFor,
   evaluateCalibrationBands,
+  runCalibrationSweep,
+  summarizeCalibration,
   summarizeCalibrationBands,
   summarizeCalibrationSourceCoverage,
+  calibrationSourceBandCoverageProblems,
 } from '../src/farmbench/validity/calibration.ts';
 
 const ROOT = 'src/farmbench/catalog/data';
@@ -630,8 +636,12 @@ export function buildDefaultCalibrationObservations(
     150,
   );
   const shatterBase = 1 - shatterLossFactor(20, 1);
+  // Representative onset: corn is the flagship flowering crop, and the shared
+  // rule table owns its threshold/stage. The published band brackets this value.
+  const cornHeatRule = FLOWERING_HEAT_RULES.corn;
   const floweringThreshold = firstThreshold(
-    (temperatureC) => floweringHeatFactor(temperatureC, 1) < 1,
+    (temperatureC) =>
+      floweringHeatYieldFactor('corn', cornHeatRule.stage, temperatureC, 1) < 1,
     30,
     45,
   );
@@ -1312,6 +1322,32 @@ export function buildCalibrationRelease(
     acceptanceResults,
     CALIBRATION_DEVIATION_REVIEWS,
   );
+  // Join registry claims to the same band verdict the acceptance path uses.
+  // A high-confidence claim cannot call a failing source band "verified".
+  const claimBandFailures: string[] = [];
+  const bandByTestId = new Map(
+    CALIBRATION_BANDS.filter((band) => band.testId.length > 0).map(
+      (band) => [band.testId, band] as const,
+    ),
+  );
+  for (const claim of claims) {
+    const band =
+      (claim.testId === undefined
+        ? undefined
+        : bandByTestId.get(claim.testId)) ??
+      CALIBRATION_BANDS.find((candidate) => candidate.sourceId === claim.id);
+    if (band === undefined) continue;
+    const result = acceptanceResults.find(
+      (candidate) => candidate.id === band.id,
+    );
+    if (result === undefined || result.withinBand) continue;
+    const review = deviationReviewFor(result, CALIBRATION_DEVIATION_REVIEWS);
+    if (review?.decision !== 'accept') {
+      claimBandFailures.push(
+        `claim ${claim.id} band ${band.id} is out of band without an accepted review`,
+      );
+    }
+  }
   const blockers: string[] = [];
   for (const bandId of evidence.rejected) {
     const review = CALIBRATION_DEVIATION_REVIEWS.find(
@@ -1329,17 +1365,10 @@ export function buildCalibrationRelease(
       ...sourceCoverage.missing.map((id) => `source-register missing: ${id}`),
     );
   }
-  blockers.push(
-    ...sourceBandCoverage.missing.map(
-      (id) => `source band or exclusion missing: ${id}`,
-    ),
-    ...sourceBandCoverage.unknownExclusions.map(
-      (id) => `unknown source exclusion: ${id}`,
-    ),
-    ...sourceBandCoverage.redundantExclusions.map(
-      (id) => `source exclusion still has a band: ${id}`,
-    ),
-  );
+  // One authority for the coverage problems, shared with the assertion.
+  const sourceBandProblems =
+    calibrationSourceBandCoverageProblems(sourceBandCoverage);
+  blockers.push(...sourceBandProblems);
   if (provisionalGap.untagged.length > 0) {
     blockers.push(
       ...provisionalGap.untagged.map(
@@ -1348,15 +1377,15 @@ export function buildCalibrationRelease(
     );
   }
   blockers.push(...acceptanceGate.blockers);
+  blockers.push(...claimBandFailures);
   const ok =
     catalogGate.ok &&
     sourceCoverage.missing.length === 0 &&
-    sourceBandCoverage.missing.length === 0 &&
-    sourceBandCoverage.unknownExclusions.length === 0 &&
-    sourceBandCoverage.redundantExclusions.length === 0 &&
+    sourceBandProblems.length === 0 &&
     provisionalGap.untagged.length === 0 &&
     acceptanceGate.ok &&
-    evidence.rejected.length === 0;
+    evidence.rejected.length === 0 &&
+    claimBandFailures.length === 0;
   return {
     ok,
     status: ok ? catalogGate.status : 'blocked',
@@ -1447,6 +1476,34 @@ export function runCalibrationReport(
   return 0;
 }
 
+/**
+ * Runs the real-run calibration sweep plus the catalog revenue cross-check.
+ * This is the production caller for `runCalibrationSweep` and
+ * `calibrateCatalogRevenue`; the regular report path stays synchronous.
+ */
+export async function runCalibrationSweepReport(): Promise<number> {
+  const { loadCatalogBundle } = await import(
+    '../src/farmbench/catalog/loader.ts'
+  );
+  const catalog = await loadCatalogBundle();
+  const catalogRevenue = summarizeCalibration(
+    calibrateCatalogRevenue(catalog.crops),
+  );
+  const sweep = await runCalibrationSweep();
+  console.log(
+    JSON.stringify(
+      { kind: 'calibration_sweep', catalogRevenue, sweep },
+      null,
+      2,
+    ),
+  );
+  return sweep.pass && catalogRevenue.incompatible === 0 ? 0 : 1;
+}
+
 if (import.meta.main) {
-  process.exitCode = runCalibrationReport();
+  if (process.argv.includes('--sweep')) {
+    process.exitCode = await runCalibrationSweepReport();
+  } else {
+    process.exitCode = runCalibrationReport();
+  }
 }

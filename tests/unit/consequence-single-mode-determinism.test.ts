@@ -4,8 +4,8 @@ import { RNG_STREAMS, uniform } from '../../src/farmbench/core/rng.ts';
 import {
   createRun,
   endPhase,
-  stateHash,
   type FarmRun,
+  stateHash,
 } from '../../src/farmbench/engine/facade.ts';
 
 // @lat: [[golden#Golden test suite#initial golden vectors]]
@@ -86,9 +86,7 @@ describe('single-mode determinism consequences', () => {
     const other = await createRun({ seed: 'consequence-other-seed' });
 
     expect(first.state.runConfig).toEqual(replay.state.runConfig);
-    expect(first.state.runConfig?.weatherSeed).toBe(
-      'consequence-stamp-seed',
-    );
+    expect(first.state.runConfig?.weatherSeed).toBe('consequence-stamp-seed');
     expect(other.state.runConfig?.weatherSeed).toBe('consequence-other-seed');
 
     const { weatherSeed: _firstWeatherSeed, ...firstForced } =

@@ -2,6 +2,9 @@
 import { POLLINATION_BOOKING_FEE_SHARE } from '../apiary-booking-fee.ts';
 import { assertHousingInvariants } from '../housing.ts';
 import { MAX_SOW_HEAD, WORKING_DOG_CAP } from '../livestock-constants.ts';
+import { MAX_HERD_VACCINATIONS } from '../livestock-disease.ts';
+import { HERD_MOVEMENT_CAP } from '../livestock-movements.ts';
+import { MAX_COPPER_DOSE_STAMPS } from '../livestock-nutrition.ts';
 import type { FarmState } from './types.ts';
 
 /** Checks an optional crop-year date pair used by herd/apiary depth fields. */
@@ -20,9 +23,6 @@ function validOptionalDate(
     day <= 365
   );
 }
-
-/** Retained vaccination records per herd; the writer keeps the latest five. */
-const MAX_HERD_VACCINATIONS = 5;
 
 /** Validates bounded vaccination records: dates, efficacy and expiry order. */
 function assertVaccinationRecords(herd: FarmState['livestock'][number]): void {
@@ -52,8 +52,6 @@ function assertVaccinationRecords(herd: FarmState['livestock'][number]): void {
 
 /** Structural caps mirrored from the herd writers (kept local to avoid cross-domain imports). */
 const MAX_HERD_CONDITION_HISTORY = 14;
-/** `livestock-nutrition` retains only the latest copper dose stamps. */
-const MAX_HERD_COPPER_STAMPS = 16;
 const MAX_HERD_PRODUCT_BUCKETS = 64;
 
 /**
@@ -170,7 +168,7 @@ function assertHerdMilkingAndStamps(
   if (
     copperStamps !== undefined &&
     (!Array.isArray(copperStamps) ||
-      copperStamps.length > MAX_HERD_COPPER_STAMPS ||
+      copperStamps.length > MAX_COPPER_DOSE_STAMPS ||
       new Set(copperStamps).size !== copperStamps.length ||
       copperStamps.some(
         (stamp) => typeof stamp !== 'string' || stamp.trim().length === 0,
@@ -337,7 +335,7 @@ function assertHerdDepth(herd: FarmState['livestock'][number]): void {
     throw new TypeError(`herd ${herd.id} has invalid shelter/lambing seam`);
   }
   const movements = herd.movements ?? [];
-  if (!Array.isArray(movements) || movements.length > 256) {
+  if (!Array.isArray(movements) || movements.length > HERD_MOVEMENT_CAP) {
     throw new TypeError(`herd ${herd.id} movements must be a bounded array`);
   }
   const movementIds = new Set<string>();

@@ -1,6 +1,16 @@
 /** Inventories provisional estimates with an owner and issue per number. */
 import { FarmBenchValidationError as CatalogError } from '../core/errors.ts';
 
+/** Typed leading numeric read of a provisional value string. */
+export interface ProvisionalNumericValue {
+  /** Leading numeric value parsed from {@link ProvisionalEstimate.value}. */
+  readonly number: number;
+  /** Measurement unit the register records for the estimate. */
+  readonly unit: string;
+  /** Original display text, so consumers never lose the full estimate. */
+  readonly text: string;
+}
+
 export interface ProvisionalEstimate {
   readonly constantId: string;
   readonly value: string;
@@ -9,10 +19,24 @@ export interface ProvisionalEstimate {
   readonly tolerancePct: number | null;
   /** Measurement unit or unit family, when the number carries one. */
   readonly unit?: string;
+  /** Validated leading numeric read of {@link value}, when it has one. */
+  readonly numeric?: ProvisionalNumericValue;
   /** Source-register constant this estimate is bound to. */
   readonly sourceId?: string;
   /** Why the estimate has not been replaced by a verified external value. */
   readonly limitation?: string;
+}
+
+/** Parses the leading numeric token of a provisional value, if any. */
+export function provisionalNumericValue(
+  estimate: ProvisionalEstimate,
+): ProvisionalNumericValue | null {
+  if (estimate.numeric !== undefined) return estimate.numeric;
+  const match = /^\s*(-?\d+(?:\.\d+)?)/.exec(estimate.value);
+  if (match === null) return null;
+  const number = Number(match[1]);
+  if (!Number.isFinite(number)) return null;
+  return { number, unit: estimate.unit ?? '', text: estimate.value };
 }
 
 /** Structured provisional gap exchanged between provisional callers. */
@@ -32,6 +56,16 @@ function provisional(
   unit: string,
   limitation: string,
 ): ProvisionalEstimate {
+  const match = /^\s*(-?\d+(?:\.\d+)?)/.exec(value);
+  const numeric =
+    match === null
+      ? undefined
+      : (() => {
+          const number = Number(match[1]);
+          return Number.isFinite(number)
+            ? { number, unit, text: value }
+            : undefined;
+        })();
   return {
     constantId,
     value,
@@ -39,6 +73,7 @@ function provisional(
     issue,
     tolerancePct,
     unit,
+    ...(numeric === undefined ? {} : { numeric }),
     sourceId: constantId,
     limitation,
   };
@@ -530,6 +565,15 @@ export const PROVISIONAL_REGISTER: readonly ProvisionalEstimate[] = [
     'NPC contractor capacity is an internal arena assumption.',
   ),
   provisional(
+    'competitor-npc-annual-nav-return-bps',
+    '-5000 to 35000 bps/year',
+    'scoring',
+    'external-review-pending',
+    50,
+    'bps/year',
+    'NPC daily returns are an internal arena model with a bounded market term; no benchmark exists.',
+  ),
+  provisional(
     'event-average-annual-probability',
     '0.03-0.25/year',
     'events',
@@ -898,6 +942,33 @@ export const PROVISIONAL_REGISTER: readonly ProvisionalEstimate[] = [
     'lb/acre; cents/lb',
     'First-year bearing and yield/price bands are plan-supplied provisional estimates pending a sourced variety trial; fruit lots carry a provisional marker and no settlement path promotes them to calibrated economics.',
   ),
+  provisional(
+    'EXCHANGE_FEE_BPS',
+    '1',
+    'markets',
+    'engine-constant-unverified',
+    null,
+    'basis points',
+    'Engine settlement constant; no external fee schedule is recorded.',
+  ),
+  provisional(
+    'AUCTION_COMMISSION_RATE',
+    '0.03',
+    'machinery',
+    'engine-constant-unverified',
+    null,
+    'fraction',
+    'Engine auction commission; no external auctioneer schedule is recorded.',
+  ),
+  provisional(
+    'MALTING_PREMIUM_CENTS_PER_BU',
+    '150',
+    'marketing',
+    'engine-constant-unverified',
+    null,
+    'cents/bushel',
+    'Engine malting premium; no maltster contract price is recorded.',
+  ),
 ];
 
 /** Validates one register row before it is accepted. */
@@ -908,6 +979,23 @@ export function assertProvisionalEstimate(estimate: ProvisionalEstimate): void {
   if (estimate.value.length === 0) {
     throw new CatalogError(
       `provisional ${estimate.constantId} needs its value`,
+    );
+  }
+  if (estimate.numeric !== undefined) {
+    const fresh = /^\s*(-?\d+(?:\.\d+)?)/.exec(estimate.value);
+    if (
+      fresh === null ||
+      Number(fresh[1]) !== estimate.numeric.number ||
+      estimate.numeric.text !== estimate.value ||
+      estimate.numeric.unit !== (estimate.unit ?? '')
+    ) {
+      throw new CatalogError(
+        `provisional ${estimate.constantId} numeric value disagrees with its text`,
+      );
+    }
+  } else if (/^\s*-?\d/.test(estimate.value)) {
+    throw new CatalogError(
+      `provisional ${estimate.constantId} numeric value is not typed`,
     );
   }
   if (estimate.owner.length === 0 || estimate.issue.length === 0) {

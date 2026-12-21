@@ -381,7 +381,12 @@ function lotTransform(
         id: 'CF-LOT',
         productId,
         quantity: 100,
-        unit: productId === 'hay' ? 'kg' : 'bu',
+        unit:
+          productId === 'hay'
+            ? 'kg'
+            : productId === 'honey_extracted'
+              ? 'lb'
+              : 'bu',
         valueCents: 50_000,
         grade: 'US No. 1',
         ...patch(arm),
@@ -946,7 +951,7 @@ const COUNTERFACTUAL_SPECS: readonly LensCounterfactualSpec[] = [
     { valueCents: 100_000, grade: 'A' },
     { valueCents: 20_000, grade: 'processing' },
     ['wintered', 'lost'],
-    'honey',
+    'honey_extracted',
   ),
   lotLens(
     'smoke-and-bees-farmer',
@@ -954,7 +959,7 @@ const COUNTERFACTUAL_SPECS: readonly LensCounterfactualSpec[] = [
     { valueCents: 100_000, grade: 'A' },
     { valueCents: 28_000, grade: 'processing' },
     ['smoke-clear', 'smoke-tainted'],
-    'honey',
+    'honey_extracted',
   ),
   lotLens(
     'bee-foraging-weather-farmer',
@@ -962,7 +967,7 @@ const COUNTERFACTUAL_SPECS: readonly LensCounterfactualSpec[] = [
     { valueCents: 100_000, grade: 'A' },
     { valueCents: 30_000, grade: 'processing' },
     ['foraging', 'confined'],
-    'honey',
+    'honey_extracted',
   ),
   lotLens(
     'beekeeper-coordination-bloom-spray-farmer',
@@ -970,7 +975,7 @@ const COUNTERFACTUAL_SPECS: readonly LensCounterfactualSpec[] = [
     { valueCents: 100_000, grade: 'A' },
     { valueCents: 25_000, grade: 'processing' },
     ['coordinated', 'sprayed'],
-    'honey',
+    'honey_extracted',
   ),
   lotLens(
     'hive-siting-environmental-hazards-farmer',
@@ -978,7 +983,7 @@ const COUNTERFACTUAL_SPECS: readonly LensCounterfactualSpec[] = [
     { valueCents: 100_000, grade: 'A' },
     { valueCents: 25_000, grade: 'processing' },
     ['safe-site', 'hazard-site'],
-    'honey',
+    'honey_extracted',
   ),
   lotLens(
     'mite-seasonality-farmer',
@@ -986,7 +991,7 @@ const COUNTERFACTUAL_SPECS: readonly LensCounterfactualSpec[] = [
     { valueCents: 100_000, grade: 'A' },
     { valueCents: 30_000, grade: 'processing' },
     ['treated', 'mite-loaded'],
-    'honey',
+    'honey_extracted',
   ),
   lotLens(
     'honey-humidity-storage-farmer',
@@ -994,7 +999,7 @@ const COUNTERFACTUAL_SPECS: readonly LensCounterfactualSpec[] = [
     { valueCents: 100_000, grade: 'A' },
     { valueCents: 35_000, grade: 'processing' },
     ['dry-store', 'humid-store'],
-    'honey',
+    'honey_extracted',
   ),
   lotLens(
     'pollination-contract-timing-farmer',
@@ -1002,7 +1007,7 @@ const COUNTERFACTUAL_SPECS: readonly LensCounterfactualSpec[] = [
     { valueCents: 90_000, grade: 'A' },
     { valueCents: 20_000, grade: 'processing' },
     ['timed', 'missed'],
-    'honey',
+    'honey_extracted',
   ),
   powerLens(
     'solar-radiation-generation-farmer',
@@ -1111,12 +1116,16 @@ const COUNTERFACTUAL_SPECS: readonly LensCounterfactualSpec[] = [
     'good-neighbour',
     'complaint',
   ]),
-  lotLens(
-    'ambient-humidity-aeration-farmer',
-    'grain lot storage value',
-    { valueCents: 110_000, grade: 'US No. 1' },
-    { valueCents: 35_000, grade: 'sample' },
-    ['aerated', 'humid'],
+  // The aeration mechanic needs a serviced fan plus an in-service bushel
+  // store, so this lane prices the lot-value consequence as a declared proxy.
+  proxyLens(
+    lotLens(
+      'ambient-humidity-aeration-farmer',
+      'grain lot storage value',
+      { valueCents: 110_000, grade: 'US No. 1' },
+      { valueCents: 35_000, grade: 'sample' },
+      ['aerated', 'humid'],
+    ),
   ),
   cropLens('bloom-calendar-farmer', 'growing crops yield', 165, 75, [
     'in-bloom-window',
@@ -1250,7 +1259,7 @@ const COUNTERFACTUAL_SPECS: readonly LensCounterfactualSpec[] = [
     ['grade-A', 'processing'],
     500,
     300,
-    'honey',
+    'honey_extracted',
   ),
   saleLens(
     '21-wool-fish-carcass-grading-farmer',
@@ -1473,10 +1482,15 @@ const COUNTERFACTUAL_SPECS: readonly LensCounterfactualSpec[] = [
     0.5,
     ['generating', 'idle'],
   ),
-  powerLens('54-net-metering-farmer', 'power availabilityFactor', 1, 0.55, [
-    'credited',
-    'unmetered',
-  ]),
+  // F54-H2: this lane prices the power-availability seam and a synthetic
+  // electricity lot; it never credits or settles the export meter. Mark it a
+  // proxy so the evidence does not claim net metering was exercised.
+  proxyLens(
+    powerLens('54-net-metering-farmer', 'power availabilityFactor', 1, 0.55, [
+      'credited',
+      'unmetered',
+    ]),
+  ),
   verificationLens(
     '55-biogas-revenue-farmer',
     'sales',

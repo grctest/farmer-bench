@@ -47,10 +47,7 @@ function invoke(
   return definition.invoke(state, args, context as never) as ToolResult;
 }
 
-function cornLot(
-  id: string,
-  quantity = 100,
-): FarmState['inventory'][number] {
+function cornLot(id: string, quantity = 100): FarmState['inventory'][number] {
   return {
     id,
     productId: 'corn',
@@ -294,9 +291,9 @@ describe('negotiation state authority', () => {
     });
     expect(first.code).toBe('COUNTERED');
     expect(first.session.relationshipScore).toBe(52);
-    expect(
-      (first.session as TestSession).relationshipFactor,
-    ).toBe(negotiationRelationshipFactor(profile, 52));
+    expect((first.session as TestSession).relationshipFactor).toBe(
+      negotiationRelationshipFactor(profile, 52),
+    );
     const second = submitNegotiationOffer({
       session: first.session,
       profile,
@@ -406,9 +403,9 @@ describe('forward cancel ledger legs', () => {
       netCents: number;
     };
     expect(data.feeCents).toBeGreaterThan(0);
-    expect(
-      accountBalanceCents(result.state.ledger, 'cash') - cashBefore,
-    ).toBe(data.netCents);
+    expect(accountBalanceCents(result.state.ledger, 'cash') - cashBefore).toBe(
+      data.netCents,
+    );
     const feePosting = result.state.ledger.postings.find(
       (posting) => posting.memo === `Forward cancel fee: ${contract.id}`,
     );
@@ -420,8 +417,7 @@ describe('forward cancel ledger legs', () => {
       )?.amountCents,
     ).toBe(data.feeCents);
     const settlementPosting = result.state.ledger.postings.find(
-      (posting) =>
-        posting.memo === `Forward cancel settlement: ${contract.id}`,
+      (posting) => posting.memo === `Forward cancel settlement: ${contract.id}`,
     );
     expect(settlementPosting).toBeDefined();
     expect(
@@ -475,9 +471,9 @@ describe('forward roll spread receipt', () => {
     expect(data.spreadSettled).toBe(false);
     expect(data.unrealizedSpreadCents).toBe(data.priceDeltaCents);
     expect(data.realizedCents).toBe(-data.feeCents);
-    expect(
-      accountBalanceCents(result.state.ledger, 'cash') - cashBefore,
-    ).toBe(-data.feeCents);
+    expect(accountBalanceCents(result.state.ledger, 'cash') - cashBefore).toBe(
+      -data.feeCents,
+    );
   });
 });
 
@@ -485,10 +481,7 @@ describe('forward roll spread receipt', () => {
 describe('forward signing price authority', () => {
   test('the engine quote prices the contract, not the caller base', async () => {
     const run = await createRun({ seed: 'slice09b-forward-base' });
-    const spot = marketPrice(
-      run.state.market ?? createMarketState(),
-      'corn',
-    );
+    const spot = marketPrice(run.state.market ?? createMarketState(), 'corn');
     const signed = signForwardContract(run.state, {
       cropId: 'corn',
       buyer: 'regional-elevator',

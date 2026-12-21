@@ -18,6 +18,7 @@ import {
  * normalized here so an agent mistake is not scored as a harness fault.
  */
 export const CANONICAL_TOOL_ERROR_CODES = [
+  'AUTHORITY_EXCEEDED',
   'VALIDATION_ERROR',
   'NOT_FOUND',
   'PHASE_NOT_ALLOWED',
@@ -133,6 +134,7 @@ export function withObservationRounds(
 
 /** Every handler result code currently in the tool surface (generated inventory). */
 const TOOL_RESULT_CODE_LITERALS = [
+  'AUTHORITY_EXCEEDED',
   'ACREAGE_REPORT_MISSING',
   'ACREAGE_SPOT_CHECK_FAILED',
   'ADVICE_EXPIRED',
@@ -143,6 +145,7 @@ const TOOL_RESULT_CODE_LITERALS = [
   'ALREADY_ENROLLED',
   'ALREADY_BUILT',
   'ALREADY_STOCKED',
+  'ALREADY_ACCEPTED',
   'ALREADY_SHEARED',
   'ALREADY_PROTECTED',
   'ALREADY_CONVERTED',
@@ -193,6 +196,8 @@ const TOOL_RESULT_CODE_LITERALS = [
   'DISASTER_PREREQUISITE_MISSING',
   'DRENCH_RESISTANCE',
   'CROP_NOT_MATURE',
+  'DELIVERY_WINDOW_NOT_OPEN',
+  'ZONED_HARVEST_USE_HARVEST_FIELD',
   'DEADLINE_PASSED',
   'DEADSTOCK_NOT_SALEABLE',
   'BID_BELOW_ENGINE_RESERVE',
@@ -328,6 +333,7 @@ const TOOL_RESULT_CODE_LITERALS = [
   'NEGATIVE_MARGIN',
   'NIGHT_EMERGENCY_COVERED',
   'NIGHT_EMERGENCY_LOSS',
+  'NIGHT_EMERGENCY_UNCOVERED',
   'NON_CROP_CLAIM_PAID',
   'NON_GRAIN_STORAGE_PROFILE',
   'NO_ROOT_QUALITY',
@@ -547,6 +553,7 @@ const TOOL_RESULT_CODE_LITERALS = [
   'WELL_CAPACITY_EXCEEDED',
   'WITHDRAWAL_ACTIVE',
   'WRONG_PHASE',
+  'WRONG_TOPIC',
   'CALVING_RISK',
   'SPECIALTY_PROGRAMME_REQUIRED',
   'UNSUPPORTED_PRODUCT',
@@ -701,6 +708,27 @@ const TOOL_RESULT_CODE_LITERALS = [
   'WINDOW_OVERLAP',
   'WORK_WINDOW_CLOSED',
   'WORKING_DOG_LIMIT_EXCEEDED',
+  // Cross-wave handler refusals that must not be reclassified as harness
+  // faults at the dispatcher seam (fish pond, consultation, flower cooler).
+  'ALREADY_AERATED',
+  'ALREADY_CARED',
+  'ALREADY_TREATED',
+  'COOLER_FULL',
+  'COOLING_REQUIRED',
+  'COPPER_RISK',
+  'DEAD_FISH_NOT_SALEABLE',
+  'FIELD_ALREADY_PONDED',
+  'FIELD_NOT_OWNED',
+  'FINGERLING_CAP_EXCEEDED',
+  'NO_SURVIVORS',
+  'NON_BUSHEL_LOT',
+  'NOTHING_TO_REPAIR',
+  'POND_LIMIT_REACHED',
+  'QUALITY_REFUSED',
+  'SECOND_OPINION_REQUIRED',
+  'UNSOUND_LOT',
+  'WORK_ORDER_NOT_ACTIVE',
+  'WORK_ORDER_REQUIRED',
 ] as const satisfies readonly string[];
 
 export const TOOL_RESULT_CODES: readonly HandlerToolResultCode[] = [
@@ -716,6 +744,7 @@ export type HandlerToolResultCode = (typeof TOOL_RESULT_CODE_LITERALS)[number];
  * domain refused it. These surface as `rejected` rather than harness faults.
  */
 export const DOMAIN_REJECTION_CODES = [
+  'AUTHORITY_EXCEEDED',
   'UNACCEPTED_GRADE',
   'NON_ORNAMENTAL_LOT',
   'ACREAGE_REPORT_MISSING',
@@ -930,6 +959,27 @@ export const DOMAIN_REJECTION_CODES = [
   'WINDOW_OVERLAP',
   'WORK_WINDOW_CLOSED',
   'WORKING_DOG_LIMIT_EXCEEDED',
+  // Domain refusals from fish-pond, consultation and flower-cooler handlers.
+  // Registered as rejections (never harness faults) so retries stay clean.
+  'ALREADY_AERATED',
+  'ALREADY_CARED',
+  'ALREADY_TREATED',
+  'COOLER_FULL',
+  'COOLING_REQUIRED',
+  'COPPER_RISK',
+  'DEAD_FISH_NOT_SALEABLE',
+  'FIELD_ALREADY_PONDED',
+  'FIELD_NOT_OWNED',
+  'FINGERLING_CAP_EXCEEDED',
+  'NO_SURVIVORS',
+  'NON_BUSHEL_LOT',
+  'NOTHING_TO_REPAIR',
+  'POND_LIMIT_REACHED',
+  'QUALITY_REFUSED',
+  'SECOND_OPINION_REQUIRED',
+  'UNSOUND_LOT',
+  'WORK_ORDER_NOT_ACTIVE',
+  'WORK_ORDER_REQUIRED',
 ] as const satisfies readonly ToolResultCode[];
 
 /** Codes that always indicate a harness fault, never a domain rejection. */

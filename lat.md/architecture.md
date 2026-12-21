@@ -48,7 +48,7 @@ Every run shares one pinned realism system set, one seed-addressed RNG, and one 
 
 Every run uses the same single realism mode: 1 m zones and grid, individual livestock detail, and unconditional advanced gates. [[src/farmbench/engine/run-config.ts#SPATIAL_DEFAULTS]] pins the spatial settings and [[src/farmbench/engine/run-config.ts#resolveRunConfig]] forces the config; there is no selection flag.
 
-[[src/farmbench/engine/run-config.ts#SPATIAL_DEFAULTS]] is `cellM: 1, zonesEnabled: true, gridEnabled: true`; `resolveSpatialConfig` still admits only 1, 5 or 10 metres and `resolveLivestockDetail` accepts `herd`, `cohort` or `individual` but defaults to `individual`. Difficulty tiers change starting capital, parcel quality and event frequency, never physics or scoring.
+[[src/farmbench/engine/run-config.ts#SPATIAL_DEFAULTS]] is `cellM: 1, zonesEnabled: true, gridEnabled: true`; `resolveSpatialConfig` still admits only 1, 5 or 10 metres and `resolveLivestockDetail` accepts `herd`, `cohort` or `individual` but defaults to `individual`. Difficulty tiers change starting capital, parcel quality and event frequency, never physics or scoring. Comparability still binds fidelity explicitly: [[src/farmbench/runner/results.ts#adapterConfigDigest]] now includes `rulesetId`, `livestockDetail` and `spatialCellM`, and [[src/farmbench/validity/bundles.ts#detectAdapterDrift]] compares them as `rulesetChanged`/`detailChanged`/`cellChanged` feeding `requiresNewEntry`, so mixed-fidelity runs cannot share a leaderboard row even if the coarse hashes match. This is a comparability break for any persisted adapter digest computed before the fields were added.
 
 ## Architecture layer evidence
 

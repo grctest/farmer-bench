@@ -18,19 +18,23 @@ import {
 import {
   type FinishedGoodSaleBlock,
   LOT_DISPOSAL_COST_CENTS,
+  lotGradeHoldQuarantineBlock,
   matchingWithdrawalActive,
   traceabilityComplete,
+  UNSOUND_LOT_GRADES,
 } from './food-safety.ts';
 import {
   accountBalanceCents,
   postLedgerEntry,
   postOnceKeyedLedgerEntry,
 } from './ledger.ts';
+import { lienSaleStatusForLot } from './lender.ts';
 import {
   VALUE_ADDED_CHAIN,
   VALUE_ADDED_PRODUCTION_DUTY_ID,
 } from './lifecycle-chains.ts';
 import { weanedPremiumCentsFromLot } from './livestock-value.ts';
+import { gradeMultiplier } from './market-sale-paths.ts';
 import type {
   InventoryLotState,
   StructureState,
@@ -671,6 +675,8 @@ export interface ValueAddedState {
   readonly batches: readonly ProcessingBatchState[];
   /** Monotonic id high-water mark, retained when sold batches are pruned. */
   readonly batchSequence?: number;
+  /** Monotonic line-id high-water mark, retained when a line is decommissioned. */
+  readonly lineHighWater?: number;
   /** Day key (`yearIndex-day`) the per-line capacity counters apply to. */
   readonly processedDayKey?: string;
   /** Raw kilograms already booked per line on `processedDayKey`. */
@@ -755,14 +761,24 @@ export function buildProcessingLine(
   if (state.finance.cashCents < profile.capitalCents) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
-  const id = `VAL-${kind}-${clock.yearIndex}-${clock.day}-${lines.length + 1}`;
+  // High-water allocation: a decommissioned line frees a slot without letting
+  // a rebuild reuse the id of a structure or batch that still remembers it.
+  const nextLineSequence =
+    lines.reduce(
+      (max, line) => {
+        const match = /(\d+)$/.exec(line.id);
+        return match === null ? max : Math.max(max, Number(match[1]));
+      },
+      Math.max(0, state.extendedSystems?.valueAdded?.lineHighWater ?? 0),
+    ) + 1;
+  const id = `VAL-${kind}-${clock.yearIndex}-${clock.day}-${nextLineSequence}`;
   const ledger = postLedgerEntry(
     state.ledger,
     clock,
     `Processing line: ${profile.label}`,
     [
       {
-        accountId: 'equipment',
+        accountId: 'structures',
         direction: 'debit',
         amountCents: profile.capitalCents,
       },
@@ -805,6 +821,7 @@ export function buildProcessingLine(
             },
           ],
           batches: state.extendedSystems?.valueAdded?.batches ?? [],
+          lineHighWater: nextLineSequence,
         },
       },
     },
@@ -842,17 +859,18 @@ export function decommissionProcessingLine(
   if (line === undefined) {
     return { ok: false, code: 'UNKNOWN_ID', data: { lineId } };
   }
-  const liveBatchIds = activeProcessingBatches(
-    state,
-    valueAdded?.batches ?? [],
-  )
+  const liveBatchIds = activeProcessingBatches(state, valueAdded?.batches ?? [])
     .filter((batch) => batch.lineId === lineId)
     .map((batch) => batch.id);
   if (liveBatchIds.length > 0) {
     return {
       ok: false,
       code: 'PRECONDITION_FAILED',
-      data: { lineId, activeBatchIds: liveBatchIds, enablingTool: 'sell_direct' },
+      data: {
+        lineId,
+        activeBatchIds: liveBatchIds,
+        enablingTool: 'sell_direct',
+      },
     };
   }
   const processedTodayKgByLine = Object.fromEntries(
@@ -907,6 +925,35 @@ export function processValueAddedBatch(
     }
   }
   if (source.quantity <= 0) return { ok: false, code: 'INVALID_QUANTITY' };
+  // A residue-failed, held, quarantined or condemned raw lot must never be
+  // laundered into a saleable finished good. The same canonical block the sale
+  // outlets read is the intake authority; caller grade labels cannot clear it.
+  const sourceBlock = lotGradeHoldQuarantineBlock(source, clock);
+  if (sourceBlock !== null) {
+    return { ok: false, code: sourceBlock.code };
+  }
+  const residue = (
+    source as InventoryLotState & {
+      readonly residueTestResult?: {
+        readonly tested?: boolean;
+        readonly passed?: boolean;
+      };
+    }
+  ).residueTestResult;
+  if (residue?.tested === true && residue.passed !== true) {
+    return { ok: false, code: 'RESIDUE_HOLD_ACTIVE' };
+  }
+  // A pledged lot cannot be consumed into an unpledged finished good: that
+  // would silently erase the lender's lien. Same authority as every sale.
+  if (lienSaleStatusForLot(state, source.id).saleBlocked) {
+    return { ok: false, code: 'SALE_REQUIRES_LIEN_RELEASE' };
+  }
+  if (
+    typeof source.grade === 'string' &&
+    UNSOUND_LOT_GRADES.has(source.grade.toLowerCase())
+  ) {
+    return { ok: false, code: 'UNSOUND_LOT' };
+  }
   const flowerSource = isFlowerLot(source) && source.unit === FLOWER_SALE_UNIT;
   const allBatches = valueAdded?.batches ?? [];
   const batches = activeProcessingBatches(state, allBatches);
@@ -1036,16 +1083,28 @@ export function processValueAddedBatch(
   if (!Number.isFinite(source.valueCents) || source.valueCents <= 0) {
     return { ok: false, code: 'NO_PROVENANCE' };
   }
-  const consumedValueCents =
+  const rawConsumedValueCents =
     consumedUnits >= source.quantity
       ? source.valueCents
       : Math.round((source.valueCents * consumedUnits) / source.quantity);
-  const consumedWeanedPremiumCents = weanedPremiumCentsFromLot(
-    source,
-    consumedUnits,
+  // The source grade travels into the finished good: a downgraded raw lot
+  // cannot mint a full-value premium batch just because the line has a static
+  // grade. Only labour/energy/packaging are capitalised at par.
+  const sourceGradeFactor = gradeMultiplier(source.grade);
+  const consumedValueCents = Math.round(
+    rawConsumedValueCents * sourceGradeFactor,
+  );
+  const consumedWeanedPremiumCents = Math.round(
+    weanedPremiumCentsFromLot(source, consumedUnits) * sourceGradeFactor,
   );
   const outputValueCents =
     consumedValueCents + consumedWeanedPremiumCents + totalCostCents;
+  const finishedGrade =
+    flowerSource && source.grade !== null && source.grade !== undefined
+      ? source.grade
+      : sourceGradeFactor < 1 && typeof source.grade === 'string'
+        ? source.grade
+        : profile.grade;
   const processedKgThisBatch = consumedKg;
   const inventory = consumeInventoryQuantity(
     state.inventory,
@@ -1101,6 +1160,7 @@ export function processValueAddedBatch(
               amountCents: totalCostCents,
             },
           ],
+          `VALUE-ADDED-COST:${batch.id}`,
         )
       : state.ledger;
   const remainingSource = inventory.find((lot) => lot.id === lotId);
@@ -1117,12 +1177,10 @@ export function processValueAddedBatch(
             quantity: outputKg,
             unit: 'kg',
             valueCents: outputValueCents,
-            grade:
-              flowerSource &&
-              source.grade !== null &&
-              source.grade !== undefined
-                ? source.grade
-                : profile.grade,
+            grade: finishedGrade,
+            ...(source.residueTestResult === undefined
+              ? {}
+              : { residueTestResult: source.residueTestResult }),
             ...(flowerSource && source.storageQuality !== undefined
               ? { storageQuality: source.storageQuality }
               : {}),
@@ -1312,6 +1370,10 @@ export function disposeExpiredFinishedGood(
 ): ValueAddedResult {
   const lot = state.inventory.find((candidate) => candidate.id === lotId);
   if (lot === undefined) return { ok: false, code: 'UNKNOWN_ID' };
+  // Disposal writes the lot off; a pledged lot must be released first.
+  if (lienSaleStatusForLot(state, lot.id).saleBlocked) {
+    return { ok: false, code: 'SALE_REQUIRES_LIEN_RELEASE' };
+  }
   if (!lot.productId.startsWith('processed_')) {
     return { ok: false, code: 'VALIDATION_ERROR' };
   }

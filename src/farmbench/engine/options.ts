@@ -259,8 +259,7 @@ export function openOptionPosition(
   );
   const expiresOrdinal = Math.min(requestedOrdinal, seriesOrdinal);
   const expiresYearIndex = Math.floor(expiresOrdinal / DAYS_PER_CROP_YEAR);
-  const expiresDay =
-    expiresOrdinal - expiresYearIndex * DAYS_PER_CROP_YEAR + 1;
+  const expiresDay = expiresOrdinal - expiresYearIndex * DAYS_PER_CROP_YEAR + 1;
   const daysRemaining = expiresOrdinal - openedOrdinal;
   const premiumCentsPerUnit = optionPremiumCentsPerUnit(
     input.contract,

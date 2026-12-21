@@ -2,10 +2,14 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { runScriptedFarmYear } from '../../../src/farmbench/runner/scripted.ts';
-import { CALIBRATION_BANDS } from '../../../src/farmbench/validity/calibration.ts';
+import {
+  CALIBRATION_ACCEPTANCE_BLOCKERS,
+  CALIBRATION_BANDS,
+} from '../../../src/farmbench/validity/calibration.ts';
 import {
   evaluateValidityGates,
   type FairnessModelEvidence,
+  validityReleaseReport,
 } from '../../../src/farmbench/validity/gates.ts';
 
 /** V1 model evidence with every run knob pinned. */
@@ -173,6 +177,14 @@ describe('validity gates', () => {
     expect(result?.evidence).toContain('runKnobsPinned=false');
   });
 
+  test('a report without the V10-V12 profile is not publishable', () => {
+    // Conditional gates are omitted when their evidence is absent, so an
+    // all-pass subset must not be enough for the publication verdict.
+    const report = validityReleaseReport({}, {});
+    expect(report.results.some((result) => result.id === 'V10')).toBe(false);
+    expect(report.publishable).toBe(false);
+  });
+
   test('V8 requires every band exactly once and fails open blockers', () => {
     const full = CALIBRATION_BANDS.map((band) => ({
       id: band.id,
@@ -187,10 +199,33 @@ describe('validity gates', () => {
     ).toBe(false);
     const blocked = v8(full);
     expect(blocked?.pass).toBe(false);
-    expect(blocked?.evidence).toContain('open acceptance blockers');
+    // Unverified rows fail closed on their missing observation fields.
+    expect(blocked?.evidence).toContain('metrics without observation fields');
     expect(v8([...full, full[0] ?? { id: '', withinBand: true }])?.pass).toBe(
       false,
     );
+    // A registered blocker is a hold on a band with no in-band evidence: a
+    // verified in-band row retires it, while an out-of-band row still fails.
+    const blockerBand = CALIBRATION_BANDS.find(
+      (band) => band.id === CALIBRATION_ACCEPTANCE_BLOCKERS[0]?.bandId,
+    );
+    if (blockerBand === undefined) throw new Error('blocker band is missing');
+    const inBand = {
+      id: blockerBand.id,
+      observed: (blockerBand.min + blockerBand.max) / 2,
+      unit: blockerBand.unit,
+      disposition: 'pass' as const,
+      withinBand: true,
+    };
+    expect(v8([inBand])?.evidence).not.toContain('open acceptance blockers');
+    const outOfBand = {
+      ...inBand,
+      // The blocker band can be a point (min === max), so double it.
+      observed: blockerBand.max * 2,
+      disposition: 'documented' as const,
+      withinBand: false,
+    };
+    expect(v8([outOfBand])?.evidence).toContain('open acceptance blockers');
   });
 
   test('V10 blocks one-run boards from publishing a rank', () => {

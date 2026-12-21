@@ -1,31 +1,31 @@
 /** Classifies sale routes and their settlement behavior for farm products. */
 import { ToolInputError } from '../core/errors.ts';
 import {
+  barleyMoistureDockCentsPerBu,
+  type CropQualityRefusal,
+  cropQualityRefusal,
+  DRY_BEAN_SEVERE_MOISTURE_PCT,
+  dryBeanDockCentsPerLb,
+  MALTING_DON_REJECT_RISK_PCT,
+} from './crop-quality.ts';
+import {
   FLOWER_SALE_UNIT,
   isFlowerCropId,
   isFlowerLot,
 } from './flower-contract.ts';
 import {
   ignoredLotOutletArgs,
-  refusedLotDisposal,
   type RefusedLotDisposal,
+  refusedLotDisposal,
 } from './food-safety.ts';
 import {
   DEFAULT_GRADE_DISCOUNT as NEUTRAL_DEFAULT_GRADE_DISCOUNT,
   GRADE_DISCOUNTS as NEUTRAL_GRADE_DISCOUNTS,
 } from './grade-discounts.ts';
-import { reputationPriceMultiplier } from './reputation.ts';
-import { CONTRACT_FALLBACK_FACTOR, contractSaleMode } from './timing-curves.ts';
 import { CROP_SHARE_SETTLEMENT_KIND } from './lease-shared.ts';
-import {
-  barleyMoistureDockCentsPerBu,
-  cropQualityRefusal,
-  type CropQualityRefusal,
-  dryBeanDockCentsPerLb,
-  DRY_BEAN_SEVERE_MOISTURE_PCT,
-  MALTING_DON_REJECT_RISK_PCT,
-} from './crop-quality.ts';
+import { reputationPriceMultiplier } from './reputation.ts';
 import type { FarmState } from './state/types.ts';
+import { CONTRACT_FALLBACK_FACTOR, contractSaleMode } from './timing-curves.ts';
 
 // @lat: [[events-markets#Markets and risks#Markets and prices]]
 export const NO_CONTRACT_CODE = 'NO_CONTRACT';
@@ -72,9 +72,12 @@ export function haulReservedQuantity(
     ) {
       return total;
     }
-    return total + (Number.isFinite(effect.bushels) && effect.bushels > 0
-      ? effect.bushels
-      : 0);
+    return (
+      total +
+      (Number.isFinite(effect.bushels) && effect.bushels > 0
+        ? effect.bushels
+        : 0)
+    );
   }, 0);
 }
 
@@ -123,17 +126,16 @@ export function contractSaleRefusal(input: {
   readonly cropId: string;
   readonly lotId?: string;
 }): SaleRefusal | null {
-  const hasSignedBuyer = hasOpenBuyerContract(
-    input.contracts,
-    input.cropId,
-  );
+  const hasSignedBuyer = hasOpenBuyerContract(input.contracts, input.cropId);
   return contractSaleMode(input.cropId, hasSignedBuyer) === 'no_contract'
     ? noContractRefusal(input.cropId, input.lotId)
     : null;
 }
 
 export function hasOpenBuyerContract(
-  contracts: ReadonlyArray<{ readonly cropId: string; readonly status: string }> | undefined,
+  contracts:
+    | ReadonlyArray<{ readonly cropId: string; readonly status: string }>
+    | undefined,
   cropId: string,
 ): boolean {
   return (contracts ?? []).some(
@@ -211,15 +213,11 @@ export function lotQualityPricingInputs(
     ...(typeof lot.germinationPct === 'number'
       ? { germinationPct: lot.germinationPct }
       : {}),
-    ...(typeof lot.bruisePct === 'number'
-      ? { bruisePct: lot.bruisePct }
-      : {}),
+    ...(typeof lot.bruisePct === 'number' ? { bruisePct: lot.bruisePct } : {}),
     ...(typeof lot.moisturePct === 'number'
       ? { moisturePct: lot.moisturePct }
       : {}),
-    ...(typeof lot.splitsPct === 'number'
-      ? { splitsPct: lot.splitsPct }
-      : {}),
+    ...(typeof lot.splitsPct === 'number' ? { splitsPct: lot.splitsPct } : {}),
     ...(typeof lot.foreignMaterialPct === 'number'
       ? { foreignMaterialPct: lot.foreignMaterialPct }
       : {}),
@@ -404,6 +402,132 @@ export function qualityAdjustedPriceCents(
   );
 }
 
+/**
+ * Wet-lot drying/shrink inputs. Every value is a published catalog
+ * grain-handling profile number supplied by the caller tool, or a stamp read
+ * from persisted lot state. Caller price marks are never inputs.
+ */
+export interface WetLotSettlementInput {
+  readonly quantity: number;
+  readonly moisturePct: number | null | undefined;
+  /** Catalog `elevator_drying_gate_pct`; absent means no drying service. */
+  readonly dryingGatePct?: number | null;
+  /** Catalog drying fee cents per bu per moisture point (profile midpoint). */
+  readonly dryingFeeCentsPerBuPerPoint?: number | null;
+  /** Catalog scale-shrink percent per moisture point (profile midpoint). */
+  readonly shrinkPctPerMoisturePoint?: number | null;
+  /** Charge already paid by `dry_batch` and stamped on the lot. */
+  readonly dryingFeePaidCents?: number | null;
+  /** False for an outlet with no drier (direct/negotiated sale). */
+  readonly hasDryingService?: boolean;
+}
+
+/** Published status of the drying charge, additive to existing readouts. */
+export type WetLotDryingFeeStatus =
+  | 'not_applicable'
+  | 'unavailable'
+  | 'not_required'
+  | 'charged';
+
+/** One authoritative wet-lot drying/shrink result shared by every outlet. */
+export interface WetLotSettlementAdjustment {
+  readonly dryingService: boolean;
+  readonly dryingFeeStatus: WetLotDryingFeeStatus;
+  /** Incremental charge after crediting any fee already paid on the lot. */
+  readonly dryingFeeCents: number;
+  readonly dryingFeeAlreadyPaidCents: number;
+  readonly shrinkQuantityBu: number;
+  readonly paidQuantityBu: number;
+  readonly shrinkPct: number;
+}
+
+/**
+ * One wet-lot settlement math for the elevator, spot, direct and negotiated
+ * outlets. Owners: market-sale-paths (arithmetic) with catalog grain-handling
+ * profiles as the only rate source; no outlet invents a fee or a scale shrink.
+ * An outlet without drying service reports `dryingService: false`, a zero fee
+ * and no shrink rather than fabricating a charge. The already-paid credit is
+ * capped at the gross charge so a dried lot can never be paid to settle twice.
+ */
+export function wetLotSettlementAdjustment(
+  input: WetLotSettlementInput,
+): WetLotSettlementAdjustment {
+  const quantity = input.quantity;
+  const noAdjustment: WetLotSettlementAdjustment = {
+    dryingService: false,
+    dryingFeeStatus: 'not_applicable',
+    dryingFeeCents: 0,
+    dryingFeeAlreadyPaidCents: 0,
+    shrinkQuantityBu: 0,
+    paidQuantityBu: quantity,
+    shrinkPct: 0,
+  };
+  if (
+    !Number.isFinite(quantity) ||
+    quantity < 0 ||
+    input.hasDryingService === false
+  ) {
+    return noAdjustment;
+  }
+  const moisture = input.moisturePct;
+  const gate = input.dryingGatePct;
+  const feeRate = input.dryingFeeCentsPerBuPerPoint;
+  const shrinkRate = input.shrinkPctPerMoisturePoint;
+  if (
+    typeof moisture !== 'number' ||
+    !Number.isFinite(moisture) ||
+    moisture < 0 ||
+    moisture > 100 ||
+    typeof gate !== 'number' ||
+    !Number.isFinite(gate) ||
+    gate < 0 ||
+    gate > 100
+  ) {
+    return { ...noAdjustment, dryingFeeStatus: 'unavailable' };
+  }
+  const hasRate =
+    (typeof feeRate === 'number' && Number.isFinite(feeRate) && feeRate >= 0) ||
+    (typeof shrinkRate === 'number' &&
+      Number.isFinite(shrinkRate) &&
+      shrinkRate >= 0);
+  if (!hasRate) return { ...noAdjustment, dryingFeeStatus: 'unavailable' };
+  const points = Math.max(0, moisture - gate);
+  if (points <= 0) {
+    return {
+      ...noAdjustment,
+      dryingService: true,
+      dryingFeeStatus: 'not_required',
+    };
+  }
+  const grossFeeCents =
+    typeof feeRate === 'number' && Number.isFinite(feeRate) && feeRate >= 0
+      ? Math.round(quantity * feeRate * points)
+      : 0;
+  const paidValue = input.dryingFeePaidCents;
+  const claimedPaid =
+    typeof paidValue === 'number' && Number.isFinite(paidValue) && paidValue > 0
+      ? Math.round(paidValue)
+      : 0;
+  const dryingFeeAlreadyPaidCents = Math.min(grossFeeCents, claimedPaid);
+  const shrinkPct =
+    typeof shrinkRate === 'number' &&
+    Number.isFinite(shrinkRate) &&
+    shrinkRate >= 0
+      ? Math.min(99.999, points * shrinkRate)
+      : 0;
+  const shrinkQuantityBu = quantity * (shrinkPct / 100);
+  return {
+    dryingService: true,
+    dryingFeeStatus:
+      grossFeeCents > dryingFeeAlreadyPaidCents ? 'charged' : 'not_required',
+    dryingFeeCents: grossFeeCents - dryingFeeAlreadyPaidCents,
+    dryingFeeAlreadyPaidCents,
+    shrinkQuantityBu,
+    paidQuantityBu: quantity - shrinkQuantityBu,
+    shrinkPct,
+  };
+}
+
 /** Lot-carried fields that recover a quality-adjusted settled value at sale. */
 export interface SettledLotPricingInput {
   readonly quantity: number;
@@ -517,7 +641,9 @@ export function settledLotPriceCents(
           ? 'sample'
           : bruise >= 10 && rawGrade === 'US No. 1'
             ? 'US No. 2'
-            : severeMoisture !== null && moisture !== null && moisture > severeMoisture
+            : severeMoisture !== null &&
+                moisture !== null &&
+                moisture > severeMoisture
               ? 'sample'
               : rawGrade;
   // Crop-explicit refusal matrix, evaluated before any settlement ticket is
@@ -555,8 +681,7 @@ export function settledLotPriceCents(
   // caller mark, so every finished-good outlet gets the same treatment.
   const bookValueIsCostBasisOnly =
     input.bookValueIsCostBasisOnly === true ||
-    (typeof input.cropId === 'string' &&
-      input.cropId.startsWith('processed_'));
+    (typeof input.cropId === 'string' && input.cropId.startsWith('processed_'));
   const persistedRefusal: SaleRefusal | null =
     typeof input.refusalReason === 'string' && input.refusalReason.length > 0
       ? {
@@ -708,7 +833,9 @@ export function settledLotPriceCents(
     };
   }
   return {
-    priceCentsPerUnit: applyDock(applyCounterpartyTerms(gradeAdjustedMarketPriceCents)),
+    priceCentsPerUnit: applyDock(
+      applyCounterpartyTerms(gradeAdjustedMarketPriceCents),
+    ),
     settledValueCentsPerUnit: null,
     gradeAdjustedMarketPriceCents,
     grade,

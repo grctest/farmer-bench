@@ -21,9 +21,9 @@ import {
   type WorkOrderStatus,
 } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import {
-  FORCED_LIQUIDATION_HAIRCUTS,
   computeNav,
   environmentalQualityBreakdown,
+  FORCED_LIQUIDATION_HAIRCUTS,
   forcedLiquidationBreakdown,
   reconcileNavBreakdown,
 } from '../../../src/farmbench/engine/scoring.ts';

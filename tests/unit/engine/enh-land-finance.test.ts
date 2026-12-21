@@ -60,7 +60,9 @@ describe('enhanced land finance', () => {
     );
 
     const cashBefore = session.run.state.finance.cashCents;
-    const sold = await invokeTool(session, 'sell_land', { parcelId: PARCEL_ID });
+    const sold = await invokeTool(session, 'sell_land', {
+      parcelId: PARCEL_ID,
+    });
     expect(sold.code).toBe('OK');
     const sale = sold.data as SellData;
     expect(sale.mortgagePayoffCents).toBe(buy.mortgageCents);

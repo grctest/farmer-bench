@@ -64,6 +64,7 @@ import {
   settlementPathLabel,
   settlementPreview,
   ticketCheck,
+  ticketLabel,
   ticketWaterfall,
 } from '@/game/settlement-preview';
 import { humanDomain, toolLabel } from '@/game/tool-labels';
@@ -261,14 +262,20 @@ export function ActionDialog({
   );
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape' || !dirty || stage === 'receipt') return;
+      if (event.key !== 'Escape') return;
       event.preventDefault();
       event.stopImmediatePropagation();
+      // A receipt is terminal: Escape closes it. A dirty form asks first;
+      // a pristine one closes straight away.
+      if (stage === 'receipt' || !dirty) {
+        onCancel();
+        return;
+      }
       setDiscardPrompt(true);
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [dirty, stage]);
+  }, [dirty, stage, onCancel]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
       if (!(event.metaKey || event.ctrlKey) || event.key !== 'Enter') return;
@@ -369,6 +376,52 @@ export function ActionDialog({
               <p className="mt-1 rounded border border-warning/50 bg-warning/10 px-2 py-1 text-xs">
                 {action.reason ?? 'This action is not available right now.'}
               </p>
+            )}
+            {context?.guards === undefined ||
+            context.guards.locks.length === 0 ? null : (
+              <div
+                role="status"
+                className="mt-1 rounded border border-warning/50 bg-warning/10 px-2 py-1 text-xs"
+              >
+                <p className="font-medium">Chore guards</p>
+                <ul className="mt-0.5 space-y-0.5">
+                  {context.guards.locks.map((lock) => (
+                    <li
+                      key={lock.tool}
+                      className="flex flex-wrap items-baseline gap-1"
+                    >
+                      <span>{toolLabel(lock.tool)}</span>
+                      <span
+                        className="flex items-center gap-0.5"
+                        aria-hidden="true"
+                      >
+                        {Array.from(
+                          { length: Math.min(lock.failures, 5) },
+                          (_, index) => (
+                            <span
+                              key={index}
+                              className="inline-block size-1.5 rounded-full bg-warning"
+                            />
+                          ),
+                        )}
+                      </span>
+                      <span className="text-muted-foreground">
+                        {lock.failures} identical failure
+                        {lock.failures === 1 ? '' : 's'}
+                      </span>
+                      <span className="ml-auto">
+                        {lock.locked
+                          ? `Locked until ${lock.clearingPhase}`
+                          : 'Not locked'}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-0.5 text-muted-foreground">
+                  A lock stops only the listed chore. Other actions still work,
+                  and the lock clears in the phase named above.
+                </p>
+              </div>
             )}
             {hint === undefined && lesson === undefined ? null : (
               <div className="mt-2 space-y-1 rounded border border-primary/30 bg-primary/5 px-2 py-1 text-xs">
@@ -496,10 +549,20 @@ export function ActionDialog({
                 hint={hint}
                 lastResult={lastResult}
                 onDoAnother={() => {
+                  // Keep the chosen target and commodity; put the numbers back
+                  // to their defaults so a second pass is not a copy of the first.
+                  const defaults = defaultChoice(action);
+                  for (const input of action.inputs) {
+                    const next = defaults.values[input.key];
+                    if (typeof next !== 'number') continue;
+                    if (choice.values[input.key] === next) continue;
+                    onChange(input.key, next);
+                  }
                   setStage('step');
                   setTouched(new Set());
                   setAcknowledged(false);
                 }}
+                onEdit={() => setStage('step')}
                 onOpenTool={onOpenTool}
               />
             }
@@ -566,6 +629,16 @@ export function ActionDialog({
                       result={errorOutcome}
                       onOpenTool={onOpenTool}
                     />
+                    <RejectionWitness
+                      outcome={errorOutcome}
+                      error={error}
+                      action={action}
+                      choice={choice}
+                      results={lastResult?.results ?? []}
+                    />
+                    <p className="text-[11px] text-muted-foreground">
+                      A failed batch still spends the round it started.
+                    </p>
                     {Object.keys(serverErrors).length === 0 ? null : (
                       <div className="flex flex-wrap items-center gap-2 rounded border border-destructive/40 bg-destructive/5 p-2 text-xs">
                         <span>
@@ -792,7 +865,19 @@ export function ActionDialog({
                     checked={acknowledged}
                     onChange={(event) => setAcknowledged(event.target.checked)}
                   />
-                  <span>I understand this cannot be undone from the game.</span>
+                  <span>
+                    I understand this cannot be undone from the game.
+                    {summary.length === 0 ? null : (
+                      <>
+                        {' '}
+                        You are about to commit:{' '}
+                        {summary
+                          .map((line) => `${line.label} ${line.value}`)
+                          .join(' · ')}
+                        .
+                      </>
+                    )}
+                  </span>
                 </label>
               )}
 
@@ -814,6 +899,26 @@ export function ActionDialog({
                   </pre>
                 </details>
               ) : null}
+
+              {(() => {
+                const required = requiredInputsOf(action);
+                if (required.length === 0) return null;
+                const missing = required.filter((input) => {
+                  const value = choice.values[input.key];
+                  return value === undefined || value === '';
+                });
+                return (
+                  <p className="text-xs text-muted-foreground">
+                    {required.length - missing.length} of {required.length}{' '}
+                    required fields filled
+                    {missing.length === 0
+                      ? ''
+                      : ` · still needed: ${missing
+                          .map((input) => input.label)
+                          .join(', ')}`}
+                  </p>
+                );
+              })()}
 
               {ready ? null : (
                 <div className="space-y-0.5 text-xs text-destructive">
@@ -1003,7 +1108,12 @@ function receiptCall(result: CallResult): ToolReceiptCall {
     ...(result.message === undefined ? {} : { message: result.message }),
     ...(result.dedupeOutcome === 'cached' ? { replayed: true } : {}),
     ...(result.rolledBack === true ? { rolledBack: true } : {}),
-    lines: receiptLinesFromDetails(result.details, 'settled'),
+    // Only a fully settled call may label its detail lines settled; a queued,
+    // held or rejected call publishes a projection, not a settlement.
+    lines: receiptLinesFromDetails(
+      result.details,
+      fate === 'ok' ? 'settled' : 'estimate',
+    ),
   };
 }
 
@@ -1046,6 +1156,7 @@ function ReceiptStage({
   hint,
   lastResult,
   onDoAnother,
+  onEdit,
   onOpenTool,
 }: {
   action: GameActionView;
@@ -1053,6 +1164,7 @@ function ReceiptStage({
   hint?: string;
   lastResult?: TurnResultView;
   onDoAnother: () => void;
+  onEdit: () => void;
   onOpenTool?: (tool: string) => void;
 }) {
   const summaryText = describeChoice(action, choice);
@@ -1128,6 +1240,11 @@ function ReceiptStage({
         <Button size="sm" variant="outline" onClick={onDoAnother}>
           Do another
         </Button>
+        <Button size="sm" variant="ghost" onClick={onEdit}>
+          {lastResult !== undefined && !lastResult.ok
+            ? 'Fix and retry'
+            : 'Edit'}
+        </Button>
       </div>
     </div>
   );
@@ -1145,22 +1262,34 @@ function SettlementDetails({ result }: { result: PreviewResult }) {
   if (ticket === undefined && waterfall.length === 0 && math.length === 0) {
     return null;
   }
+  const toolName = toolLabel(result.name);
   return (
     <div className="space-y-1">
       {ticket === undefined ? null : (
         <SettlementTicket
           subtitle={
             settlementPathLabel(result.name) === undefined
-              ? result.name
-              : `${result.name} · ${settlementPathLabel(result.name)}`
+              ? toolName
+              : `${toolName} · ${settlementPathLabel(result.name)}`
           }
           rows={ticket.rows}
           netCents={ticket.netCents}
         />
       )}
+      {ticket === undefined ? null : (
+        <p className="text-[11px] text-muted-foreground">
+          {ticket.namedReceipt === undefined
+            ? 'Named receipt state not published.'
+            : `Named receipt: ${ticket.namedReceipt}.`}
+          {ticket.notPublished.length === 0
+            ? ''
+            : ` Not published: ${ticket.notPublished.join(', ')}.`}
+          {ticket.truncated ? ' Detail payload was truncated by the engine.' : ''}
+        </p>
+      )}
       {waterfall.length === 0 ? null : (
         <LedgerTable
-          title={`${result.name} line items`}
+          title={`${toolLabel(result.name)} line items`}
           rows={waterfall.map((line) =>
             line.direction === 'memo'
               ? {
@@ -1214,12 +1343,99 @@ function SettlementDetails({ result }: { result: PreviewResult }) {
           <ul className="mt-1 space-y-0.5">
             {math.map(([key, explanation]) => (
               <li key={key}>
-                <span className="font-mono">{key}</span>: {explanation}
+                <span className="font-medium">{ticketLabel(key)}</span>:{' '}
+                {explanation}
               </li>
             ))}
           </ul>
         </details>
       )}
+    </div>
+  );
+}
+
+/**
+ * One rejected attempt grouped as a witness: the plain sentence, the field it
+ * named with the value that was sent, and the canonical state hash and NAV
+ * when the engine published them. An absent value is named, never shown as 0.
+ */
+function RejectionWitness({
+  outcome,
+  error,
+  action,
+  choice,
+  results,
+}: {
+  outcome: TurnResultLike;
+  error: unknown;
+  action: GameActionView;
+  choice: GameChoice;
+  results: readonly CallResult[];
+}) {
+  const sentence =
+    outcome.code === undefined ? undefined : explainCode(outcome.code);
+  const fieldErrors = Object.entries(serverFieldErrors(error));
+  const failed =
+    results.find((result) => result.ok === false) ?? results[0];
+  const hash = failed?.stateHash;
+  const hashBefore = failed?.stateHashBefore;
+  const nav = failed?.navCents;
+  const navBefore = failed?.navCentsBefore;
+  const labelForField = (key: string): string => {
+    const input = action.inputs.find(
+      (entry) => argFamily(entry.key) === argFamily(key),
+    );
+    return input?.label ?? key;
+  };
+  const valueForField = (key: string): string => {
+    const input = action.inputs.find(
+      (entry) => argFamily(entry.key) === argFamily(key),
+    );
+    const value = input === undefined ? undefined : choice.values[input.key];
+    if (value === undefined || value === '') return 'blank';
+    return typeof value === 'string' ? value : String(value);
+  };
+  return (
+    <div className="space-y-1 rounded border border-destructive/40 bg-destructive/5 p-2 text-xs">
+      <p className="font-medium">Rejected attempt</p>
+      <p>
+        {sentence ??
+          outcome.message ??
+          'The engine refused this attempt without a player sentence.'}
+      </p>
+      <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5">
+        <dt className="text-muted-foreground">Field</dt>
+        <dd className="text-right">
+          {fieldErrors.length === 0
+            ? 'Not named - the whole call was refused'
+            : fieldErrors
+                .map(
+                  ([key]) =>
+                    `${labelForField(key)} (sent ${valueForField(key)}, unchanged)`,
+                )
+                .join(' · ')}
+        </dd>
+        <dt className="text-muted-foreground">State hash</dt>
+        <dd className="text-right font-mono">
+          {hash === undefined
+            ? 'Not published'
+            : hashBefore === undefined
+              ? shortHash(hash)
+              : hashBefore === hash
+                ? `${shortHash(hash)} · unchanged`
+                : `${shortHash(hashBefore)} → ${shortHash(hash)}`}
+        </dd>
+        <dt className="text-muted-foreground">Net asset value</dt>
+        <dd className="text-right tabular-nums">
+          {nav === undefined
+            ? 'Not published'
+            : navBefore === undefined
+              ? money(nav)
+              : `${money(navBefore)} → ${money(nav)}`}
+        </dd>
+        <dt className="text-muted-foreground">Lots affected</dt>
+        <dd className="text-right">Not published (the refusal omits it)</dd>
+      </dl>
     </div>
   );
 }

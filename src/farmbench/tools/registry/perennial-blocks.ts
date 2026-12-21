@@ -18,6 +18,8 @@ import {
   thinFruit,
 } from '../../engine/perennial-blocks.ts';
 import type { FarmState } from '../../engine/state/types.ts';
+import { frostHarvestGateForField } from '../../engine/water-operations.ts';
+import { dailyWeather } from '../../engine/weather.ts';
 import {
   asRecord,
   numberArg,
@@ -392,6 +394,31 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
         const gated = perennialCapacityGate(state, 'harvest');
         if (gated !== undefined) return gated;
+        // Perennial blocks face the same frost-at-harvest rule as annual
+        // stands. Derive the forecast from the run seed and clock; a caller
+        // override is never an authority.
+        const blockField = state.fields.find(
+          (candidate) => candidate.id === fieldId,
+        );
+        if (blockField !== undefined) {
+          const forecastMinC = dailyWeather(
+            typeof context?.seed === 'string' ? context.seed : 'farmbench',
+            state.clock.day,
+          ).tMinC;
+          const frost = frostHarvestGateForField(blockField, forecastMinC);
+          if (frost.gated) {
+            return {
+              state,
+              code: 'FROST_BEFORE_COMPLETION',
+              data: {
+                fieldId,
+                qualityRisk: frost.qualityRisk,
+                warnings: frost.warnings,
+                ignoredArgs: ['override', 'frost_override'],
+              },
+            };
+          }
+        }
         const result = harvestBlock(
           state,
           fieldId,

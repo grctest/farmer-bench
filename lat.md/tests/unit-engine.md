@@ -4613,3 +4613,15 @@ Covers [[tests/unit/engine/herd-value-and-cap-fixes.test.ts]] with 16 tests.
 Verifies relicense_seed licenses a saved trait-seed lot without requiring an unwritten receipt marker.
 
 Covers [[tests/unit/engine/wave2-input-relicense.test.ts]] with 1 test.
+
+## wave-10 livestock invariants
+
+Verifies the livestock invariant hub rejects duplicate ids, out-of-bound caps and non-finite quantities across herd, care and programme rows.
+
+Covers [[tests/unit/engine/invariants-wave10-livestock.test.ts]] with 8 tests.
+
+## husbandry pen cleaning
+
+Verifies pen cleaning books labour and bedding from persisted pen state and keeps the care record bounded.
+
+Covers [[tests/unit/husbandry-pen-cleaning.test.ts]] with 1 test.

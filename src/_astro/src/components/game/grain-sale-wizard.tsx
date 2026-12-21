@@ -11,7 +11,7 @@ import {
 } from '@/game/sale-estimate';
 import type { GameActionView } from '@/game/types';
 import { initialWizard, wizardReducer } from '@/game/wizard';
-import { money } from '@/lib/format';
+import { money, titleCase } from '@/lib/format';
 import { SaleGateBanner } from './sale-gate-banner';
 
 // @lat: [[web-client#Web client#Components#Grain sale wizard]]
@@ -27,8 +27,9 @@ function saleFamily(lot: SaleableLotView | undefined): string {
   ) {
     return 'flowers';
   }
+  // Crop identity decides before the unit does: a pound of dry beans or a
+  // hundredweight of potatoes is still a crop, not livestock.
   if (
-    /head|kg|lb|cwt|dozen|gallon|litre|liter|hundredweight/.test(lot.unit) ||
     /cattle|pig|hog|sheep|herd|milk|egg|wool|honey|chicken|goat|livestock/.test(
       crop,
     )
@@ -36,7 +37,11 @@ function saleFamily(lot: SaleableLotView | undefined): string {
     return 'livestock';
   }
   if (lot.unit === 'bu') return 'grain';
-  return lot.cropId.replace(/_/g, ' ');
+  if (lot.cropId.length > 0) return lot.cropId.replace(/_/g, ' ');
+  if (/head|kg|lb|cwt|dozen|gallon|litre|liter|hundredweight/.test(lot.unit)) {
+    return 'livestock';
+  }
+  return 'grain';
 }
 
 export function GrainSaleWizard({
@@ -64,11 +69,9 @@ export function GrainSaleWizard({
   const [actionId, setActionId] = useState<string | undefined>();
   const [quantityText, setQuantityText] = useState<string | undefined>();
   const lot = lots.find((entry) => entry.lotId === lotId);
-  const channels = actions.filter(
-    (entry) => CHANNEL.test(entry.toolName) && entry.available,
-  );
+  const allChannels = actions.filter((entry) => CHANNEL.test(entry.toolName));
+  const channels = allChannels.filter((entry) => entry.available);
   const action = channels.find((entry) => entry.id === actionId) ?? channels[0];
-  const estimate = lot === undefined ? undefined : estimateSale(lot);
   const quantity = (() => {
     if (lot === undefined) return undefined;
     if (quantityText === undefined) return lot.quantity;
@@ -78,6 +81,7 @@ export function GrainSaleWizard({
     }
     return Math.round(parsed * 100) / 100;
   })();
+  const estimate = lot === undefined ? undefined : estimateSale(lot, quantity);
   const remainder =
     lot === undefined || quantity === undefined
       ? undefined
@@ -126,7 +130,7 @@ export function GrainSaleWizard({
         ) : (
           <div className="space-y-2">
             <SettlementTicket
-              subtitle={`${lot?.lotId ?? ''} · ${quantity ?? lot?.quantity ?? ''} ${lot?.unit ?? ''} via ${action?.label ?? 'sale'}`}
+              subtitle={`${titleCase(lot?.cropId ?? '')} · ${lot?.lotId ?? ''} · ${quantity ?? lot?.quantity ?? ''} ${lot?.unit ?? ''} via ${action?.label ?? 'sale'}`}
               rows={estimate.rows}
               netCents={estimate.netCents}
             />
@@ -159,7 +163,7 @@ export function GrainSaleWizard({
             </table>
             <p className="text-[11px] text-muted-foreground">
               Estimate only: final grade, dockage and fees settle on the
-              elevator ticket.
+              {saleFamily(lot) === 'grain' ? ' elevator ticket' : ' settlement ticket'}.
             </p>
             {lot === undefined ? null : (
               <SaleGateBanner
@@ -196,8 +200,10 @@ export function GrainSaleWizard({
                     }}
                     className="flex w-full flex-wrap items-baseline gap-2 rounded px-2 py-1 text-left text-xs hover:bg-muted aria-pressed:bg-muted"
                   >
-                    <span className="font-mono">{entry.lotId}</span>
-                    <span>{entry.cropId}</span>
+                    <span>{titleCase(entry.cropId)}</span>
+                    <span className="font-mono text-[10px] text-muted-foreground">
+                      {entry.lotId}
+                    </span>
                     <span className="tabular-nums">
                       {entry.quantity} {entry.unit}
                     </span>
@@ -250,25 +256,40 @@ export function GrainSaleWizard({
             The engine prices the lot from its quality and standing. A price
             field you type is ignored.
           </p>
-          {channels.length === 0 ? (
+          {allChannels.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               No sale channel is available right now.
             </p>
           ) : (
             <div className="flex flex-wrap gap-1">
-              {channels.map((channel) => (
+              {allChannels.map((channel) => (
                 <Button
                   key={channel.id}
                   size="sm"
                   variant={channel.id === action?.id ? 'default' : 'outline'}
                   aria-pressed={channel.id === action?.id}
+                  disabled={!channel.available}
+                  title={
+                    channel.available
+                      ? undefined
+                      : (channel.reason ?? 'Unavailable this phase')
+                  }
                   onClick={() => setActionId(channel.id)}
                 >
                   {channel.label}
+                  {channel.available ? '' : ' · unavailable'}
                 </Button>
               ))}
             </div>
           )}
+          {channels.length === 0 && allChannels.length > 0 ? (
+            <p className="text-[11px] text-muted-foreground">
+              Every channel is closed right now
+              {allChannels[0]?.reason === undefined
+                ? '.'
+                : `: ${allChannels[0].reason}`}
+            </p>
+          ) : null}
           {counterparties.length === 0 ? null : (
             <div className="text-xs">
               <p className="mb-1 text-[10px] uppercase text-muted-foreground">

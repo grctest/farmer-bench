@@ -1866,7 +1866,9 @@ export function crossFieldResistanceUplift(
   if (source <= 0) return 0;
   const carried = source * CROSS_FIELD_RESISTANCE_CARRIER_SHARE;
   return (
-    Math.round(Math.max(0, Math.min(CROSS_FIELD_RESISTANCE_CARRY_CAP, carried)) * 1000) / 1000
+    Math.round(
+      Math.max(0, Math.min(CROSS_FIELD_RESISTANCE_CARRY_CAP, carried)) * 1000,
+    ) / 1000
   );
 }
 
@@ -2023,8 +2025,7 @@ export function constructAttachmentGate(input: {
   const actual = input.actualLoadT ?? 0;
   const rated = input.ratedLoadT ?? 0;
   if (rated > 0 && actual > rated) {
-    const overloadRatio =
-      Math.round((actual / rated - 1) * 10_000) / 10_000;
+    const overloadRatio = Math.round((actual / rated - 1) * 10_000) / 10_000;
     return {
       allowed: false,
       code: LOADER_OVERLOAD_CODE,
@@ -2069,7 +2070,10 @@ export function loaderTipHazardPct(input: {
   );
   const condition = Math.max(
     0,
-    Math.min(100, Number.isFinite(input.machineCondition) ? input.machineCondition : 70),
+    Math.min(
+      100,
+      Number.isFinite(input.machineCondition) ? input.machineCondition : 70,
+    ),
   );
   const base = 0.02 + overload * 0.15 + ((100 - condition) / 100) * 0.05;
   const trained = input.trained ? base * 0.5 : base;

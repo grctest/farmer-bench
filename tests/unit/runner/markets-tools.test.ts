@@ -1,8 +1,8 @@
 /** Market tools. */
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
-import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
+import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { adviceObservation } from '../../../src/farmbench/engine/info-network.ts';
 import {
   advanceAdviceNight,
@@ -14,10 +14,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
-function withDeliveredSignal(
-  state: FarmState,
-  signal: PriceSignal,
-): FarmState {
+function withDeliveredSignal(state: FarmState, signal: PriceSignal): FarmState {
   const extendedSystems = state.extendedSystems;
   const infoNetwork = extendedSystems?.infoNetwork;
   if (extendedSystems === undefined || infoNetwork === undefined) {
@@ -257,21 +254,15 @@ describe('market tools', () => {
   test('HTA pricing rejects a signal grounded in a different crop', async () => {
     const run = await createRun({ seed: 'hta-advice-wrong-crop' });
     const signingSession = createSession(run);
-    const signed = await invokeTool(
-      signingSession,
-      'sign_marketing_contract',
-      {
-        type: 'hta',
-        crop: 'corn',
-        qty: 5,
-        buyer: 'spot_elevator',
-        deliveryDay: 30,
-      },
-    );
+    const signed = await invokeTool(signingSession, 'sign_marketing_contract', {
+      type: 'hta',
+      crop: 'corn',
+      qty: 5,
+      buyer: 'spot_elevator',
+      deliveryDay: 30,
+    });
     expect(signed.code).toBe('OK');
-    const contractId = String(
-      (signed.data as Record<string, unknown>)['id'],
-    );
+    const contractId = String((signed.data as Record<string, unknown>)['id']);
     const signalRef = 'signal:wrong-crop-hta';
     const state = withDeliveredSignal(
       signingSession.run.state,

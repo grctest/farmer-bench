@@ -7,11 +7,11 @@ import {
   binEntryAllowed,
   commercialDryingFeeCents,
   DRYER_FUEL_GALLONS_PER_BU_PER_POINT,
-  planDryerBatch,
   PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR,
+  planDryerBatch,
 } from './drying.ts';
-import { WET_BALING_SEVERE_MOISTURE_PCT } from './forage.ts';
 import { FLOWER_SALE_UNIT, isFlowerLot } from './flower-contract.ts';
+import { WET_BALING_SEVERE_MOISTURE_PCT } from './forage.ts';
 import {
   applyInfrastructureServiceDerates,
   condition,
@@ -58,12 +58,12 @@ import {
   withRecomputedResale,
 } from './machinery.ts';
 import { recordSafetyIncident } from './safety.ts';
+import type { StructureState } from './state/storage-state.ts';
+import type { FarmState } from './state/types.ts';
 import {
   advanceStoragePestsNight,
   siloHeatingRisk,
 } from './storage-logistics.ts';
-import type { StructureState } from './state/storage-state.ts';
-import type { FarmState } from './state/types.ts';
 import { hailSwathIntensity } from './weather.ts';
 
 declare module './state/types.ts' {
@@ -88,6 +88,13 @@ declare module './state/land-state.ts' {
 
 declare module './state/storage-state.ts' {
   interface StructureState {
+    /**
+     * Cost basis booked by the build that created the structure. Purpose: a
+     * sale can never credit more than the capital actually spent, so a
+     * build→sell flip mints no cash. Absent on legacy openings; canonical JSON
+     * omits it so their hashes stay unchanged.
+     */
+    readonly costBasisCents?: number;
     readonly coldStore?: boolean;
     readonly lastConstructMachineId?: string;
     readonly lastConstructWorkOrderId?: string;
@@ -187,6 +194,13 @@ export interface InfrastructureAssetState {
   readonly conditionPct: number;
   readonly dueDay: number;
   readonly repairCostCents: number;
+  /**
+   * Capital actually paid at registration. Purpose: the NAV generator and the
+   * build generator must price the same basis; a capacity-scaled hopper bin is
+   * not the flat per-kind registration estimate. Absent on legacy assets, so
+   * canonical JSON omits it and their hashes stay unchanged.
+   */
+  readonly registrationCostCents?: number;
   /** Registration year is the overdue baseline until the first inspection. */
   readonly registeredYearIndex?: number;
   readonly lastInspectedYearIndex?: number;
@@ -259,15 +273,28 @@ export const OFF_FARM_SPREAD_SCOPE = 'farm_only' as const;
  */
 export function offFarmSpreadPolicy(): {
   readonly scope: typeof OFF_FARM_SPREAD_SCOPE;
-  readonly covered: readonly ['fields', 'herds', 'structures', 'power_loads', 'adjacent_fields'];
+  readonly covered: readonly [
+    'fields',
+    'herds',
+    'structures',
+    'power_loads',
+    'adjacent_fields',
+  ];
   readonly scopedOut: readonly ['neighbours', 'water_bodies', 'shared_crew'];
   readonly reason: string;
 } {
   return {
     scope: OFF_FARM_SPREAD_SCOPE,
-    covered: ['fields', 'herds', 'structures', 'power_loads', 'adjacent_fields'],
+    covered: [
+      'fields',
+      'herds',
+      'structures',
+      'power_loads',
+      'adjacent_fields',
+    ],
     scopedOut: ['neighbours', 'water_bodies', 'shared_crew'],
-    reason: 'no mutable off-farm soil/water/asset lots exist; neighbour state is reputation/standing and crew capacity is a separate hook',
+    reason:
+      'no mutable off-farm soil/water/asset lots exist; neighbour state is reputation/standing and crew capacity is a separate hook',
   };
 }
 
@@ -575,6 +602,51 @@ export function flowerLotHoldingFailed(
   return asset?.failed === true;
 }
 
+/**
+ * One sale-basis authority for built structures. Purpose: a build→sell flip
+ * must never mint cash above the capital actually booked at build, so the
+ * full-condition resale basis is capped at the recorded cost basis and rounded
+ * exactly once at the write. Owner: infrastructure; sync: the three build
+ * paths stamp this basis and `structureSaleBasisCents` reads it back.
+ */
+export function structureRecordedSaleBasisCents(
+  costCents: number,
+  resaleValueCents: number,
+): number {
+  if (!Number.isFinite(costCents) || !Number.isFinite(resaleValueCents)) {
+    return 0;
+  }
+  return Math.round(Math.max(0, Math.min(costCents, resaleValueCents)));
+}
+
+/** Reads back the cost basis stamped at build; whole cents by construction. */
+export function structureRecordedCostBasisCents(
+  structure: StructureState,
+): number {
+  const basis =
+    structure.costBasisCents ??
+    structure.fullResaleValueCents ??
+    structure.resaleValueCents;
+  return typeof basis === 'number' && Number.isFinite(basis) && basis > 0
+    ? basis
+    : 0;
+}
+
+/**
+ * Ceiling for a structure sale quote: the condition-100 resale basis can never
+ * exceed the cost basis recorded at build. Legacy structures without a stamped
+ * cost basis fall back to their own resale basis, so the quote is still bounded.
+ */
+export function structureSaleBasisCents(structure: StructureState): number {
+  const resaleBasis =
+    structure.fullResaleValueCents ?? structure.resaleValueCents;
+  const costBasis = structureRecordedCostBasisCents(structure);
+  if (typeof resaleBasis !== 'number' || !Number.isFinite(resaleBasis)) {
+    return costBasis;
+  }
+  return Math.min(costBasis, Math.max(0, resaleBasis));
+}
+
 export function buildFlowerCoolerStructure(
   state: FarmState,
   input: { readonly id?: string; readonly clock: SimClock },
@@ -619,25 +691,29 @@ export function buildFlowerCoolerStructure(
     kind: 'flower_cooler',
     conditionPct: 100,
     repairCostCents: Math.round(FLOWER_COOLER_BUILD_SPEC.costCents * 0.15),
+    registrationCostCents: FLOWER_COOLER_BUILD_SPEC.costCents,
   });
+  const basis = structureRecordedSaleBasisCents(
+    FLOWER_COOLER_BUILD_SPEC.costCents,
+    FLOWER_COOLER_BUILD_SPEC.fullResaleValueCents,
+  );
+  const structure: StructureState = {
+    id,
+    name: FLOWER_COOLER_BUILD_SPEC.name,
+    capacity: FLOWER_COOLER_BUILD_SPEC.capacityBunches,
+    capacityUnit: FLOWER_SALE_UNIT,
+    condition: 100,
+    resaleValueCents: basis,
+    fullResaleValueCents: basis,
+    costBasisCents: basis,
+    bunchCapacity: FLOWER_COOLER_BUILD_SPEC.capacityBunches,
+    holdingTempC: FLOWER_COOLER_BUILD_SPEC.holdingTempC,
+    holdingRhPct: FLOWER_COOLER_BUILD_SPEC.holdingRhPct,
+    infrastructureAssetId: assetId,
+  };
   return {
     ...withAsset,
-    structures: [
-      ...withAsset.structures,
-      {
-        id,
-        name: FLOWER_COOLER_BUILD_SPEC.name,
-        capacity: FLOWER_COOLER_BUILD_SPEC.capacityBunches,
-        capacityUnit: FLOWER_SALE_UNIT,
-        condition: 100,
-        resaleValueCents: FLOWER_COOLER_BUILD_SPEC.fullResaleValueCents,
-        fullResaleValueCents: FLOWER_COOLER_BUILD_SPEC.fullResaleValueCents,
-        bunchCapacity: FLOWER_COOLER_BUILD_SPEC.capacityBunches,
-        holdingTempC: FLOWER_COOLER_BUILD_SPEC.holdingTempC,
-        holdingRhPct: FLOWER_COOLER_BUILD_SPEC.holdingRhPct,
-        infrastructureAssetId: assetId,
-      },
-    ],
+    structures: [...withAsset.structures, structure],
   };
 }
 
@@ -736,6 +812,7 @@ export function addInfrastructureAsset(
     readonly conditionPct: number;
     readonly dueDay?: number;
     readonly repairCostCents: number;
+    readonly registrationCostCents?: number;
   },
 ): FarmState {
   if (!INFRASTRUCTURE_ASSET_KINDS.includes(input.kind)) {
@@ -768,6 +845,9 @@ export function addInfrastructureAsset(
     conditionPct: condition(input.conditionPct),
     dueDay: input.dueDay ?? infrastructureDueDay(input.kind),
     repairCostCents: input.repairCostCents,
+    ...(input.registrationCostCents === undefined
+      ? {}
+      : { registrationCostCents: Math.round(input.registrationCostCents) }),
     registeredYearIndex: state.clock.yearIndex,
     ...(input.fieldId === undefined ? {} : { fieldId: input.fieldId }),
   };
@@ -775,7 +855,10 @@ export function addInfrastructureAsset(
     ...state,
     extendedSystems: {
       ...state.extendedSystems,
-      infrastructure: { ...state.extendedSystems?.infrastructure, assets: [...assets, asset] },
+      infrastructure: {
+        ...state.extendedSystems?.infrastructure,
+        assets: [...assets, asset],
+      },
     },
   });
 }
@@ -812,20 +895,23 @@ export function buildFixedStructure(
       },
     ],
   );
+  const basis = structureRecordedSaleBasisCents(
+    input.costCents,
+    input.fullResaleValueCents,
+  );
+  const structure: StructureState = {
+    id: input.id,
+    name: input.name,
+    capacity: input.sqFt,
+    capacityUnit: 'sq_ft',
+    condition: 100,
+    resaleValueCents: basis,
+    fullResaleValueCents: basis,
+    costBasisCents: basis,
+  };
   return {
     ...state,
-    structures: [
-      ...state.structures,
-      {
-        id: input.id,
-        name: input.name,
-        capacity: input.sqFt,
-        capacityUnit: 'sq_ft',
-        condition: 100,
-        resaleValueCents: input.fullResaleValueCents,
-        fullResaleValueCents: input.fullResaleValueCents,
-      },
-    ],
+    structures: [...state.structures, structure],
     ledger,
     finance: {
       ...state.finance,
@@ -886,22 +972,26 @@ export function buildGrainBinStructure(
     kind: 'grain_bin',
     conditionPct: 100,
     repairCostCents: Math.max(1, Math.round(input.costCents * 0.15)),
+    registrationCostCents: input.costCents,
   });
+  const basis = structureRecordedSaleBasisCents(
+    input.costCents,
+    input.fullResaleValueCents,
+  );
+  const structure: StructureState = {
+    id: input.id,
+    name: input.name,
+    capacity: input.capacityBu,
+    capacityUnit: 'bu',
+    condition: 100,
+    resaleValueCents: basis,
+    fullResaleValueCents: basis,
+    costBasisCents: basis,
+    infrastructureAssetId: input.assetId,
+  };
   return {
     ...withAsset,
-    structures: [
-      ...withAsset.structures,
-      {
-        id: input.id,
-        name: input.name,
-        capacity: input.capacityBu,
-        capacityUnit: 'bu',
-        condition: 100,
-        resaleValueCents: input.fullResaleValueCents,
-        fullResaleValueCents: input.fullResaleValueCents,
-        infrastructureAssetId: input.assetId,
-      },
-    ],
+    structures: [...withAsset.structures, structure],
   };
 }
 
@@ -957,7 +1047,10 @@ export function inspectInfrastructureAsset(
       ...state,
       extendedSystems: {
         ...state.extendedSystems,
-        infrastructure: { ...state.extendedSystems?.infrastructure, assets: updated },
+        infrastructure: {
+          ...state.extendedSystems?.infrastructure,
+          assets: updated,
+        },
       },
     }),
     asset,
@@ -994,7 +1087,10 @@ export function clearLinkedStorageFailure(
     ...state,
     extendedSystems: {
       ...state.extendedSystems,
-      infrastructure: { ...state.extendedSystems?.infrastructure, assets: updated },
+      infrastructure: {
+        ...state.extendedSystems?.infrastructure,
+        assets: updated,
+      },
     },
   });
 }
@@ -1054,7 +1150,10 @@ export function repairInfrastructureAsset(
     },
     extendedSystems: {
       ...state.extendedSystems,
-      infrastructure: { ...state.extendedSystems?.infrastructure, assets: updated },
+      infrastructure: {
+        ...state.extendedSystems?.infrastructure,
+        assets: updated,
+      },
     },
   });
 }
@@ -1128,7 +1227,10 @@ export function applyInfrastructureConstruction(
       ...state,
       extendedSystems: {
         ...state.extendedSystems,
-        infrastructure: { ...state.extendedSystems?.infrastructure, assets: updated },
+        infrastructure: {
+          ...state.extendedSystems?.infrastructure,
+          assets: updated,
+        },
       },
       notices: [
         ...state.notices,
@@ -1269,10 +1371,7 @@ function accumulatedStormDamagePct(
   lostConditionPct: number,
 ): number {
   return Math.round(
-    Math.min(
-      Math.max(0, lostConditionPct),
-      (previous ?? 0) + addedPct,
-    ),
+    Math.min(Math.max(0, lostConditionPct), (previous ?? 0) + addedPct),
   );
 }
 
@@ -1422,7 +1521,10 @@ export function applyStructureWeatherDamage(
         : {
             extendedSystems: {
               ...state.extendedSystems,
-              infrastructure: { ...state.extendedSystems?.infrastructure, assets: stormedAssets },
+              infrastructure: {
+                ...state.extendedSystems?.infrastructure,
+                assets: stormedAssets,
+              },
             },
           }),
       notices: [
@@ -1636,7 +1738,10 @@ export function applyStructureConstruction(
         : {
             extendedSystems: {
               ...state.extendedSystems,
-              infrastructure: { ...state.extendedSystems?.infrastructure, assets: clearedAssets },
+              infrastructure: {
+                ...state.extendedSystems?.infrastructure,
+                assets: clearedAssets,
+              },
             },
           }),
       notices: [
@@ -1724,7 +1829,10 @@ export function protectAssetsFromFlood(
         : {
             extendedSystems: {
               ...state.extendedSystems,
-              infrastructure: { ...state.extendedSystems?.infrastructure, assets: protectedAssets },
+              infrastructure: {
+                ...state.extendedSystems?.infrastructure,
+                assets: protectedAssets,
+              },
             },
           }),
     },
@@ -1785,7 +1893,10 @@ export function applyFloodAssetExposure(
     const machineFieldId = [...state.workOrders]
       .reverse()
       .find((order) => order.machineId === machine.machineId)?.fieldId;
-    const condition = Math.max(0, machine.condition - exposurePctFor(machineFieldId));
+    const condition = Math.max(
+      0,
+      machine.condition - exposurePctFor(machineFieldId),
+    );
     const basis = assetFullConditionValueCents(machine);
     return {
       ...cleared,
@@ -2046,10 +2157,7 @@ function lotsInStructure(
 }
 
 /** Nights since a dust-sweep stamp; Infinity when never swept. */
-function nightsSinceDustSweep(
-  state: FarmState,
-  structureId: string,
-): number {
+function nightsSinceDustSweep(state: FarmState, structureId: string): number {
   const structure = state.structures.find((item) => item.id === structureId);
   const assetId = structure?.infrastructureAssetId ?? structureId;
   const asset = (state.extendedSystems?.infrastructure?.assets ?? []).find(
@@ -2086,12 +2194,10 @@ export function storageDustStatus(
 } {
   const lots = lotsInStructure(state, structureId);
   const sweepFresh =
-    nightsSinceDustSweep(state, structureId) <=
-    STORAGE_DUST_SWEEP_WINDOW_DAYS;
+    nightsSinceDustSweep(state, structureId) <= STORAGE_DUST_SWEEP_WINDOW_DAYS;
   const dustLoadPct = Math.max(
     0,
-    storageDustLoadPct(lots) -
-      (sweepFresh ? STORAGE_DUST_SWEEP_CREDIT_PCT : 0),
+    storageDustLoadPct(lots) - (sweepFresh ? STORAGE_DUST_SWEEP_CREDIT_PCT : 0),
   );
   return {
     structureId,
@@ -2299,7 +2405,8 @@ export function applyStorageExplosion(
   }
   const chance = Math.min(
     STORAGE_EXPLOSION_NIGHTLY_CHANCE_CAP,
-    0.01 + Math.max(0, dust.dustLoadPct - STORAGE_DUST_REFUSAL_THRESHOLD) * 0.002,
+    0.01 +
+      Math.max(0, dust.dustLoadPct - STORAGE_DUST_REFUSAL_THRESHOLD) * 0.002,
   );
   const draw = uniform(
     input.seed,
@@ -2504,23 +2611,22 @@ export function dryerServiceAdjustedBatch(input: {
   readonly fuelStarved: boolean;
   readonly reasons: readonly string[];
 } {
-  const pointsRemoved = Math.max(0, input.moisturePct - input.targetMoisturePct);
+  const pointsRemoved = Math.max(
+    0,
+    input.moisturePct - input.targetMoisturePct,
+  );
   const dryer = input.dryer;
   const serviceFactor =
     dryer === undefined
       ? 1
       : dryer.outOfService === true
         ? 0
-        : Math.max(
-            0,
-            Math.min(1, (dryer.conditionPct ?? 100) / 100),
-          );
+        : Math.max(0, Math.min(1, (dryer.conditionPct ?? 100) / 100));
   if (serviceFactor <= 0) {
     return {
       acceptedBu: 0,
       overflowBu: Math.max(0, input.quantityBu),
-      overflowDisposition:
-        input.quantityBu > 0 ? 'wet_holding' : 'none',
+      overflowDisposition: input.quantityBu > 0 ? 'wet_holding' : 'none',
       commercialFeeCents: 0,
       serviceFactor,
       fuelStarved: false,
@@ -2581,8 +2687,7 @@ export function dryerServiceAdjustedBatch(input: {
   return {
     acceptedBu: plan.acceptedBu,
     overflowBu: plan.overflowBu,
-    overflowDisposition:
-      plan.overflowBu > 0 ? 'commercial_drying' : 'none',
+    overflowDisposition: plan.overflowBu > 0 ? 'commercial_drying' : 'none',
     commercialFeeCents:
       plan.overflowBu > 0
         ? commercialDryingFeeCents(
@@ -2614,32 +2719,24 @@ export function serviceDryer(
 } {
   const dryer = state.dryer;
   if (dryer === undefined) return { state, serviced: false, costCents: 0 };
-  if (
-    dryer.outOfService !== true &&
-    (dryer.conditionPct ?? 100) >= 100
-  ) {
+  if (dryer.outOfService !== true && (dryer.conditionPct ?? 100) >= 100) {
     return { state, serviced: false, costCents: 0 };
   }
   if (state.finance.cashCents < DRYER_SERVICE_COST_CENTS) {
     return { state, serviced: false, costCents: 0 };
   }
-  const ledger = postLedgerEntry(
-    state.ledger,
-    clock,
-    'Dryer service',
-    [
-      {
-        accountId: 'repairs',
-        direction: 'debit',
-        amountCents: DRYER_SERVICE_COST_CENTS,
-      },
-      {
-        accountId: 'cash',
-        direction: 'credit',
-        amountCents: DRYER_SERVICE_COST_CENTS,
-      },
-    ],
-  );
+  const ledger = postLedgerEntry(state.ledger, clock, 'Dryer service', [
+    {
+      accountId: 'repairs',
+      direction: 'debit',
+      amountCents: DRYER_SERVICE_COST_CENTS,
+    },
+    {
+      accountId: 'cash',
+      direction: 'credit',
+      amountCents: DRYER_SERVICE_COST_CENTS,
+    },
+  ]);
   const { outOfService: _out, ...rest } = dryer;
   void _out;
   return {
@@ -2784,9 +2881,9 @@ export function drainageRunoffStampsFor(
   state: FarmState,
   fieldId: string,
 ): readonly DrainageRunoffStamp[] {
-  return (
-    state.extendedSystems?.infrastructure?.runoffStamps ?? []
-  ).filter((stamp) => stamp.fieldId === fieldId);
+  return (state.extendedSystems?.infrastructure?.runoffStamps ?? []).filter(
+    (stamp) => stamp.fieldId === fieldId,
+  );
 }
 
 /** Notice code for a paired pump/well failure reaching a live order at Night. */
@@ -2902,8 +2999,7 @@ export function applyStorageCombustionNight(
         yearIndex: clock.yearIndex,
         phase: clock.phase,
         code: STORAGE_HEATING_CONTAGION_CODE,
-        message:
-          `Heating lot in ${structure.id} is warming ${lots.length - heating.length} co-stored lot(s); aerate or dry now with manage_storage`,
+        message: `Heating lot in ${structure.id} is warming ${lots.length - heating.length} co-stored lot(s); aerate or dry now with manage_storage`,
         enablingTool: 'manage_storage',
       });
     }
@@ -2928,13 +3024,14 @@ export function applyStorageCombustionNight(
       yearIndex: clock.yearIndex,
       phase: clock.phase,
       code: BALE_COMBUSTION_WARNING_CODE,
-      message:
-        `${wetBales.length} wet bale(s) in ${structure.id} carry combustion risk; move or sell with manage_forage before heat spreads`,
+      message: `${wetBales.length} wet bale(s) in ${structure.id} carry combustion risk; move or sell with manage_forage before heat spreads`,
       enablingTool: 'manage_forage',
     });
     if (seed === undefined || seed.length === 0) continue;
     const worstMoisture = Math.max(
-      ...wetBales.map((lot) => lot.moisturePct ?? WET_BALING_SEVERE_MOISTURE_PCT),
+      ...wetBales.map(
+        (lot) => lot.moisturePct ?? WET_BALING_SEVERE_MOISTURE_PCT,
+      ),
     );
     const chance = Math.min(
       BALE_FIRE_NIGHTLY_CHANCE_CAP,
@@ -2954,7 +3051,10 @@ export function applyStorageCombustionNight(
         ? {
             ...applyStructureConditionWrite(
               candidate,
-              Math.max(0, candidate.condition - BALE_FIRE_SPREAD_CONDITION_LOSS_PCT),
+              Math.max(
+                0,
+                candidate.condition - BALE_FIRE_SPREAD_CONDITION_LOSS_PCT,
+              ),
             ),
             stormDamagePct: BALE_FIRE_SPREAD_CONDITION_LOSS_PCT,
             lastStormDamageDay: clock.day,
@@ -3000,8 +3100,7 @@ export function applyStorageCombustionNight(
             yearIndex: clock.yearIndex,
             phase: clock.phase,
             code: BALE_FIRE_SPREAD_CODE,
-            message:
-              `Wet-bale heat spread to ${structure.id}: ${BALE_FIRE_SPREAD_CONDITION_LOSS_PCT}pts structure damage plus liability; use repair_structure`,
+            message: `Wet-bale heat spread to ${structure.id}: ${BALE_FIRE_SPREAD_CONDITION_LOSS_PCT}pts structure damage plus liability; use repair_structure`,
             enablingTool: 'repair_structure',
           },
         ],
@@ -3112,7 +3211,10 @@ export function assertInfrastructureState(state: FarmState): void {
       ) {
         throw new TypeError('drainage runoff stamp amounts are invalid');
       }
-      if (stamp.source !== 'failed_drainage' && stamp.source !== 'tile_blowout') {
+      if (
+        stamp.source !== 'failed_drainage' &&
+        stamp.source !== 'tile_blowout'
+      ) {
         throw new TypeError('drainage runoff stamp source is invalid');
       }
       for (const spreadId of stamp.spreadToFieldIds) {
@@ -3237,9 +3339,7 @@ export function advanceInfrastructureNight(
   }
   const changed = inspected.some((asset, index) => asset !== assets[index]);
   const priorFailedIds = new Set(
-    assets
-      .filter((asset) => asset.failed === true)
-      .map((asset) => asset.id),
+    assets.filter((asset) => asset.failed === true).map((asset) => asset.id),
   );
   const newlyFailedDrainageFieldIds = inspected
     .filter(
@@ -3265,7 +3365,10 @@ export function advanceInfrastructureNight(
             ...state,
             extendedSystems: {
               ...state.extendedSystems,
-              infrastructure: { ...state.extendedSystems?.infrastructure, assets: inspected },
+              infrastructure: {
+                ...state.extendedSystems?.infrastructure,
+                assets: inspected,
+              },
             },
           })
       : applyInfrastructureServiceDerates({
@@ -3274,7 +3377,10 @@ export function advanceInfrastructureNight(
             ? {
                 extendedSystems: {
                   ...state.extendedSystems,
-                  infrastructure: { ...state.extendedSystems?.infrastructure, assets: inspected },
+                  infrastructure: {
+                    ...state.extendedSystems?.infrastructure,
+                    assets: inspected,
+                  },
                 },
               }
             : {}),
@@ -3347,8 +3453,7 @@ function applyStorageNightTail(
   for (const structure of tailed.structures) {
     const dust = storageDustStatus(tailed, structure.id);
     if (!dust.advisory || dust.lotCount === 0) continue;
-    const marker =
-      `NOTICE-${STORAGE_DUST_WARNING_CODE}-${clock.yearIndex}-${clock.day}-${structure.id}`;
+    const marker = `NOTICE-${STORAGE_DUST_WARNING_CODE}-${clock.yearIndex}-${clock.day}-${structure.id}`;
     if (tailed.notices.some((notice) => notice.id === marker)) continue;
     tailed = {
       ...tailed,

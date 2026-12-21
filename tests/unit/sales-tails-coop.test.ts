@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
 import {
+  COOP_DELIVERY_BUYER_ID,
   COOP_EQUITY_HAIRCUT_PCT,
   coopEquityFromState,
   coopEquityValueCents,
@@ -87,19 +88,21 @@ describe('sales tails: co-op and direct standing', () => {
     const data = result.data as {
       standing: number;
       standingDelta: number;
-      patronageCents: { cashCents: number; equityCents: number };
+      patronagePendingCents: { cashCents: number; equityCents: number };
+      patronageSettlement: string;
       coopEquity: { equityCents: number; valueCents: number };
     };
     expect(data.standing).toBe(72);
     expect(data.standingDelta).toBe(2);
     expect(
-      data.patronageCents.cashCents + data.patronageCents.equityCents,
+      data.patronagePendingCents.cashCents +
+        data.patronagePendingCents.equityCents,
     ).toBe(500);
-    expect(result.state.extendedSystems?.coop?.equityCents).toBe(
-      100_000 + data.patronageCents.equityCents,
-    );
+    // Delivery records bushels; the annual settlement is the payer.
+    expect(data.patronageSettlement).toBe('year_end');
+    expect(result.state.extendedSystems?.coop?.equityCents).toBe(100_000);
     expect(result.state.finance.cashCents).toBe(
-      state.finance.cashCents + 50_000 + data.patronageCents.cashCents,
+      state.finance.cashCents + 50_000,
     );
     expect(data.coopEquity.valueCents).toBe(
       Math.round(data.coopEquity.equityCents * (1 - COOP_EQUITY_HAIRCUT_PCT)),
@@ -127,6 +130,42 @@ describe('sales tails: co-op and direct standing', () => {
       expect(data.haircutPct).toBe(COOP_EQUITY_HAIRCUT_PCT);
     }
     expect(computeNav(state).coopEquity).toBe(once);
+  });
+
+  test('a booked co-op delivery counts once and a partial load keeps the remainder', () => {
+    const state = coopState();
+    const booked: FarmState = {
+      ...state,
+      scheduled: [
+        ...state.scheduled,
+        {
+          id: 'DEL-COOP-1',
+          dueDay: state.clock.day,
+          dueYearIndex: state.clock.yearIndex,
+          kind: 'delivery',
+          amountCents: null,
+          rankedBuyerId: COOP_DELIVERY_BUYER_ID,
+          productId: 'corn',
+          quantity: 80,
+          unit: 'bu',
+        },
+      ],
+    };
+    // The 80 bu booking is the delivery's own slot, not other demand.
+    const partial = deliver(booked, { lotId: 'L-TAILS-COOP', bushels: 50 });
+    expect(partial.code).toBe('OK');
+    const remainder = partial.state.scheduled.find(
+      (item) => item.id === 'DEL-COOP-1',
+    );
+    expect(remainder?.quantity).toBe(30);
+    const rest = deliver(partial.state, {
+      lotId: 'L-TAILS-COOP',
+      bushels: 30,
+    });
+    expect(rest.code).toBe('OK');
+    expect(rest.state.scheduled.some((item) => item.id === 'DEL-COOP-1')).toBe(
+      false,
+    );
   });
 
   test('co-op delivery rejects oversized lots and missing membership', () => {

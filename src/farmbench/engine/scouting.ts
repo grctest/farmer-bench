@@ -298,6 +298,43 @@ export function fieldScoutingHistory(
   return history.find((entry) => entry.fieldId === fieldId)?.records ?? [];
 }
 
+/**
+ * One id allocator for a field/day scouting observation, shared by the walk and
+ * the paid visit. It scans both persisted histories (field observations and the
+ * info-economy scouting records) for the `SCOUT-<field>-<year>-<day>` prefix and
+ * returns max sequence + 1 with a source tag, so a walk followed by a paid visit
+ * on the same field/day can never collide or drop the paid record.
+ */
+export function nextFieldScoutingId(
+  state: FarmState,
+  fieldId: string,
+  source: 'walk' | 'visit',
+): string {
+  const prefix = `SCOUT-${fieldId}-${state.clock.yearIndex}-${state.clock.day}`;
+  const ids: string[] = [];
+  const field = state.fields.find((candidate) => candidate.id === fieldId);
+  for (const observation of field?.scoutingHistory ?? []) {
+    ids.push(observation.id);
+  }
+  for (const history of state.extendedSystems?.infoNetwork?.scoutingHistory ??
+    []) {
+    for (const record of history.records) ids.push(record.id);
+  }
+  let highest = 0;
+  for (const id of ids) {
+    if (id === prefix) {
+      highest = Math.max(highest, 1);
+      continue;
+    }
+    if (!id.startsWith(`${prefix}-`)) continue;
+    const sequence = Number(id.slice(prefix.length + 1).split('-')[0]);
+    if (Number.isSafeInteger(sequence) && sequence > 0) {
+      highest = Math.max(highest, sequence);
+    }
+  }
+  return `${prefix}-${highest + 1}-${source === 'walk' ? 'W' : 'V'}`;
+}
+
 /** Summarizes the latest visit for a field/focus pair. */
 export interface ScoutingSummary {
   readonly fieldId: string;

@@ -161,9 +161,7 @@ describe('BC-01 / BC-02 wean gates are state-derived', () => {
     let soldPremiumCents = 0;
     state = processed.state;
     for (let batch = 0; batch < 3; batch += 1) {
-      let sale:
-        | ReturnType<typeof invoke>
-        | null = null;
+      let sale: ReturnType<typeof invoke> | null = null;
       for (const suffix of ['a', 'b', 'c', 'd', 'e']) {
         const attempt = invoke(
           'sell_product',
@@ -186,9 +184,7 @@ describe('BC-01 / BC-02 wean gates are state-derived', () => {
       soldPremiumCents += data.weanedHeadPremiumCents ?? 0;
       state = sale.state;
     }
-    expect(soldPremiumCents).toBe(
-      weanedHeadPremiumCents('beef_cow_calf', 6),
-    );
+    expect(soldPremiumCents).toBe(weanedHeadPremiumCents('beef_cow_calf', 6));
   });
 });
 

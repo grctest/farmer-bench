@@ -30,6 +30,7 @@ import {
 } from '@/game/market-teach';
 import { liveMetricsFor } from '@/game/record-context';
 import { grainMoistureGates } from '@/game/sale-estimate';
+import { toolLabel } from '@/game/tool-labels';
 import type { GameActionView } from '@/game/types';
 import { money, titleCase } from '@/lib/format';
 import { receivablesByBuyer } from './buyer-card';
@@ -67,6 +68,10 @@ type Fact = string | number | boolean;
 type LabelledFact = { readonly label: string; readonly value: Fact };
 type Stock = { quantity: number; unit: string; valueCents: number };
 type Selection = { kind: string; id: string };
+/** One dead-stock row, exactly as the sales desk projects it. */
+type DisposalRow = NonNullable<
+  NonNullable<ReturnType<typeof salesDesk>>['disposal']
+>[number];
 
 function formatValue(key: string, value: Fact): string {
   if (typeof value === 'boolean') return value ? 'yes' : 'no';
@@ -284,10 +289,13 @@ function Change({ cents }: { cents: number | undefined }) {
   if (cents === undefined) {
     return <span className={`text-[10px] ${MUTED}`}>no comparison</span>;
   }
-  const tone = cents >= 0 ? 'text-success' : 'text-destructive';
+  if (cents === 0) {
+    return <span className={`text-[10px] ${MUTED}`}>flat vs base</span>;
+  }
+  const tone = cents > 0 ? 'text-success' : 'text-destructive';
   return (
     <span title="Change vs base price" className={tone}>
-      {`${cents >= 0 ? '+' : ''}${money(cents)}`}
+      {`${cents > 0 ? '▲ up' : '▼ down'} ${cents > 0 ? '+' : ''}${money(cents)} vs base`}
     </span>
   );
 }
@@ -322,10 +330,11 @@ function CloseSparkline({
       return `${Math.round(x * 10) / 10},${Math.round(y * 10) / 10}`;
     })
     .join(' ');
+  const latest = points[points.length - 1]?.priceCents ?? 0;
   return (
     <svg
       role="img"
-      aria-label={`${points.length}-point close history`}
+      aria-label={`Close history: ${points.length} points, ${money(min)} to ${money(max)}, latest ${money(latest)}`}
       width={width}
       height={height}
       className="shrink-0 text-muted-foreground"
@@ -343,6 +352,7 @@ function CloseSparkline({
 type SeasonPriceRowProps = {
   prices: readonly MarketPriceView[];
   closes: readonly MarketClose[];
+  productNames: ReadonlyMap<string, string>;
   currentYearIndex?: number;
 };
 
@@ -354,6 +364,7 @@ function SeasonPriceRow({
   index,
   prices,
   closes,
+  productNames,
   currentYearIndex,
   style,
   ariaAttributes,
@@ -387,7 +398,10 @@ function SeasonPriceRow({
       className="rounded border border-border/50 p-1.5"
     >
       <div className={ROW}>
-        <span className="font-mono">{price.productId}</span>
+        <span className="font-medium" title={price.productId}>
+          {productNames.get(price.productId) ??
+            titleCase(price.productId.replace(/_/g, ' '))}
+        </span>
         <span className="tabular-nums">
           {money(price.priceCents)}
           {price.unit === undefined ? '' : `/${price.unit}`}
@@ -452,7 +466,8 @@ function SeasonPriceRow({
             <p className="mt-1 tabular-nums text-muted-foreground">
               Seasonal band (p10–p90): {money(band.p10Cents)}–
               {money(band.p90Cents)} · median {money(band.medianCents)} ·{' '}
-              {band.samples} yr
+              {band.samples} yr · the middle 80% of past closes for this day,
+              not a forecast
             </p>
           )}
         </details>
@@ -464,10 +479,12 @@ function SeasonPriceRow({
 function SeasonPositionCard({
   prices,
   closes,
+  productNames,
   currentYearIndex,
 }: {
   prices: readonly MarketPriceView[];
   closes: readonly MarketClose[];
+  productNames: ReadonlyMap<string, string>;
   currentYearIndex?: number;
 }) {
   const rowHeight = useDynamicRowHeight({
@@ -500,6 +517,7 @@ function SeasonPositionCard({
             rowProps={{
               prices,
               closes,
+              productNames,
               ...(currentYearIndex === undefined ? {} : { currentYearIndex }),
             }}
             rowKey={seasonPriceRowKey}
@@ -588,7 +606,9 @@ function StoreOrSellCard({ curves }: { curves: readonly FuturesCurve[] }) {
                     </table>
                   )}
                   <p className="text-[10px]">
-                    Implied from engine quotes, not a promise.{' '}
+                    Implied from engine quotes, not a promise. This is the
+                    carry read from the published curve, not the paid marketing
+                    advice.{' '}
                     <span
                       className={
                         advice.recommendation === 'store'
@@ -607,6 +627,10 @@ function StoreOrSellCard({ curves }: { curves: readonly FuturesCurve[] }) {
                     </span>{' '}
                     {advice.reason}
                   </p>
+                  <p className={`text-[10px] ${MUTED}`}>
+                    A cover has no price of its own: terminating a contract is
+                    the harvest, not a sale.
+                  </p>
                 </section>
               );
             })}
@@ -621,7 +645,6 @@ type PriceBoardRowProps = {
   prices: readonly MarketPriceView[];
   stock: ReadonlyMap<string, Stock>;
   productNames: ReadonlyMap<string, string>;
-  spikeMultiplier?: number;
   onSell?: (productId: string) => void;
 };
 
@@ -634,7 +657,6 @@ function PriceBoardRow({
   prices,
   stock,
   productNames,
-  spikeMultiplier,
   onSell,
   style,
   ariaAttributes,
@@ -642,42 +664,37 @@ function PriceBoardRow({
   const price = prices[index];
   if (price === undefined) return null;
   const lot = stock.get(price.productId);
+  const name = productNames.get(price.productId);
+  const displayName = name ?? titleCase(price.productId.replace(/_/g, ' '));
   return (
     <li {...ariaAttributes} style={style} className={ROW}>
-      <span className="font-mono">{price.productId}</span>
+      <span className="font-medium" title={price.productId}>
+        {displayName}
+      </span>
       {price.sourceId === undefined ? null : (
         <Badge
           variant="outline"
           className="text-[10px]"
-          title={price.sourceLabel ?? price.sourceId}
+          title={price.sourceId}
         >
-          {price.sourceId}
+          {price.sourceLabel ?? 'Market source'}
+          {price.confidence === undefined ? '' : ` · ${price.confidence}`}
         </Badge>
-      )}
-      {productNames.get(price.productId) === undefined ? null : (
-        <span className={`text-[10px] ${MUTED}`}>
-          {productNames.get(price.productId)}
-        </span>
       )}
       <span className="tabular-nums">
         {money(price.priceCents)}
-        {price.unit === undefined ? '' : `/${price.unit}`}
+        {price.unit === undefined ? (
+          <span className={`ml-1 text-[10px] ${MUTED}`}>unit not published</span>
+        ) : (
+          `/${price.unit}`
+        )}
       </span>
       <Change cents={price.changeCents} />
-      {spikeMultiplier === undefined || spikeMultiplier <= 1 ? null : (
-        <>
-          <Badge variant="secondary" className="text-[10px]">
-            spike ×{spikeMultiplier}
-          </Badge>
-          {price.basePriceCents === undefined ? null : (
-            <span
-              className={`text-[10px] ${MUTED}`}
-              title="Unshocked engine close"
-            >
-              pre-spike {money(price.basePriceCents)}
-            </span>
-          )}
-        </>
+      {price.basePriceCents === undefined ||
+      price.basePriceCents === price.priceCents ? null : (
+        <span className={`text-[10px] ${MUTED}`} title="Unshocked engine close">
+          pre-spike {money(price.basePriceCents)}
+        </span>
       )}
       {price.day === undefined ? null : (
         <span className={`text-[10px] ${MUTED}`}>day {price.day}</span>
@@ -691,7 +708,7 @@ function PriceBoardRow({
         <Button
           size="xs"
           className="ml-auto"
-          aria-label={`Sell ${price.productId}`}
+          aria-label={`Sell ${displayName}`}
           onClick={() => onSell(price.productId)}
         >
           Sell
@@ -729,18 +746,78 @@ function InventoryRow({
       style={style}
       className={`${INVENTORY_COLUMNS} border-t border-border/50 py-1 tabular-nums`}
     >
-      <span className="font-mono">
-        {productId}
-        {productNames.get(productId) === undefined ? null : (
-          <span className="block font-sans text-[10px] text-muted-foreground">
-            {productNames.get(productId)}
-          </span>
-        )}
+      <span className="font-medium" title={productId}>
+        {productNames.get(productId) ??
+          titleCase(productId.replace(/_/g, ' '))}
       </span>
       <span className="text-right">{lot.quantity}</span>
       <span className={MUTED}>{lot.unit}</span>
       <span className="text-right">{money(lot.valueCents)}</span>
     </li>
+  );
+}
+
+function DisposalBoard({
+  rows,
+  onOpenTool,
+}: {
+  rows: readonly DisposalRow[];
+  onOpenTool: (tool: string) => void;
+}) {
+  if (rows.length === 0) return null;
+  const openRows = rows.filter((row) => row.disposed !== true);
+  return (
+    <section
+      aria-label="Dead-stock disposal"
+      className="space-y-1 border-t pt-2"
+    >
+      <h3 className={HEADING}>
+        Disposal ({openRows.length} open of {rows.length})
+      </h3>
+      <ul className="space-y-0.5 text-xs">
+        {rows.map((row, index) => (
+          <li
+            key={`${row.herdId}:${row.deathDay ?? index}`}
+            className="flex flex-wrap items-baseline gap-2"
+          >
+            <span className="font-medium">Dead stock {index + 1}</span>
+            {row.disposed === true ? (
+              <Badge variant="outline">disposed</Badge>
+            ) : (
+              <Badge variant="destructive">awaiting disposal</Badge>
+            )}
+            {row.deathDay === undefined ? null : (
+              <span className={MUTED}>died day {row.deathDay}</span>
+            )}
+            {row.daysSinceDeath === undefined ? null : (
+              <span className={MUTED}>{row.daysSinceDeath} d since death</span>
+            )}
+            {row.deadlineHours === undefined ? (
+              <span className={MUTED}>deadline not published</span>
+            ) : (
+              <span className="tabular-nums">{row.deadlineHours} h deadline</span>
+            )}
+            {row.enablingTool === undefined ? null : (
+              <Button
+                size="sm"
+                variant="outline"
+                className="ml-auto"
+                onClick={() => onOpenTool(row.enablingTool ?? '')}
+              >
+                {toolLabel(row.enablingTool)}
+              </Button>
+            )}
+            <details className="w-full text-[10px] text-muted-foreground">
+              <summary className="cursor-pointer">Record id</summary>
+              <span className="break-all font-mono">{row.herdId}</span>
+            </details>
+          </li>
+        ))}
+      </ul>
+      <p className={`text-[10px] ${MUTED}`}>
+        Deadline is the engine&apos;s disposal window, not a fine estimate.
+      </p>
+    </section>
   );
 }
 
@@ -1022,10 +1099,9 @@ export function MarketDesk({
                     key={row.productId}
                     className="flex flex-wrap items-baseline gap-1.5"
                   >
-                    <span className="font-mono">{row.productId}</span>
-                    {row.name === undefined ? null : (
-                      <span className={MUTED}>{row.name}</span>
-                    )}
+                    <span className="font-medium" title={row.productId}>
+                      {row.name ?? titleCase(row.productId.replace(/_/g, ' '))}
+                    </span>
                     {row.priceCents === undefined ? null : (
                       <span className="tabular-nums">
                         {money(row.priceCents)}
@@ -1073,7 +1149,9 @@ export function MarketDesk({
                     key={row.productId}
                     className="flex flex-wrap items-baseline gap-1.5"
                   >
-                    <span className="font-mono">{row.productId}</span>
+                    <span className="font-medium" title={row.productId}>
+                      {row.name ?? titleCase(row.productId.replace(/_/g, ' '))}
+                    </span>
                     <Badge variant="outline" className="text-[10px]">
                       {row.source}
                     </Badge>
@@ -1093,12 +1171,20 @@ export function MarketDesk({
                             market {signedPercent(row.marketMovePct)}
                           </span>
                         )}
-                        {row.betaCommodity === undefined ? null : (
+                        {row.betaCommodity === undefined ? (
+                          <span className={`text-[10px] ${MUTED}`}>
+                            not linked to a commodity
+                          </span>
+                        ) : (
                           <span className="tabular-nums">
                             moves {row.betaCommodity}% per 1% market
                           </span>
                         )}
-                        {row.betaEnergy === undefined ? null : (
+                        {row.betaEnergy === undefined ? (
+                          <span className={`text-[10px] ${MUTED}`}>
+                            not linked to energy
+                          </span>
+                        ) : (
                           <span className="tabular-nums">
                             energy β {row.betaEnergy}
                             {row.energyMovePct === undefined
@@ -1138,7 +1224,9 @@ export function MarketDesk({
                     className="flex flex-wrap items-baseline gap-2"
                   >
                     <Badge variant="outline">{shock.category}</Badge>
-                    <span className="font-mono">{shock.shockId}</span>
+                    <span title={shock.shockId}>
+                      {titleCase(shock.shockId.replace(/_/g, ' '))}
+                    </span>
                     <span className="tabular-nums">
                       severity {Math.round(shock.severity * 100)}%
                     </span>
@@ -1172,9 +1260,15 @@ export function MarketDesk({
         <Card size="sm">
           <CardContent className="space-y-2">
             <h2 className="text-sm font-medium">Price board</h2>
+            {spikeMultiplier === undefined || spikeMultiplier <= 1 ? null : (
+              <p className={`text-[10px] ${MUTED}`}>
+                A market-wide spike multiplies every crop price by ×
+                {spikeMultiplier}; each row also shows its unshocked close.
+              </p>
+            )}
             <List
               tagName="ul"
-              aria-label="Commodity prices"
+              aria-label="Price board by product"
               className="pr-1 text-xs"
               style={{ maxHeight: 320 }}
               rowCount={prices.length}
@@ -1184,7 +1278,6 @@ export function MarketDesk({
                 prices,
                 stock,
                 productNames,
-                ...(spikeMultiplier === undefined ? {} : { spikeMultiplier }),
                 ...(onSell === undefined ? {} : { onSell }),
               }}
               rowKey={priceBoardRowKey}
@@ -1198,6 +1291,12 @@ export function MarketDesk({
               <p className={`text-[10px] ${MUTED}`}>
                 Quotes carry different units (for example per pound and per
                 bunch); only prices with the same unit can be compared.
+              </p>
+            ) : null}
+            {prices.some((price) => /bunch/i.test(price.unit ?? '')) ? (
+              <p className={`text-[10px] ${MUTED}`}>
+                A bunch lot is a count: it never settles by bushel weight, only
+                in its own unit.
               </p>
             ) : null}
           </CardContent>
@@ -1234,6 +1333,7 @@ export function MarketDesk({
         <SeasonPositionCard
           prices={prices}
           closes={recentCloses}
+          productNames={productNames}
           currentYearIndex={context.session.yearIndex}
         />
         <StoreOrSellCard curves={curves} />
@@ -1279,7 +1379,9 @@ export function MarketDesk({
                 >
                   {saleableLots.map((lot) => (
                     <option key={lot.lotId} value={lot.lotId}>
-                      {lot.lotId} · {lot.cropId} · {lot.quantity} {lot.unit}
+                      {titleCase(lot.cropId)} · {lot.quantity} {lot.unit}
+                      {lot.grade === null ? '' : ` · grade ${lot.grade}`}
+                      {` · net ${money(lot.netQuoteCentsPerUnit)}/${lot.unit}`}
                     </option>
                   ))}
                 </select>
@@ -1320,6 +1422,12 @@ export function MarketDesk({
               value={context.desks?.marketReport}
               onOpenTool={openTool}
             />
+            {context.desks?.marketReport === undefined ? (
+              <p className={`text-[10px] ${MUTED}`}>
+                Market reports are off. Enable report days with the market tool
+                when you want the board to update.
+              </p>
+            ) : null}
             <EngineSlice
               title="Parked orders"
               value={sales?.parkedOrders}
@@ -1336,9 +1444,8 @@ export function MarketDesk({
               value={sales?.culls}
               onOpenTool={openTool}
             />
-            <EngineSlice
-              title="Disposal"
-              value={sales?.disposal}
+            <DisposalBoard
+              rows={sales?.disposal ?? []}
               onOpenTool={openTool}
             />
             <TypedReadout title="Program hints" value={sales?.programHints} />

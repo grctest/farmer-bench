@@ -152,7 +152,22 @@ describe('per-persona sales observation slices', () => {
       dueYearIndex: 0,
     } as FarmState['scheduled'][number];
     const observation = buildObservation(
-      isolatedSalesState({ market, scheduled: [limitOrder] }),
+      isolatedSalesState({
+        market,
+        scheduled: [limitOrder],
+        // The badge mirrors the Night fill, which needs a saleable lot: an
+        // order with no lot cannot cross, however good the market close is.
+        inventory: [
+          {
+            id: 'L-CORN',
+            productId: 'corn',
+            quantity: 100,
+            unit: 'bu',
+            valueCents: 50_000,
+            moisturePct: 14,
+          },
+        ],
+      }),
     );
     expect(observation.sales?.parkedOrders?.[0]).toMatchObject({
       id: 'LO-1',

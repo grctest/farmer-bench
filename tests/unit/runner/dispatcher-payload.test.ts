@@ -15,7 +15,12 @@ describe('dispatcher idempotency and payload limits', () => {
     const session = createSession(run);
     const scheduledBefore = session.run.state.scheduled.length;
 
-    const args = { priceCents: 100, expiresDay: 10 };
+    const args = {
+      productId: 'corn',
+      quantity: 100,
+      priceCents: 100,
+      expiresDay: 10,
+    };
     const first = await invokeTool(
       session,
       'place_limit_order',

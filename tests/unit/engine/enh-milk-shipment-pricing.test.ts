@@ -204,10 +204,7 @@ describe('milk shipment settlement', () => {
       },
     ];
     const forward = sellMilk(stateWithMilkLots(mixedLots), 110);
-    const reversed = sellMilk(
-      stateWithMilkLots([...mixedLots].reverse()),
-      110,
-    );
+    const reversed = sellMilk(stateWithMilkLots([...mixedLots].reverse()), 110);
     expect(forward.code).toBe('OK');
     expect(reversed.code).toBe('OK');
     expect((reversed.data as MilkSaleData).milkNetPriceMultiplier).toBeCloseTo(
@@ -246,14 +243,15 @@ describe('milk shipment settlement', () => {
   });
 
   test('a high-SCC lot cannot free-ride a clean first lot', () => {
-    const blocked = sellMilk(shipment(0.95, 0.2, 450), 110);
+    const blocked = sellMilk(shipment(0.95, 0.2, 760), 110);
     expect(blocked.code).toBe('SCC_DUMPED');
     expect(blocked.data).toMatchObject({
       productId: 'milk',
-      blockReason: 'SCC',
-      scc: 450,
+      blockReason: 'SCC_REJECTED',
+      scc: 760,
     });
-    const belowLimit = sellMilk(shipment(0.95, 0.2, 350), 110);
-    expect(belowLimit.code).toBe('OK');
+    // The calibrated 400-750k band is penalized, not dumped.
+    const penalized = sellMilk(shipment(0.95, 0.2, 450), 110);
+    expect(penalized.code).toBe('OK');
   });
 });

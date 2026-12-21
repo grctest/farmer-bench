@@ -1,2 +1,2 @@
 v6:fa03aa2ea4bc68d178a0afeb557a44e797cb9d8a
-{"path":"src/_astro/src/hooks/use-reduced-motion.ts","symbols":[{"name":"useReducedMotion","kind":"function","startLine":11,"endLine":22,"signature":"function useReducedMotion(): boolean {"}],"timings":{"readMs":2.25371200000518,"hashMs":0.03384099999675527,"cacheReadMs":1.864133999995829,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.37909899999795016}}
+{"path":"src/_astro/src/hooks/use-reduced-motion.ts","symbols":[{"name":"useReducedMotion","kind":"function","startLine":11,"endLine":22,"signature":"function useReducedMotion(): boolean {"}],"timings":{"readMs":3.4629530000383966,"hashMs":0.03891999996267259,"cacheReadMs":2.0985149999614805,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.28489800001261756}}

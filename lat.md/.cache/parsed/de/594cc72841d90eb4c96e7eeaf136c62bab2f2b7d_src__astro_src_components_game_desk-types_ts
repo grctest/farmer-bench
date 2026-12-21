@@ -1,2 +1,2 @@
 v6:346f090ce30777eca5c68ca13e1272d98257511c
-{"path":"src/_astro/src/components/game/desk-types.ts","symbols":[{"name":"DeskProps","kind":"interface","startLine":6,"endLine":18,"signature":"interface DeskProps {"}],"timings":{"readMs":2.394594999997935,"hashMs":0.024910000000090804,"cacheReadMs":2.1950810000053025,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.21626499999547377}}
+{"path":"src/_astro/src/components/game/desk-types.ts","symbols":[{"name":"DeskProps","kind":"interface","startLine":6,"endLine":18,"signature":"interface DeskProps {"}],"timings":{"readMs":3.0560370000312105,"hashMs":0.033579999988432974,"cacheReadMs":1.8377589999581687,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.21033799997530878}}

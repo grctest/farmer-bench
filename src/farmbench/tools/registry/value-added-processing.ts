@@ -11,10 +11,14 @@ import {
   FRUIT_REFUSED_GRADES,
   isPerennialCropId,
 } from '../../engine/perennial-blocks.ts';
-import { disposeExpiredGradedLot } from '../../engine/postharvest.ts';
+import {
+  decommissionPostharvestLine,
+  disposeExpiredGradedLot,
+} from '../../engine/postharvest.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
   buildProcessingLine,
+  decommissionProcessingLine,
   disposeExpiredFinishedGood,
   finishedGoodPriceCentsPerKg,
   isGradedLotId,
@@ -320,6 +324,58 @@ export const valueAddedToolEntries: readonly OrderedToolDefinition[] = [
         return result.ok
           ? { state: result.state, code: 'OK', data: result.data }
           : { state, code: result.code, data: { lotId } };
+      },
+    },
+  },
+  {
+    order: 146.4,
+    tool: {
+      name: 'decommission_postharvest_line',
+      domain: 'operations',
+      action: 'decommission_postharvest_line',
+      phase: 'M/A/E',
+      description:
+        'Decommission one installed post-harvest line so its structure can be released and sold with sell_structure. Caller ids are resolved against persisted lines only.',
+      invoke: (state, args) => {
+        const lineId = stringArgAny(asRecord(args), 'lineId', 'line_id');
+        const result = decommissionPostharvestLine(state, lineId);
+        return result.ok
+          ? {
+              state: result.state,
+              code: 'OK',
+              data: { ...result.data, enablingTool: 'sell_structure' },
+            }
+          : {
+              state,
+              code: result.code,
+              data: { lineId, ...(result.data ?? {}) },
+            };
+      },
+    },
+  },
+  {
+    order: 146.5,
+    tool: {
+      name: 'decommission_processing_line',
+      domain: 'operations',
+      action: 'decommission_processing_line',
+      phase: 'M/A/E',
+      description:
+        'Decommission one installed processing line so its structure can be released and sold with sell_structure. Refuses while the line still holds live batches.',
+      invoke: (state, args) => {
+        const lineId = stringArgAny(asRecord(args), 'lineId', 'line_id');
+        const result = decommissionProcessingLine(state, lineId);
+        return result.ok
+          ? {
+              state: result.state,
+              code: 'OK',
+              data: { ...result.data, enablingTool: 'sell_structure' },
+            }
+          : {
+              state,
+              code: result.code,
+              data: { lineId, ...(result.data ?? {}) },
+            };
       },
     },
   },

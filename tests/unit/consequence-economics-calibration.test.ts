@@ -22,8 +22,9 @@
  * This test documents the gap and pins current calibration; it alters no
  * settlement and changes no golden.
  */
-import { readFileSync } from 'node:fs';
+
 import { beforeAll, describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
 import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
 import {
   PROVISIONAL_GROWING_CROP_HAIRCUT,

@@ -84,8 +84,7 @@ function withEvent(
         yearIndex: state.clock.yearIndex,
         phase: state.clock.phase,
         startTick: state.clock.yearIndex * 1460 + (startDay - 1) * 4,
-        expiresAtTick:
-          state.clock.yearIndex * 1460 + (expiresDay - 1) * 4 + 3,
+        expiresAtTick: state.clock.yearIndex * 1460 + (expiresDay - 1) * 4 + 3,
         severity: 'high',
         affectedSystems: ['fields'],
       },

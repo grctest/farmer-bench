@@ -256,7 +256,7 @@ export function plantingWindowsForCrop(
 }
 
 /** Calibrated late-tier suffix for warnings, with the replant advice tool. */
-export function calibratedLateTierSuffix(cropId: string): string | null {
+function calibratedLateTierSuffix(cropId: string): string | null {
   const note = calibratedLateTierNote(cropId);
   return note === null
     ? null

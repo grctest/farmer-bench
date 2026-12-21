@@ -5,8 +5,8 @@ import { pairedDisposalClear } from '../../src/farmbench/engine/care.ts';
 import { purchaseLactationDay } from '../../src/farmbench/engine/dairy-operations.ts';
 import { writeHerdCalvingGenetics } from '../../src/farmbench/engine/livestock-cohorts.ts';
 import {
-  weanedSaleProductId,
   weanedHeadPremiumCents,
+  weanedSaleProductId,
 } from '../../src/farmbench/engine/livestock-growth.ts';
 import {
   disposalClock,
@@ -444,7 +444,6 @@ describe('livestock purchase trust boundary', () => {
       id: 'H-DAIRY-ACTIVE',
       speciesId: 'dairy_cow',
       head: 1,
-      quarantineUntilDay: undefined,
     };
     const retired: HerdState = {
       ...template,
@@ -501,9 +500,7 @@ describe('cross-call sale value and food-safety wiring', () => {
     expect(gate.weanedHeadPremiumCents).toBe(
       weanedHeadPremiumCents('beef_cow_calf', 4),
     );
-    expect(gate.weanedCalfProductId).toBe(
-      weanedSaleProductId('beef_cow_calf'),
-    );
+    expect(gate.weanedCalfProductId).toBe(weanedSaleProductId('beef_cow_calf'));
     expect(gate.navCents).toBe(weanedHerdNavCents(weaned));
   });
 

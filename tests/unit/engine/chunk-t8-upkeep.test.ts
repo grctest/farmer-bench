@@ -189,7 +189,10 @@ describe('T8 proxy preserved: upkeepReserve + neglect proxy byte-identical', () 
     // The ruleset gate is gone: ledger debt always lifts the resolver result.
     const withDebt = machineryNeglectUpliftWithLedger(machine, 999);
     expect(withDebt).toBeGreaterThan(proxy);
-    expect(withDebt - proxy).toBeCloseTo(neglectUpliftPct(999, 'breakdown'), 10);
+    expect(withDebt - proxy).toBeCloseTo(
+      neglectUpliftPct(999, 'breakdown'),
+      10,
+    );
   });
 });
 

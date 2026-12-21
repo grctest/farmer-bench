@@ -84,6 +84,7 @@ import { slipRate, workOrderSlipRate } from '../wellbeing-system.ts';
 import { workWindowGateForOrder } from '../work-windows.ts';
 import {
   delegatedJobCostCents,
+  equipmentOperationSafetyGate,
   squadIdForOperator,
   WORKER_SPECIALTIES,
   type WorkerSpecialtyId,
@@ -384,6 +385,13 @@ export function operatorQualifiedForOperation(
         certifications,
       }).code === 'OK'
     );
+  }
+  // CD-02: a matching machine-operator specialty is not a safety certificate.
+  // The shared gate checks the earned `equipment_training` cert through the
+  // single authority; it returns ok for spray, milking, haul and transport,
+  // which keep their own published gates above. The owner is exempt.
+  if (!equipmentOperationSafetyGate(state, operatorId, operation).ok) {
+    return false;
   }
   return true;
 }
@@ -822,6 +830,14 @@ export function runScheduler(
         ).map((claim) => claim.order);
 
   for (const order of dispatchOrder) {
+    // A herd-work order is a bookkeeping anchor for a muster: the herd-work
+    // session gates crew hours and settles it, so the field scheduler must
+    // leave it active rather than pause it for a missing machine.
+    if (order.operation === 'herd_work') {
+      if (order.operatorId !== null) claimedOperatorIds.add(order.operatorId);
+      byId.set(order.id, order);
+      continue;
+    }
     const sharesMachine =
       order.machineId !== null && claimedMachineIds.has(order.machineId);
     const sharesOperator =
@@ -1451,17 +1467,18 @@ export function runScheduler(
             // cannot discard them.
             zoneFieldState ?? seedState,
             {
-            workOrderId: order.id,
-            cropId: planting.cropId,
-            seedUnits: planting.seedUnits,
-            seedUnit: planting.seedUnit,
-            ...(planting.seedLotId === undefined
-              ? {}
-              : { seedLotId: planting.seedLotId }),
-            ...(planting.varietyId === undefined
-              ? {}
-              : { varietyId: planting.varietyId }),
-          });
+              workOrderId: order.id,
+              cropId: planting.cropId,
+              seedUnits: planting.seedUnits,
+              seedUnit: planting.seedUnit,
+              ...(planting.seedLotId === undefined
+                ? {}
+                : { seedLotId: planting.seedLotId }),
+              ...(planting.varietyId === undefined
+                ? {}
+                : { varietyId: planting.varietyId }),
+            },
+          );
           if (consumed.code !== 'OK') {
             effects.push({
               type: 'emit',

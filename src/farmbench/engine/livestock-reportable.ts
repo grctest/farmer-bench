@@ -11,7 +11,11 @@ export {
 import { PHASES_PER_DAY } from '../core/calendar.ts';
 import { CALIBRATED_DISEASE_RESPONSE } from './calibrated-livestock.ts';
 import { removeHeadAndValue } from './livestock-value.ts';
-import type { HerdDiseaseState, HerdState } from './state/types.ts';
+import {
+  type DiseaseControlZoneState,
+  MAX_DISEASE_CONTROL_ZONES,
+} from './state/foundation-seams.ts';
+import type { FarmState, HerdDiseaseState, HerdState } from './state/types.ts';
 
 // @lat: [[livestock-systems#Livestock systems#Movement, processing, and reportables]]
 /** Shared reportable pathogens constant used across livestock reportable calculations. */
@@ -144,6 +148,81 @@ export function insideControlZone(
   );
 }
 
+/** Stable farm-level zone id for one pathogen and order year. */
+export function diseaseControlZoneId(
+  pathogen: string,
+  yearIndex: number,
+): string {
+  return `DZONE-${pathogen}-${yearIndex}`;
+}
+
+/**
+ * Persists the zone a standstill order created on the farm itself, so
+ * depopulating the infected herd cannot lift a zone that still restricts
+ * every other premises. Keeps the newest bounded records.
+ */
+export function recordDiseaseControlZone(
+  state: FarmState,
+  herd: HerdState,
+): FarmState {
+  const disease = herd.disease;
+  if (
+    disease === undefined ||
+    disease.daysRemaining <= 0 ||
+    (disease.controlZoneMiles === undefined &&
+      disease.standstillRadiusMiles === undefined)
+  ) {
+    return state;
+  }
+  const id = diseaseControlZoneId(disease.pathogen, state.clock.yearIndex);
+  const record: DiseaseControlZoneState = {
+    id,
+    pathogen: disease.pathogen,
+    ...(disease.controlZoneMiles === undefined
+      ? {}
+      : { controlZoneMiles: disease.controlZoneMiles }),
+    ...(disease.standstillRadiusMiles === undefined
+      ? {}
+      : { standstillRadiusMiles: disease.standstillRadiusMiles }),
+    daysRemaining: disease.daysRemaining,
+    orderedYearIndex: state.clock.yearIndex,
+    orderedDay: state.clock.day,
+  };
+  const existing = state.extendedSystems?.diseaseControlZones ?? [];
+  const next = [...existing.filter((entry) => entry.id !== id), record].slice(
+    -MAX_DISEASE_CONTROL_ZONES,
+  );
+  return {
+    ...state,
+    extendedSystems: { ...state.extendedSystems, diseaseControlZones: next },
+  };
+}
+
+/**
+ * Ages farm-level disease zones one Night and drops expired ones. Returns the
+ * same array when nothing changed, so default state hashes stay stable.
+ */
+export function advanceDiseaseControlZonesNight(
+  zones: readonly DiseaseControlZoneState[] | undefined,
+): readonly DiseaseControlZoneState[] | undefined {
+  if (zones === undefined || zones.length === 0) return zones;
+  const next = zones
+    .map((zone) => ({
+      ...zone,
+      daysRemaining: Math.max(0, zone.daysRemaining - 1),
+    }))
+    .filter((zone) => zone.daysRemaining > 0);
+  if (
+    next.length === zones.length &&
+    next.every(
+      (zone, index) => zone.daysRemaining === zones[index]?.daysRemaining,
+    )
+  ) {
+    return zones;
+  }
+  return next;
+}
+
 /**
  * Calibrated dairy HPAI milk-hold length in ticks. Purpose: the advertised
  * 14-day hold is wired from the calibrated response and converted at the
@@ -168,8 +247,7 @@ export function applyDairyHpaiMilkHold(
   };
 }
 
-/** State-derived milk-hold readout for a dairy herd at the current tick. */
-export function milkHoldStatus(
+/** State-derived milk-hold readout for a dairy herd at the current tick. */ export function milkHoldStatus(
   herd: HerdState,
   currentTick: number,
 ): {

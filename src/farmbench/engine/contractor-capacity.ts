@@ -399,9 +399,11 @@ export function bookContractor(options: {
     contextForWeek(weekIndex),
   );
   if (remainingCapacityPct > 0 && crewDays <= availableCrewDays) {
+    // Standing changes queue priority, never price: the rate reads the
+    // market's own remaining capacity, not the agent-adjusted one.
     const rateCents = contractorQuotedRateCents(
       quote.baseRateCents,
-      remainingCapacityPct,
+      quote.remainingCapacityPct,
     );
     return {
       ok: true,
@@ -439,9 +441,15 @@ export function bookContractor(options: {
 export interface ContractorCapacityContext {
   readonly bookedCrewDays?: number;
   readonly contractorScore?: number;
+  /** NPC share of the shared contractor pool (0-100); absent means no arena. */
+  readonly npcBookedSharePct?: number;
 }
 
-/** Applies booked-crew-day drawdown and reputation to a published week quote. */
+/**
+ * Applies booked-crew-day drawdown, reputation and the shared arena's NPC
+ * share to a published week quote, so a booking gate and a competitor read
+ * cannot quote different remaining capacity for the same service/week.
+ */
 export function contractorAdjustedRemainingPct(
   quote: ContractorWeekQuote,
   context: ContractorCapacityContext = {},
@@ -451,10 +459,14 @@ export function contractorAdjustedRemainingPct(
     quote.bookedCrewDays,
     context.bookedCrewDays ?? 0,
   );
-  return reputationAdjustedContractorCapacityPct(
+  const adjusted = reputationAdjustedContractorCapacityPct(
     drawn,
     context.contractorScore ?? 50,
   );
+  const npcShare = context.npcBookedSharePct;
+  if (npcShare === undefined) return adjusted;
+  const farmShare = 1 - Math.max(0, Math.min(100, npcShare)) / 100;
+  return Math.round(adjusted * farmShare * 100) / 100;
 }
 
 /**

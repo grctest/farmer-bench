@@ -135,6 +135,8 @@ export interface ThresholdStatus {
   readonly pressure?: number;
   readonly threshold?: number;
   readonly ratio?: number;
+  /** Pressure as a percentage of its threshold, when both are published. */
+  readonly ratioPct?: number;
   readonly status: ThresholdState;
   readonly text: string;
 }
@@ -186,6 +188,7 @@ export function thresholdStatus(
     pressure,
     threshold,
     ...(ratio === undefined ? {} : { ratio }),
+    ...(ratio === undefined ? {} : { ratioPct: Math.round(ratio * 100) }),
     status,
     text: `Pressure ${shown(pressure)} is ${status} threshold ${shown(threshold)}`,
   };
@@ -196,16 +199,29 @@ export interface ResistanceRisk {
   readonly modes: readonly string[];
   readonly count: number;
   readonly warn: boolean;
+  /** True when one mode has been used three or more times: a resistance trip. */
+  readonly trip: boolean;
+  /** Most-used mode and its repeat count, when one mode repeated. */
+  readonly repeatedMode?: string;
+  readonly repeatedCount?: number;
+  /** Efficacy left as a percentage of the label, when the records carry a debit. */
+  readonly efficacyRemainingPct?: number;
   readonly text: string;
 }
 
 const TARGET_KEY = /target|pest|problem|species|disease|weed/i;
 const MODE_KEY = /mode|moa|chemistry|chemical|group|active.?ingredient/i;
+const EFFICACY_DEBIT_KEY = /efficacy.?debit|debit.?efficacy|contamination/i;
+
+interface ModeUse {
+  readonly count: number;
+  readonly efficacyDebit?: number;
+}
 
 function modesByTarget(
   entries: readonly { id: string; label?: string; fields: ScalarFields }[],
-): Map<string, Set<string>> {
-  const modes = new Map<string, Set<string>>();
+): Map<string, Map<string, ModeUse>> {
+  const modes = new Map<string, Map<string, ModeUse>>();
   for (const entry of entries) {
     let target: string | undefined;
     let mode: string | undefined;
@@ -219,9 +235,18 @@ function modesByTarget(
     }
     if (mode === undefined) continue;
     const name = target ?? entry.label ?? entry.id;
-    const set = modes.get(name) ?? new Set<string>();
-    set.add(mode);
-    modes.set(name, set);
+    const uses = modes.get(name) ?? new Map<string, ModeUse>();
+    const previous = uses.get(mode);
+    const debit = numberField(entry.fields, EFFICACY_DEBIT_KEY);
+    const efficacyDebit =
+      debit === undefined
+        ? previous?.efficacyDebit
+        : Math.max(previous?.efficacyDebit ?? 0, debit);
+    uses.set(mode, {
+      count: (previous?.count ?? 0) + 1,
+      ...(efficacyDebit === undefined ? {} : { efficacyDebit }),
+    });
+    modes.set(name, uses);
   }
   return modes;
 }
@@ -249,17 +274,46 @@ export function resistanceRisk(
     }),
   ];
   return sort(
-    [...modesByTarget(entries).entries()].map(([target, modes]) => {
-      const list = [...modes];
+    [...modesByTarget(entries).entries()].map(([target, uses]) => {
+      const ranked = sort(
+        [...uses.entries()].map(([mode, use]) => ({ mode, ...use })),
+        (left, right) =>
+          right.count - left.count || left.mode.localeCompare(right.mode),
+      );
+      const list = ranked.map((entry) => entry.mode);
+      const top = ranked[0];
       const warn = list.length >= 2;
+      const trip = (top?.count ?? 0) >= 3;
+      const efficacyRemainingPct =
+        top?.efficacyDebit === undefined
+          ? undefined
+          : Math.round(
+              Math.max(0, Math.min(1, 1 - top.efficacyDebit)) * 1000,
+            ) / 10;
+      const repeated =
+        top === undefined || top.count < 2
+          ? ''
+          : ` - ${top.mode} repeated ${top.count} times`;
+      const efficacy =
+        efficacyRemainingPct === undefined
+          ? ''
+          : `, efficacy now ${efficacyRemainingPct}% of label`;
+      const text = trip
+        ? `Trip on ${target}${repeated}${efficacy} - rotate chemistry now`
+        : warn
+          ? `${list.length} treatment modes used against ${target}${repeated}${efficacy} - rotate chemistry to slow resistance`
+          : `${list.length} treatment mode used against ${target}`;
       return {
         target,
         modes: list,
         count: list.length,
         warn,
-        text: warn
-          ? `${list.length} treatment modes used against ${target} - rotate chemistry to slow resistance`
-          : `${list.length} treatment mode used against ${target}`,
+        trip,
+        ...(top === undefined || top.count < 2
+          ? {}
+          : { repeatedMode: top.mode, repeatedCount: top.count }),
+        ...(efficacyRemainingPct === undefined ? {} : { efficacyRemainingPct }),
+        text,
       };
     }),
     (left, right) =>
@@ -273,6 +327,10 @@ export interface ResistanceModeCount {
   readonly mode: string;
   readonly count: number;
   readonly lastDay?: number;
+  /** Persisted sprayer-contamination debit 0..1, when the history carries it. */
+  readonly efficacyDebit?: number;
+  /** Efficacy left as a percentage of the label, derived from the debit. */
+  readonly efficacyRemainingPct?: number;
 }
 
 export interface ResistanceHistoryEntry {
@@ -325,6 +383,9 @@ function resistanceNote(
 ): string {
   const top = modes[0];
   if (top === undefined) return 'No treatment modes recorded';
+  if (top.efficacyRemainingPct !== undefined) {
+    return `${top.mode} repeated ${top.count} times - efficacy now ${top.efficacyRemainingPct}% of label`;
+  }
   if (risk === 'high') return `${top.mode} repeated ${top.count} times`;
   if (risk === 'watch') {
     return modes.length >= 2
@@ -340,7 +401,7 @@ export function resistanceHistory(
 ): ResistanceHistoryEntry[] {
   const targets = new Map<
     string,
-    Map<string, { count: number; lastDay?: number }>
+    Map<string, { count: number; lastDay?: number; efficacyDebit?: number }>
   >();
   for (const record of records) {
     if (!TREATMENT_KIND.test(record.kind)) continue;
@@ -352,16 +413,30 @@ export function resistanceHistory(
       record.label ??
       record.id;
     const day = numberField(fields, HISTORY_DAY_KEY);
+    const efficacyDebit = numberField(
+      fields,
+      /efficacy.?debit|debit.?efficacy|contamination/i,
+    );
     const modes =
       targets.get(target) ??
-      new Map<string, { count: number; lastDay?: number }>();
-    const entry = modes.get(mode) ?? { count: 0 };
+      new Map<
+        string,
+        { count: number; lastDay?: number; efficacyDebit?: number }
+      >();
+    const entry: { count: number; lastDay?: number; efficacyDebit?: number } =
+      modes.get(mode) ?? { count: 0 };
     entry.count += 1;
     if (
       day !== undefined &&
       (entry.lastDay === undefined || day > entry.lastDay)
     ) {
       entry.lastDay = day;
+    }
+    if (
+      efficacyDebit !== undefined &&
+      (entry.efficacyDebit === undefined || efficacyDebit > entry.efficacyDebit)
+    ) {
+      entry.efficacyDebit = efficacyDebit;
     }
     modes.set(mode, entry);
     targets.set(target, modes);
@@ -373,6 +448,15 @@ export function resistanceHistory(
           mode,
           count: info.count,
           ...(info.lastDay === undefined ? {} : { lastDay: info.lastDay }),
+          ...(info.efficacyDebit === undefined
+            ? {}
+            : {
+                efficacyDebit: info.efficacyDebit,
+                efficacyRemainingPct:
+                  Math.round(
+                    Math.max(0, Math.min(1, 1 - info.efficacyDebit)) * 1000,
+                  ) / 10,
+              }),
         })),
         (left, right) =>
           right.count - left.count || left.mode.localeCompare(right.mode),
@@ -482,10 +566,14 @@ export interface ProtectionLabelRow {
   readonly annualMaxRateLPerAcre?: number;
   readonly maxWindMs: number;
   readonly maxWindMph: number;
+  /** Same wind cap in km/h, for a metric-first surface. */
+  readonly maxWindKph?: number;
   readonly phiDays: number;
   readonly reiHours: number;
   readonly rainfastHours: number;
   readonly bufferM: number;
+  /** Buffer converted at 3.28084 ft/m; the engine value stays metres. */
+  readonly bufferFt?: number;
   readonly plantBackDays?: number;
   readonly stageCutoffStage?: string;
   readonly stageWindow?: readonly string[];
@@ -561,10 +649,12 @@ export function protectionLabelCatalog(
       ...(annualMax === undefined ? {} : { annualMaxRateLPerAcre: annualMax }),
       maxWindMs,
       maxWindMph,
+      maxWindKph: Math.round(maxWindMs * 3.6 * 10) / 10,
       phiDays,
       reiHours,
       rainfastHours,
       bufferM,
+      bufferFt: Math.round(bufferM * 3.28084 * 10) / 10,
       ...(plantBackDays === undefined ? {} : { plantBackDays }),
       ...(typeof row['stageCutoffStage'] === 'string'
         ? { stageCutoffStage: row['stageCutoffStage'] }
@@ -900,18 +990,30 @@ export function beneficialPlanner(
   );
   const cap = catalogue.maxActivePerField ?? recordCap;
   return catalogue.profiles.map((profile) => {
+    // A release record's targets are its species link, not pest ids, so a
+    // release covers a profile when it names that beneficial - by id, by its
+    // display name, or (legacy records) by one of its target pest ids.
+    const namesProfile = (release: BeneficialReleaseCard): boolean =>
+      release.beneficialId === profile.id ||
+      release.targets.some(
+        (target) =>
+          target.toLowerCase() === profile.id.toLowerCase() ||
+          target.toLowerCase() === profile.name.toLowerCase(),
+      );
     const matching = releases.filter(
       (release) =>
-        release.beneficialId === profile.id ||
+        namesProfile(release) ||
         release.targets.some((target) =>
           profile.targetPestIds.includes(target),
         ),
     );
     const covered = new Set(
       matching.flatMap((release) =>
-        release.targets.filter((target) =>
-          profile.targetPestIds.includes(target),
-        ),
+        namesProfile(release)
+          ? profile.targetPestIds
+          : release.targets.filter((target) =>
+              profile.targetPestIds.includes(target),
+            ),
       ),
     );
     return {
@@ -1215,6 +1317,10 @@ export interface ProtectionReadout {
   readonly leafWetnessThresholdHours?: number;
   /** Live scouted pressure, when the field observation names this profile. */
   readonly pressure?: number;
+  /** True when that live pressure carries the engine's provisional label. */
+  readonly pressureProvisional?: boolean;
+  /** The engine's own label word for the provisional reading. */
+  readonly pressureLabel?: string;
   /** Share of degree days accrued toward the profile's threshold. */
   readonly degreeDayShare?: number;
   /** True when spraying at bloom would put foraging hives at risk. */
@@ -1271,6 +1377,9 @@ export function protectionReadouts(
     const pest = asRecord(field?.['pestPressure']);
     const pestProfileId = pest['profileId'];
     const pressure = pest['pressure'];
+    const pressureProvisional = pest['provisional'] === true;
+    const pressureLabel =
+      typeof pest['label'] === 'string' ? pest['label'] : undefined;
     const degreeDayShare = pest['degreeDayShare'];
     const pollination = asRecord(field?.['pollination']);
     const bloomSprayHiveRisk = pollination['bloomSprayHiveRisk'] === true;
@@ -1315,6 +1424,14 @@ export function protectionReadouts(
             }),
         ...(pestProfileId === profile.profileId && typeof pressure === 'number'
           ? { pressure }
+          : {}),
+        ...(pestProfileId === profile.profileId && pressureProvisional
+          ? {
+              pressureProvisional: true,
+              ...(pressureLabel === undefined
+                ? {}
+                : { pressureLabel }),
+            }
           : {}),
         ...(pestProfileId === profile.profileId &&
         typeof degreeDayShare === 'number'
@@ -1406,15 +1523,7 @@ export function protectionCompare(
               : `At pressure ${Math.round(pressure * 100) / 100}, about ${pct(Math.min(1, pressure * input.maxYieldLossPct * efficacy))} of the crop is preventable (estimate).`
           }`,
   });
-  if (input.release === undefined) {
-    options.push({
-      id: 'release',
-      label: 'Release beneficials',
-      tone: 'success',
-      resistance: 'no resistance cost',
-      note: 'No beneficial release profile is published for this crop yet.',
-    });
-  } else {
+  if (input.release !== undefined) {
     options.push({
       id: 'release',
       label: `Release ${input.release.name}`,
@@ -1446,7 +1555,7 @@ export function efficacyHonesty(efficacy: number | undefined): string {
   if (efficacy === undefined) {
     return 'Treated does not mean safe: the published efficacy for this product is not in this view.';
   }
-  return `Treated does not mean safe: efficacy ${pct(efficacy)} leaves ${pct(1 - efficacy)} of the preventable loss in the field.`;
+  return `Treated does not mean safe: efficacy ${pct(efficacy)} means about ${Math.round((1 - efficacy) * 100)} of every 100 of the preventable loss can still arrive.`;
 }
 
 export interface PlantBackGate {

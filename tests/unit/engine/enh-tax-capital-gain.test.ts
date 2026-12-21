@@ -89,11 +89,9 @@ describe('capital-gain classification', () => {
       ticks,
     });
 
-    const sold = requireTool('sell_land').invoke(
-      state,
-      { parcelId },
-      { catalog } as ToolInvocationContext,
-    );
+    const sold = requireTool('sell_land').invoke(state, { parcelId }, {
+      catalog,
+    } as ToolInvocationContext);
     expect(sold.code).toBe('OK');
     const saleGainCents = (sold.data as Record<string, unknown>)[
       'capitalGainCents'
@@ -145,11 +143,9 @@ describe('capital-gain classification', () => {
     };
     expect(untaxedCapitalGainsCents(state)).toBe(gainCents);
 
-    const filed = requireTool('file_tax_return').invoke(
-      state,
-      {},
-      { catalog } as ToolInvocationContext,
-    );
+    const filed = requireTool('file_tax_return').invoke(state, {}, {
+      catalog,
+    } as ToolInvocationContext);
     expect(filed.code).toBe('OK');
     expect(untaxedCapitalGainsCents(filed.state)).toBe(0);
     expect(
@@ -180,11 +176,9 @@ describe('capital-gain classification', () => {
       { ...base.clock, yearIndex: 0, day: 1, ticks: saleTick },
     );
 
-    const sold = requireTool('sell_land').invoke(
-      state,
-      { parcelId },
-      { catalog } as ToolInvocationContext,
-    );
+    const sold = requireTool('sell_land').invoke(state, { parcelId }, {
+      catalog,
+    } as ToolInvocationContext);
     expect(sold.code).toBe('OK');
     const processed = applyPendingLandSaleGains(sold.state, sold.state.clock);
 

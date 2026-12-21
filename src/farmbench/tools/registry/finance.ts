@@ -49,6 +49,7 @@ import {
   coopCallDebtKey,
   coopCapitalCallTerms,
   coopDefaultExposure,
+  coopMembershipActive,
   outstandingCoopCallDebtCents,
   settleDefaultedCoopCallPayables,
 } from '../../engine/coop-system.ts';
@@ -80,12 +81,18 @@ import {
   openEmergencyMicroLoan,
   pledgedCollateralHeadroomCents,
   withCovenantMarker,
+  withoutCovenantMarker,
 } from '../../engine/credit.ts';
+import { farmAcreageForAid } from '../../engine/disaster-aid.ts';
 import { upcomingObligationItems } from '../../engine/finance/obligations-night.ts';
 import {
+  applyCustomWorkStandingHit,
   borrowOperatingLine,
+  customOfferCountKey,
   customWorkCompletionKey,
   isCustomWorkSettled,
+  MAX_CUSTOM_OFFERS_PER_YEAR,
+  postCustomWorkLateLiability,
   repayOperatingLine,
   repayTermLoan,
   requestEmergencyMicro,
@@ -138,7 +145,6 @@ import {
   parseAcreageReportKey,
 } from '../../engine/programs.ts';
 import {
-  adjustReputation,
   getReputationScore,
   LENDER_REPUTATION_KEY,
 } from '../../engine/reputation.ts';
@@ -270,9 +276,13 @@ function upcomingNamedDeadlines(
     'file_acreage_report',
   );
   add('fsa_payment', FSA_PAYMENT_DAY, 'close_program_documents');
-  if ((state.finance.termLoans ?? []).length > 0) {
+  // The operating-line deadlines apply whenever a line exists - a granted
+  // limit or outstanding operating debt - not only when term loans exist.
+  if (state.finance.operatingLineCents > 0 || state.finance.debtCents > 0) {
     add('line_due', OPERATING_LINE_DUE_DAY, 'get_lender_status');
     add('covenant_check', COVENANT_CHECK_DAY, 'get_lender_status');
+  }
+  if ((state.finance.termLoans ?? []).length > 0) {
     for (const loan of state.finance.termLoans ?? []) {
       if (loan.dueYearIndex !== state.clock.yearIndex) continue;
       add(`loan_due:${loan.id}`, loan.dueDay, 'get_lender_status');
@@ -375,7 +385,10 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
       }),
       invoke: (state, args) => {
         const input = asRecord(args);
-        const amount = numberArg(input, 'amountCents', 0);
+        // The provider schema advertises the `amount` alias beside
+        // `amountCents`; read both so a conforming call cannot draw zero.
+        const amount =
+          numberArg(input, 'amountCents', 0) || numberArg(input, 'amount', 0);
         if (!Number.isSafeInteger(amount)) {
           return {
             state,
@@ -452,7 +465,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               ? [...applications, consentKey]
               : applications;
           const consented = nextApplications.includes(consentKey);
-          const nextState = consented
+          const grantedState = consented
             ? {
                 ...borrowed,
                 programsState: {
@@ -461,10 +474,17 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
                 },
               }
             : borrowed;
+          // A routine draw inside the approved line is not new debt: only a
+          // draw made after an explicit consent request was refused records
+          // the covenant marker, and a later granted consent clears it so the
+          // line is not frozen for the rest of the year.
+          const stateAfterConsent = consented
+            ? withoutCovenantMarker(grantedState, COVENANT_NEW_DEBT_MARKER)
+            : consentRequested
+              ? withCovenantMarker(grantedState, COVENANT_NEW_DEBT_MARKER)
+              : grantedState;
           return {
-            state: consented
-              ? nextState
-              : withCovenantMarker(borrowed, COVENANT_NEW_DEBT_MARKER),
+            state: stateAfterConsent,
             code: 'OK',
             data: {
               amountCents: amount,
@@ -490,10 +510,31 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'finance',
       action: 'repay',
       phase: 'M/A/E',
-      description: 'Repay operating line principal.',
+      description:
+        'Repay operating line principal. Pass amountCents (or the amount alias) as a positive whole-cents integer.',
+      // The generated fallback vocabulary does not advertise amountCents for
+      // this tool, so a conforming provider call was rejected before it could
+      // reach the handler. A hand-written closed schema publishes the exact key
+      // the handler reads; no new economics are introduced.
+      inputSchema: schemaWithExtraArgs('repay_operating_line', 'finance', {
+        amountCents: {
+          type: 'integer',
+          minimum: 1,
+          description: 'Whole cents of operating-line principal to repay.',
+        },
+        amount: {
+          type: 'integer',
+          minimum: 1,
+          description: 'Alias for amountCents.',
+        },
+      }),
       invoke: (state, args) => {
         const input = asRecord(args);
-        const amount = numberArg(input, 'amountCents', 0);
+        const amount = numberArg(
+          input,
+          'amountCents',
+          numberArg(input, 'amount', 0),
+        );
         if (!Number.isSafeInteger(amount)) {
           return {
             state,
@@ -504,13 +545,32 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         try {
           const debtBefore = state.finance.debtCents;
           const repaid = repayOperatingLine(state, amount);
+          const paidCents = debtBefore - repaid.finance.debtCents;
+          // Repaying nothing is not success: report the refusal instead of an
+          // OK receipt with paidCents 0 (no line debt or insufficient cash).
+          if (paidCents <= 0) {
+            return {
+              state,
+              code: 'INVALID_AMOUNT',
+              data: {
+                amountCents: amount,
+                amount,
+                requestedCents: amount,
+                paidCents: 0,
+                outstandingDebtCents: state.finance.debtCents,
+                message:
+                  'No operating-line principal was repaid (no debt due or insufficient cash).',
+              },
+            };
+          }
           return {
             state: repaid,
             code: 'OK',
             data: {
               amountCents: amount,
+              amount,
               requestedCents: amount,
-              paidCents: debtBefore - repaid.finance.debtCents,
+              paidCents,
               outstandingDebtCents: repaid.finance.debtCents,
             },
           };
@@ -1501,7 +1561,23 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'finance',
       action: 'get_lender',
       phase: '*',
-      description: 'Return borrowing base and covenant status.',
+      description:
+        'Return borrowing base and covenant status. Pass whatIf:true with lender overrides for a hypothetical readout; recorded values are returned separately under `recorded`.',
+      // A generic read schema narrows generated keys to identity/paging words
+      // and would drop `whatIf` and the override vocabulary even though the
+      // handler supports them. Publish them explicitly instead.
+      inputSchema: schemaWithExtraArgs('get_lender_status', 'finance', {
+        whatIf: {
+          type: 'boolean',
+          description:
+            'Evaluate the overrides hypothetically instead of recording them.',
+        },
+        filedDocuments: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Hypothetical filed document labels (what-if only).',
+        },
+      }),
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const namedLender = namedLenderFromCatalog(context?.catalog?.lender);
@@ -1976,6 +2052,24 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        // The filed-acre multiplier feeds the prevented-planting indemnity, so
+        // it must be bounded by the acres that actually exist on the farm. Use
+        // the same state-derived authority disaster aid uses; a caller cannot
+        // manufacture indemnity acres with a bare number.
+        const eligibleAcres = farmAcreageForAid(state);
+        if (filedAcres > eligibleAcres) {
+          return {
+            state,
+            code: 'INVALID_ACRES',
+            data: {
+              crop,
+              filedAcres,
+              eligibleAcres,
+              reason: 'filed acres exceed the farm acreage derived from fields',
+              enablingTool: 'get_fields',
+            },
+          };
+        }
         if (state.clock.day > FSA_ACREAGE_REPORT_DEADLINE_DAY) {
           return {
             state,
@@ -2185,6 +2279,29 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           ],
         );
         const prior = state.extendedSystems?.coop;
+        // A live membership cannot be bought twice: shares are added only
+        // after a departure or failure has cleared the record.
+        if (coopMembershipActive(state)) {
+          return {
+            state,
+            code: 'ALREADY_MEMBER',
+            data: {
+              shares: prior?.membershipShares ?? 0,
+              enablingTool: 'get_coop_equity',
+            },
+          };
+        }
+        // A rejoin starts a new membership: departure and failure stamps go,
+        // while patronage and call history stay on the record.
+        const {
+          leftYearIndex: _leftYear,
+          leftDay: _leftDay,
+          failedYearIndex: _failedYear,
+          ...keptHistory
+        } = prior ?? { equityCents: 0 };
+        void _leftYear;
+        void _leftDay;
+        void _failedYear;
         return {
           state: {
             ...state,
@@ -2196,11 +2313,9 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             extendedSystems: {
               ...state.extendedSystems,
               coop: {
+                ...keptHistory,
                 equityCents: (prior?.equityCents ?? 0) + costCents,
                 membershipShares: (prior?.membershipShares ?? 0) + shares,
-                ...(prior?.cashPatronageCents === undefined
-                  ? {}
-                  : { cashPatronageCents: prior.cashPatronageCents }),
               },
             },
           },
@@ -2727,6 +2842,21 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const applications = state.programsState?.applications ?? [];
+        const funds = state.programsState?.funds ?? {};
+        const countKey = customOfferCountKey(state.clock.yearIndex);
+        const postedThisYear = funds[countKey] ?? 0;
+        if (postedThisYear >= MAX_CUSTOM_OFFERS_PER_YEAR) {
+          return {
+            state,
+            code: 'CAPACITY_EXCEEDED',
+            data: {
+              offerId,
+              max: MAX_CUSTOM_OFFERS_PER_YEAR,
+              postedThisYear,
+              enablingTool: 'record_ancillary_income',
+            },
+          };
+        }
         const key = `custom_offer:${offerId}:${rateCents}:${units}:${input['licenceRequired'] === true ? 1 : 0}`;
         if (applications.includes(key)) {
           return { state, code: 'ALREADY_SETTLED', data: { offerId } };
@@ -2743,7 +2873,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             ...state,
             programsState: {
               applications: nextApplications,
-              funds: state.programsState?.funds ?? {},
+              funds: { ...funds, [countKey]: postedThisYear + 1 },
             },
           },
           code: 'OK',
@@ -3040,10 +3170,15 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           Math.round(numberArg(input, 'travelCents', 0)),
         );
         const costCents = fuelCents + laborCents + wearCents + travelCents;
-        const liabilityCents = Math.min(
-          recordedCents,
-          customWorkLateLiabilityCents({ rateCents, units, daysLate }),
-        );
+        // The late claim is state-priced from the published offer terms, never
+        // truncated by this call's income cap: a capped or loss-making job still
+        // owes the full liability, settled cash-first with the remainder on
+        // accounts payable by the canonical posting.
+        const liabilityCents = customWorkLateLiabilityCents({
+          rateCents,
+          units,
+          daysLate,
+        });
         const marginCents = customWorkMarginCents({
           rateCents: 1,
           units: recordedCents,
@@ -3052,10 +3187,26 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           wearCents,
           travelCents,
         });
-        const netCents = marginCents - liabilityCents;
+        const netCents = marginCents;
+        const standingHit =
+          daysLate > 0 || !completed
+            ? customWorkStandingHit(daysLate, completed)
+            : 0;
+        // Standing settles through the canonical custom-work writer and is
+        // applied even when the income cap leaves nothing to post.
+        const withStanding = (next: FarmState): FarmState =>
+          standingHit === 0
+            ? next
+            : applyCustomWorkStandingHit(
+                next,
+                state.clock,
+                clientId,
+                standingHit,
+                completed ? 'custom work late' : 'custom work failed',
+              );
         if (recordedCents === 0 && costCents === 0 && liabilityCents === 0) {
           return {
-            state,
+            state: withStanding(state),
             code: 'OK',
             data: {
               grossCents,
@@ -3071,6 +3222,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               seasonCapCents: SEASON_ANCILLARY_CAP_CENTS,
               remainingSeasonCapCents:
                 seasonAncillaryRemainingCents(seasonAfter),
+              ...(standingHit > 0 ? { standingHit, clientId } : {}),
               ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
             },
           };
@@ -3138,16 +3290,41 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
                 },
               ]
             : []),
-          ...(liabilityCents > 0
-            ? [
-                {
-                  accountId: 'losses',
-                  direction: 'debit' as const,
-                  amountCents: liabilityCents,
-                },
-              ]
-            : []),
         ];
+        if (entries.length < 2) {
+          // No revenue or cost entry to post: settle the full late claim (and
+          // standing) alone, under the same once key a replay would consult.
+          return {
+            state: postCustomWorkLateLiability(
+              withStanding(state),
+              state.clock,
+              liabilityCents,
+              completed
+                ? 'Custom work late liability'
+                : 'Custom work failure liability',
+              postingOnceKey,
+            ),
+            code: 'OK',
+            data: {
+              grossCents,
+              recordedCents: 0,
+              costCents: 0,
+              netCents: 0,
+              cappedCents: grossCents,
+              dominanceTripped,
+              dominanceBlocked,
+              phaseCapCents: capCents,
+              remainingPhaseCapCents: remainingCap,
+              seasonIncomeCents: seasonAfter,
+              seasonCapCents: SEASON_ANCILLARY_CAP_CENTS,
+              remainingSeasonCapCents:
+                seasonAncillaryRemainingCents(seasonAfter),
+              liabilityCents,
+              ...(standingHit > 0 ? { standingHit, clientId } : {}),
+              ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
+            },
+          };
+        }
         const ledger = postLedgerEntry(
           state.ledger,
           state.clock,
@@ -3200,16 +3377,17 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             },
           },
         };
-        let standingHit = 0;
-        if (daysLate > 0 || !completed) {
-          standingHit = customWorkStandingHit(daysLate, completed);
-          working = adjustReputation(
-            working,
-            clientId,
-            -standingHit,
-            completed ? 'custom work late' : 'custom work failed',
-          );
-        }
+        working = withStanding(working);
+        // Settle the liability on its own canonical posting: cash first, then
+        // accounts payable, never silently dropped at the income cap.
+        working = postCustomWorkLateLiability(
+          working,
+          state.clock,
+          liabilityCents,
+          completed
+            ? 'Custom work late liability'
+            : 'Custom work failure liability',
+        );
         return {
           state: working,
           code: 'OK',

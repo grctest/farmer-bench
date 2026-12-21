@@ -86,6 +86,12 @@ export interface PriceSignal {
   readonly subjectId?: string;
   /** Optional state-derived standing band for reputation topics. */
   readonly standingBand?: string;
+  /**
+   * Categorical topic truth (e.g. `storm: boolean`) captured at request time
+   * and published on the delivered signal, so decision gates need not
+   * threshold a noisy numeric observation.
+   */
+  readonly topicData?: Record<string, unknown>;
   /** Read-side freshness clock, carried from the purchase-day advice read. */
   readonly expiresAt?: InfoDate;
   /** Decision-side freshness clock; distinct from the read-side `expiresAt`. */
@@ -118,6 +124,8 @@ export interface PendingAdviceRequest {
   /** Request-time truth snapshot retained when a topic must not refresh. */
   readonly groundedValue?: number;
   readonly subjectId?: string;
+  /** Categorical topic truth carried to the delivered signal. */
+  readonly topicData?: Record<string, unknown>;
 }
 
 /** Optional analyst-signal fields merged onto `extendedSystems.infoNetwork`. */
@@ -145,8 +153,10 @@ export function adviceRequestId(
   sourceId: string,
   topic: string,
   current: InfoDate,
+  subjectId?: string,
 ): string {
-  return `advice:${sourceId}:${topic}:${current.yearIndex}:${current.day}`;
+  const base = `advice:${sourceId}:${topic}:${current.yearIndex}:${current.day}`;
+  return subjectId === undefined ? base : `${base}:${subjectId}`;
 }
 
 /** Idempotency key for one source/topic/subject/day, independent of call id. */
@@ -323,11 +333,17 @@ export function makePendingAdviceRequest(input: {
   readonly readExpiresAt?: InfoDate;
   readonly groundedValue?: number;
   readonly subjectId?: string;
+  readonly topicData?: Record<string, unknown>;
 }): PendingAdviceRequest {
   const { current, lagDays } = input;
   const dueAt = addInfoDays(current, lagDays);
   const expires = addInfoDays(dueAt, ADVICE_SIGNAL_FRESHNESS_DAYS);
-  const id = adviceRequestId(input.sourceId, input.topic, current);
+  const id = adviceRequestId(
+    input.sourceId,
+    input.topic,
+    current,
+    input.subjectId,
+  );
   return {
     id,
     sourceId: input.sourceId,
@@ -348,6 +364,7 @@ export function makePendingAdviceRequest(input: {
       ? {}
       : { groundedValue: input.groundedValue }),
     ...(input.subjectId === undefined ? {} : { subjectId: input.subjectId }),
+    ...(input.topicData === undefined ? {} : { topicData: input.topicData }),
   };
 }
 
@@ -393,6 +410,9 @@ export function advanceAdviceNight(
       ...(request.groundedValue === undefined
         ? {}
         : { truthObservedAt: request.requestedAt }),
+      ...(request.topicData === undefined
+        ? {}
+        : { topicData: request.topicData }),
       observedAt: request.dueAt,
       dueAt: request.dueAt,
       expiresYearIndex: request.expiresYearIndex,

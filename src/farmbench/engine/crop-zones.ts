@@ -279,6 +279,15 @@ export interface ZonePlantInput {
   readonly soilClass?: string;
   readonly catalogMaxYield: number;
   readonly yieldUnit?: string;
+  /**
+   * Stand kind/stand life/cut count from the crop definition. The zone commit
+   * derives these exactly as the whole-field planter does; absent seams keep
+   * the legacy annual, one-cut valuation so existing callers stay comparable.
+   */
+  readonly kind?: 'annual' | 'perennial';
+  readonly standLifeYears?: number;
+  readonly establishmentCostCentsPerAcre?: number;
+  readonly expectedCutsPerYear?: number;
   readonly referencePriceCentsPerUnit?: number;
   readonly seedQuality?: number;
   readonly varietyYieldFactor?: number;
@@ -464,15 +473,20 @@ function zoneValuationFor(input: ZonePlantInput, expectedCutsPerYear = 1) {
   )
     ? (input.referencePriceCentsPerUnit ?? 0)
     : 0;
+  // A perennial zone keeps the same establishment economics and stand life as
+  // the whole-field stand (which divides the catalog ceiling by cut count and
+  // books half the first-year gross as establishment cost). Legacy callers
+  // that pass no definition-derived seams stay annual, one cut, one year.
+  const kind = input.kind ?? 'annual';
   return {
-    kind: 'annual' as const,
+    kind,
     referencePriceCentsPerUnit,
     harvestCostCentsPerUnit: Math.round(
       referencePriceCentsPerUnit * PROVISIONAL_HARVEST_COST_RATE,
     ),
     expectedCutsPerYear,
-    standLifeYears: 1,
-    establishmentCostCentsPerAcre: 0,
+    standLifeYears: input.standLifeYears ?? (kind === 'perennial' ? 4 : 1),
+    establishmentCostCentsPerAcre: input.establishmentCostCentsPerAcre ?? 0,
   };
 }
 
@@ -544,7 +558,11 @@ export function plantZone(
           yearIndex: input.yearIndex,
           day: input.day,
         });
-  const cutsPerYear = flowerCutting?.expectedCutsPerYear ?? 1;
+  // Catalog cut count (perennial harvest months or a flower cutting plan) wins
+  // over the legacy single-cut default so a zoned alfalfa stand divides its
+  // annual ceiling and prices its cuts on whole-field terms.
+  const cutsPerYear =
+    input.expectedCutsPerYear ?? flowerCutting?.expectedCutsPerYear ?? 1;
   const stand = createCropStand({
     cropId: input.cropId,
     ...(input.varietyId === undefined ? {} : { varietyId: input.varietyId }),
@@ -722,6 +740,18 @@ export function advanceZoneTick(
 ): ZoneWithCrop {
   const stand = zone.cropStand;
   if (stand === undefined || stand.stage === 'failed') return zone;
+  // Mirrors the whole-field Night rule: an aged-out perennial stand retires on
+  // the crop-year boundary instead of regrowing forever after each cut.
+  if (
+    input.phase === 'night' &&
+    input.day === 365 &&
+    stand.valuation?.kind === 'perennial' &&
+    input.yearIndex - stand.plantingYear + 1 >= stand.valuation.standLifeYears
+  ) {
+    const { cropStand: _expired, ...retired } = zone;
+    void _expired;
+    return { ...retired, standStatus: 'fallow' };
+  }
   const heatGroup = floweringHeatGroup(stand.cropId);
   const kill = evaluateCropKillGates({
     stage: stand.stage,
@@ -828,8 +858,26 @@ export function advanceZoneTick(
       : { vernalizationHoursDelta: chillHoursDelta }),
     quality,
   });
+  // ZO-H2: seed the zone's stress channels from this zone's own pest-quality
+  // integral. The per-zone quality passed by the agronomy tick already carries
+  // crop/pest/weather/rotation truth, so a zoned stand has a live pressure
+  // producer without any field-mean shadow. A scouted or spilled-over level is
+  // never lowered: take the greater of the persisted reading and the seed.
+  const seededStress = Math.max(0, Math.min(1, 1 - quality.pestQuality));
+  const pestLevel = Math.max(
+    0,
+    Math.min(1, Math.max(zone.pestLevel ?? 0, seededStress)),
+  );
+  const diseaseLevel = Math.max(
+    0,
+    Math.min(1, Math.max(zone.diseaseLevel ?? 0, seededStress)),
+  );
   return {
     ...zone,
+    ...(pestLevel > 0 || zone.pestLevel !== undefined ? { pestLevel } : {}),
+    ...(diseaseLevel > 0 || zone.diseaseLevel !== undefined
+      ? { diseaseLevel }
+      : {}),
     cropStand: {
       ...advanced,
       ...(kill.floweringHotDays > 0
@@ -850,24 +898,37 @@ export function advanceZoneTick(
  */
 export function advanceAllZones(
   zones: readonly ZoneWithCrop[],
-  input: Parameters<typeof advanceZoneTick>[1],
+  input: Parameters<typeof advanceZoneTick>[1] & {
+    /**
+     * Per-zone stress/rotation/pollination channels. A zone's quality integral
+     * must come from its own stand and history, never from a field mean; the
+     * whole-field tick supplies the same channels from its own field state.
+     */
+    readonly qualityForZone?: (
+      zone: ZoneWithCrop,
+    ) => Partial<Omit<DailyQualityInputs, 'sensitivities'>> | undefined;
+  },
 ): ZoneWithCrop[] {
-  const soilTempC = input.soilTempC ?? (input.tMinC + input.tMaxC) / 2;
+  const { qualityForZone, ...tickInput } = input;
+  const soilTempC =
+    tickInput.soilTempC ?? (tickInput.tMinC + tickInput.tMaxC) / 2;
   const vernalizationHoursDelta =
-    input.vernalizationHoursDelta ??
-    (input.phase === 'night'
+    tickInput.vernalizationHoursDelta ??
+    (tickInput.phase === 'night'
       ? nightChillHoursForSoilTemp(soilTempC)
       : undefined);
-  return zones.map((zone) =>
-    advanceZoneTick(zone, {
-      ...input,
+  return zones.map((zone) => {
+    const quality = qualityForZone?.(zone);
+    return advanceZoneTick(zone, {
+      ...tickInput,
       soilTempC,
       ...(vernalizationHoursDelta === undefined ||
       zone.cropStand?.vernalizationIncluded !== true
         ? {}
         : { vernalizationHoursDelta }),
-    }),
-  );
+      ...(quality === undefined ? {} : { quality }),
+    });
+  });
 }
 
 /**
@@ -1118,6 +1179,18 @@ export interface ZoneHarvestInput {
   readonly sproutDamagePct?: number;
   /** Fusarium/DON risk persisted on the lot. */
   readonly donRiskPct?: number;
+  /** Malting-barley protein/germination and refusal stamped on the lot. */
+  readonly proteinPct?: number;
+  readonly germinationPct?: number;
+  readonly fusariumRejected?: boolean;
+  /** Perennial-forage maturity and disease-timing settlement readouts. */
+  readonly forageFeedFactor?: number;
+  readonly diseasePressure?: number;
+  readonly sprayedAtHead?: boolean;
+  readonly sprayedProtectant?: boolean;
+  readonly beeHazardLoss?: boolean;
+  /** Calibrated shatter readout stamped on the zoned harvest report. */
+  readonly shatterFactor?: number;
 }
 
 /** A per-zone commodity lot with grade/moisture/dock provenance. */
@@ -1269,6 +1342,13 @@ export function harvestZone(
     );
   }
   const isFlower = isFlowerCropId(stand.cropId);
+  const isPerennial = stand.valuation?.kind === 'perennial';
+  // Same stand-life rule as whole-field: a perennial keeps regrowing until the
+  // crop year in which it would exceed its catalog stand life.
+  const standExpired =
+    isPerennial &&
+    stand.valuation !== undefined &&
+    input.yearIndex - stand.plantingYear + 1 >= stand.valuation.standLifeYears;
   const flowerCycle =
     stand.flowerCutting === undefined
       ? undefined
@@ -1411,12 +1491,38 @@ export function harvestZone(
       ? {}
       : { sproutDamagePct: input.sproutDamagePct }),
     ...(input.donRiskPct === undefined ? {} : { donRiskPct: input.donRiskPct }),
+    ...(input.germinationPct === undefined
+      ? {}
+      : { germinationPct: input.germinationPct }),
+    ...(input.fusariumRejected === true ? { fusariumRejected: true } : {}),
     harvestReport: {
       yieldPotentialPerAcre: stand.yieldPotentialPerAcre,
       biologicalYieldPerAcre: bioYield,
       harvestedYieldPerAcre: yieldPerAcre,
       cumulativeDailyQuality: stand.cumulativeQuality,
       qualityHistory: stand.qualityHistory,
+      ...(input.proteinPct === undefined
+        ? {}
+        : { proteinPct: input.proteinPct }),
+      ...(input.germinationPct === undefined
+        ? {}
+        : { germinationPct: input.germinationPct }),
+      ...(input.forageFeedFactor === undefined
+        ? {}
+        : { forageFeedFactor: input.forageFeedFactor }),
+      ...(input.diseasePressure === undefined || input.diseasePressure <= 0
+        ? {}
+        : { diseasePressure: input.diseasePressure }),
+      ...(input.sprayedAtHead === true ? { sprayedAtHead: true } : {}),
+      ...(input.sprayedProtectant === true ? { sprayedProtectant: true } : {}),
+      ...(input.beeHazardLoss === true ? { beeHazardLoss: true } : {}),
+      ...(input.shatterFactor === undefined || input.shatterFactor >= 1
+        ? {}
+        : {
+            shatterFactor: Math.round(input.shatterFactor * 1000) / 1000,
+            shatterLossPct:
+              Math.round((1 - input.shatterFactor) * 100 * 100) / 100,
+          }),
       ...(input.combineLossPct === undefined || input.combineLossPct <= 0
         ? {}
         : { rotorLossPct: input.combineLossPct }),
@@ -1470,6 +1576,32 @@ export function harvestZone(
               ...flowerCycle,
               cutsThisYear: flowerCycle.cutsThisYear + 1,
             },
+          },
+        };
+      }
+      // Purpose: a perennial forage zone regrows after every cut exactly as a
+      // whole-field perennial does; only an aged-out stand returns to fallow.
+      // Owner: per-zone harvest settlement. Sync: stand life and cut count come
+      // from the catalog-derived valuation stamped at planting.
+      if (isPerennial && !standExpired) {
+        return {
+          ...candidate,
+          standStatus: 'active' as const,
+          cropStand: {
+            ...stand,
+            stage: 'planted' as const,
+            gddAccrued: 0,
+            dailyQuality: 1,
+            cumulativeQuality: 1,
+            biologicalYieldPerAcre: 0,
+            soilNutrientUptakeKgHa: {
+              nitrogenKgHa: 0,
+              phosphorusKgHa: 0,
+              potassiumKgHa: 0,
+            },
+            qualityAccumulator: null,
+            qualityHistory: [],
+            cutIndex: (stand.cutIndex ?? 0) + 1,
           },
         };
       }
@@ -1601,6 +1733,8 @@ export interface DescribedManagementZone {
   readonly yieldPotentialPct: number;
   readonly soilClass: string | null;
   readonly cropId: string | null;
+  /** Realism zone stand, when the zone carries one (precision zones have none). */
+  readonly cropStand?: CropStand;
   readonly prescriptions: readonly {
     readonly id: string;
     readonly zoneId: string;
@@ -1640,6 +1774,7 @@ export function describeManagementZoneSeam(
       yieldPotentialPct: number;
       soilClass: string | null;
       cropId: string | null;
+      cropStand?: CropStand;
     }[] = [];
     for (const zone of field.zones ?? []) {
       if (seen.has(zone.id)) continue;
@@ -1651,6 +1786,7 @@ export function describeManagementZoneSeam(
         yieldPotentialPct: zone.yieldPotentialPct ?? 100,
         soilClass: zone.soilClass ?? field.soilClass ?? null,
         cropId: zone.cropId ?? field.cropStand?.cropId ?? null,
+        ...(zone.cropStand === undefined ? {} : { cropStand: zone.cropStand }),
       });
     }
     for (const zone of field.managementZones ?? []) {

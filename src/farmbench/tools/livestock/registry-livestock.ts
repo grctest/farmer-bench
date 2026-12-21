@@ -19,6 +19,7 @@ import {
 import {
   bulkTankOccupancyLitres,
   bulkTankServiceable,
+  consumeDairyIncidentTick,
   dairyReplacementValuation,
   deriveMilkComponents,
   milkAndBlock,
@@ -86,7 +87,10 @@ import {
   copperDoseStampKey,
   MAX_COPPER_DOSE_STAMPS,
 } from '../../engine/livestock-nutrition.ts';
-import { auctionFeeSchedule } from '../../engine/livestock-processing.ts';
+import {
+  auctionFeeSchedule,
+  carcassWeightLb,
+} from '../../engine/livestock-processing.ts';
 import {
   assessBunkSpace,
   assessFeedHazard,
@@ -255,7 +259,7 @@ export function manageLivestock(
 ): ToolInvocationResult {
   const input = asRecord(args);
   const action = stringArg(input, 'action') || 'inspect';
-  const herdId = stringArg(input, 'herdId');
+  const herdId = stringArgAny(input, 'herdId', 'herd_id');
   const index = state.livestock.findIndex((herd) => herd.id === herdId);
   const herd = state.livestock[index];
 
@@ -1753,6 +1757,18 @@ function collectLivestock(
         netMultiplier: milkPricing.netMultiplier * 0.9,
       };
     }
+    // Persisted dairy spill/fire damage docks the minted milk lot once, using
+    // the engine's incident consumption authority. No caller key can clear it.
+    const incidentWriteDown = consumeDairyIncidentTick(
+      herd.incident?.severityPoints ?? 0,
+      herd.incident?.history ?? [],
+    ).gradeWriteDownShare;
+    if (incidentWriteDown > 0) {
+      milkPricing = {
+        ...milkPricing,
+        netMultiplier: milkPricing.netMultiplier * (1 - incidentWriteDown),
+      };
+    }
     if (milkPricing.rejected) {
       return {
         state,
@@ -2148,9 +2164,12 @@ function waterLivestock(
     };
   }
   if (waterAction === 'test') {
-    const ignoredTestArgs = ['feeCents', 'tMinC'].filter(
-      (key) => input[key] !== undefined,
-    );
+    const ignoredTestArgs = [
+      'feeCents',
+      'tMinC',
+      'nitratePpm',
+      'salinityPpt',
+    ].filter((key) => input[key] !== undefined);
     const feeCents = WATER_TEST_FEE_CENTS;
     if (state.finance.cashCents < feeCents) {
       return {
@@ -2175,8 +2194,25 @@ function waterLivestock(
         { accountId: 'cash', direction: 'credit', amountCents: feeCents },
       ],
     );
-    const nitratePpm = numberArg(input, 'nitratePpm', 12);
-    const salinityPpt = numberArg(input, 'salinityPpt', 0.4);
+    // A paid lab test derives nitrate/salinity from the run seed, never from
+    // caller-supplied values: a caller cannot buy a SAFE result by declaring
+    // clean water. Coordinates are stable per herd/year/phase/day, so a retry
+    // cannot re-roll the draw.
+    const labSeed =
+      typeof context?.seed === 'string' ? context.seed : 'farmbench';
+    const labPhase = rngPhaseCoordinate(
+      state.clock.yearIndex,
+      state.clock.phase,
+      'water_test',
+      herd.id,
+    );
+    const nitratePpm =
+      Math.round(
+        uniform(labSeed, 'water', state.clock.day, labPhase, 0) * 1200,
+      ) / 10;
+    const salinityPpt =
+      Math.round(uniform(labSeed, 'water', state.clock.day, labPhase, 1) * 80) /
+      10;
     const heated = input['heated'] === true;
     let tMinC = 10;
     try {
@@ -2610,6 +2646,11 @@ export function cullQuoteForHerd(
     curve.cullClass === 'prime'
       ? listed
       : Math.max(curve.priceCentsPerHead, catalogFloor);
+  // The live outlet pays for the whole animal (its price is a live-weight
+  // market), but it publishes the carcass equivalent through the one meat
+  // helper so a live sale and a processing payout can be compared on one bird.
+  const liveWeightKg =
+    herd.avgWeightKg ?? DEFAULT_CULL_WEIGHT_KG[herd.speciesId] ?? 0;
   return {
     cullClass: curve.cullClass,
     monthsLate: assessment.monthsLate,
@@ -2618,6 +2659,13 @@ export function cullQuoteForHerd(
       settled,
       procedureSaleMultiplier(herd.procedures, _state.clock.day),
     ),
+    ...(liveWeightKg > 0
+      ? {
+          carcassLb:
+            Math.round(carcassWeightLb(herd.speciesId, liveWeightKg) * 10) /
+            10,
+        }
+      : {}),
   };
 }
 

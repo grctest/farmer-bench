@@ -203,6 +203,24 @@ export interface InventoryLotState {
   readonly expiryDay?: number;
   // @lat: [[nutrient-herd-detail#Nutrient management and herd detail#Timing and retention]]
   readonly productExpiryDay?: number;
+  /** Resolved aeration air and the day-bounded fan-hour counter; written only by `aerateGrainLot`. */
+  readonly lastAerationAir?: {
+    readonly airTemperatureC: number;
+    readonly relativeHumidityPct: number;
+    readonly day: number;
+    readonly yearIndex: number;
+    readonly source: 'weather';
+  };
+  readonly aerationFanHoursOnDay?: number;
+  readonly aerationFanHoursDay?: number;
+  readonly aerationFanHoursYearIndex?: number;
+  /** Co-stored mates' risk indexes, refreshed by the Night storage pass. */
+  readonly coStoredMateRiskIndexes?: readonly number[];
+  /**
+   * Root harvest lot an onboard tank remainder descends from. Always the root
+   * `L-<order id>`, so one lookup reaches every descendant after a partial unload.
+   */
+  readonly grainTankRemainderOf?: string;
 }
 
 /** Crop-specific handling and storage state for an inventory lot. */

@@ -7,8 +7,8 @@ import {
   ecosystemSettlementOnceKey,
   expireEcosystemRecordsForState,
 } from '../../../src/farmbench/engine/ecosystem-markets.ts';
-import { advanceFinancialLifecycles } from '../../../src/farmbench/engine/financial-lifecycle.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import { advanceFinancialLifecycles } from '../../../src/farmbench/engine/financial-lifecycle.ts';
 import { assertLedgerBalanced } from '../../../src/farmbench/engine/ledger.ts';
 import { fileOperationsLog } from '../../../src/farmbench/engine/operations-log.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
@@ -195,7 +195,9 @@ describe('ecosystem settlement at most once', () => {
   });
 
   test('status NAV excludes settled records and one helper prices both forms', async () => {
-    const { run, state, recordId } = await verifiedRecord('ecosystem-price-nav');
+    const { run, state, recordId } = await verifiedRecord(
+      'ecosystem-price-nav',
+    );
     const record = recordById(state, recordId);
     if (record === undefined) throw new TypeError('missing ecosystem record');
     const program = run.catalog.ecosystemMarkets?.programs.find(
@@ -209,7 +211,10 @@ describe('ecosystem settlement at most once', () => {
     expect(ecosystemSettlementCents(record, program)).toBe(quote);
     expect(ecosystemNavCents(record, program)).toBeGreaterThan(0);
     expect(
-      ecosystemNavCents(ecosystemSettlementMarker(record, state.clock), program),
+      ecosystemNavCents(
+        ecosystemSettlementMarker(record, state.clock),
+        program,
+      ),
     ).toBe(0);
   });
 });

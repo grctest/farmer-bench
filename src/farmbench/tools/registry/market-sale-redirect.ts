@@ -1,6 +1,10 @@
 /** Unit-aware sale routing for crop lots that reach `sell_product`. */
 
+import marketsCatalog from '../../catalog/data/markets/markets.json' with {
+  type: 'json',
+};
 import { rootAwareSaleRedirect } from '../../engine/application-constraints.ts';
+import { channelSaleUnit } from '../../engine/direct-channels.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 
 // @lat: [[marketing-channels#Marketing channels#Unit-aware crop sale routing#Crop sale redirect]]
@@ -12,6 +16,39 @@ export interface CropSaleRedirect {
   readonly redirect: readonly string[];
   readonly lotId?: string;
   readonly unit?: string;
+}
+
+/** The market fields this router reads; the JSON catalog carries them per row. */
+interface RedirectChannel {
+  readonly channel_type: string;
+  readonly crop_ids: readonly string[];
+  readonly capacity_unit?: string | null;
+  readonly unit_by_crop?: Readonly<Record<string, string>> | null;
+}
+
+function channels(): readonly RedirectChannel[] {
+  return marketsCatalog.channels as unknown as readonly RedirectChannel[];
+}
+
+function channelAccepts(
+  channel: RedirectChannel,
+  product: string,
+  unit: string | undefined,
+): boolean {
+  if (!channel.crop_ids.includes('*') && !channel.crop_ids.includes(product)) {
+    return false;
+  }
+  // A declared unit is a real condition on the lot: do not advertise a
+  // channel that would refuse it. An undeclared unit keeps the legacy
+  // any-unit behaviour.
+  const declared =
+    channel.unit_by_crop?.[product] !== undefined ||
+    channel.capacity_unit !== undefined;
+  return (
+    unit === undefined ||
+    !declared ||
+    channelSaleUnit(channel, product) === unit
+  );
 }
 
 /**
@@ -40,6 +77,23 @@ export function cropSaleRedirectFor(
   const bushelOnly = lots.length > 0 && lots.every((lot) => lot.unit === 'bu');
   const rootRedirect =
     unit === undefined ? null : rootAwareSaleRedirect(product, unit);
+  const rows = channels();
+  const directAccepted = rows.some(
+    (channel) =>
+      (channel.channel_type === 'direct' ||
+        channel.channel_type === 'contract') &&
+      channelAccepts(channel, product, unit),
+  );
+  // A contract buyer can price a crop with no direct outlet (sugar beet at
+  // the co-op); the redirect names that tool instead of a dead sell_direct.
+  const contractAccepted = rows.some((channel) =>
+    channelAccepts(channel, product, unit),
+  );
+  const saleTools = directAccepted
+    ? ['sell_direct']
+    : contractAccepted
+      ? ['sign_marketing_contract']
+      : [];
   return {
     code: 'OK',
     product,
@@ -48,8 +102,8 @@ export function cropSaleRedirectFor(
       rootRedirect === null
         ? bushelOnly
           ? ['sell_spot', 'settle_elevator']
-          : ['sell_spot', 'sell_direct']
-        : [...rootRedirect, 'sell_direct'],
+          : ['sell_spot', ...saleTools]
+        : [...rootRedirect, ...saleTools],
     ...(named === undefined ? {} : { lotId: named.id }),
     ...(unit === undefined ? {} : { unit }),
   };

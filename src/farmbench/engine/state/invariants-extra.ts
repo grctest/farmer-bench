@@ -1,5 +1,6 @@
 /** Additional state invariant checks split out to keep module sizes manageable. */
 
+import { compositeIdentityKey } from '../../core/ids.ts';
 import { isSyncProtocolId } from '../advanced-reproduction.ts';
 import {
   phaseAncillaryCapCents,
@@ -36,6 +37,7 @@ import {
   COVENANT_WAIVER_PREFIX,
   LENDER_CURE_BY_PREFIX,
 } from '../covenant-markers.ts';
+import { MAX_TRAILER_BED_RECORDS } from '../crop-haul.ts';
 import { MAX_CROP_PLANS } from '../crop-plan.ts';
 import { assertOrgHierarchy } from '../delegation.ts';
 import { type AidFiling, DISASTER_AID_DOCUMENT_IDS } from '../disaster-aid.ts';
@@ -55,6 +57,12 @@ import {
 } from '../farm-security.ts';
 import { isFlowerCropId } from '../flower-contract.ts';
 import {
+  MAX_FORAGE_FIELDS,
+  MAX_FORAGE_LOTS,
+  MAX_FORAGE_TESTS,
+} from '../forage.ts';
+import { FORAGE_STORAGE_CAPACITY_KG } from '../forage-constants.ts';
+import {
   isHealthTaskKind,
   MAX_HEALTH_TASKS_PER_HERD,
 } from '../herd-health-programme.ts';
@@ -67,12 +75,14 @@ import {
   PPE_PROFILES,
 } from '../labour-compliance.ts';
 import { isLandEnterpriseId } from '../land-enterprises.ts';
+import { MAX_DISPOSAL_SETTLEMENT_KEYS } from '../livestock-husbandry.ts';
 import {
   MAX_COMPOST_WINDROWS,
   MAX_MANURE_FACILITIES,
   MAX_MANURE_HAULS,
 } from '../manure-storage.ts';
 import { isAdviceTopic, MAX_PENDING_ADVICE } from '../market-advice.ts';
+import { MAX_MIXING_PAD_SPILL_RECORDS } from '../nutrient-timing.ts';
 import { MAX_OPERATIONS_LOG_ENTRIES } from '../operations-log.ts';
 import {
   isPerennialCropId,
@@ -92,6 +102,7 @@ import {
   MAX_PROCEDURES_PER_HERD,
 } from '../routine-husbandry.ts';
 import { powerAvailabilityBucketEnabled } from '../run-config.ts';
+import { MAX_PARTS_LINES, MAX_REPAIR_JOBS } from '../shop.ts';
 import { isAmendmentId, MAX_AMENDMENTS_PER_FIELD } from '../soil-amendments.ts';
 import { isSpeciesChoreId } from '../species-husbandry.ts';
 import {
@@ -218,6 +229,19 @@ export function assertExpansionState(state: FarmState): void {
   const assetIds = new Set(state.structures.map((structure) => structure.id));
   if (structures.some((structure) => !assetIds.has(structure.id))) {
     throw new TypeError('protected structure has no NAV asset');
+  }
+  if (
+    state.fields.some((field) => {
+      const conditionPct = field.protectedStructure?.conditionPct;
+      return (
+        conditionPct !== undefined &&
+        (!Number.isFinite(conditionPct) ||
+          conditionPct < 0 ||
+          conditionPct > 100)
+      );
+    })
+  ) {
+    throw new TypeError('protected structure condition is invalid');
   }
   const ponds = extended?.aquaculture?.ponds ?? [];
   if (ponds.length > MAX_FISH_PONDS) {
@@ -753,6 +777,26 @@ export function assertDelegationState(state: FarmState): void {
 // @lat: [[invariants#Invariants#Foundation and extra]]
 /** Validates scheduled input deliveries, grant payments and locked contractor bookings. */
 export function assertScheduledItems(state: FarmState): void {
+  // Contractor booking ids are `CONTRACTOR-<service>-<day>-<sequence>`: the
+  // sequence restarts once a settled row is pruned, so the same id can be
+  // re-minted in a later year for a different field. Refuse the collision by
+  // composite identity (year + field + instance) instead of shadowing the old
+  // booking silently.
+  const bookingIdentities = new Set<string>();
+  for (const item of state.scheduled) {
+    if (item.kind !== 'contractor_booking') continue;
+    const key = compositeIdentityKey(
+      item.dueYearIndex ?? state.clock.yearIndex,
+      item.supplierId,
+      item.id,
+    );
+    if (bookingIdentities.has(key)) {
+      throw new TypeError(
+        'scheduled contractor bookings repeat a year/field/instance identity',
+      );
+    }
+    bookingIdentities.add(key);
+  }
   for (const item of state.scheduled) {
     if (item.kind === 'contractor_booking') {
       if (
@@ -1011,9 +1055,6 @@ export function assertValueAddedState(state: FarmState): void {
 /** Validates bounded security controls and alarm events. */
 const FORAGE_CROP_IDS = ['alfalfa', 'cover_mix'] as const;
 const FORAGE_STORAGE_IDS = ['barn', 'field', 'bag', 'bunker'] as const;
-const MAX_FORAGE_FIELDS_LOCAL = 24;
-const MAX_FORAGE_LOTS_LOCAL = 24;
-const MAX_FORAGE_TESTS_LOCAL = 24;
 
 const SPECIALIST_IDS = [
   'vet',
@@ -1064,6 +1105,18 @@ export function assertHerdWorkState(state: FarmState): void {
     )
   ) {
     throw new TypeError('herd work session is invalid');
+  }
+  if (
+    work.sessions.some(
+      (session) =>
+        session.workOrderId !== undefined &&
+        !state.workOrders.some(
+          (order) =>
+            order.id === session.workOrderId && order.operation === 'herd_work',
+        ),
+    )
+  ) {
+    throw new TypeError('herd work session references an unknown work order');
   }
   if (
     Object.values(work.directChores ?? {}).some(
@@ -1207,7 +1260,11 @@ export function assertMarketRhythmState(state: FarmState): void {
 export function assertShopState(state: FarmState): void {
   const shop = state.extendedSystems?.shop;
   if (shop === undefined) return;
-  if (shop.parts.length > 12 || shop.jobs.length > 12 || shop.bayHours < 0) {
+  if (
+    shop.parts.length > MAX_PARTS_LINES ||
+    shop.jobs.length > MAX_REPAIR_JOBS ||
+    shop.bayHours < 0
+  ) {
     throw new TypeError('shop collections exceed their caps');
   }
   const partIds = new Set(shop.parts.map((line) => line.partId));
@@ -1479,19 +1536,38 @@ export function assertManureStorageState(state: FarmState): void {
   }
 }
 
+/**
+ * Composite identity for a staged advice request. The published request id is
+ * subject-blind (`advice:source:topic:year:day`), so two same-day reads for two
+ * crops legitimately share it; the hub must key uniqueness on year + subject +
+ * instance instead, or the Night sweep crashes on a legal second read.
+ */
+function advicePendingCompositeKey(request: {
+  readonly requestedAt: { readonly yearIndex: number };
+  readonly subjectId?: string;
+  readonly sourceId: string;
+  readonly topic: string;
+  readonly dueAt: { readonly yearIndex: number; readonly day: number };
+  readonly id: string;
+}): string {
+  return compositeIdentityKey(
+    request.requestedAt.yearIndex,
+    request.subjectId,
+    `${request.sourceId}:${request.topic}:${request.id}:${request.dueAt.yearIndex}-${request.dueAt.day}`,
+  );
+}
+
 /** Validates bounded analyst requests, delivered signals and dedupe keys. */
 export function assertAdviceState(state: FarmState): void {
   const info = state.extendedSystems?.infoNetwork;
   if (info === undefined) return;
   const keys = info.adviceRequestKeys ?? [];
   const pending = info.pendingAdviceRequests ?? [];
-  if (
-    keys.length > MAX_PENDING_ADVICE ||
-    pending.length > MAX_PENDING_ADVICE ||
-    new Set(keys).size !== keys.length ||
-    new Set(pending.map((request) => request.id)).size !== pending.length
-  ) {
-    throw new TypeError('advice collections exceed their caps or repeat ids');
+  if (keys.length > MAX_PENDING_ADVICE || pending.length > MAX_PENDING_ADVICE) {
+    throw new TypeError('advice collections exceed their caps');
+  }
+  if (new Set(keys).size !== keys.length) {
+    throw new TypeError('advice request keys repeat');
   }
   if (
     pending.some(
@@ -1517,6 +1593,37 @@ export function assertAdviceState(state: FarmState): void {
   ) {
     throw new TypeError('pending advice request is invalid');
   }
+  const pendingIdentities = new Set<string>();
+  for (const request of pending) {
+    const key = advicePendingCompositeKey(request);
+    if (pendingIdentities.has(key)) {
+      throw new TypeError(
+        'pending advice requests repeat a year/subject/instance identity',
+      );
+    }
+    pendingIdentities.add(key);
+  }
+  // Weather requests use the same staged shape and the same subject-blind id
+  // allocator; check them against their own state-scoped composite identities.
+  const weatherPending = info.weatherSignalRequests;
+  if (weatherPending !== undefined) {
+    if (
+      !Array.isArray(weatherPending) ||
+      weatherPending.length > MAX_PENDING_ADVICE
+    ) {
+      throw new TypeError('weather advice requests exceed their cap');
+    }
+    const weatherIdentities = new Set<string>();
+    for (const request of weatherPending) {
+      const key = advicePendingCompositeKey(request);
+      if (weatherIdentities.has(key)) {
+        throw new TypeError(
+          'weather advice requests repeat a year/subject/instance identity',
+        );
+      }
+      weatherIdentities.add(key);
+    }
+  }
   const signal = info.lastPriceSignal;
   if (signal !== undefined) {
     if (
@@ -1531,11 +1638,18 @@ export function assertAdviceState(state: FarmState): void {
           !Number.isSafeInteger(signal.truthObservedAt.day) ||
           signal.truthObservedAt.day < 1 ||
           signal.truthObservedAt.day > 365)) ||
+      !Number.isSafeInteger(signal.observedAt.yearIndex) ||
+      signal.observedAt.yearIndex < 0 ||
       signal.observedAt.day < 1 ||
       signal.observedAt.day > 365 ||
+      !Number.isSafeInteger(signal.dueAt.yearIndex) ||
+      signal.dueAt.yearIndex < 0 ||
       signal.dueAt.day < 1 ||
       signal.dueAt.day > 365 ||
+      !Number.isSafeInteger(signal.expiresYearIndex) ||
+      signal.expiresYearIndex < 0 ||
       signal.expiresYearIndex < signal.dueAt.yearIndex ||
+      !Number.isSafeInteger(signal.expiresDay) ||
       signal.expiresDay < 1 ||
       signal.expiresDay > 365 ||
       !Number.isSafeInteger(signal.costCents) ||
@@ -1653,9 +1767,9 @@ export function assertForageState(state: FarmState): void {
   const forage = state.extendedSystems?.forage;
   if (forage === undefined) return;
   if (
-    forage.fields.length > MAX_FORAGE_FIELDS_LOCAL ||
-    forage.lots.length > MAX_FORAGE_LOTS_LOCAL ||
-    forage.tests.length > MAX_FORAGE_TESTS_LOCAL ||
+    forage.fields.length > MAX_FORAGE_FIELDS ||
+    forage.lots.length > MAX_FORAGE_LOTS ||
+    forage.tests.length > MAX_FORAGE_TESTS ||
     (forage.lotSequence !== undefined &&
       (!Number.isSafeInteger(forage.lotSequence) || forage.lotSequence < 0)) ||
     (forage.testSequence !== undefined &&
@@ -1674,12 +1788,20 @@ export function assertForageState(state: FarmState): void {
       return (
         field === undefined ||
         !(FORAGE_CROP_IDS as readonly string[]).includes(item.cropId) ||
+        !Number.isFinite(item.moisturePct) ||
         item.moisturePct < 0 ||
         item.moisturePct > 100 ||
+        !Number.isFinite(item.qualityPct) ||
         item.qualityPct < 0 ||
         item.qualityPct > 100 ||
+        !Number.isSafeInteger(item.cutYearIndex) ||
+        item.cutYearIndex < 0 ||
+        item.cutYearIndex > state.clock.yearIndex ||
+        !Number.isSafeInteger(item.cutDay) ||
         item.cutDay < 1 ||
         item.cutDay > 365 ||
+        !Number.isFinite(item.rainHits) ||
+        item.rainHits < 0 ||
         (item.cutAcres !== undefined &&
           (!Number.isFinite(item.cutAcres) ||
             item.cutAcres <= 0 ||
@@ -1700,9 +1822,20 @@ export function assertForageState(state: FarmState): void {
         item.quantityKg < 0 ||
         (!item.depleted && item.quantityKg <= 0) ||
         (item.depleted && item.quantityKg > 1e-9) ||
+        !Number.isFinite(item.valueCentsPerKg) ||
         item.valueCentsPerKg < 0 ||
+        !Number.isFinite(item.moisturePct) ||
         item.moisturePct < 0 ||
-        item.moisturePct > 100,
+        item.moisturePct > 100 ||
+        !Number.isFinite(item.qualityPct) ||
+        item.qualityPct < 0 ||
+        item.qualityPct > 100 ||
+        !Number.isSafeInteger(item.harvestedYearIndex) ||
+        item.harvestedYearIndex < 0 ||
+        item.harvestedYearIndex > state.clock.yearIndex ||
+        !Number.isSafeInteger(item.harvestedDay) ||
+        item.harvestedDay < 1 ||
+        item.harvestedDay > 365,
     )
   ) {
     throw new TypeError('forage lot is invalid');
@@ -1728,14 +1861,63 @@ export function assertForageState(state: FarmState): void {
     if (row !== undefined && row.unit !== 'kg') {
       throw new TypeError('forage inventory row must be a kilogram lot');
     }
+    if (!lot.depleted && row === undefined) {
+      throw new TypeError('forage lot must be backed by an inventory row');
+    }
+  }
+  const loadByStorage = new Map<string, number>();
+  for (const lot of forage.lots) {
+    if (lot.depleted) continue;
+    loadByStorage.set(
+      lot.storageId,
+      (loadByStorage.get(lot.storageId) ?? 0) + lot.quantityKg,
+    );
+  }
+  for (const [storageId, loadKg] of loadByStorage) {
+    const capacityKg =
+      FORAGE_STORAGE_CAPACITY_KG[
+        storageId as keyof typeof FORAGE_STORAGE_CAPACITY_KG
+      ];
+    if (capacityKg !== undefined && loadKg > capacityKg + 1e-6) {
+      throw new TypeError('forage storage exceeds capacity');
+    }
+  }
+  const testIds = new Set(forage.tests.map((item) => item.id));
+  if (testIds.size !== forage.tests.length) {
+    throw new TypeError('forage test ids must be unique');
   }
   if (
-    forage.tests.some((item) => item.lotId.length === 0 || item.resultDay < 0)
+    forage.tests.some(
+      (item) =>
+        item.id.length === 0 ||
+        item.lotId.length === 0 ||
+        !lotIds.has(item.lotId) ||
+        !Number.isSafeInteger(item.orderedYearIndex) ||
+        item.orderedYearIndex < 0 ||
+        item.orderedYearIndex > state.clock.yearIndex ||
+        !Number.isSafeInteger(item.orderedDay) ||
+        item.orderedDay < 1 ||
+        item.orderedDay > 365 ||
+        !Number.isSafeInteger(item.resultDay) ||
+        item.resultDay < item.orderedDay ||
+        (item.rfv !== undefined &&
+          (!Number.isFinite(item.rfv) || item.rfv < 0 || item.rfv > 200)),
+    )
   ) {
     throw new TypeError('forage test is invalid');
   }
-  if (forage.budget !== undefined && forage.budget.targetHeadDays < 0) {
-    throw new TypeError('forage budget is negative');
+  if (
+    forage.budget !== undefined &&
+    (!Number.isSafeInteger(forage.budget.targetHeadDays) ||
+      forage.budget.targetHeadDays < 0 ||
+      !Number.isSafeInteger(forage.budget.setYearIndex) ||
+      forage.budget.setYearIndex < 0 ||
+      forage.budget.setYearIndex > state.clock.yearIndex ||
+      !Number.isSafeInteger(forage.budget.setDay) ||
+      forage.budget.setDay < 1 ||
+      forage.budget.setDay > 365)
+  ) {
+    throw new TypeError('forage budget is invalid');
   }
 }
 
@@ -2407,9 +2589,9 @@ export function assertHistoryAndGradedLots(state: FarmState): void {
  * sync with `engine/livestock-husbandry.ts`, `engine/crop-haul.ts` and
  * `engine/nutrient-timing.ts`.
  */
-const MAX_DISPOSAL_SEAM_KEYS = 512;
-const MAX_TRAILER_BED_SEAM_RECORDS = 24;
-const MAX_MIXING_PAD_SPILL_SEAM_RECORDS = 24;
+// Cap literals below are imported from the owning writers so the invariant and
+// the writer cannot drift apart: MAX_DISPOSAL_SETTLEMENT_KEYS, MAX_TRAILER_BED_
+// RECORDS and MAX_MIXING_PAD_SPILL_RECORDS are the single published bounds.
 
 /** Extended-systems view including the legacy undeclared processor usage map. */
 type ExtendedSubSystems = NonNullable<FarmState['extendedSystems']> & {
@@ -2969,7 +3151,7 @@ function assertAutomationAndAnimalSeams(systems: ExtendedSubSystems): void {
     const ids = requireSubSeamList(
       disposalIds,
       'disposalCompoundedMovementIds',
-      MAX_DISPOSAL_SEAM_KEYS,
+      MAX_DISPOSAL_SETTLEMENT_KEYS,
     );
     requireUniqueSubSeamIds(ids, 'disposalCompoundedMovementIds');
     for (const id of ids) {
@@ -3059,7 +3241,7 @@ function assertNutrientAndProcessorSeams(systems: ExtendedSubSystems): void {
     const list = requireSubSeamList(
       spills,
       'mixingPadSpills',
-      MAX_MIXING_PAD_SPILL_SEAM_RECORDS,
+      MAX_MIXING_PAD_SPILL_RECORDS,
     );
     const ids = new Set<string>();
     let highestSlot = 0;
@@ -3410,7 +3592,7 @@ function assertTrailerBedSeam(systems: ExtendedSubSystems): void {
   const beds = requireSubSeamList(
     trailerBeds.beds,
     'trailerBeds.beds',
-    MAX_TRAILER_BED_SEAM_RECORDS,
+    MAX_TRAILER_BED_RECORDS,
   );
   const machineIds = new Set<string>();
   for (const bed of beds) {
@@ -3439,7 +3621,7 @@ function assertTrailerBedSeam(systems: ExtendedSubSystems): void {
     const history = requireSubSeamList(
       bed.cleanoutHistory ?? [],
       'trailerBeds.cleanoutHistory',
-      MAX_TRAILER_BED_SEAM_RECORDS,
+      MAX_TRAILER_BED_RECORDS,
     );
     let previousOrdinal = -1;
     for (const entry of history) {

@@ -4,6 +4,7 @@
  * recorded contract through the ledger like other enterprises.
  */
 import { canonicalHash } from '../core/canonical.ts';
+import { ownerHourConflict } from './ancillary-income.ts';
 import { AMES_ANCHOR } from './calibrated-weather.ts';
 import type { SimClock } from './clock.ts';
 import { adjustNeighbourStanding } from './community.ts';
@@ -14,6 +15,7 @@ import {
   hasLedgerOnceKey,
   postLedgerEntry,
 } from './ledger.ts';
+import { lienSaleGuard } from './lender.ts';
 import {
   catalogPowerPrices,
   creditPowerExportMeter,
@@ -22,6 +24,7 @@ import {
   powerLoadSheddingPolicy,
 } from './power-system.ts';
 import { nonCropCoverageForAgritourism } from './programs.ts';
+import { ownerHoursForState } from './scheduler/capacity.ts';
 import { applyNutrients } from './soil.ts';
 import type { FarmState } from './state/types.ts';
 import { consumeInventoryQuantity } from './storage-logistics.ts';
@@ -177,6 +180,9 @@ export function energyConversionQuote(
   readonly cashCents: number;
   readonly maxLineCents: number;
   readonly affordable: boolean;
+  /** F53-4: a field conversion is a multi-year, not a this-year, lever. */
+  readonly horizon: 'multi-year';
+  readonly paybackYears: number;
 } {
   const economics = ENERGY_ECONOMICS[technology];
   const field = state.fields.find((candidate) => candidate.id === fieldId);
@@ -200,6 +206,8 @@ export function energyConversionQuote(
     cashCents: state.finance.cashCents,
     maxLineCents: state.finance.operatingLineCents,
     affordable: state.finance.cashCents >= capitalCents,
+    horizon: 'multi-year',
+    paybackYears: energyPaybackYears(technology),
   };
 }
 
@@ -252,8 +260,12 @@ export interface DiversifiedEnterprisesState {
   readonly digesters: readonly DigesterState[];
 }
 
-/** Upper bounds on retained records. */
-export const MAX_AGRITOURISM_EVENTS = 40;
+/**
+ * Upper bounds on retained records. Agritourism retains one season of events
+ * (F66-2): a 40-event lifetime cap exhausted the season before u-pick opened,
+ * while the per-day head and owner-hour caps remain the economic limit.
+ */
+export const MAX_AGRITOURISM_EVENTS = 400;
 export const MAX_ENERGY_SITES = 20;
 
 /** Minimum herd size to justify a digester. */
@@ -605,8 +617,48 @@ export function hostAgritourism(
       },
     };
   }
-  if (current.events.length >= MAX_AGRITOURISM_EVENTS) {
-    return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
+  // F66-1: host events are owner work. Share the single daily owner-hours
+  // budget with every other owner task instead of a private agritourism budget.
+  // Prior agritourism hours already live in the wellbeing seam, so the readout
+  // is the complete day's load and needs no second booked-hours sum.
+  const ownerReadout = ownerHoursForState(state);
+  if (
+    ownerHourConflict(
+      ownerReadout.ownerHoursUsed + ownerHours,
+      ownerReadout.ownerHoursBudget,
+    )
+  ) {
+    return {
+      ok: false,
+      code: 'CAPACITY_EXCEEDED',
+      data: {
+        day: clock.day,
+        ownerHours,
+        ownerHoursUsed: ownerReadout.ownerHoursUsed,
+        ownerHoursBudget: ownerReadout.ownerHoursBudget,
+        remainingOwnerHours: Math.max(
+          0,
+          ownerReadout.ownerHoursBudget - ownerReadout.ownerHoursUsed,
+        ),
+      },
+    };
+  }
+  // F66-2: the record cap is one season's budget, not a lifetime budget. Only
+  // the current crop year counts, and prior-year events are aged out on write.
+  const seasonEvents = current.events.filter(
+    (event) => event.yearIndex === clock.yearIndex,
+  );
+  if (seasonEvents.length >= MAX_AGRITOURISM_EVENTS) {
+    return {
+      ok: false,
+      code: 'RECORD_CAP_EXCEEDED',
+      data: {
+        yearIndex: clock.yearIndex,
+        yearEventCount: seasonEvents.length,
+        maxEvents: MAX_AGRITOURISM_EVENTS,
+        enablingTool: 'get_enterprise_status',
+      },
+    };
   }
   const standing = state.neighbours?.[0]?.standing ?? 100;
   const standingFactor = Math.max(0.8, Math.min(1.2, 0.9 + standing / 1000));
@@ -652,7 +704,7 @@ export function hostAgritourism(
     clock,
   );
   const event: AgritourismEvent = {
-    id: `AGRI-${clock.yearIndex}-${current.events.length + 1}`,
+    id: `AGRI-${clock.yearIndex}-${seasonEvents.length + 1}`,
     offeringId,
     heads,
     yearIndex: clock.yearIndex,
@@ -660,6 +712,7 @@ export function hostAgritourism(
     revenueCents,
     labourCostCents,
   };
+  const wellbeing = host.extendedSystems?.wellbeing;
   return {
     ok: true,
     revenueCents,
@@ -672,8 +725,25 @@ export function hostAgritourism(
       },
       extendedSystems: {
         ...host.extendedSystems,
-        diversified: { ...current, events: [...current.events, event] },
+        ...(wellbeing === undefined
+          ? {}
+          : {
+              wellbeing: {
+                ...wellbeing,
+                workedHoursToday: Math.min(
+                  24,
+                  (wellbeing.workedHoursToday ?? 0) + ownerHours,
+                ),
+              },
+            }),
+        diversified: { ...current, events: [...seasonEvents, event] },
       },
+    },
+    data: {
+      ownerHours,
+      ownerHoursUsed: ownerReadout.ownerHoursUsed,
+      ownerHoursBudget: ownerReadout.ownerHoursBudget,
+      seasonEventCount: seasonEvents.length + 1,
     },
   };
 }
@@ -832,6 +902,7 @@ export function convertFieldToEnergy(
       maxLineCents: state.finance.operatingLineCents,
       staged: acres !== undefined && convertedAcres < field.acres,
       paybackYears: energyPaybackYears(technology),
+      horizon: 'multi-year',
       navDeltaCents: energyNavDeltaCentsPerAcre(technology) * convertedAcres,
       decommissionLiabilityCents,
       decommissionLiabilityTotalCents:
@@ -930,6 +1001,27 @@ export function settleEnergyContracts(
       },
     };
   }
+  // MEX-04: contracted cash and the export meter are sale outlets for a pledged
+  // energy site, so the same lien release gate as every other sale applies here
+  // inside the single kWh/cash authority — no registry can bypass it. Fail closed
+  // before any ledger posting or meter credit.
+  const applications = state.programsState?.applications ?? [];
+  const pledged = due
+    .map((site) => ({ site, check: lienSaleGuard(applications, site.id) }))
+    .find(({ check }) => !check.allowed);
+  if (pledged !== undefined) {
+    return {
+      ok: false,
+      code: 'SALE_REQUIRES_LIEN_RELEASE',
+      data: {
+        siteId: pledged.site.id,
+        reason:
+          pledged.check.reason ?? 'pledged collateral needs a lien release',
+        enablingTool: pledged.check.enablingTool ?? 'pay_off_lien',
+        yearIndex: clock.yearIndex,
+      },
+    };
+  }
   const weather: EnergySettlementWeather =
     typeof solarMjSeasonTotalOrWeather === 'number'
       ? { solarMjSeasonTotal: solarMjSeasonTotalOrWeather }
@@ -953,10 +1045,26 @@ export function settleEnergyContracts(
       ENERGY_METER_PROFILES[site.technology].performanceRatio;
     const structure = structureById.get(site.id);
     const conditionFactor = energyCapacityFactor(structure?.condition ?? 100);
+    // F53-3: the published horizon stays the single summation window (no caller
+    // may select a shorter, sunnier one), but a site only earns resource for the
+    // days it actually operated. A site carried in from a prior year runs the
+    // full horizon; a same-season installation is prorated by elapsed days.
+    const operatingFraction =
+      site.installedYearIndex < clock.yearIndex
+        ? 1
+        : Math.max(
+            0,
+            Math.min(
+              1,
+              (ENERGY_SETTLEMENT_DAYS - site.installedDay + 1) /
+                ENERGY_SETTLEMENT_DAYS,
+            ),
+          );
     const resourceKwh =
-      site.technology === 'wind'
+      (site.technology === 'wind'
         ? capacityKw * performanceRatio * 8760 * seasonWindMultiplier
-        : energyKwhForDay(seasonSolarMj, capacityKw, performanceRatio);
+        : energyKwhForDay(seasonSolarMj, capacityKw, performanceRatio)) *
+      operatingFraction;
     const kwhGenerated = Math.round(resourceKwh * conditionFactor);
     // Price comes from the catalog-backed power tariff, never from the caller.
     const buyCentsPerKwh = catalogPowerPrices().buyCentsPerKwh;
@@ -969,12 +1077,14 @@ export function settleEnergyContracts(
     const floorCents = Math.round(
       site.annualRevenueCents *
         ENERGY_CONTRACTED_FLOOR_SHARE *
-        (1 - ENERGY_GRID_EXPORT_SHARE),
+        (1 - ENERGY_GRID_EXPORT_SHARE) *
+        operatingFraction,
     );
     return {
       site,
       kwhGenerated,
       conditionFactor,
+      operatingFraction,
       exportKwh,
       contractedKwh,
       revenueCents: Math.max(
@@ -1075,6 +1185,10 @@ export function settleEnergyContracts(
       exportTariffCentsPerKwh,
       conditionFactor: settlements[0]?.conditionFactor ?? 1,
       contractedFloorShare: ENERGY_CONTRACTED_FLOOR_SHARE,
+      operatingFractions: settlements.map((item) => ({
+        siteId: item.site.id,
+        operatingFraction: item.operatingFraction,
+      })),
     },
   };
 }
@@ -1269,6 +1383,32 @@ export function settleBiogasRevenue(
       data: { enablingTool: 'build_digester' },
     };
   }
+  // Revenue is a production contract: the herd that feeds the digester and
+  // the power that runs it must still exist when it settles, not just when it
+  // was built.
+  const head = state.livestock.reduce((total, herd) => total + herd.head, 0);
+  if (head < DIGESTER_MIN_HEAD) {
+    return {
+      ok: false,
+      code: 'SCALE_NOT_MET',
+      data: {
+        requiredHead: DIGESTER_MIN_HEAD,
+        currentHead: head,
+        enablingTool: 'buy_livestock',
+      },
+    };
+  }
+  if (!powerAvailable(state)) {
+    return {
+      ok: false,
+      code: 'PRECONDITION_FAILED',
+      data: {
+        reason: 'power_unavailable',
+        enablingTool: 'buy_automation',
+        secondaryEnablingTool: 'refuel_generator',
+      },
+    };
+  }
   const settlementOnceKey = biogasSettlementOnceKey(digester, clock.yearIndex);
   if (
     digester.lastSettledYearIndex === clock.yearIndex ||
@@ -1276,7 +1416,6 @@ export function settleBiogasRevenue(
   ) {
     return { ok: false, code: 'ALREADY_SETTLED' };
   }
-  const head = state.livestock.reduce((total, herd) => total + herd.head, 0);
   const digestateKg = Math.max(1, head * DIGESTATE_KG_PER_HEAD_PER_SEASON);
   const digestateValueCents = digestateKg * DIGESTATE_VALUE_CENTS_PER_KG;
   const digestateCostCents = digestateKg * DIGESTATE_HANDLING_COST_CENTS_PER_KG;
@@ -1416,6 +1555,23 @@ export function retireDiversifiedEnterprise(
     return { ok: false, code: 'NOT_FOUND', data: { target } };
   }
   const removedIds = new Set(assets.map((asset) => asset.id));
+  // A pledged asset cannot be divested for cash without a release, matching
+  // every other collateral sale (sell_structure checks the same guard).
+  const pledgedIds = [...removedIds].filter(
+    (id) => !lienSaleGuard(state.programsState?.applications ?? [], id).allowed,
+  );
+  if (pledgedIds.length > 0) {
+    return {
+      ok: false,
+      code: 'SALE_REQUIRES_LIEN_RELEASE',
+      data: {
+        target,
+        structureIds: pledgedIds,
+        enablingTool: 'pay_off_lien',
+        enablingTools: ['pay_off_lien', 'release_lien'],
+      },
+    };
+  }
   const realizedProceedsCents = [...removedIds].reduce(
     (total, id) => total + diversifiedDisposalProceedsCents(state, id),
     0,

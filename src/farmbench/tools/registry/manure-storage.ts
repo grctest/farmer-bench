@@ -1,4 +1,5 @@
 /** Agent tool for manure storage volume, hauling and composting. */
+// biome-ignore-all lint/suspicious/noThenProperty: JSON Schema if/then clauses are plain data, not thenables.
 import { OWNER_OPERATOR_BANDS } from '../../engine/labor.ts';
 import {
   applyFinishedCompost,
@@ -126,7 +127,7 @@ export const manureStorageToolEntries: readonly OrderedToolDefinition[] = [
       action: 'manage_manure',
       phase: 'M/A/E',
       description:
-        'Manure storage: register a facility, read fill levels, haul or sell manure, build and turn compost windrows, or apply finished compost through the soil-amendment path. Actions: register (facilityId, kind, capacityKg), status, haul/sell (facilityId, kg, distanceKm), pile (facilityId, feedstockKg), turn (windrowId), apply (windrowId, fieldId).',
+        'Manure storage: register a facility, read fill levels, haul or sell manure, build and turn compost windrows, apply finished compost through the soil-amendment path, or retire an empty facility. Actions: register (facilityId, kind, capacityKg), status, haul/sell (facilityId, kg, distanceKm), pile (facilityId, feedstockKg), turn (windrowId), apply (windrowId, fieldId), dispose (facilityId).',
       inputSchema: {
         type: 'object',
         additionalProperties: false,
@@ -146,11 +147,7 @@ export const manureStorageToolEntries: readonly OrderedToolDefinition[] = [
           },
           {
             if: manureActionClause('register'),
-            then: manureRequiredClause([
-              'facilityId',
-              'kind',
-              'capacityKg',
-            ]),
+            then: manureRequiredClause(['facilityId', 'kind', 'capacityKg']),
           },
           {
             if: manureActionClause('haul'),
@@ -171,6 +168,10 @@ export const manureStorageToolEntries: readonly OrderedToolDefinition[] = [
           {
             if: manureActionClause('apply'),
             then: manureRequiredClause(['windrowId', 'fieldId']),
+          },
+          {
+            if: manureActionClause('dispose'),
+            then: manureRequiredClause(['facilityId']),
           },
         ],
       },
@@ -340,6 +341,52 @@ export const manureStorageToolEntries: readonly OrderedToolDefinition[] = [
                   },
                 }
               : { state: result.state, code: result.code, data: { windrowId } };
+          }
+          case 'dispose': {
+            const facilityId = stringArgAny(input, 'facilityId', 'facility_id');
+            const storage = manureStorageFor(state);
+            const facility = (storage?.facilities ?? []).find(
+              (candidate) => candidate.id === facilityId,
+            );
+            if (facility === undefined) {
+              return { state, code: 'UNKNOWN_ID', data: { facilityId } };
+            }
+            if (facility.levelKg > 0) {
+              return {
+                state,
+                code: 'PRECONDITION_FAILED',
+                data: {
+                  facilityId,
+                  reason: 'facility still holds manure',
+                  levelKg: facility.levelKg,
+                  enablingTool: 'manage_manure',
+                  enablingArgs: {
+                    action: 'haul',
+                    facilityId,
+                    kg: facility.levelKg,
+                  },
+                },
+              };
+            }
+            if (storage === undefined) {
+              return { state, code: 'UNKNOWN_ID', data: { facilityId } };
+            }
+            return {
+              state: {
+                ...state,
+                extendedSystems: {
+                  ...state.extendedSystems,
+                  manureStorage: {
+                    ...storage,
+                    facilities: storage.facilities.filter(
+                      (candidate) => candidate.id !== facilityId,
+                    ),
+                  },
+                },
+              },
+              code: 'OK',
+              data: { facilityId, disposed: true, levelKg: 0 },
+            };
           }
           case 'apply': {
             const fieldId = stringArgAny(input, 'fieldId', 'field_id');

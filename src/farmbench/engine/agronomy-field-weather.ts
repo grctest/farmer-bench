@@ -29,12 +29,7 @@ export function canonicalPollinationFactor(input: {
 
 import { uniform } from '../core/rng.ts';
 import { forageWeatherFactor, pollinationFactor } from './bees.ts';
-import { planOperation } from './physics.ts';
-import {
-  allocateWorkOrderId,
-  createWorkOrder,
-  type WorkOrderState,
-} from './scheduler/work-orders.ts';
+import type { WorkOrderState } from './scheduler/work-orders.ts';
 import {
   applyNutrientFlux,
   coverFractionForField,
@@ -48,7 +43,9 @@ import type { TickSystemContext } from './tick.ts';
 import {
   applyTileBlowout,
   pondDepthMmForField,
+  stampTileBlowoutSeason,
   stormTileBlowoutProbability,
+  tileBlowoutCooldownActive,
   tileBlowoutProbability,
   tileDrainageForSoilWater,
 } from './tile-drainage.ts';
@@ -161,7 +158,11 @@ export function settleFieldWeatherAndSoil(input: {
     context.completedClock.phase === 'night' &&
     drainage?.tileInstalled === true &&
     drainage.tile !== null &&
-    drainage.tileBlowout !== true
+    drainage.tileBlowout !== true &&
+    // At most one storm blowout per field per crop year. The calibrated
+    // probability and severity are unchanged; the once-key stops a repaired
+    // run from being blown out again on a later night of the same season.
+    !tileBlowoutCooldownActive(drainage, context.completedClock.yearIndex)
   ) {
     const repairPending =
       state.workOrders.some(
@@ -186,7 +187,12 @@ export function settleFieldWeatherAndSoil(input: {
       );
       if (probability > 0 && roll < probability) {
         const blown = applyTileBlowout(drainage);
-        drainage = blown.field;
+        // Persist the once-per-season key with the blowout; `repairTileBlowout`
+        // deliberately leaves it in place so a repair cannot re-arm the roll.
+        drainage = stampTileBlowoutSeason(
+          blown.field,
+          context.completedClock.yearIndex,
+        );
         const noticeId = `NOTICE-TILE-BLOWOUT-${field.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`;
         if (
           !state.notices.some((notice) => notice.id === noticeId) &&
@@ -198,52 +204,9 @@ export function settleFieldWeatherAndSoil(input: {
             yearIndex: context.completedClock.yearIndex,
             phase: context.completedClock.phase,
             code: 'TILE_BLOWOUT',
-            message: `Storm blew out tile on ${field.id}; repair work queued`,
+            message: `Storm blew out tile on ${field.id}; call repair_tile to restore drainage`,
           });
         }
-        const repairPlan = planOperation(
-          {
-            acres: field.acres,
-            widthM: field.widthM,
-            lengthM: field.lengthM,
-          },
-          {
-            implementWidthM: 6,
-            speedKmh: 6,
-            baseEfficiency: 0.8,
-          },
-        );
-        const legacySequence =
-          input.nextWorkOrderNumber === undefined
-            ? 0
-            : input.nextWorkOrderNumber - 1;
-        if (
-          input.nextWorkOrderNumber !== undefined &&
-          (!Number.isSafeInteger(input.nextWorkOrderNumber) ||
-            input.nextWorkOrderNumber < 1)
-        ) {
-          throw new RangeError(
-            'next work-order number must be a positive safe integer',
-          );
-        }
-        const repairId = allocateWorkOrderId(
-          [...state.workOrders, ...repairOrders],
-          Math.max(state.workOrderIdSequence ?? 0, legacySequence),
-        );
-        repairOrders.push(
-          createWorkOrder({
-            id: repairId.id,
-            operation: 'construct',
-            fieldId: field.id,
-            acres: field.acres,
-            plan: repairPlan,
-            createdTick: context.completedClock.ticks,
-            effectData: {
-              kind: 'repair_tile',
-              repairCostCents: blown.repairCostCents,
-            },
-          }),
-        );
       }
     }
   }

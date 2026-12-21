@@ -3,7 +3,6 @@ import { errorMessage } from '../../core/errors.ts';
 import {
   activeCertifications,
   type CertificationDefinition,
-  certificationAuditFires,
   certificationCoversCrop,
   certificationDaysRemaining,
   certificationEvidenceCorroborated,
@@ -39,37 +38,28 @@ function definitionsFrom(
   );
 }
 
+/**
+ * Published audit posture only. The firing days are deliberately NOT exposed:
+ * the audit is seeded, and publishing its calendar lets an agent time record
+ * filings to the exact draw. Only the declared probability and the fact that
+ * the schedule is seed-bound and not bookable are safe to reveal.
+ */
 function seededAuditSchedule(
   seed: string | undefined,
-  applicationId: string,
+  _applicationId: string,
   definition: CertificationDefinition,
-  clock: SimClock,
+  _clock: SimClock,
 ): {
   readonly basis: 'seeded';
   readonly bookable: false;
   readonly seedBound: boolean;
-  readonly days: readonly number[];
-  readonly nextDay: number | null;
+  readonly auditProbabilityPct: number;
 } {
-  const resolvedSeed = seed ?? '';
-  const days: number[] = [];
-  for (let day = 1; day <= 365; day += 1) {
-    if (
-      certificationAuditFires(resolvedSeed, applicationId, definition, {
-        ...clock,
-        day,
-        phase: 'night',
-      })
-    ) {
-      days.push(day);
-    }
-  }
   return {
     basis: 'seeded',
     bookable: false,
     seedBound: seed !== undefined,
-    days,
-    nextDay: days.find((day) => day >= clock.day) ?? null,
+    auditProbabilityPct: definition.audit_probability_pct,
   };
 }
 

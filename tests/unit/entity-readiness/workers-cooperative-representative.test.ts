@@ -1,14 +1,20 @@
 /** Acceptance regressions for the cooperative-representative fixes (OB-CR-01..OB-CR-13). */
 import { describe, expect, test } from 'bun:test';
+// Imported before the registry graph on purpose: `tool-validation` owns the
+// registry-dependent initializer, so this order avoids the known circular
+// TOOL_REGISTRY TDZ in single-file runs.
+import { validateToolArgs } from '../../../src/farmbench/runner/tool-validation.ts';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { getBuyerStanding } from '../../../src/farmbench/engine/buyer-standing.ts';
 import {
+  COOP_CALL_DEFERRALS_KEY_PREFIX,
   COOP_CALL_DEFERRAL_CAP,
   COOP_CAPITAL_CALL_ISSUE_DAY,
   COOP_DELIVERY_BUYER_ID,
   COOP_NEIGHBOUR_ID,
   COOP_PATRONAGE_CENTS_PER_BU,
   COOP_REJOIN_COOLDOWN_DAYS,
+  coopCallDeferrals,
   coopDaysSinceDeparture,
   coopEquityValueCents,
   retainedMarginCents,
@@ -20,6 +26,7 @@ import {
   scheduleEngineCoopCapitalCall,
   scheduleEngineCoopFailure,
   settleDueCoopCapitalCalls,
+  settleOverdueCoopCalls,
   writeDownCoopFailure,
 } from '../../../src/farmbench/engine/coop-system.ts';
 import { patronageNight } from '../../../src/farmbench/engine/finance/transfers-night.ts';
@@ -155,33 +162,28 @@ describe('cooperative representative: patronage and quality gates', () => {
     const result = deliver(withLot(before));
     expect(result.code).toBe('OK');
     const data = dataOf(result) as {
-      patronageCents: {
+      patronagePendingCents: {
         cashCents: number;
         equityCents: number;
         totalCents: number;
       };
       revenueCents: number;
     };
-    expect(data.patronageCents).toEqual({
+    expect(data.patronagePendingCents).toEqual({
       cashCents: 2500,
       equityCents: 2500,
       totalCents: 5000,
     });
-    expect(result.state.extendedSystems?.coop?.equityCents).toBe(
-      equityBefore + 2500,
-    );
-    expect(result.state.finance.cashCents).toBe(
-      cashBefore + data.revenueCents + 2500,
-    );
+    // Delivery records the bushels; the annual settlement is the payer.
+    expect(result.state.extendedSystems?.coop?.equityCents).toBe(equityBefore);
+    expect(result.state.finance.cashCents).toBe(cashBefore + data.revenueCents);
     const night = patronageNight(result.state, {
       clock: { ...result.state.clock, day: 365, phase: 'night' as const },
       seed: SEED,
       inspectionProbability: 0,
     });
-    expect(night.extendedSystems?.coop?.equityCents).toBe(
-      result.state.extendedSystems?.coop?.equityCents,
-    );
-    expect(night.finance.cashCents).toBe(result.state.finance.cashCents);
+    expect(night.extendedSystems?.coop?.equityCents).toBe(equityBefore + 2500);
+    expect(night.finance.cashCents).toBe(result.state.finance.cashCents + 2500);
     assertStateInvariants(night);
   });
 
@@ -223,14 +225,14 @@ describe('cooperative representative: patronage and quality gates', () => {
         netCents: number;
         lines: readonly { label: string }[];
       };
-      patronageCents: { totalCents: number };
+      patronagePendingCents: { totalCents: number };
     };
     expect(wetData.conformingBushels).toBeLessThan(1000);
     expect(wetData.settlementTicket.lines.map((line) => line.label)).toEqual(
       expect.arrayContaining(['moisture_shrink', 'drying_charge']),
     );
     expect(wetData.revenueCents).toBe(wetData.settlementTicket.netCents);
-    expect(wetData.patronageCents.totalCents).toBeLessThan(5000);
+    expect(wetData.patronagePendingCents.totalCents).toBeLessThan(5000);
     const lowGrade = deliver(withLot(memberState(), { grade: 'feed' }));
     const lowData = dataOf(lowGrade) as {
       gradeAdjustedPriceCentsPerBu: number;
@@ -246,6 +248,186 @@ describe('cooperative representative: patronage and quality gates', () => {
       'manage_storage',
     );
     expect(result.state).toBe(state);
+  });
+
+  test('OB-CR-02 negative: a pledged lot cannot leave through the co-op door', () => {
+    const state = withLot(memberState());
+    const pledged: FarmState = {
+      ...state,
+      programsState: {
+        applications: [
+          ...(state.programsState?.applications ?? []),
+          `collateral_pledge:${LOT_ID}`,
+        ],
+        funds: state.programsState?.funds ?? {},
+      },
+    };
+    void validateToolArgs;
+    const result = deliver(pledged);
+    expect(result.code).toBe('SALE_REQUIRES_LIEN_RELEASE');
+    expect(result.state).toBe(pledged);
+  });
+
+  test('OB-CR-02 negative: a full co-op slot refuses before inventory moves', () => {
+    const state = withLot(memberState());
+    const booking = {
+      id: 'DELIVERY-COOP-FULL',
+      dueDay: state.clock.day,
+      dueYearIndex: state.clock.yearIndex,
+      kind: 'delivery' as const,
+      amountCents: null,
+      productId: COOP_DELIVERY_BUYER_ID,
+      quantity: 10_000_000,
+      unit: 'bu',
+    };
+    const booked: FarmState = {
+      ...state,
+      scheduled: [
+        ...state.scheduled,
+        booking,
+        { ...booking, id: 'DELIVERY-COOP-FULL-2' },
+      ] as typeof state.scheduled,
+    };
+    const result = deliver(booked);
+    expect(result.code).toBe('SLOT_FULL');
+    expect(result.state).toBe(booked);
+  });
+
+  test('OB-CR-11: a capped call defaults only on its shifted due date', () => {
+    const state = withLot(memberState());
+    const callId = 'CALL-CH11';
+    const withCall: FarmState = {
+      ...state,
+      finance: { ...state.finance, cashCents: 0 },
+      scheduled: [
+        ...state.scheduled,
+        {
+          id: callId,
+          dueDay: state.clock.day,
+          dueYearIndex: state.clock.yearIndex,
+          kind: 'coop_capital_call' as const,
+          amountCents: 100_000,
+          productId: 'equity',
+          quantity: 1,
+          unit: 'share',
+        },
+      ],
+      programsState: {
+        applications: state.programsState?.applications ?? [],
+        funds: {
+          ...(state.programsState?.funds ?? {}),
+          [`${COOP_CALL_DEFERRALS_KEY_PREFIX}${callId}`]:
+            COOP_CALL_DEFERRAL_CAP,
+        },
+      },
+    };
+    const clock = withCall.clock;
+    const deferred = settleDueCoopCapitalCalls(withCall, clock);
+    expect(coopCallDeferrals(deferred, callId)).toBe(
+      COOP_CALL_DEFERRAL_CAP + 1,
+    );
+    const shifted = deferred.scheduled.find((item) => item.id === callId);
+    if (shifted === undefined) throw new Error('missing shifted call');
+    expect(shifted.dueDay).not.toBe(clock.day);
+    // Same Night: recording the fourth deferral is not a default.
+    const sameNight = settleOverdueCoopCalls(deferred, clock);
+    expect(sameNight.scheduled.some((item) => item.id === callId)).toBe(true);
+    // On the shifted due date the cap defaults it.
+    const shiftedClock = {
+      ...clock,
+      day: shifted.dueDay ?? 1,
+      yearIndex: shifted.dueYearIndex ?? 0,
+    };
+    const later = settleOverdueCoopCalls(sameNight, shiftedClock);
+    expect(later.scheduled.some((item) => item.id === callId)).toBe(false);
+  });
+
+  test('OB-CR-09: unpaid co-op checks are derived from open receivables', () => {
+    const state = memberState();
+    const market = state.market;
+    if (market === undefined) throw new Error('missing market');
+    const receivable = {
+      id: 'FWD-COOP-EXPOSURE',
+      type: 'deferred_pay' as const,
+      cropId: 'corn',
+      buyer: COOP_DELIVERY_BUYER_ID,
+      quantity: 100,
+      unit: 'bu',
+      priceCentsPerUnit: 500,
+      deliveryYearIndex: 0,
+      deliveryDay: 1,
+      paymentYearIndex: 0,
+      paymentDay: 30,
+      status: 'pending_payment' as const,
+      deliveredQuantity: 100,
+      shortfallQuantity: 0,
+      settlementCents: 0,
+      receivableCents: 50_000,
+    };
+    const withExposure: FarmState = {
+      ...state,
+      market: { ...market, contracts: [...(market.contracts ?? []), receivable] },
+      programsState: {
+        applications: [
+          ...(state.programsState?.applications ?? []),
+          `coop_failure:${state.clock.yearIndex}`,
+        ],
+        funds: state.programsState?.funds ?? {},
+      },
+    };
+    const exposed = writeDownCoopFailure(withExposure, withExposure.clock);
+    expect(
+      exposed.notices.find((notice) => notice.code === 'COOP_FAILURE')?.message,
+    ).toContain('unpaid checks 50000c');
+    const noReceivable: FarmState = {
+      ...withExposure,
+      market: { ...market, contracts: market.contracts ?? [] },
+    };
+    const clean = writeDownCoopFailure(noReceivable, noReceivable.clock);
+    expect(
+      clean.notices.find((notice) => notice.code === 'COOP_FAILURE')?.message,
+    ).toContain('unpaid checks 0c');
+  });
+
+  test('OB-CR-13: a second join is refused and a rejoin keeps history', () => {
+    const member = memberState();
+    const again = invoke('join_coop', member, { shares: 1 });
+    expect(again.code).toBe('ALREADY_MEMBER');
+    expect(again.state).toBe(member);
+
+    const base = buildStartingState(catalog);
+    const departed: FarmState = {
+      ...base,
+      clock: { ...base.clock, day: 100 },
+      extendedSystems: {
+        ...base.extendedSystems,
+        coop: {
+          equityCents: 50_000,
+          membershipShares: 0,
+          deliveredBushels: 900,
+          patronizedBushels: 600,
+          cashPatronageCents: 1_500,
+          capitalCallCents: 10_000,
+          lastPatronageYearIndex: 0,
+          leftYearIndex: 0,
+          leftDay: 1,
+          failedYearIndex: 0,
+        },
+      },
+    };
+    const rejoined = invoke('join_coop', departed, { shares: 1 });
+    expect(rejoined.code).toBe('OK');
+    const coop = rejoined.state.extendedSystems?.coop;
+    // Patronage and call history survive...
+    expect(coop?.deliveredBushels).toBe(900);
+    expect(coop?.patronizedBushels).toBe(600);
+    expect(coop?.cashPatronageCents).toBe(1_500);
+    expect(coop?.capitalCallCents).toBe(10_000);
+    // ...while the departure/failure stamps are cleared.
+    expect(coop?.leftYearIndex).toBeUndefined();
+    expect(coop?.leftDay).toBeUndefined();
+    expect(coop?.failedYearIndex).toBeUndefined();
+    expect(coop?.membershipShares).toBe(1);
   });
 });
 
@@ -549,7 +731,7 @@ describe('cooperative representative: observation, schema and cooldown', () => {
     const delivered = deliver(state);
     const after = buildObservation(delivered.state).coop;
     if (after === undefined) throw new Error('missing coop observation');
-    expect(after.retainedMarginCents).toBe(
+    expect(after.patronageOnDeliveredCents).toBe(
       retainedMarginCents(1000, COOP_PATRONAGE_CENTS_PER_BU),
     );
   });
@@ -586,8 +768,8 @@ describe('cooperative representative: observation, schema and cooldown', () => {
     expect(coopPatronageCents(1000, 1)).toBe(1000);
     const delivered = deliver(withLot(memberState()));
     expect(
-      (dataOf(delivered) as { patronageCents: { totalCents: number } })
-        .patronageCents.totalCents,
+      (dataOf(delivered) as { patronagePendingCents: { totalCents: number } })
+        .patronagePendingCents.totalCents,
     ).toBe(coopPatronageCents(1000));
   });
 

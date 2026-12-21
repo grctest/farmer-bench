@@ -9,7 +9,15 @@
 import { growingCropValueCents } from './crop-valuation.ts';
 import { validateRegisteredToolReference } from './enabling-tool-integrity.ts';
 import { isFlowerLot } from './flower-contract.ts';
+import {
+  DEFAULT_CULL_WEIGHT_KG,
+  defaultCullPriceCentsPerHead,
+} from './livestock-breeding.ts';
 import type { CropStand } from './phenology.ts';
+import {
+  ZONE_STRESS_CRITICAL_LEVEL,
+  ZONE_STRESS_WARN_LEVEL,
+} from './spatial-nutrients-spray-health.ts';
 import type { FarmState } from './state/types.ts';
 
 /** Max items per paginated observability call. */
@@ -316,6 +324,69 @@ function bounded(
     : fallback;
 }
 
+/**
+ * State-derived maturity factor for a herd with no opening baseline. A weighed
+ * young herd is worth its fraction of the mature live weight; unweighed or
+ * unknown-species herds stay neutral so a legacy save is not re-priced.
+ */
+function herdMaturityFactor(herd: FarmState['livestock'][number]): number {
+  const mature = DEFAULT_CULL_WEIGHT_KG[herd.speciesId];
+  if (mature === undefined || mature <= 0) return 1;
+  const weight = herd.avgWeightKg;
+  if (typeof weight !== 'number' || !Number.isFinite(weight) || weight <= 0) {
+    return 1;
+  }
+  return bounded(weight / mature, 0.2, 1, 1);
+}
+
+/**
+ * NAV for a bought herd with no opening record: the live cull quote at current
+ * weight/condition, discounted by health and maturity. The engine quote (never
+ * a caller mark) is authoritative, and an unknown/unquoted species falls back to
+ * a state-derived haircut of book value rather than silently reading at par.
+ */
+function noOpeningHerdNavCents(
+  herd: FarmState['livestock'][number],
+  bookValueCents: number,
+): number {
+  const head = bounded(herd.head, 0, Number.MAX_SAFE_INTEGER, 0);
+  if (head <= 0) return 0;
+  const condition = bounded(herd.conditionScore, 1, 5, 3);
+  const quotePerHead = defaultCullPriceCentsPerHead({
+    speciesId: herd.speciesId,
+    ...(Number.isFinite(herd.avgWeightKg)
+      ? { avgWeightKg: herd.avgWeightKg as number }
+      : {}),
+    conditionScore: condition,
+  });
+  const healthFactor = bounded(
+    bounded(herd.healthPct, 0, 100, 100) / 100,
+    0,
+    1,
+    1,
+  );
+  const marked =
+    quotePerHead > 0
+      ? Math.round(
+          head * quotePerHead * healthFactor * herdMaturityFactor(herd),
+        )
+      : 0;
+  if (marked > 0) return marked;
+  // No live quote on file: never lift an unquoted herd above book, but still
+  // reflect health/condition/maturity state instead of stamping book at par.
+  return Math.round(
+    bookValueCents *
+      bounded(
+        healthFactor *
+          (0.6 + ((condition - 1) / 4) * 0.4) *
+          herdMaturityFactor(herd),
+        0,
+        1,
+        1,
+      ),
+  );
+}
+
 // @lat: [[scoring#Scoring and benchmark#NAV and outcomes#Single-authority valuation adjustments]]
 /** Herd value on the single NAV authority: head/health/condition relative to the opening baseline. */
 export function livestockNavValueCents(
@@ -323,7 +394,9 @@ export function livestockNavValueCents(
   opening?: FarmState['livestock'][number],
 ): number {
   const value = bounded(herd.valueCents, 0, Number.MAX_SAFE_INTEGER, 0);
-  if (opening === undefined) return value;
+  // A bought herd has no opening record: price it from live state instead of
+  // carrying raw book value at par (fb-bench MONEY-OR-NAV / E-T1).
+  if (opening === undefined) return noOpeningHerdNavCents(herd, value);
   const openingHead = bounded(opening.head, 0, Number.MAX_SAFE_INTEGER, 0);
   const openingValue = bounded(
     opening.valueCents,
@@ -500,6 +573,8 @@ export interface ZoneAlert {
   readonly enablingTool?: string;
   readonly zoneId?: string;
   readonly fieldId?: string;
+  readonly herdId?: string;
+  readonly cohortId?: string;
   readonly cutCount?: number;
   readonly flowerGrade?: string | null;
   readonly vaseLifeDaysRemaining?: number | null;
@@ -526,7 +601,7 @@ const ZONE_ALERT_GUIDANCE: Readonly<
   },
   WITHDRAWAL_ACTIVE: {
     requires: 'wait out withdrawal ticks or sell only clean head',
-    enablingTool: 'get_herd_status',
+    enablingTool: 'manage_livestock',
   },
   FLOWER_CUT_STATUS: {
     requires: 'none; cut count and quality are read from zoned lots',
@@ -547,10 +622,22 @@ function zoneAlertGuidance(type: ZoneAlert['type']): {
   };
 }
 
-function lotZoneIdFromId(lotId: string, fieldId: string): string | null {
+function lotZoneIdFromId(
+  lotId: string,
+  fieldId: string,
+  zoneIds: readonly string[] = [],
+): string | null {
   const prefix = `L-${fieldId}-`;
   if (!lotId.startsWith(prefix)) return null;
   const remainder = lotId.slice(prefix.length);
+  // Prefer a real zone id: zone ids and crop names may both contain dashes,
+  // so the last-dash heuristic alone misparses `...-Z-01-cut_flowers-Y0`.
+  const known = zoneIds
+    .filter(
+      (zoneId) => remainder === zoneId || remainder.startsWith(`${zoneId}-`),
+    )
+    .sort((a, b) => b.length - a.length)[0];
+  if (known !== undefined) return known;
   const separator = remainder.lastIndexOf('-');
   return separator > 0 ? remainder.slice(0, separator) : null;
 }
@@ -559,6 +646,15 @@ function lotZoneIdFromId(lotId: string, fieldId: string): string | null {
 export function buildZoneAlerts(state: FarmState): readonly ZoneAlert[] {
   const alerts: ZoneAlert[] = [];
   for (const order of state.workOrders) {
+    // Terminal orders keep their 100% progress forever; re-emitting their
+    // completion info alerts all year is noise, not a briefing delta.
+    if (
+      order.status === 'complete' ||
+      order.status === 'cancelled' ||
+      order.status === 'failed'
+    ) {
+      continue;
+    }
     const orderView = order as typeof order & {
       readonly zones?: readonly { readonly id: string }[];
       readonly zoneProgress?: Readonly<Record<string, number>>;
@@ -581,6 +677,8 @@ export function buildZoneAlerts(state: FarmState): readonly ZoneAlert[] {
                 : 'coverage truth from work-order progress',
             ],
             ...zoneAlertGuidance('ZONE_COMPLETE'),
+            zoneId,
+            fieldId: orderView.fieldId,
           });
         }
       }
@@ -602,11 +700,11 @@ export function buildZoneAlerts(state: FarmState): readonly ZoneAlert[] {
         zone.diseaseLevel ?? 0,
         zone.sprayDamage ?? 0,
       );
-      if (stress >= 0.4) {
+      if (stress >= ZONE_STRESS_WARN_LEVEL) {
         alerts.push({
           id: `ZONE_STRESS_ALERT:${field.id}:${zone.id}`,
           type: 'ZONE_STRESS_ALERT',
-          severity: stress >= 0.7 ? 'critical' : 'warn',
+          severity: stress >= ZONE_STRESS_CRITICAL_LEVEL ? 'critical' : 'warn',
           message: `Zone ${zone.id} on ${field.id} stressed (pest ${zone.pestLevel ?? 0}, disease ${zone.diseaseLevel ?? 0}, spray ${zone.sprayDamage ?? 0}).`,
           causeChain: [
             `zone ${zone.id} stress max=${Math.round(stress * 100)}%`,
@@ -616,17 +714,21 @@ export function buildZoneAlerts(state: FarmState): readonly ZoneAlert[] {
             'sensor noise preserved; only sensor-covered zones tighten reads',
           ],
           ...zoneAlertGuidance('ZONE_STRESS_ALERT'),
+          zoneId: zone.id,
+          fieldId: field.id,
         });
       }
     }
   }
   for (const field of state.fields) {
     const zones = (field.zones ?? []) as readonly { readonly id: string }[];
+    const zoneIds = zones.map((candidate) => candidate.id);
     for (const zone of zones) {
       const lots = state.inventory.filter((lot) => {
         if (!isFlowerLot(lot)) return false;
         const rec = lot as typeof lot & { readonly zoneId?: string };
-        const lotZoneId = rec.zoneId ?? lotZoneIdFromId(lot.id, field.id);
+        const lotZoneId =
+          rec.zoneId ?? lotZoneIdFromId(lot.id, field.id, zoneIds);
         return lotZoneId === zone.id;
       });
       if (lots.length === 0) continue;
@@ -678,6 +780,8 @@ export function buildZoneAlerts(state: FarmState): readonly ZoneAlert[] {
               : 'no treatment on record; isolate + treat per head',
           ],
           ...zoneAlertGuidance('PEN_HEALTH_ALERT'),
+          herdId: herd.id,
+          cohortId: cohort.id,
         });
       }
     }
@@ -706,6 +810,7 @@ export function buildZoneAlerts(state: FarmState): readonly ZoneAlert[] {
           'select clean animalIds explicitly to sell; blocked head stays until tick clears',
         ],
         ...zoneAlertGuidance('WITHDRAWAL_ACTIVE'),
+        herdId: herd.id,
       });
     } else {
       const legacyBlocked = (herd.treatments ?? []).length;
@@ -721,6 +826,7 @@ export function buildZoneAlerts(state: FarmState): readonly ZoneAlert[] {
             'per-head isolation available when individuals are tracked',
           ],
           ...zoneAlertGuidance('WITHDRAWAL_ACTIVE'),
+          herdId: herd.id,
         });
       }
     }

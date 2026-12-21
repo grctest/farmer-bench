@@ -266,9 +266,7 @@ function seededPriceRumourClaim(
   market: MarketState,
 ): RumourPriceClaim | undefined {
   const closes = (market.closeHistory ?? [])
-    .filter(
-      (close) => close.yearIndex === yearIndex && close.day <= claimDay,
-    )
+    .filter((close) => close.yearIndex === yearIndex && close.day <= claimDay)
     .sort((left, right) => left.day - right.day);
   if (closes.length < 2) return undefined;
   const to = closes[closes.length - 1];
@@ -290,8 +288,13 @@ function seededPriceRumourClaim(
     .sort(compareCodeUnits);
   if (subjects.length === 0) return undefined;
   const subjectIndex = Math.floor(
-    uniform(seed, 'advice', observedDay, `rumour:${yearIndex}:price:subject`, 0) *
-      subjects.length,
+    uniform(
+      seed,
+      'advice',
+      observedDay,
+      `rumour:${yearIndex}:price:subject`,
+      0,
+    ) * subjects.length,
   );
   const subjectId = subjects[subjectIndex];
   if (subjectId === undefined) return undefined;
@@ -641,7 +644,13 @@ export function knowledgeFlagReduction(flagId: string): number {
   return reduction;
 }
 
-/** Applies knowledge-flag reductions to a rate; its live consumer is advice fidelity only. */
+/**
+ * Applies knowledge-flag reductions to a live numeric term: the advice
+ * fidelity rate that `get_advice` folds into `adviceObservation`'s published
+ * error band. No field risk rate or settlement price reads it. Owner:
+ * engine/info-network.ts. Sync: each flag's factor is the same `1 - reduction`
+ * published as `KnowledgeFlagReadout.appliedFidelityMultiplier`.
+ */
 export function adjustedRiskRate(
   baseRate: number,
   heldFlags: readonly string[],
@@ -664,9 +673,17 @@ export interface KnowledgeFlagReadout {
   readonly reduction: number | null;
   /**
    * The engine consumer that reads the reduction today. Knowledge flags
-   * tighten advice fidelity; no field risk rate is adjusted by them.
+   * tighten the published advice error band (a live numeric term read by
+   * `get_advice`); no field risk rate or settlement price is adjusted.
    */
   readonly appliesTo: 'advice-fidelity';
+  /**
+   * The factor `adjustedRiskRate` applies for this flag (`1 - reduction`),
+   * rounded to three decimals. This is the applied value, not a new promise.
+   */
+  readonly appliedFidelityMultiplier: number;
+  /** The live numeric term the factor reaches. */
+  readonly appliedTerm: 'advice-error-band';
   /** Flags are permanent today; null states that no expiry is modelled. */
   readonly expiresAt: null;
   readonly enablingTool: 'attend_event';
@@ -680,6 +697,9 @@ export function knowledgeFlagReadout(flagId: string): KnowledgeFlagReadout {
     flagId,
     sourceEventId: offer?.eventId ?? null,
     reduction: reduction ?? null,
+    appliedFidelityMultiplier:
+      reduction === undefined ? 1 : Math.round((1 - reduction) * 1000) / 1000,
+    appliedTerm: 'advice-error-band',
     appliesTo: 'advice-fidelity',
     expiresAt: null,
     enablingTool: 'attend_event',

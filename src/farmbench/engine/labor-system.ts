@@ -1,4 +1,5 @@
 /** Advances worker availability and settles labor pay during each simulation tick. */
+import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
 import type { CropCatalog } from '../catalog/schemas.ts';
 import { absoluteRunDay } from '../core/calendar.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
@@ -443,6 +444,7 @@ function advanceOwnerWellbeingTick(
 function contractorBookingEffectInput(
   state: FarmState,
   crops?: CropCatalog,
+  grainHandling?: GrainHandlingCatalog,
 ): ContractorBookingEffectInput {
   const spray = state.workOrders.find(
     (order) => order.effectData?.kind === 'spray_field',
@@ -458,6 +460,7 @@ function contractorBookingEffectInput(
         }
       : {}),
     ...(crops === undefined ? {} : { crops }),
+    ...(grainHandling === undefined ? {} : { grainHandling }),
   };
 }
 
@@ -523,6 +526,7 @@ function runNightDomainPasses(
   seed: string,
   delegationAdvanced = false,
   crops?: CropCatalog,
+  grainHandling?: GrainHandlingCatalog,
 ): FarmState {
   let next = state;
   if (!delegationAdvanced) next = advanceDelegationNight(next, seed);
@@ -551,7 +555,7 @@ function runNightDomainPasses(
     next,
     clock,
     seed,
-    contractorBookingEffectInput(next, crops),
+    contractorBookingEffectInput(next, crops, grainHandling),
   );
   next = advanceLabourComplianceNight(next);
   next = resolvePersistedNightEmergencies(next, clock);
@@ -562,6 +566,7 @@ function runNightDomainPasses(
 /** Catalog context needed by Night contractor field effects. */
 export interface LaborSystemOptions {
   readonly crops?: CropCatalog;
+  readonly grainHandling?: GrainHandlingCatalog;
 }
 
 /** Creates the daily workforce system that updates hours and settles night wages. */
@@ -584,9 +589,11 @@ export function createLaborSystem(
       // whole-day view with chores; pay accrual uses the order-only map since `assign_task` priced the chore.
       const orderHoursByOperator = new Map<string, number>();
       for (const order of state.workOrders) {
+        // A weather pause releases the operator's hand (the machine stays
+        // reserved), so it must not accrue payable operator hours. Mirror the
+        // scheduler's `orderHoldsOperator` authority here.
         if (
           (order.status === 'active' ||
-            order.status === 'paused_weather' ||
             (order.status === 'paused_operator' &&
               order.pausedReason !== 'operator_no_show')) &&
           order.operatorId !== null &&
@@ -625,11 +632,13 @@ export function createLaborSystem(
         // night still advance every domain pass the hired-labour path runs.
         let alone = advanceOwnerWellbeingTick(state, clock, hoursByOperator);
         if (isNight) {
+          // No delegation pass ran before this call on the owner-only path,
+          // so let runNightDomainPasses run it (delegationAdvanced = false).
           alone = runNightDomainPasses(
             alone,
             clock,
             seed,
-            isNight,
+            false,
             options.crops,
           );
         } else {
@@ -1171,7 +1180,14 @@ export function createLaborSystem(
       };
       next = advanceOwnerWellbeingTick(next, clock, hoursByOperator);
       if (isNight) {
-        next = runNightDomainPasses(next, clock, seed, isNight, options.crops);
+        next = runNightDomainPasses(
+          next,
+          clock,
+          seed,
+          isNight,
+          options.crops,
+          options.grainHandling,
+        );
       }
       if (isNight) {
         next = resetOperatorDailyHoursNight(

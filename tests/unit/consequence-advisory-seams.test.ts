@@ -39,8 +39,8 @@ import {
   residueFateNitrogenCreditKgHa,
   residueFateWeedSeedbankFactor,
 } from '../../src/farmbench/engine/soil.ts';
-import { siloHeatingRisk } from '../../src/farmbench/engine/storage-logistics.ts';
 import type { InventoryLotState } from '../../src/farmbench/engine/state/storage-state.ts';
+import { siloHeatingRisk } from '../../src/farmbench/engine/storage-logistics.ts';
 import {
   etDeficitYieldFactor,
   waterStressFactor,
@@ -92,7 +92,10 @@ describe('wire-vs-document: moisture gates are live, single authority', () => {
 
 describe('wire-vs-document: traceability and outlet pricing', () => {
   test('bare identity without origin is untraceable; seeded origin is traceable', () => {
-    const bare = { id: 'L-1', productId: 'corn' } as unknown as InventoryLotState;
+    const bare = {
+      id: 'L-1',
+      productId: 'corn',
+    } as unknown as InventoryLotState;
     expect(traceabilityComplete(bare)).toBe(false);
     const seeded = {
       id: 'L-2',

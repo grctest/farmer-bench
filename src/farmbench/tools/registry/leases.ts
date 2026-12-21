@@ -9,6 +9,7 @@ import {
 } from '../../engine/calibrated-finance.ts';
 import { clockAtTick } from '../../engine/clock.ts';
 import { CREDIT_PRODUCT_TERM_DAYS } from '../../engine/credit.ts';
+import { standingCropOnField } from '../../engine/crop-zone-commit.ts';
 import { validatePastureAssignment } from '../../engine/housing.ts';
 import { PASTURE_FORAGE_CEILING_KG_HA } from '../../engine/housing-grazing.ts';
 import {
@@ -32,6 +33,7 @@ import {
   leaseStructureSettlement,
   nextLeaseSequenceId,
   pendingLeaseSettlements,
+  remainingContractedLeaseRentCents,
 } from '../../engine/lease-engine.ts';
 import { NAMED_LANDLORD_ID } from '../../engine/lease-shared.ts';
 import {
@@ -55,6 +57,7 @@ import {
   grazingLeaseCents,
   PARCEL_MAX_LTV_PCT,
   parcelCapitalGainCents,
+  parcelCapitalGainSignedCents,
   parcelClosingCostsCents,
   parcelCostBasisCents,
   parcelMinimumDownPaymentCents,
@@ -256,11 +259,64 @@ function leaseNoticeStatus(
   };
 }
 
-function standBlocksLandSale(stand: {
-  readonly stage: string;
-  readonly valuation?: { readonly kind?: string };
-}): boolean {
-  return stand.stage !== 'failed' && stand.valuation?.kind !== 'perennial';
+type ZoneWithStand = {
+  readonly id: string;
+  readonly cropStand?: {
+    readonly cropId: string;
+    readonly stage: string;
+    readonly valuation?: { readonly kind?: string };
+  };
+};
+
+/**
+ * Single land-sale crop gate. Delegates stand detection to
+ * `standingCropOnField`, so a whole-field stand and every management-zone
+ * stand are refused with the same `CROP_STAND_BLOCKS_SALE` payload. A failed or
+ * perennial stand is not a growing annual crop and does not block the sale.
+ */
+function standBlocksLandSale(field: FarmState['fields'][number]):
+  | {
+      readonly fieldId: string;
+      readonly zoneId?: string;
+      readonly cropId?: string;
+      readonly stage?: string;
+      readonly kind?: string;
+      readonly zoneIds: readonly string[];
+    }
+  | undefined {
+  const standing = standingCropOnField(field);
+  if (!standing.wholeField && standing.zoneIds.length === 0) return undefined;
+  if (standing.wholeField && field.cropStand !== undefined) {
+    const stand = field.cropStand;
+    if (stand.stage !== 'failed' && stand.valuation?.kind !== 'perennial') {
+      return {
+        fieldId: field.id,
+        ...(stand.cropId.length > 0 ? { cropId: stand.cropId } : {}),
+        stage: stand.stage,
+        ...(stand.valuation?.kind === undefined
+          ? {}
+          : { kind: stand.valuation.kind }),
+        zoneIds: standing.zoneIds,
+      };
+    }
+  }
+  const zones = (field.zones as readonly ZoneWithStand[] | undefined) ?? [];
+  const zone = zones.find((candidate) =>
+    standing.zoneIds.includes(candidate.id),
+  );
+  const stand = zone?.cropStand;
+  return {
+    fieldId: field.id,
+    ...(zone === undefined ? {} : { zoneId: zone.id }),
+    ...(stand !== undefined && stand.cropId.length > 0
+      ? { cropId: stand.cropId }
+      : {}),
+    ...(stand?.stage === undefined ? {} : { stage: stand.stage }),
+    ...(stand?.valuation?.kind === undefined
+      ? {}
+      : { kind: stand.valuation.kind }),
+    zoneIds: standing.zoneIds,
+  };
 }
 
 function leasedFieldIdsForParcel(
@@ -272,6 +328,112 @@ function leasedFieldIdsForParcel(
       .filter((field) => field.parcelId === parcelId)
       .map((field) => field.id),
   );
+}
+
+/** Everything field-bound that a parcel sale must settle, clear or refuse. */
+interface ParcelEncumbrances {
+  readonly fieldIds: ReadonlySet<string>;
+  readonly leaseIds: readonly string[];
+  readonly activeLeaseIds: readonly string[];
+  readonly outstandingRentCents: number;
+  readonly scheduledIds: readonly string[];
+  readonly pondIds: readonly string[];
+  readonly protectedStructureIds: readonly string[];
+  readonly landEnterpriseIds: readonly string[];
+  readonly infrastructureAssetIds: readonly string[];
+  readonly workOrderIds: readonly string[];
+  readonly installedMachineIds: readonly string[];
+}
+
+/**
+ * Derives all parcel-bound encumbrances from state so `sell_land` cannot leave
+ * a lease, rent obligation, pond, protected structure, land enrollment or
+ * field-bound asset behind on a parcel that no longer exists.
+ */
+function parcelEncumbrances(
+  state: FarmState,
+  parcelId: string,
+): ParcelEncumbrances {
+  const fieldIds = leasedFieldIdsForParcel(state, parcelId);
+  const leases = state.leases?.agreements ?? [];
+  const boundLeases = leases.filter(
+    (lease) => (lease.parcelId ?? lease.leaseId) === parcelId,
+  );
+  const leaseIds = boundLeases.map((lease) => lease.leaseId);
+  const activeLeases = boundLeases.filter((lease) => !lease.terminated);
+  const paid = LEASE_INSTALLMENT_DAYS.map((day) => day < state.clock.day) as [
+    boolean,
+    boolean,
+  ];
+  let outstandingRentCents = 0;
+  for (const lease of activeLeases) {
+    const structure = lease.structure ?? 'fixed';
+    if (structure === 'flex' || structure === 'crop_share') {
+      outstandingRentCents += pendingLeaseSettlements(
+        state,
+        lease.leaseId,
+      ).reduce((total, pending) => {
+        const quoted = pending.quotedLandlordCents;
+        return (
+          total +
+          (typeof quoted === 'number' && Number.isFinite(quoted) && quoted > 0
+            ? quoted
+            : lease.annualRentCents)
+        );
+      }, 0);
+    } else {
+      outstandingRentCents += remainingContractedLeaseRentCents(
+        lease,
+        state.clock.day,
+        paid,
+        LEASE_INSTALLMENT_DAYS,
+      );
+    }
+  }
+  const scheduledIds = state.scheduled
+    .filter(
+      (item) =>
+        leaseIds.includes(item.productId ?? '') ||
+        (item.contractorSpec !== undefined &&
+          fieldIds.has(item.contractorSpec.fieldId)),
+    )
+    .map((item) => item.id);
+  const ponds = state.extendedSystems?.aquaculture?.ponds ?? [];
+  const protectedStructures = state.extendedSystems?.protectedStructures ?? [];
+  const landEnterprises = state.extendedSystems?.landEnterprises;
+  const enrollments = landEnterprises?.enrollments ?? [];
+  const assets = state.extendedSystems?.infrastructure?.assets ?? [];
+  return {
+    fieldIds,
+    leaseIds,
+    activeLeaseIds: activeLeases.map((lease) => lease.leaseId),
+    outstandingRentCents,
+    scheduledIds,
+    pondIds: ponds
+      .filter((pond) => fieldIds.has(pond.fieldId))
+      .map((pond) => pond.id),
+    protectedStructureIds: protectedStructures
+      .filter((structure) => fieldIds.has(structure.fieldId))
+      .map((structure) => structure.id),
+    landEnterpriseIds: enrollments
+      .filter((entry) => fieldIds.has(entry.fieldId))
+      .map((entry) => entry.id),
+    infrastructureAssetIds: assets
+      .filter(
+        (asset) => asset.fieldId !== undefined && fieldIds.has(asset.fieldId),
+      )
+      .map((asset) => asset.id),
+    workOrderIds: state.workOrders
+      .filter((order) => fieldIds.has(order.fieldId))
+      .map((order) => order.id),
+    installedMachineIds: state.machinery.machines
+      .filter(
+        (machine) =>
+          machine.installedFieldId !== undefined &&
+          fieldIds.has(machine.installedFieldId),
+      )
+      .map((machine) => machine.machineId),
+  };
 }
 
 function workOrderForLotId(
@@ -1046,7 +1208,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
       action: 'sell_land',
       phase: 'M/A/E',
       description:
-        'Sell an owned parcel at the engine-quoted market price net of sale closing costs; the capital gain against the recorded basis is posted to other_income. Caller-supplied salePriceCents/costBasisCents are ignored. Blocked only while a live growing annual crop occupies the parcel.',
+        'Sell an owned parcel at the engine-quoted market price net of sale closing costs; the capital gain against the recorded basis is posted to other_income. Caller-supplied salePriceCents/costBasisCents are ignored. Blocked while a whole-field or zoned growing crop stand occupies the parcel, and while a work order or installed machine is bound to it. Outstanding lease rent is settled in the sale posting; leases, scheduled rent, ponds, protected structures, land enrollments and field-bound infrastructure assets are retired with the fields.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const parcelId = stringArgAny(input, 'parcelId', 'parcel_id');
@@ -1087,29 +1249,37 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
         const ignoredArgs = clearingKeys.filter(
           (key) => input[key] !== undefined,
         );
-        const clearingStand = state.fields.find(
-          (field) =>
-            field.parcelId === parcelId &&
-            field.cropStand !== undefined &&
-            standBlocksLandSale(field.cropStand),
-        );
-        if (clearingStand !== undefined) {
-          const stand = clearingStand.cropStand;
+        const blockingField = state.fields
+          .filter((field) => field.parcelId === parcelId)
+          .map((field) => ({ field, blocked: standBlocksLandSale(field) }))
+          .find((candidate) => candidate.blocked !== undefined);
+        if (
+          blockingField !== undefined &&
+          blockingField.blocked !== undefined
+        ) {
+          const blocked = blockingField.blocked;
           return {
             state,
             code: 'PRECONDITION_FAILED',
             data: {
               parcelId,
-              fieldId: clearingStand.id,
+              fieldId: blocked.fieldId,
+              ...(blocked.zoneId === undefined
+                ? {}
+                : { zoneId: blocked.zoneId }),
+              blockingZoneIds: blocked.zoneIds,
               reason: 'a growing crop stand occupies the parcel',
               rejectionCode: 'CROP_STAND_BLOCKS_SALE',
-              standStage: stand?.stage,
+              standStage: blocked.stage,
               enablingTool: 'terminate_crop',
               enablingArgs: {
-                fieldId: clearingStand.id,
-                ...(stand?.cropId === undefined
+                fieldId: blocked.fieldId,
+                ...(blocked.cropId === undefined
                   ? {}
-                  : { cropId: stand.cropId }),
+                  : { cropId: blocked.cropId }),
+                ...(blocked.zoneId === undefined
+                  ? {}
+                  : { zoneId: blocked.zoneId }),
               },
               alternativeEnablingTool: 'harvest_field',
             },
@@ -1167,9 +1337,14 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
           salePriceCents,
           costBasisCents,
         );
+        const capitalLossCents = Math.max(0, costBasisCents - salePriceCents);
+        const saleGainLossCents = parcelCapitalGainSignedCents(
+          salePriceCents,
+          costBasisCents,
+        );
         const closingCostsCents = parcelClosingCostsCents(salePriceCents);
         const netCashCents = parcelSaleNetCashCents(salePriceCents);
-        const bookBasisCents = Math.min(costBasisCents, salePriceCents);
+        const bookBasisCents = costBasisCents;
         const mortgageLoans = landMortgageLoans(state, parcelId);
         const mortgagePayoffCents = mortgageLoans.reduce(
           (total, loan) => total + loan.balanceCents,
@@ -1177,6 +1352,51 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
         );
         const paidLoanIds = new Set(mortgageLoans.map((loan) => loan.id));
         const cashProceedsCents = netCashCents - mortgagePayoffCents;
+        const encumbrances = parcelEncumbrances(state, parcelId);
+        // Work orders and installed machines are not auto-cancelled: a silent
+        // cancel would destroy a booked job. Refuse with named enabling tools
+        // instead of letting the dispatcher's invariant check fail opaquely.
+        if (
+          encumbrances.workOrderIds.length > 0 ||
+          encumbrances.installedMachineIds.length > 0
+        ) {
+          return {
+            state,
+            code: 'PRECONDITION_FAILED',
+            data: {
+              parcelId,
+              reason:
+                'work orders or installed machines are bound to the parcel',
+              workOrderIds: encumbrances.workOrderIds,
+              installedMachineIds: encumbrances.installedMachineIds,
+              enablingTool:
+                encumbrances.workOrderIds.length > 0
+                  ? 'cancel_work_order'
+                  : 'configure_machine',
+              enablingTools: ['cancel_work_order', 'configure_machine'],
+            },
+          };
+        }
+        // Outstanding rent/installments travel with the lease: settle them in
+        // the same posting so the transfer cannot strand an obligation or
+        // leave a field free while a landlord is still owed.
+        const outstandingRentCents = encumbrances.outstandingRentCents;
+        if (
+          outstandingRentCents > 0 &&
+          state.finance.cashCents + cashProceedsCents < outstandingRentCents
+        ) {
+          return {
+            state,
+            code: 'INSUFFICIENT_CASH',
+            data: {
+              parcelId,
+              enablingTool: 'borrow_operating_line',
+              outstandingRentCents,
+              cashCents: state.finance.cashCents,
+              proceedsCents: cashProceedsCents,
+            },
+          };
+        }
         // The parcel is gone, so its CRP election and any CRP cover duty must
         // go with it; otherwise a later re-purchase would collect rental from
         // a stale key and a fresh enroll_crp would be refused.
@@ -1184,30 +1404,36 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
         const crpApplications = state.programsState?.applications ?? [];
         const crpEnrolled = crpApplications.includes(crpKey);
         const agreementsBeforeSale = state.leases?.agreements ?? [];
-        const saleAgreements = agreementsBeforeSale.map((lease) =>
-          (lease.parcelId ?? lease.leaseId) === parcelId &&
-          lease.conservationRestriction?.code === 'CRP_COVER'
-            ? withoutConservationRestriction(lease)
-            : lease,
-        );
-        const crpDutyCleared = saleAgreements.some(
+        const saleAgreements = agreementsBeforeSale.map((lease) => {
+          const bound = (lease.parcelId ?? lease.leaseId) === parcelId;
+          const withoutCrp =
+            bound && lease.conservationRestriction?.code === 'CRP_COVER'
+              ? withoutConservationRestriction(lease)
+              : lease;
+          return bound ? { ...withoutCrp, terminated: true } : withoutCrp;
+        });
+        const agreementsCleared = saleAgreements.some(
           (lease, index) => lease !== agreementsBeforeSale[index],
         );
+        // One cash leg: the landlord's outstanding rent is netted against the
+        // sale proceeds in the same posting instead of crediting cash twice
+        // (which the ledger rejects) or leaving the rent obligation stranded.
+        const cashAfterRentCents = cashProceedsCents - outstandingRentCents;
         const ledger = postLedgerEntry(
           state.ledger,
           state.clock,
           `Sell land ${parcelId} (gain ${capitalGainCents}c)`,
           [
-            ...(cashProceedsCents === 0
+            ...(cashAfterRentCents === 0
               ? []
               : [
                   {
                     accountId: 'cash',
                     direction:
-                      cashProceedsCents > 0
+                      cashAfterRentCents > 0
                         ? ('debit' as const)
                         : ('credit' as const),
-                    amountCents: Math.abs(cashProceedsCents),
+                    amountCents: Math.abs(cashAfterRentCents),
                   },
                 ]),
             {
@@ -1215,6 +1441,15 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
               direction: 'debit',
               amountCents: closingCostsCents,
             },
+            ...(outstandingRentCents > 0
+              ? [
+                  {
+                    accountId: 'rent',
+                    direction: 'debit' as const,
+                    amountCents: outstandingRentCents,
+                  },
+                ]
+              : []),
             ...(mortgagePayoffCents > 0
               ? [
                   {
@@ -1238,12 +1473,94 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
                   },
                 ]
               : []),
+            ...(capitalLossCents > 0
+              ? [
+                  {
+                    accountId: 'losses',
+                    direction: 'debit' as const,
+                    amountCents: capitalLossCents,
+                  },
+                ]
+              : []),
           ],
         );
         const { defaultedLoanId, ...financeBase } = state.finance;
         const remainingTermLoans = (financeBase.termLoans ?? []).filter(
           (loan) => !paidLoanIds.has(loan.id),
         );
+        // Clear every field-bound encumbrance in the same mutation that deletes
+        // the fields. Anything not cleared here would violate a state invariant
+        // or leave a stranded obligation on a parcel that no longer exists.
+        const removedFieldIds = encumbrances.fieldIds;
+        const ponds = state.extendedSystems?.aquaculture?.ponds ?? [];
+        const remainingPonds = ponds.filter(
+          (pond) => !removedFieldIds.has(pond.fieldId),
+        );
+        const clearedPonds = ponds.length - remainingPonds.length;
+        const protectedStructures =
+          state.extendedSystems?.protectedStructures ?? [];
+        const remainingProtected = protectedStructures.filter(
+          (structure) => !removedFieldIds.has(structure.fieldId),
+        );
+        const clearedProtected =
+          protectedStructures.length - remainingProtected.length;
+        const landEnterprises = state.extendedSystems?.landEnterprises;
+        const remainingEnrollments = (
+          landEnterprises?.enrollments ?? []
+        ).filter((entry) => !removedFieldIds.has(entry.fieldId));
+        const remainingCycles = (landEnterprises?.cycles ?? []).filter(
+          (cycle) => !removedFieldIds.has(cycle.fieldId),
+        );
+        const clearedLandEnterprises =
+          (landEnterprises?.enrollments?.length ?? 0) -
+          remainingEnrollments.length +
+          (landEnterprises?.cycles?.length ?? 0) -
+          remainingCycles.length;
+        const assets = state.extendedSystems?.infrastructure?.assets ?? [];
+        const remainingAssets = assets.filter(
+          (asset) =>
+            asset.fieldId === undefined || !removedFieldIds.has(asset.fieldId),
+        );
+        const clearedAssets = assets.length - remainingAssets.length;
+        const clearedScheduledIds = new Set(encumbrances.scheduledIds);
+        const remainingScheduled = state.scheduled.filter(
+          (item) => !clearedScheduledIds.has(item.id),
+        );
+        const clearedScheduled =
+          state.scheduled.length - remainingScheduled.length;
+        const clearedExtendedSystems = {
+          ...state.extendedSystems,
+          ...(clearedPonds > 0
+            ? {
+                aquaculture: {
+                  ...state.extendedSystems?.aquaculture,
+                  ponds: remainingPonds,
+                },
+              }
+            : {}),
+          ...(clearedProtected > 0
+            ? { protectedStructures: remainingProtected }
+            : {}),
+          ...(clearedLandEnterprises > 0
+            ? {
+                landEnterprises: {
+                  ...landEnterprises,
+                  enrollments: remainingEnrollments,
+                  ...(landEnterprises?.cycles === undefined
+                    ? {}
+                    : { cycles: remainingCycles }),
+                },
+              }
+            : {}),
+          ...(clearedAssets > 0
+            ? {
+                infrastructure: {
+                  ...state.extendedSystems?.infrastructure,
+                  assets: remainingAssets,
+                },
+              }
+            : {}),
+        };
         return {
           state: {
             ...state,
@@ -1275,8 +1592,15 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
                   },
                 }
               : {}),
-            ...(crpDutyCleared
+            ...(agreementsCleared
               ? { leases: { agreements: saleAgreements } }
+              : {}),
+            ...(clearedScheduled > 0 ? { scheduled: remainingScheduled } : {}),
+            ...(clearedPonds > 0 ||
+            clearedProtected > 0 ||
+            clearedLandEnterprises > 0 ||
+            clearedAssets > 0
+              ? { extendedSystems: clearedExtendedSystems }
               : {}),
           },
           code: 'OK',
@@ -1286,6 +1610,8 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             salePriceCents,
             costBasisCents,
             capitalGainCents,
+            capitalLossCents,
+            saleGainLossCents,
             closingCostsCents,
             netCashCents,
             mortgagePayoffCents,
@@ -1302,6 +1628,14 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
                 'caller pricing not accepted; engine quote and recorded basis used',
             },
             clearedStands,
+            settledLeaseIds: encumbrances.activeLeaseIds,
+            retiredLeaseIds: encumbrances.leaseIds,
+            outstandingRentCents,
+            clearedScheduledIds: encumbrances.scheduledIds,
+            clearedPondIds: encumbrances.pondIds,
+            clearedProtectedStructureIds: encumbrances.protectedStructureIds,
+            clearedLandEnterpriseIds: encumbrances.landEnterpriseIds,
+            clearedInfrastructureAssetIds: encumbrances.infrastructureAssetIds,
           },
         };
       },

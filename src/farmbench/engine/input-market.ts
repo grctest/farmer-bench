@@ -281,7 +281,6 @@ export const INPUT_STOCK_CAPS: Readonly<Record<string, number>> = {
   bedding: 100_000,
   soil_amendment: 500,
   livestock: 10_000,
-  utility: 1_000_000,
 };
 
 /** Seed-lot identity options for a seed order. */
@@ -1421,22 +1420,24 @@ function seedInventoryForPlantOrder(
 export function requireSeedInventoryForPlantOrder(
   state: FarmState,
   request: SeedPlantOrderRequest,
-): {
-  readonly state: FarmState;
-  readonly ok: true;
-  readonly code: 'OK';
-  readonly data: {
-    readonly workOrderId: string;
-    readonly productId: string;
-    readonly requiredQuantity: number;
-    readonly availableQuantity: number;
-  };
-} | {
-  readonly state: FarmState;
-  readonly ok: false;
-  readonly code: 'VALIDATION_ERROR' | 'INSUFFICIENT_INVENTORY';
-  readonly data: unknown;
-} {
+):
+  | {
+      readonly state: FarmState;
+      readonly ok: true;
+      readonly code: 'OK';
+      readonly data: {
+        readonly workOrderId: string;
+        readonly productId: string;
+        readonly requiredQuantity: number;
+        readonly availableQuantity: number;
+      };
+    }
+  | {
+      readonly state: FarmState;
+      readonly ok: false;
+      readonly code: 'VALIDATION_ERROR' | 'INSUFFICIENT_INVENTORY';
+      readonly data: unknown;
+    } {
   if (
     !Number.isFinite(request.seedUnits) ||
     request.seedUnits <= 0 ||
@@ -1490,8 +1491,8 @@ export function consumeSeedInventoryForPlantOrder(
   state: FarmState,
   request: SeedPlantOrderRequest,
 ): SeedInventoryConsumptionResult {
-  const gated = requireSeedInventoryForPlantOrder(state, request);
-  if (!gated.ok) return { state, code: gated.code, data: gated.data };
+  // Idempotency first: replaying the same work order reports the persisted
+  // consumption even when the remaining lot can no longer cover a second draw.
   const consumedIds =
     state.extendedSystems?.inputMarketSeedConsumption?.workOrderIds ?? [];
   if (consumedIds.includes(request.workOrderId)) {
@@ -1504,6 +1505,8 @@ export function consumeSeedInventoryForPlantOrder(
       },
     };
   }
+  const gated = requireSeedInventoryForPlantOrder(state, request);
+  if (!gated.ok) return { state, code: gated.code, data: gated.data };
   const lots = seedLotsForPlantOrder(state, request);
   const takenIds = new Set(lots.map((lot) => lot.id));
   let remaining = request.seedUnits;

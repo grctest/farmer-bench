@@ -1,4 +1,6 @@
 // @lat: [[finance#Finance and capital#Credit and debt]]
+import { runDayFromJanDayOfYear } from '../core/calendar.ts';
+
 /**
  * Plan 29 Batch 3 calibrated market, insurance, program, tax, lender and land
  * values. These are Story County / central Iowa values, editions 2024/2025 &
@@ -208,7 +210,7 @@ export const RMA_CROP_PROFILES = {
 export type RmaCropId = keyof typeof RMA_CROP_PROFILES;
 export type RmaCoverageLevel = 65 | 75 | 80 | 85;
 
-/** RMA calendar deadlines and claim rules (Plan 29 §C), day-of-year. */
+/** RMA calendar deadlines and claim rules (Plan 29 §C), Jan-based day-of-year. */
 export const RMA_DEADLINES = {
   salesClosingDay: 74,
   acreageReportDay: 196,
@@ -219,6 +221,17 @@ export const RMA_DEADLINES = {
   latePlantingLossPctPerDay: 1,
   adjusterHoldDays: 7,
 } as const;
+
+/**
+ * Crop-year run day for a published Jan-based RMA deadline.
+ * Purpose: the run clock starts March 1, so comparing a raw Jan day-of-year
+ * with `clock.day` is 59 days late. Owner: calibrated finance. Sync:
+ * RMA_DEADLINES stays Jan-based; every run-day comparison or observation
+ * converts through this one helper.
+ */
+export function rmaDeadlineRunDay(janDay: number): number {
+  return runDayFromJanDayOfYear(janDay);
+}
 
 /** Enterprise-unit producer premium, cents per acre. */
 export function rmaProducerPremiumCentsPerAcre(
@@ -262,7 +275,7 @@ export function rmaClaimTimeliness(input: {
   ) {
     throw new RangeError('claim days must be safe integers');
   }
-  if (input.lossDay > RMA_DEADLINES.dec10CutoffDay) {
+  if (input.lossDay > rmaDeadlineRunDay(RMA_DEADLINES.dec10CutoffDay)) {
     return { timely: false, reason: 'after_dec10_hard_cutoff' };
   }
   if (input.reportedDay - input.lossDay > RMA_DEADLINES.noticeOfLossDays) {

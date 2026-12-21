@@ -319,7 +319,12 @@ export function rankVarietiesCanonical(input: {
           reason: choice.reason,
           source: 'catalog' as const,
         }));
-  return [...engine, ...catalog].sort(
+  // S-3: engine and catalog share ids; keep one row per id, preferring the
+  // purchasable catalog SKU when a catalog is supplied.
+  const merged = new Map<string, RankedVarietyChoice>();
+  for (const choice of engine) merged.set(choice.id, choice);
+  for (const choice of catalog) merged.set(choice.id, choice);
+  return [...merged.values()].sort(
     (left, right) =>
       right.expectedYieldFactor - left.expectedYieldFactor ||
       compareCodeUnits(left.id, right.id),

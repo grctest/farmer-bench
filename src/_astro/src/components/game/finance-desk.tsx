@@ -44,6 +44,9 @@ import {
   policyRows,
 } from '@/game/finance-plan';
 import { asRecord } from '@/game/format.ts';
+import { explainCode } from '@/game/language';
+import { toolCapabilityLabel } from '@/game/entity-label';
+import { toolLabel } from '@/game/tool-labels';
 import { liveMetricsFor } from '@/game/record-context';
 import type { GameActionView } from '@/game/types';
 import { money, titleCase } from '@/lib/format';
@@ -252,6 +255,9 @@ function LenderShelfCard({
   const payoffAction = actions.find(
     (action) => action.toolName === lender.payoffEnablingTool,
   );
+  const releaseAction = actions.find(
+    (action) => action.toolName === 'release_lien',
+  );
   return (
     <Panel title="Lender shelf">
       <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -278,6 +284,13 @@ function LenderShelfCard({
           </Button>
         )}
       </div>
+      <p className={`text-xs ${MUTED}`}>
+        Payoff-ready lots: {lender.payoffReadyIds.length} · released liens:{' '}
+        {lender.releasedLienIds.length}
+        {lender.payoffEnablingTool === undefined
+          ? ''
+          : ` · payoff via ${toolCapabilityLabel(lender.payoffEnablingTool)}`}
+      </p>
       {lender.pledgedLots.length === 0 ? (
         <p className={`text-xs ${MUTED}`}>
           No pledged lots. Pledge a receipted lot to raise the borrowing base.
@@ -311,10 +324,21 @@ function LenderShelfCard({
               </tr>
             </thead>
             <tbody>
-              {lender.pledgedLots.map((lot) => (
+              {lender.pledgedLots.map((lot, lotIndex) => (
                 <tr key={lot.lotId} className="border-b border-border/50">
                   <th scope="row" className="py-1 text-left font-normal">
-                    <span className="font-mono text-[10px]">{lot.lotId}</span>
+                    <span>{lot.productId === undefined ? `Pledged lot ${lotIndex + 1}` : titleCase(lot.productId.replace(/[_-]+/g, ' '))}</span>
+                    {lot.quantity === undefined ? null : (
+                      <span className="block text-[10px] text-muted-foreground">
+                        {lot.quantity} {lot.unit ?? ''}
+                      </span>
+                    )}
+                    <span className="block text-[10px] text-muted-foreground">
+                      In storage ·{' '}
+                      {lot.warehouseReceipt ? 'receipted' : 'no receipt'} ·{' '}
+                      {lot.payoffReady ? 'payoff ready' : 'payoff held'} ·{' '}
+                      {lot.lienReleased ? 'lien released' : 'lien active'}
+                    </span>
                   </th>
                   <td className="py-1 text-right">{money(lot.valueCents)}</td>
                   <td className="py-1">
@@ -325,21 +349,39 @@ function LenderShelfCard({
                     {lot.lienReleased ? 'released' : 'active'}
                   </td>
                   <td className="py-1">
-                    {payoffAction === undefined || !lot.payoffReady ? (
-                      <span className={MUTED}>-</span>
-                    ) : (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() =>
-                          onOpenAction(payoffAction.id, {
-                            collateral_id: lot.lotId,
-                          })
-                        }
-                      >
-                        Pay off
-                      </Button>
-                    )}
+                    <div className="flex flex-wrap gap-1">
+                      {payoffAction === undefined || !lot.payoffReady ? null : (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() =>
+                            onOpenAction(payoffAction.id, {
+                              collateral_id: lot.lotId,
+                            })
+                          }
+                        >
+                          Pay off
+                        </Button>
+                      )}
+                      {releaseAction === undefined ||
+                      !lot.payoffReady ||
+                      lot.lienReleased ? null : (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() =>
+                            onOpenAction(releaseAction.id, {
+                              collateral_id: lot.lotId,
+                            })
+                          }
+                        >
+                          Release
+                        </Button>
+                      )}
+                      {payoffAction === undefined && releaseAction === undefined ? (
+                        <span className={MUTED}>-</span>
+                      ) : null}
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -482,7 +524,9 @@ function EmergencyCreditCard({
             <Badge variant="destructive">Cash short</Badge>
             <span className="tabular-nums">{money(cashCents)}</span>
             <span className={`text-xs ${MUTED}`}>
-              {titleCase(credit.distressReason ?? 'distress')}
+              {credit.distressReason === undefined
+                ? 'Cash is short this turn.'
+                : explainCode(credit.distressReason)}
             </span>
           </div>
           <p className="text-xs">
@@ -491,7 +535,11 @@ function EmergencyCreditCard({
               {money(credit.capCents)}
             </span>
             . Repay by day {drawDueDayOfYear}
-            {drawDueDay > 365 ? ' next year' : ''}.
+            {drawDueDay > 365 ? ' next year' : ''}
+            {credit.periodDays === undefined
+              ? ' (estimated: no term is published, 10 days assumed)'
+              : ' (from the published term)'}
+            .
           </p>
           <p className="text-lg tabular-nums">{rateLine}</p>
           <p className={`text-xs ${MUTED}`}>
@@ -545,7 +593,9 @@ function EmergencyCreditCard({
                   ? 'Due soon'
                   : 'Open loan'}
             </Badge>
-            <span className="font-mono text-xs">{loan.id}</span>
+            <span className="text-xs" title={loan.id}>
+              Emergency loan
+            </span>
             {dueInDays === undefined ? null : (
               <span className={`text-xs ${MUTED}`}>
                 {dueInDays < 0 ? 'past due' : `due in ${dueInDays}d`}
@@ -655,14 +705,16 @@ function EmergencyCreditCard({
           ) : null}
           {receipt === undefined ? null : (
             <section
-              aria-label={`Default receipt ${receipt.loanId}`}
+              aria-label="Default receipt"
               className="rounded border px-2 py-1.5"
             >
               <h3 className={HEADING}>Default receipt</h3>
               <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs">
                 <div className="contents">
                   <dt className={MUTED}>Loan</dt>
-                  <dd className="text-right font-mono">{receipt.loanId}</dd>
+                  <dd className="text-right" title={receipt.loanId}>
+                    Emergency loan
+                  </dd>
                 </div>
                 <div className="contents">
                   <dt className={MUTED}>Remaining debt</dt>
@@ -1215,7 +1267,15 @@ export function FinanceDesk({ context, actions, onOpenAction }: DeskProps) {
         )}
       </Panel>
 
-      {lender === undefined ? null : (
+      {lender === undefined ? (
+        <Panel title="Lender shelf">
+          <p className={`text-xs ${MUTED}`}>
+            No lender action is reported this turn. The engine returns no
+            lender observation when there is no collateral, breach or default;
+            that is an empty shelf, not a zero advance.
+          </p>
+        </Panel>
+      ) : (
         <LenderShelfCard
           lender={lender}
           actions={actions}
@@ -1721,8 +1781,8 @@ export function FinanceDesk({ context, actions, onOpenAction }: DeskProps) {
                   )}
                   {entry.actionId === undefined ? (
                     entry.enablingTool === undefined ? null : (
-                      <span className="rounded border px-1.5 py-0.5 font-mono text-[10px]">
-                        {entry.enablingTool}
+                      <span className="rounded border px-1.5 py-0.5 text-[10px]">
+                        {toolLabel(entry.enablingTool)}
                       </span>
                     )
                   ) : (

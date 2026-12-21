@@ -246,6 +246,8 @@ export interface FieldState {
     readonly kind: 'greenhouse' | 'high_tunnel' | 'nursery' | 'cold_frame';
     readonly installedYearIndex: number;
     readonly installedDay: number;
+    /** Latest condition percent of the owning structure; absent prices at full. */
+    readonly conditionPct?: number;
   };
   /** Establishment benefit from nursery-raised transplants, consumed at planting. */
   readonly transplantBonusPct?: number;

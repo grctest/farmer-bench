@@ -573,6 +573,10 @@ describe('— livestock and dairy depth', () => {
     );
     expect(rescheduled?.amountCents ?? 0).toBeLessThan(100_000);
     expect(rescheduled?.dueDay).not.toBe(day);
+    const cutCents = 100_000 - (rescheduled?.amountCents ?? 0);
+    expect(cutCents).toBeGreaterThan(0);
+    expect(rescheduled?.missedPickupCents).toBe(cutCents);
+    expect(rescheduled?.pickupMissCount).toBe(1);
   });
 
   test('cohort growth reports stage and market readiness', () => {

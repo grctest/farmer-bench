@@ -5,8 +5,8 @@
  * untouched.
  */
 import { describe, expect, test } from 'bun:test';
-import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { evaluateCropKillGates } from '../../../src/farmbench/engine/crop-kill-gates.ts';
+import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   advancePaddocksNight,
   decayParasiteLoad,
@@ -54,9 +54,9 @@ describe('heat-dome uplift settles once in the weather read', () => {
   test('a run with no active dome settles the baseline day unchanged', async () => {
     const run = await createRun({ seed: SEED });
     const baseline = regionWeather();
-    expect(
-      regionWeather(run.state.events, run.state.clock.ticks),
-    ).toEqual(baseline);
+    expect(regionWeather(run.state.events, run.state.clock.ticks)).toEqual(
+      baseline,
+    );
   });
 
   test('an armed dome raises local tMax by its published magnitude', () => {

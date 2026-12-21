@@ -6,12 +6,12 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
+  type CertificationDefinition,
   certificationAuditFires,
   certificationDaysUntilReinstatement,
   certificationStatus,
   certificationStatusFromState,
   createCertificationApplication,
-  type CertificationDefinition,
   suspendCertification,
 } from '../../../src/farmbench/engine/certifications.ts';
 import type { SimClock } from '../../../src/farmbench/engine/clock.ts';
@@ -298,9 +298,7 @@ describe('community drift distance constants (neighbour-town NT-03)', () => {
       actingAs: 'W-owner',
     });
     expect(result.code).toBe('INVALID_COUNTERPARTY');
-    expect(dataOf(result)['maxDistanceKm']).toBe(
-      TOWN_DONATION_MAX_DISTANCE_KM,
-    );
+    expect(dataOf(result)['maxDistanceKm']).toBe(TOWN_DONATION_MAX_DISTANCE_KM);
   });
 });
 

@@ -1,10 +1,7 @@
 /** Acceptance regressions for the accountant entity-readiness fixes (F-01..F-08). */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
-import {
-  clockAtTick,
-  PHASES,
-} from '../../../src/farmbench/engine/clock.ts';
+import { clockAtTick, PHASES } from '../../../src/farmbench/engine/clock.ts';
 import {
   advanceConsultationNight,
   consultationsFor,

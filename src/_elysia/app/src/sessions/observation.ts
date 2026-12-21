@@ -18,10 +18,72 @@ import { enterpriseCapabilityReport } from '../../../../farmbench/engine/active-
 import {
   CROP_PROTECTION_LABELS,
   CROP_STAGE_LADDER,
+  DRIFT_MIN_WIND_MS,
+  labeledProtectionProductsForCrop,
   protectionProductLabel,
+  sprayLabelPolicy,
 } from '../../../../farmbench/engine/application-constraints.ts';
 import { buyerStandingBlock } from '../../../../farmbench/engine/buyer-standing.ts';
+import {
+  commercialDenialOnRecord,
+  creditRateBps,
+  creditRatingFromApplications,
+  DEFAULT_PRIME_PCT,
+  lenderStandingTermFactor,
+} from '../../../../farmbench/engine/credit.ts';
+import { absoluteRunDay } from '../../../../farmbench/core/calendar.ts';
+import { clockRunDay } from '../../../../farmbench/engine/clock.ts';
+import { farmPlanVariance } from '../../../../farmbench/engine/farm-plan.ts';
+import {
+  FORAGE_STORAGE,
+  FORAGE_STORAGE_CAPACITY_KG,
+  isForageStorageId,
+} from '../../../../farmbench/engine/forage-constants.ts';
+import { barleyProteinPctFromNitrogen } from '../../../../farmbench/engine/crop-nutrients.ts';
+import { MALTING_PROTEIN_BAND_PCT } from '../../../../farmbench/engine/crop-quality.ts';
+import {
+  milkGrade,
+  missedMilkingFactor,
+} from '../../../../farmbench/engine/dairy-operations.ts';
+import { activeSubscriptions } from '../../../../farmbench/engine/info-subscriptions.ts';
+import {
+  cropPolicyCoversDay,
+  insuranceGuaranteeCentsPerAcre,
+} from '../../../../farmbench/engine/insurance-engine.ts';
+import {
+  manureManagementStatus,
+  MMP_CALIBRATED_FRAMEWORK,
+} from '../../../../farmbench/engine/manure-management.ts';
+import {
+  CURE_WINDOW_DAYS,
+  lenderFiledDocuments,
+  lenderPackageStatus,
+  lenderReviewWindowOpen,
+  lenderStandingBand,
+  openCovenantBreaches,
+  OPERATING_LINE_DUE_DAY,
+  REVIEW_WINDOW_CLOSE_DAY,
+  REVIEW_WINDOW_OPEN_DAY,
+} from '../../../../farmbench/engine/lender.ts';
+import { BREEDING_WINDOWS } from '../../../../farmbench/engine/livestock-breeding.ts';
+import { movementEvasionFromHerd } from '../../../../farmbench/engine/livestock-movements.ts';
+import { bcsTrend } from '../../../../farmbench/engine/livestock-depth.ts';
+import { deliveryEnforcementEnabled } from '../../../../farmbench/engine/market-system.ts';
+import {
+  MACHINE_SERVICE_DISTANCE_KM,
+  MACHINE_SERVICE_INTERVAL_HOURS,
+  machineHoursUntilService,
+} from '../../../../farmbench/engine/machinery.ts';
 import { negotiatedSaleBand } from '../../../../farmbench/engine/negotiation.ts';
+import {
+  getReputationScore,
+  LENDER_REPUTATION_KEY,
+} from '../../../../farmbench/engine/reputation.ts';
+import {
+  computeNav,
+  forcedLiquidationBreakdown,
+} from '../../../../farmbench/engine/scoring.ts';
+import { kgHaToLbAc } from '../../../../farmbench/engine/soil-variable-rate.ts';
 import {
   PROFIT_OPPORTUNITIES,
   visibleValidatedProfitOpportunities,
@@ -71,6 +133,8 @@ import {
   storageEfficacyFactor,
 } from '../../../../farmbench/engine/sprayer-hygiene.ts';
 import { REI_OVERRIDE_MODES } from '../../../../farmbench/engine/state/foundation-seams.ts';
+import { sprayLegalContextWithBuffer } from '../../../../farmbench/tools/work-order-planning.ts';
+import { splitNStagingNotes } from '../../../../farmbench/tools/work-order-planning.ts';
 import {
   availableToolsForState,
   listTools,
@@ -127,6 +191,7 @@ import type {
   ContractorWeekQuoteView,
   ContractTermsView,
   CounterpartyStandingView,
+  CreditBuildView,
   CustomHireDeskView,
   CustomHireOfferView,
   DairyQualityView,
@@ -139,6 +204,7 @@ import type {
   ElevatorOwnerUnitsView,
   ElevatorSlotView,
   ElevatorView,
+  EmergencyLoanDeskSlice,
   FarmPlanAcreageView,
   FarmPlanDeskView,
   FeeBandView,
@@ -147,6 +213,7 @@ import type {
   FieldHistoryView,
   FieldSoilBalanceView,
   FieldWeatherOutlookView,
+  FinanceDeskView,
   FinanceView,
   FinishedGoodView,
   FlowerEnterpriseView,
@@ -164,17 +231,23 @@ import type {
   HerdView,
   HerdWorkDeskView,
   HoneyQualityView,
+  InformationFeeView,
   InfrastructureDeskView,
   InfrastructureGateView,
+  InsuranceDeskView,
+  InsurancePolicyView,
   LabourDeskView,
   LandEnterpriseDeskView,
   LandEnterpriseEnrollmentView,
   LedgerDeskView,
   LenderDeskView,
+  LiquidationBucketView,
+  LiquidationView,
   LogisticsDeskView,
   MachineCalibrationView,
   MachineView,
   ManureApplicationView,
+  ManureCarcassView,
   ManureDeskView,
   ManureWindrowView,
   MarketCloseView,
@@ -190,6 +263,7 @@ import type {
   OptionPositionView,
   ParlourCrewView,
   PastureDeskView,
+  PastureFilingEvidenceView,
   PastureLeaseView,
   PasturePaddockView,
   PastureStockingView,
@@ -224,6 +298,7 @@ import type {
   SpatialFieldView,
   SpatialView,
   SpeciesChoreView,
+  FieldLabelGateRowView,
   SprayerContaminationView,
   SprayerHygieneView,
   StorageAlertView,
@@ -620,7 +695,22 @@ function marketingView(raw: unknown): MarketingView | undefined {
     adviceSignal:
       Object.keys(advice).length === 0
         ? null
-        : (pick(advice, ADVICE_KEYS) as unknown as AdviceSignalView),
+        : (() => {
+            const expiresAt = asRecord(advice['expiresAt']);
+            const signalExpiry = asRecord(advice['signalExpiry']);
+            return {
+              ...(pick(advice, ADVICE_KEYS) as unknown as AdviceSignalView),
+              ...(typeof expiresAt['yearIndex'] === 'number'
+                ? { expiresYearIndex: expiresAt['yearIndex'] }
+                : {}),
+              ...(typeof signalExpiry['day'] === 'number'
+                ? { signalExpiryDay: signalExpiry['day'] }
+                : {}),
+              ...(typeof signalExpiry['yearIndex'] === 'number'
+                ? { signalExpiryYearIndex: signalExpiry['yearIndex'] }
+                : {}),
+            };
+          })(),
     forecasts: list<ForecastView>(
       marketing['forecasts'],
       FORECAST_KEYS,
@@ -994,21 +1084,89 @@ function salesView(
     ...(customHire === undefined ? {} : { customHire }),
     ...(settlementReceipts === undefined ? {} : { settlementReceipts }),
     ...(contractFallbacks.length === 0 ? {} : { contractFallbacks }),
+    // Run-level policy, state-derived and escalate-only: the player should see
+    // it before a delivery is refused, not learn it from the refusal.
+    deliveryEnforcementEnabled: deliveryEnforcementEnabled(state),
   };
   for (const key of [
     'parkedOrders',
     'credentials',
     'auctions',
     'culls',
-    'disposal',
     'programHints',
     'assetSales',
-    'energyExport',
     'ecosystem',
-    'coopPatronage',
   ]) {
     if (sales[key] === undefined) continue;
     view[key] = bounded(sales[key]);
+  }
+  // Dead-stock rows and the honey sale gate are engine-published; project
+  // them as typed, bounded rows instead of leaving them inside unknown blobs.
+  const disposal = asArray(sales['disposal'])
+    .slice(0, MAX_DESK_ARRAY)
+    .flatMap((entry) => {
+      const row = asRecord(entry);
+      const herdId = str(row['herdId']);
+      if (herdId === undefined) return [];
+      const enablingTool = str(row['enablingTool']);
+      return [
+        {
+          herdId,
+          ...(typeof row['deathDay'] === 'number'
+            ? { deathDay: row['deathDay'] }
+            : {}),
+          ...(typeof row['deadlineHours'] === 'number'
+            ? { deadlineHours: row['deadlineHours'] }
+            : {}),
+          ...(typeof row['disposed'] === 'boolean'
+            ? { disposed: row['disposed'] }
+            : {}),
+          ...(typeof row['daysSinceDeath'] === 'number'
+            ? { daysSinceDeath: row['daysSinceDeath'] }
+            : {}),
+          ...(enablingTool === undefined ? {} : { enablingTool }),
+        },
+      ];
+    });
+  if (disposal.length > 0) view['disposal'] = disposal;
+  const credentials = asRecord(sales['credentials']);
+  const honeyGrade = asRecord(credentials['honeyGrade']);
+  const honey: Record<string, string | number | boolean> = {};
+  if (typeof credentials['honeySaleBlocked'] === 'boolean') {
+    honey['saleBlocked'] = credentials['honeySaleBlocked'];
+  }
+  if (typeof credentials['honeyBuyerPremiumPct'] === 'number') {
+    honey['buyerPremiumPct'] = credentials['honeyBuyerPremiumPct'];
+  }
+  if (typeof honeyGrade['grade'] === 'string') {
+    honey['grade'] = honeyGrade['grade'];
+  }
+  if (typeof honeyGrade['moisturePct'] === 'number') {
+    honey['moisturePct'] = honeyGrade['moisturePct'];
+  }
+  if (typeof honeyGrade['priceMultiplier'] === 'number') {
+    honey['priceMultiplier'] = honeyGrade['priceMultiplier'];
+  }
+  if (Object.keys(honey).length > 0) view['honey'] = honey;
+  // Typed engine slices: every member is engine-published; absent stays absent.
+  const energyExport = asRecord(sales['energyExport']);
+  if (Object.keys(energyExport).length > 0) {
+    view['energyExport'] = pick(energyExport, [
+      'exportMeterKwh',
+      'tariffCentsPerKwh',
+      'creditCents',
+      'digesterAnnualRevenueCents',
+      'enablingTool',
+    ]);
+  }
+  const coopPatronage = asRecord(sales['coopPatronage']);
+  if (Object.keys(coopPatronage).length > 0) {
+    view['coopPatronage'] = pick(coopPatronage, [
+      'cashPatronageCents',
+      'taxableIncomeCents',
+      'lastPatronageYearIndex',
+      'enablingTool',
+    ]);
   }
   return view as unknown as SalesDeskView;
 }
@@ -1184,10 +1342,31 @@ const MANURE_APPLICATION_KEYS = [
  */
 function manureDeskView(
   raw: unknown,
+  disposalRaw: unknown,
   state: ToolSession['run']['state'],
+  catalog: ToolSession['run']['catalog'],
 ): ManureDeskView | undefined {
   const manure = asRecord(raw);
-  if (Object.keys(manure).length === 0) return undefined;
+  const carcass: ManureCarcassView[] = asArray(disposalRaw)
+    .slice(0, MAX_DESK_ARRAY)
+    .flatMap((entry) => {
+      const row = asRecord(entry);
+      const herdId = str(row['herdId']);
+      const enablingTool = str(row['enablingTool']);
+      if (herdId === undefined || enablingTool === undefined) return [];
+      return [
+        {
+          herdId,
+          deathDay: numberOr(row['deathDay'], 0),
+          deadlineHours: numberOr(row['deadlineHours'], 0),
+          disposed: row['disposed'] === true,
+          daysSinceDeath: numberOr(row['daysSinceDeath'], 0),
+          enablingTool,
+        },
+      ];
+    });
+  if (Object.keys(manure).length === 0 && carcass.length === 0)
+    return undefined;
   const mmpRaw = asRecord(manure['mmp']);
   const facilities = asArray(manure['storage'])
     .slice(0, MAX_DESK_ARRAY)
@@ -1272,6 +1451,9 @@ function manureDeskView(
   const plan = state.extendedSystems?.compliance?.manureManagementPlan;
   const filings = plan?.filings ?? [];
   const latest = filings[filings.length - 1];
+  // The engine's own MMP status: effective AU (design capacity and herd) and
+  // the construction-permit review it triggers. Read, never re-derived here.
+  const mmpStatus = manureManagementStatus(state, catalog.animals);
   const enablingTool = str(mmpRaw['enablingTool']);
   const riderRaw = asRecord(manure['pollutionRider']);
   const pollutionRider =
@@ -1289,6 +1471,7 @@ function manureDeskView(
     applications,
     ...(massLedger === undefined ? {} : { massLedger }),
     ...(pollutionRider === undefined ? {} : { pollutionRider }),
+    ...(carcass.length === 0 ? {} : { carcass }),
     mmp: {
       planFiled: mmpRaw['planFiled'] === true,
       annualUpdateDue: mmpRaw['annualUpdateDue'] === true,
@@ -1296,8 +1479,16 @@ function manureDeskView(
       overduePenaltyCents: numberOr(mmpRaw['overduePenaltyCents'], 0),
       recordCount: numberOr(mmpRaw['recordCount'], 0),
       thresholdAu: numberOr(mmpRaw['thresholdAu'], 0),
+      constructionPermitAuThreshold:
+        MMP_CALIBRATED_FRAMEWORK.constructionPermitAuThreshold,
+      constructionPermitRequired:
+        mmpStatus.constructionPermitReviewRequired === true,
+      constructionPermitFeeQuoteCents:
+        mmpStatus.constructionPermitFeeQuoteCents,
+      effectiveAnimalUnits: mmpStatus.effectiveAnimalUnits,
       initialFeePaid: plan?.initialFeePaid === true,
       anniversaryMonth: plan?.anniversaryMonth ?? null,
+      annualUpdateDeadlineDay: plan?.anniversaryDayOfCropYear ?? null,
       ...(plan?.lastAnnualFeePaidYearIndex === undefined
         ? {}
         : { lastAnnualFeePaidYearIndex: plan.lastAnnualFeePaidYearIndex }),
@@ -1320,11 +1511,6 @@ function manureDeskView(
       ...(enablingTool === undefined ? {} : { enablingTool }),
     },
     unpublished: [
-      {
-        field: 'Animal units',
-        reason:
-          'get_mmp_status quotes current effective AU from design capacity and herd; the desk shows the AU recorded at the last filing instead of guessing.',
-      },
       {
         field: 'Penalty history',
         reason:
@@ -1510,10 +1696,21 @@ function contractorServiceQuote(
     .slice(0, MAX_DESK_ARRAY)
     .map((entry, index) => {
       const week = asRecord(entry);
+      // The numeric members stay for wire compatibility, but a value the
+      // engine did not publish is named instead of silently reading as zero.
+      const notPublished = [
+        ...(typeof week['remainingCapacityPct'] === 'number'
+          ? []
+          : ['remainingCapacityPct']),
+        ...(typeof week['quotedRateCents'] === 'number'
+          ? []
+          : ['quotedRateCents']),
+      ];
       return {
         weekIndex: numberOr(week['weekIndex'], firstWeek + index),
         remainingCapacityPct: numberOr(week['remainingCapacityPct'], 0),
         quotedRateCents: numberOr(week['quotedRateCents'], 0),
+        ...(notPublished.length === 0 ? {} : { notPublished }),
         ...(typeof week['poolCrewDays'] === 'number'
           ? { poolCrewDays: week['poolCrewDays'] }
           : {}),
@@ -1607,16 +1804,30 @@ function contractorView(raw: unknown): ContractorDeskView | undefined {
   };
 }
 
-function pledgedLotView(raw: unknown): PledgedLotView | undefined {
+function pledgedLotView(
+  raw: unknown,
+  inventoryById: ReadonlyMap<
+    string,
+    { readonly productId: string; readonly quantity: number; readonly unit: string }
+  >,
+): PledgedLotView | undefined {
   const lot = asRecord(raw);
   const lotId = str(lot['lotId']);
   if (lotId === undefined) return undefined;
+  const stored = inventoryById.get(lotId);
   return {
     lotId,
     valueCents: numberOr(lot['valueCents'], 0),
     warehouseReceipt: lot['warehouseReceipt'] === true,
     payoffReady: lot['payoffReady'] === true,
     lienReleased: lot['lienReleased'] === true,
+    ...(stored === undefined
+      ? {}
+      : {
+          productId: stored.productId,
+          quantity: stored.quantity,
+          unit: stored.unit,
+        }),
   };
 }
 
@@ -1625,7 +1836,10 @@ function pledgedLotView(raw: unknown): PledgedLotView | undefined {
  * tools that release or pay off a lien. Missing lists project empty, never
  * a guessed id.
  */
-function lenderDeskView(raw: unknown): LenderDeskView | undefined {
+function lenderDeskView(
+  raw: unknown,
+  state: ToolSession['run']['state'],
+): LenderDeskView | undefined {
   const lender = asRecord(raw);
   if (Object.keys(lender).length === 0) return undefined;
   const ids = (value: unknown): string[] =>
@@ -1634,6 +1848,28 @@ function lenderDeskView(raw: unknown): LenderDeskView | undefined {
       .flatMap((entry) => (typeof entry === 'string' ? [entry] : []));
   const enablingTool = str(lender['enablingTool']);
   const payoffEnablingTool = str(lender['payoffEnablingTool']);
+  const inventoryById = new Map(
+    state.inventory.map(
+      (lot) =>
+        [
+          lot.id,
+          {
+            productId: lot.productId,
+            quantity: lot.quantity,
+            unit: lot.unit,
+          },
+        ] as const,
+    ),
+  );
+  const applications = state.programsState?.applications ?? [];
+  const openBreaches = openCovenantBreaches(
+    applications,
+    state.clock.yearIndex,
+  ).length;
+  const packageComplete = lenderPackageStatus(
+    lenderFiledDocuments(applications, state.clock.yearIndex),
+  ).complete;
+  const rating = creditRatingFromApplications(applications);
   return {
     pledgedCollateralIds: ids(lender['pledgedCollateralIds']),
     payoffReadyIds: ids(lender['payoffReadyIds']),
@@ -1641,13 +1877,28 @@ function lenderDeskView(raw: unknown): LenderDeskView | undefined {
     pledgedLots: asArray(lender['pledgedLots'])
       .slice(0, MAX_DESK_ARRAY)
       .flatMap((entry) => {
-        const view = pledgedLotView(entry);
+        const view = pledgedLotView(entry, inventoryById);
         return view === undefined ? [] : [view];
       }),
     receiptedGrainCents: numberOr(lender['receiptedGrainCents'], 0),
     advanceCents: numberOr(lender['advanceCents'], 0),
     enforcementActive: lender['enforcementActive'] === true,
     nextCovenantCheckDay: numberOr(lender['nextCovenantCheckDay'], 0),
+    reviewWindow: {
+      open: lenderReviewWindowOpen(state.clock.day),
+      openDay: REVIEW_WINDOW_OPEN_DAY,
+      closeDay: REVIEW_WINDOW_CLOSE_DAY,
+      operatingLineDueDay: OPERATING_LINE_DUE_DAY,
+    },
+    cureWindowDays: CURE_WINDOW_DAYS,
+    standingBand: lenderStandingBand({
+      openBreaches,
+      packageComplete,
+      rating,
+    }),
+    rating,
+    openBreaches,
+    packageComplete,
     ...(enablingTool === undefined ? {} : { enablingTool }),
     ...(payoffEnablingTool === undefined ? {} : { payoffEnablingTool }),
   };
@@ -1655,19 +1906,258 @@ function lenderDeskView(raw: unknown): LenderDeskView | undefined {
 
 /**
  * Tax slice: the engine's year-to-date income, tax due, prepaid and balance.
- * Absent figures project as zero only where the engine always publishes the
- * object; an empty block stays absent rather than showing a zero return.
+ * Absent figures stay absent (the desk prints "not published"); an empty block
+ * stays absent rather than showing a zero return.
  */
 function taxDeskView(raw: unknown): TaxDeskView | undefined {
   const tax = asRecord(raw);
   if (Object.keys(tax).length === 0) return undefined;
+  const incomeCents = asNumber(tax['incomeCents']);
+  const taxDueCents = asNumber(tax['taxDueCents']);
+  const prepaidCents = asNumber(tax['prepaidCents']);
+  const balanceDueCents = asNumber(tax['balanceDueCents']);
+  // The engine computes balance and refund from the same two figures; reuse
+  // its published formula rather than inventing a third number.
+  const refundCents =
+    taxDueCents === undefined || prepaidCents === undefined
+      ? undefined
+      : Math.max(0, prepaidCents - taxDueCents);
   return {
-    incomeCents: numberOr(tax['incomeCents'], 0),
-    taxDueCents: numberOr(tax['taxDueCents'], 0),
-    prepaidCents: numberOr(tax['prepaidCents'], 0),
-    balanceDueCents: numberOr(tax['balanceDueCents'], 0),
+    ...(incomeCents === undefined ? {} : { incomeCents }),
+    ...(taxDueCents === undefined ? {} : { taxDueCents }),
+    ...(prepaidCents === undefined ? {} : { prepaidCents }),
+    ...(balanceDueCents === undefined ? {} : { balanceDueCents }),
+    ...(refundCents === undefined ? {} : { refundCents }),
     filedThisYear: tax['filedThisYear'] === true,
     extensionThisYear: tax['extensionThisYear'] === true,
+  };
+}
+
+/**
+ * Insurance slice: every persisted policy with the terms the guarantee is
+ * built from. The guarantee is the engine formula, never a desk estimate.
+ */
+function insuranceDeskView(
+  state: ToolSession['run']['state'],
+): InsuranceDeskView | undefined {
+  const policies = state.extendedSystems?.insurance?.policies ?? [];
+  if (policies.length === 0) return undefined;
+  const rows: InsurancePolicyView[] = policies
+    .slice(0, MAX_DESK_ARRAY)
+    .map((policy) => {
+      const guaranteeCentsPerAcre = insuranceGuaranteeCentsPerAcre(policy);
+      return {
+        policyId: policy.policyId,
+        ...(policy.cropId === undefined ? {} : { cropId: policy.cropId }),
+        status: policy.status ?? 'active',
+        covering: cropPolicyCoversDay(
+          policy,
+          state.clock.yearIndex,
+          state.clock.day,
+        ),
+        coverageLevel: policy.coverageLevel,
+        unitStructure: policy.unitStructure,
+        fields: [...policy.fields],
+        insuredAcres: policy.insuredAcres,
+        aph: policy.aph,
+        projectedPriceCents: policy.projectedPriceCents,
+        guaranteeCentsPerAcre,
+        guaranteeCents: Math.round(
+          guaranteeCentsPerAcre * policy.insuredAcres,
+        ),
+        premiumCents: policy.premiumCents,
+        subsidyPct: policy.subsidyPct,
+        salesClosingDay: policy.salesClosingDay,
+        acreageReportDay: policy.acreageReportDay,
+        premiumDueDay: policy.premiumDueDay,
+        ...(policy.coverageYearIndex === undefined
+          ? {}
+          : { coverageYearIndex: policy.coverageYearIndex }),
+        ...(policy.coverageStartDay === undefined
+          ? {}
+          : { coverageStartDay: policy.coverageStartDay }),
+        ...(policy.settledYear === undefined
+          ? {}
+          : { settledYear: policy.settledYear }),
+        ...(policy.settledCents === undefined
+          ? {}
+          : { settledCents: policy.settledCents }),
+        ...(policy.claimReportedDay === undefined
+          ? {}
+          : { claimReportedDay: policy.claimReportedDay }),
+        ...(policy.claimNoticeMet === undefined
+          ? {}
+          : { claimNoticeMet: policy.claimNoticeMet }),
+        ...(policy.adjusterHoldUntilDay === undefined
+          ? {}
+          : { adjusterHoldUntilDay: policy.adjusterHoldUntilDay }),
+        ...(policy.aphHistoryYears === undefined
+          ? {}
+          : { aphHistoryYears: policy.aphHistoryYears }),
+      };
+    });
+  return {
+    policies: rows,
+    totalGuaranteeCents: rows.reduce(
+      (total, row) => total + row.guaranteeCents,
+      0,
+    ),
+    totalPremiumCents: rows.reduce(
+      (total, row) => total + row.premiumCents,
+      0,
+    ),
+    coveringPolicies: rows.filter((row) => row.covering).length,
+  };
+}
+
+/**
+ * Finance slice: the engine balances plus subscription and advice-visit
+ * spending itemised from persisted ledger postings. The postings are the only
+ * source; a memo the ledger never posted is not a fee.
+ */
+const INFORMATION_SUBSCRIPTION_MEMO = 'Information subscription: ';
+const ADVICE_VISIT_MEMO = 'Advice visit: ';
+
+function financeDeskView(
+  raw: unknown,
+  state: ToolSession['run']['state'],
+): FinanceDeskView | undefined {
+  const finance = asRecord(raw);
+  const groups = new Map<
+    string,
+    {
+      category: 'subscription' | 'visit';
+      label: string;
+      totalCents: number;
+      entries: number;
+      lastDay: number;
+    }
+  >();
+  for (const posting of state.ledger.postings) {
+    const category = posting.memo.startsWith(INFORMATION_SUBSCRIPTION_MEMO)
+      ? ('subscription' as const)
+      : posting.memo.startsWith(ADVICE_VISIT_MEMO)
+        ? ('visit' as const)
+        : undefined;
+    if (category === undefined) continue;
+    const label = posting.memo
+      .slice(
+        (category === 'subscription'
+          ? INFORMATION_SUBSCRIPTION_MEMO
+          : ADVICE_VISIT_MEMO).length,
+      )
+      .trim();
+    const cashOutCents = posting.entries.reduce(
+      (total, entry) =>
+        entry.accountId === 'cash'
+          ? total +
+            (entry.direction === 'credit'
+              ? entry.amountCents
+              : -entry.amountCents)
+          : total,
+      0,
+    );
+    const key = `${category}:${label}`;
+    const prior = groups.get(key);
+    groups.set(key, {
+      category,
+      label,
+      totalCents: (prior?.totalCents ?? 0) + cashOutCents,
+      entries: (prior?.entries ?? 0) + 1,
+      lastDay: Math.max(prior?.lastDay ?? 0, posting.day),
+    });
+  }
+  const informationFees: InformationFeeView[] = [...groups.values()]
+    .sort(
+      (left, right) =>
+        right.totalCents - left.totalCents ||
+        left.label.localeCompare(right.label),
+    )
+    .slice(0, MAX_DESK_ARRAY)
+    .map((group) => ({
+      category: group.category,
+      label: group.label,
+      totalCents: group.totalCents,
+      entries: group.entries,
+      ...(group.lastDay === 0 ? {} : { lastDay: group.lastDay }),
+    }));
+  const cashCents = asNumber(finance['cashCents']);
+  const debtCents = asNumber(finance['debtCents']);
+  const operatingLineCents = asNumber(finance['operatingLineCents']);
+  const navCents = asNumber(finance['navCents']);
+  // Read-only credit build: the same engine authorities get_credit_status
+  // reads, published with the finance slice so the desk needs no tool round.
+  const applications = state.programsState?.applications ?? [];
+  const recordedRating = creditRatingFromApplications(applications);
+  // The rate table prices A-C only; a D record is quoted at C, exactly as
+  // get_credit_status resolves the authoritative rating.
+  const rating = recordedRating === 'D' ? 'C' : recordedRating;
+  const denialOnRecord = commercialDenialOnRecord(applications);
+  const product = denialOnRecord ? 'government_direct' : 'equipment_term';
+  const creditBuild: CreditBuildView = {
+    primePct: DEFAULT_PRIME_PCT,
+    rateBps: creditRateBps(product, rating, DEFAULT_PRIME_PCT),
+    rating,
+    product,
+    denialOnRecord,
+    standingScore: getReputationScore(state, LENDER_REPUTATION_KEY),
+    standingFactor: lenderStandingTermFactor(state),
+    rolloverDay: OPERATING_LINE_DUE_DAY,
+  };
+  // Holding NAV beside the forced-sale basis: both are engine valuations, and
+  // the per-bucket difference is the haircut a liquidation would take.
+  const holdingNav = computeNav(state);
+  const forcedNav = forcedLiquidationBreakdown(state);
+  const holdingRecord = asRecord(holdingNav);
+  const forcedRecord = asRecord(forcedNav);
+  const buckets: LiquidationBucketView[] = Object.keys(holdingRecord)
+    .filter((bucket) => bucket !== 'total')
+    .flatMap((bucket) => {
+      const holdingCents = asNumber(holdingRecord[bucket]) ?? 0;
+      const forcedCents = asNumber(forcedRecord[bucket]) ?? 0;
+      if (holdingCents === 0 && forcedCents === 0) return [];
+      return [
+        {
+          bucket,
+          holdingCents,
+          forcedCents,
+          haircutCents: holdingCents - forcedCents,
+        },
+      ];
+    })
+    .sort(
+      (left, right) =>
+        right.haircutCents - left.haircutCents ||
+        left.bucket.localeCompare(right.bucket),
+    )
+    .slice(0, MAX_DESK_ARRAY);
+  const liquidation: LiquidationView = {
+    holdingTotalCents: holdingNav.total,
+    forcedTotalCents: forcedNav.total,
+    haircutCents: holdingNav.total - forcedNav.total,
+    buckets,
+  };
+  if (
+    Object.keys(finance).length === 0 &&
+    informationFees.length === 0
+  ) {
+    return undefined;
+  }
+  return {
+    ...(cashCents === undefined ? {} : { cashCents }),
+    ...(debtCents === undefined ? {} : { debtCents }),
+    ...(operatingLineCents === undefined ? {} : { operatingLineCents }),
+    ...(navCents === undefined ? {} : { navCents }),
+    creditBuild,
+    liquidation,
+    ...(finance['emergencyLoan'] === undefined
+      ? {}
+      : {
+          emergencyLoan: bounded(
+            finance['emergencyLoan'],
+          ) as EmergencyLoanDeskSlice,
+        }),
+    ...(informationFees.length === 0 ? {} : { informationFees }),
   };
 }
 
@@ -1754,13 +2244,29 @@ const MAX_LEDGER_POSTINGS = 12;
  */
 function ledgerDeskView(state: ToolSession['run']['state']): LedgerDeskView {
   const ledger = state.ledger;
-  return {
-    trialBalance: CHART_OF_ACCOUNTS.map((account) => ({
-      accountId: account.id,
-      type: account.type,
-      balanceCents: accountBalanceCents(ledger, account.id),
-    })).filter((row) => row.balanceCents !== 0),
-    postings: ledger.postings.slice(-MAX_LEDGER_POSTINGS).map((posting) => ({
+  const slice = ledger.postings.slice(-MAX_LEDGER_POSTINGS);
+  // The slice is the journal tail, so the newest posting ends at the current
+  // cash-account balance. Walk backwards to publish each posting's cash delta
+  // with the balance before and after it; nothing is estimated.
+  let cashRunning = accountBalanceCents(ledger, 'cash');
+  const postings: LedgerPostingView[] = [];
+  for (let index = slice.length - 1; index >= 0; index -= 1) {
+    const posting = slice[index];
+    if (posting === undefined) continue;
+    const cashDeltaCents = posting.entries.reduce(
+      (total, entry) =>
+        entry.accountId === 'cash'
+          ? total +
+            (entry.direction === 'debit'
+              ? entry.amountCents
+              : -entry.amountCents)
+          : total,
+      0,
+    );
+    const cashAfterCents = cashRunning;
+    const cashBeforeCents = cashAfterCents - cashDeltaCents;
+    cashRunning = cashBeforeCents;
+    postings.unshift({
       id: posting.id,
       memo: posting.memo,
       day: posting.day,
@@ -1771,7 +2277,18 @@ function ledgerDeskView(state: ToolSession['run']['state']): LedgerDeskView {
         direction: entry.direction,
         amountCents: entry.amountCents,
       })),
-    })),
+      cashDeltaCents,
+      cashBeforeCents,
+      cashAfterCents,
+    });
+  }
+  return {
+    trialBalance: CHART_OF_ACCOUNTS.map((account) => ({
+      accountId: account.id,
+      type: account.type,
+      balanceCents: accountBalanceCents(ledger, account.id),
+    })).filter((row) => row.balanceCents !== 0),
+    postings,
     postingTotal: ledger.postings.length,
     cashAccountCents: accountBalanceCents(ledger, 'cash'),
     cashOnHandCents: state.finance.cashCents,
@@ -1779,6 +2296,8 @@ function ledgerDeskView(state: ToolSession['run']['state']): LedgerDeskView {
     ...(ledger.closedAtTick === undefined
       ? {}
       : { closedAtTick: ledger.closedAtTick }),
+    asOfDay: state.clock.day,
+    asOfTick: state.clock.ticks,
     bankruptcyReason: bankruptcyReason(state),
   };
 }
@@ -1811,6 +2330,7 @@ function pastureDeskView(
       const forageKgHa = asNumber(row['forageKgHa']);
       const residualBand = str(row['residualBand']);
       const parasiteBand = str(row['parasiteBand']);
+      const parasiteLoadFloor = asNumber(row['parasiteLoadFloor']);
       const herdId = str(row['herdId']);
       return [
         {
@@ -1824,6 +2344,7 @@ function pastureDeskView(
           restDays: numberOr(row['restDays'], 0),
           restDaysRequired: numberOr(row['restDaysRequired'], 0),
           parasiteLoad: numberOr(row['parasiteLoad'], 0),
+          ...(parasiteLoadFloor === undefined ? {} : { parasiteLoadFloor }),
           parasiteBand: match(parasiteBand)
             .with('clean', 'low', 'moderate', 'high', (matched) => matched)
             .otherwise(() => 'high'),
@@ -1925,10 +2446,56 @@ function pastureDeskView(
               agreement.conservationRestriction.clawbackCents,
           }),
     }));
+  // Disaster-aid filings are the only persisted filing evidence on the farm;
+  // the pasture board forwards them so a chip can say what is on file.
+  const disaster = asRecord(asRecord(record['externalities'])['disaster']);
+  const filingEvidence: PastureFilingEvidenceView[] = asArray(
+    disaster['events'],
+  )
+    .slice(0, MAX_DESK_ARRAY)
+    .flatMap((entry) => {
+      const event = asRecord(entry);
+      const eventId = str(event['eventId']);
+      if (eventId === undefined) return [];
+      const recovery = asRecord(event['recovery']);
+      const acres = asNumber(event['acres']);
+      const daysToNoticeDeadline = asNumber(event['daysToNoticeDeadline']);
+      const ceilingCents = asNumber(recovery['ceilingCents']);
+      const postedCents = asNumber(recovery['postedCents']);
+      const remainingCents = asNumber(recovery['remainingCents']);
+      const documents = Array.isArray(event['documents'])
+        ? stringList(event['documents'])
+        : undefined;
+      return [
+        {
+          eventId,
+          name: str(event['name']) ?? eventId,
+          severity: match(str(event['severity']))
+            .with('low', 'medium', 'high', (severity) => severity)
+            .otherwise(() => 'medium' as const),
+          filed: event['filed'] === true,
+          ...(acres === undefined ? {} : { acres }),
+          ...(documents === undefined ? {} : { documents }),
+          missingDocuments: stringList(event['missingDocuments']),
+          claimed: event['claimed'] === true,
+          ...(daysToNoticeDeadline === undefined
+            ? {}
+            : { daysToNoticeDeadline }),
+          ...(ceilingCents === undefined
+            ? {}
+            : { recoveryCeilingCents: ceilingCents }),
+          ...(postedCents === undefined ? {} : { recoveryPostedCents: postedCents }),
+          ...(remainingCents === undefined
+            ? {}
+            : { recoveryRemainingCents: remainingCents }),
+        },
+      ];
+    });
   if (
     paddocks.length === 0 &&
     stocking.length === 0 &&
     leases.length === 0 &&
+    filingEvidence.length === 0 &&
     pastureAcres <= 0
   ) {
     return undefined;
@@ -1938,6 +2505,7 @@ function pastureDeskView(
     stocking,
     ...(reserve === undefined ? {} : { reserve }),
     leases,
+    ...(filingEvidence.length === 0 ? {} : { filingEvidence }),
     pastureAcres,
     acresPerAum,
     // Same capacity rule the lease AUM clamp applies: whole animal-unit
@@ -1961,10 +2529,18 @@ const FARM_PLAN_VARIANCE_TOOL = 'get_farm_plan_variance';
  * record stores a map of enterprise acres, so it is flattened to sorted rows
  * the desk can list; nothing is re-budgeted here.
  */
-function farmPlanDeskView(raw: unknown): FarmPlanDeskView | undefined {
+function farmPlanDeskView(
+  raw: unknown,
+  activeDomainsRaw: unknown,
+  state: RunState,
+): FarmPlanDeskView | undefined {
   const plan = asRecord(raw);
   const id = str(plan['id']);
   if (id === undefined) return undefined;
+  const variance = farmPlanVariance(state, id);
+  const activeDomains = asArray(activeDomainsRaw)
+    .flatMap((entry) => (typeof entry === 'string' ? [entry] : []))
+    .sort()
   const acreageByEnterprise: FarmPlanAcreageView[] = Object.entries(
     asRecord(plan['acreageByEnterprise']),
   )
@@ -1992,6 +2568,18 @@ function farmPlanDeskView(raw: unknown): FarmPlanDeskView | undefined {
     ...(note === undefined ? {} : { note }),
     enablingTool: FARM_PLAN_TOOL,
     varianceEnablingTool: FARM_PLAN_VARIANCE_TOOL,
+    ...(activeDomains.length === 0 ? {} : { activeDomains }),
+    ...(variance === null
+      ? {}
+      : {
+          actualRevenueCents: variance.actualRevenueCents,
+          actualExpenseCents: variance.actualExpenseCents,
+          revenueVarianceCents: variance.revenueVarianceCents,
+          expenseVarianceCents: variance.expenseVarianceCents,
+          marginVarianceCents: variance.marginVarianceCents,
+          upcomingObligationCents: variance.upcomingObligationCents,
+          equityCents: variance.equityCents,
+        }),
   };
 }
 
@@ -2662,6 +3250,100 @@ function herdWorkDeskView(
 }
 
 /**
+ * One row per field with the rate/buffer/wind/REI/PHI/plant-back decision
+ * points the sprayer desk can render. Values come from the engine's own
+ * persisted field state and product labels; anything the engine does not
+ * publish stays null and is named in `notPublished` instead of becoming a
+ * fabricated zero or a client-side threshold.
+ */
+function fieldLabelGateRows(
+  record: UnknownRecord,
+  state: ToolSession['run']['state'],
+): FieldLabelGateRowView[] {
+  const labelGate = asRecord(asRecord(record['v6'])['labelGateInputs']);
+  const enablingTool = str(labelGate['enablingTool']) ?? 'get_spray_stop_status';
+  const strict = sprayLabelPolicy().mode === 'strict';
+  return state.fields.slice(0, MAX_DESK_ARRAY).map((field) => {
+    const cropId = field.cropStand?.cropId ?? null;
+    const stage = field.cropStand?.stage ?? null;
+    const productId =
+      cropId === null
+        ? null
+        : (labeledProtectionProductsForCrop(cropId)[0] ?? null);
+    const rawLabel =
+      productId === null ? undefined : CROP_PROTECTION_LABELS[productId];
+    const label =
+      rawLabel === undefined || productId === null
+        ? undefined
+        : protectionProductLabel(productId, rawLabel);
+    // Persisted state takes precedence over caller hints, so this never
+    // relaxes a gate with a home-grown threshold.
+    const legal = sprayLegalContextWithBuffer(
+      {},
+      state,
+      field,
+      productId ?? undefined,
+    );
+    const modeOfAction =
+      state.workOrders
+        .map((order) =>
+          order.fieldId === field.id
+            ? str(asRecord(order.effectData)['modeOfAction'])
+            : undefined,
+        )
+        .find((value) => value !== undefined) ?? null;
+    const notPublished: string[] = [];
+    const publish = <T>(name: string, value: T | null | undefined): T | null => {
+      if (value === null || value === undefined) {
+        notPublished.push(name);
+        return null;
+      }
+      return value;
+    };
+    return {
+      fieldId: field.id,
+      cropId,
+      stage,
+      productId,
+      rateLbPerAcre: publish('rateLbPerAcre', null),
+      maxRateLbPerAcre: publish('maxRateLbPerAcre', label?.maxRateLbPerAcre),
+      annualAppliedLbPerAcre: publish('annualAppliedLbPerAcre', null),
+      annualMaxRateLbPerAcre: publish(
+        'annualMaxRateLbPerAcre',
+        label?.annualMaxRateLbPerAcre,
+      ),
+      bufferM: publish('bufferM', label?.bufferM),
+      distanceToSensitiveM: publish(
+        'distanceToSensitiveM',
+        legal.distanceToSensitiveM ?? field.distanceToWaterM,
+      ),
+      windMaxMph: publish('windMaxMph', label?.maxWindMph),
+      observedWindMph: publish('observedWindMph', null),
+      reiHours: publish('reiHours', label?.reiHours),
+      hoursSinceApplication: publish(
+        'hoursSinceApplication',
+        legal.hoursSinceApplication,
+      ),
+      phiDays: publish('phiDays', label?.phiDays),
+      harvestDay: publish('harvestDay', legal.harvestDay),
+      plantBackDays: publish(
+        'plantBackDays',
+        field.plantBackRequiredDays ?? label?.plantBackDays,
+      ),
+      plantBackElapsedDays: publish(
+        'plantBackElapsedDays',
+        legal.plantBackElapsedDays,
+      ),
+      modeOfAction,
+      reasons: [],
+      strict,
+      enablingTool,
+      notPublished: [...new Set(notPublished)],
+    };
+  });
+}
+
+/**
  * Sprayer care card. Residue, storage, notices, rinsate and contamination are
  * copied from persisted hygiene state; expiry, notice windows and efficacy are
  * the engine's own pure functions, never a client guess. The label pre-flight
@@ -2810,7 +3492,14 @@ function sprayerHygieneView(
           reasons: stringList(labelGate['reasons']),
           enablingTool:
             str(labelGate['enablingTool']) ?? 'get_spray_stop_status',
+          notPublished: [
+            'rateLbPerAcre',
+            'annualAppliedLbPerAcre',
+            'observedWindMph',
+            'verdict',
+          ],
         };
+  const labelCheckRows = fieldLabelGateRows(record, state);
   return {
     machines,
     storage,
@@ -2819,6 +3508,7 @@ function sprayerHygieneView(
     contamination,
     boomSpills,
     ...(labelCheck === undefined ? {} : { labelCheck }),
+    ...(labelCheckRows.length === 0 ? {} : { labelCheckRows }),
     cleanoutCostCents: CLEANOUT_COST_CENTS,
     cleanoutLabourHours: CLEANOUT_LABOUR_HOURS,
     cleanoutWaterLitres: CLEANOUT_WATER_LITRES,
@@ -2832,8 +3522,8 @@ function sprayerHygieneView(
         field: 'Label pre-flight',
         reason:
           labelCheck === undefined
-            ? 'The observation publishes no label check for the farm, so rate, buffer, wind, REI, PHI, plant-back and resistance rows cannot be shown before the pass.'
-            : "The observation publishes only the first field's label inputs; per-pass rate, buffer, wind, REI, PHI, plant-back and resistance are enforced when the spray is submitted.",
+            ? 'The observation publishes no label check for the farm, so requested rate, observed wind and the pass verdict cannot be shown before the pass.'
+            : 'Per-field rate, observed wind and the pass verdict are not published before submission; buffer, REI, PHI and plant-back are projected per field in labelCheckRows with a notPublished state for every missing value.',
       },
       {
         field: 'Stored product versus purchased inventory',
@@ -3298,6 +3988,14 @@ function qualityDeskView(record: UnknownRecord): QualityDeskView | undefined {
         : [],
     ),
   );
+  const parlourByHerd = new Map(
+    asArray(record['parlourCrew']).flatMap((entry) => {
+      const row = asRecord(entry);
+      return typeof row['herdId'] === 'string'
+        ? [[row['herdId'], row] as const]
+        : [];
+    }),
+  );
   const dairyRows = (raw: unknown): DairyQualityView[] =>
     asArray(raw)
       .slice(0, MAX_DESK_ARRAY)
@@ -3311,6 +4009,20 @@ function qualityDeskView(record: UnknownRecord): QualityDeskView | undefined {
         );
         const tankTempC = row['tankTempC'];
         const scc = row['sccScore'];
+        const milk = asRecord(herd?.['milk']);
+        const fatPct = asNumber(milk['fatPct']);
+        const proteinPct = asNumber(milk['proteinPct']);
+        const parlour = parlourByHerd.get(herdId);
+        const parlourScc = asNumber(parlour?.['scc']);
+        const sccForGrade = typeof scc === 'number' ? scc : parlourScc;
+        const gradeInputs =
+          fatPct !== undefined &&
+          proteinPct !== undefined &&
+          sccForGrade !== undefined &&
+          Number.isFinite(fatPct) &&
+          Number.isFinite(proteinPct) &&
+          Number.isFinite(sccForGrade);
+        const missed = asNumber(parlour?.['milkingsMissed']);
         return [
           {
             herdId,
@@ -3324,6 +4036,22 @@ function qualityDeskView(record: UnknownRecord): QualityDeskView | undefined {
             ...(typeof hold['daysRemaining'] === 'number'
               ? { milkHoldDays: hold['daysRemaining'] }
               : {}),
+            ...(fatPct === undefined ? {} : { fatPct }),
+            ...(proteinPct === undefined ? {} : { proteinPct }),
+            milkGrade: gradeInputs
+              ? milkGrade({
+                  fatPct: fatPct as number,
+                  proteinPct: proteinPct as number,
+                  scc: sccForGrade as number,
+                })
+              : null,
+            missedMilkingFactor:
+              missed === undefined
+                ? null
+                : missedMilkingFactor(
+                    Math.min(3, Math.max(0, Math.floor(missed))),
+                  ),
+            ...(missed === undefined ? {} : { milkingsMissed: missed }),
           },
         ];
       });
@@ -3459,6 +4187,22 @@ function poultryDeskView(record: UnknownRecord): PoultryDeskView | undefined {
         .filter((batch) => typeof batch.id === 'string');
       const eggLay = detail['eggLay'] ?? herd['eggLay'];
       const flock = detail['flock'] ?? herd['flock'];
+      const eggLayRow = asRecord(eggLay);
+      const flockRow = asRecord(flock);
+      const birdsByKind: Record<string, number> = {};
+      for (const batch of batches) {
+        birdsByKind[batch.kind] =
+          (birdsByKind[batch.kind] ?? 0) + batch.birdCount;
+      }
+      const totalBirds = batches.reduce(
+        (total, batch) => total + batch.birdCount,
+        0,
+      );
+      const healthPct = asNumber(herd['healthPct']);
+      const layingHead = asNumber(eggLayRow['layingHead']);
+      const layMultiplier = asNumber(eggLayRow['layMultiplier']);
+      const uncollectedEggs = asNumber(eggLayRow['uncollectedEggs']);
+      const daysToMolt = asNumber(flockRow['daysToMolt']);
       return [
         {
           herdId,
@@ -3466,6 +4210,15 @@ function poultryDeskView(record: UnknownRecord): PoultryDeskView | undefined {
           ...(eggLay === undefined ? {} : { eggLay: bounded(eggLay) }),
           ...(flock === undefined ? {} : { flock: bounded(flock) }),
           batches,
+          summary: {
+            totalBirds,
+            birdsByKind,
+            ...(healthPct === undefined ? {} : { healthPct }),
+            ...(layingHead === undefined ? {} : { layingHead }),
+            ...(layMultiplier === undefined ? {} : { layMultiplier }),
+            ...(uncollectedEggs === undefined ? {} : { uncollectedEggs }),
+            ...(daysToMolt === undefined ? {} : { daysToMolt }),
+          },
         },
       ];
     })
@@ -3730,6 +4483,7 @@ function buildDesks(
   record: UnknownRecord,
   state: ToolSession['run']['state'],
   seed: string,
+  catalog: ToolSession['run']['catalog'],
 ): DeskViews {
   const views: Record<string, unknown> = {};
   const put = (key: string, value: unknown): void => {
@@ -3751,12 +4505,13 @@ function buildDesks(
   } as CompetitorArenaSummaryView);
   put('quality', qualityDeskView(record));
   put('poultry', poultryDeskView(record));
-  put('manure', manureDeskView(record['manureReadiness'], state));
+  put('manure', manureDeskView(record['manureReadiness'], asRecord(record['sales'])['disposal'], state, catalog));
   put('valueAdded', valueAddedDeskView(record['valueAdded']));
   put('postharvest', postharvestDeskView(record['postharvest']));
-  put('lender', lenderDeskView(record['lender']));
+  put('lender', lenderDeskView(record['lender'], state));
   put('ledger', ledgerDeskView(state));
   put('tax', taxDeskView(record['tax']));
+  put('insurance', insuranceDeskView(state));
   put('pasture', pastureDeskView(record, state));
   put(
     'herdWork',
@@ -3777,10 +4532,34 @@ function buildDesks(
     'landEnterprise',
     landEnterpriseDeskView(asRecord(record['v6'])['landEnterprise']),
   );
-  put('farmPlan', farmPlanDeskView(record['farmPlan']));
+  put(
+    'farmPlan',
+    farmPlanDeskView(record['farmPlan'], record['domains'], state),
+  );
   put('labour', labourDeskView(record));
+  const infoNetwork = state.extendedSystems?.infoNetwork;
+  const infoDate = { yearIndex: state.clock.yearIndex, day: state.clock.day };
+  const activeInfoSubscriptions = activeSubscriptions(
+    infoNetwork?.subscriptionRecords,
+    infoDate,
+  )
+    .slice(0, MAX_DESK_ARRAY)
+    .map((subscription) => ({
+      subscriptionId: subscription.subscriptionId,
+      kind: subscription.kind,
+      startedYearIndex: subscription.startedAt.yearIndex,
+      startedDay: subscription.startedAt.day,
+      expiresYearIndex: subscription.expiresYearIndex,
+      expiresDay: subscription.expiresDay,
+      costCents: subscription.costCents,
+      noiseMultiplier: subscription.noiseMultiplier,
+      lagReductionDays: subscription.lagReductionDays,
+    }));
   putBounded('information', {
     ...asRecord(record['info']),
+    ...(activeInfoSubscriptions.length === 0
+      ? {}
+      : { activeSubscriptions: activeInfoSubscriptions }),
     knowledgeFlags: knowledgeFlagReadouts(
       state.extendedSystems?.infoNetwork?.knowledgeFlags ?? [],
     ),
@@ -3796,8 +4575,8 @@ function buildDesks(
   });
   put('memory', memoryDeskView(state.memory));
   putBounded('protectedLand', record['protected']);
+  put('finance', financeDeskView(record['finance'], state));
   for (const key of [
-    'finance',
     'apiary',
     'marketReport',
     'ponds',
@@ -3820,7 +4599,23 @@ function buildDesks(
     community[key] = bounded(record[key]);
   }
   if (externalities['neighbours'] !== undefined) {
-    community['neighbours'] = bounded(externalities['neighbours']);
+    // Join the persisted complaint count so the desk can show current state
+    // beside the wind threshold that raises a drift complaint.
+    const neighbourStateById = new Map(
+      (state.neighbours ?? []).map((neighbour) => [neighbour.id, neighbour] as const),
+    );
+    community['neighbours'] = asArray(externalities['neighbours'])
+      .slice(0, MAX_DESK_ARRAY)
+      .map((entry) => {
+        const row = asRecord(entry);
+        const id = str(row['id']);
+        const live = id === undefined ? undefined : neighbourStateById.get(id);
+        return {
+          ...row,
+          ...(live === undefined ? {} : { complaints: live.complaints }),
+        };
+      });
+    community['complaintWindThresholdMs'] = DRIFT_MIN_WIND_MS;
   }
   if (externalities['community'] !== undefined) {
     community['standing'] = bounded(externalities['community']);
@@ -4299,7 +5094,6 @@ function fuelDeskView(raw: unknown): FuelDeskView | undefined {
 }
 
 const FORAGE_LOT_KEYS = [
-  'id',
   'inventoryLotId',
   'fieldId',
   'cropId',
@@ -4310,15 +5104,66 @@ const FORAGE_LOT_KEYS = [
   'heatingRisk',
   'combustionRiskPct',
   'unsaleable',
+  'storageId',
+  'harvestedYearIndex',
+  'harvestedDay',
+  'testedRfv',
+  'foragePriceFactor',
+  'depleted',
 ] as const;
 
-/** Baled-forage lots with moisture, quality and combustion risk. */
-function forageLotsView(raw: unknown): ForageLotView[] {
-  return list<ForageLotView>(
-    raw,
-    FORAGE_LOT_KEYS,
-    (entry) => typeof entry.lotId === 'string',
-  );
+/**
+ * Baled-forage lots with moisture, quality and combustion risk. The engine
+ * lot is keyed by `id`, so it is mapped to `lotId` here; storage kind, its
+ * published monthly-loss authority and days stored come from the persisted
+ * lot record and the run clock.
+ */
+function forageLotsView(
+  raw: unknown,
+  clock: ToolSession['run']['state']['clock'],
+): ForageLotView[] {
+  const nowDay = clockRunDay(clock);
+  return asArray(raw)
+    .slice(0, MAX_DESK_ARRAY)
+    .flatMap((entry) => {
+      const lot = asRecord(entry);
+      const lotId = str(lot['id']);
+      if (lotId === undefined) return [];
+      const storageId = str(lot['storageId']);
+      const storageKind =
+        storageId !== undefined && isForageStorageId(storageId)
+          ? storageId
+          : undefined;
+      const storage =
+        storageKind === undefined ? undefined : FORAGE_STORAGE[storageKind];
+      const harvestedYearIndex = scalar(lot['harvestedYearIndex']);
+      const harvestedDay = scalar(lot['harvestedDay']);
+      const daysStored =
+        typeof harvestedYearIndex === 'number' &&
+        typeof harvestedDay === 'number'
+          ? Math.max(
+              0,
+              nowDay - absoluteRunDay(harvestedYearIndex, harvestedDay),
+            )
+          : undefined;
+      return [
+        {
+          lotId,
+          ...(pick(lot, FORAGE_LOT_KEYS) as unknown as Omit<
+            ForageLotView,
+            'lotId'
+          >),
+          ...(storage === undefined || storageKind === undefined
+            ? {}
+            : {
+                storageLabel: storage.label,
+                storageMonthlyLossPct: storage.monthlyLossPct,
+                storageCapacityKg: FORAGE_STORAGE_CAPACITY_KG[storageKind],
+              }),
+          ...(daysStored === undefined ? {} : { daysStored }),
+        },
+      ];
+    });
 }
 
 const FORAGE_WINDROW_KEYS = [
@@ -4594,6 +5439,17 @@ function machineView(
       ? {}
       : { lastServiceEngineHours: machine.lastServiceEngineHours }),
     ...(machine.maintenanceScheduled === true ? { serviceDue: true } : {}),
+    // The engine owns both cadences; an hourmeter-less machine gets no
+    // service clock rather than a fabricated zero.
+    ...(machine.engineHours === null || machine.engineHours === undefined
+      ? {}
+      : {
+          serviceIntervalHours: MACHINE_SERVICE_INTERVAL_HOURS,
+          serviceDistanceKm: MACHINE_SERVICE_DISTANCE_KM,
+          hoursUntilService: machineHoursUntilService(machine),
+          nextServiceHours:
+            machine.engineHours + machineHoursUntilService(machine),
+        }),
     ...(machine.purchaseCostCents === undefined
       ? {}
       : { purchaseCostCents: machine.purchaseCostCents }),
@@ -5323,7 +6179,9 @@ export function nightCloseView(raw: unknown): NightCloseView | undefined {
  * Counts and lock flags come straight from the dispatcher session; the
  * clearing phase is the engine clock's next phase, never a re-derived policy.
  */
-function guardStateView(session: ToolSession): GuardStateView | undefined {
+export function guardStateView(
+  session: ToolSession,
+): GuardStateView | undefined {
   if (session.failureCounts.size === 0 && session.lockedCalls.size === 0) {
     return undefined;
   }
@@ -5367,7 +6225,7 @@ function turnDesks(input: {
   const climate = climateView(record['climate']);
   const forecastCalibration = forecastCalibrationView(v6['forecast']);
   return {
-    ...buildDesks(record, state, seed),
+    ...buildDesks(record, state, seed, input.session.run.catalog),
     crop: {
       fieldHistory: state.fields
         .map((field) => fieldHistoryView(field, state.clock.yearIndex))
@@ -5453,6 +6311,7 @@ function turnDesks(input: {
             | { readonly lots?: unknown }
             | undefined
         )?.lots,
+        state.clock,
       ),
       forageWindrows: forageWindrowsView(
         asRecord(asRecord(record['v6'])['forage'])['windrows'],
@@ -5977,7 +6836,37 @@ export function buildTurnContext(input: TurnContextInput): TurnContext {
   }));
   // The engine shapes each herd row; the wire contract types the members the
   // Animals desk reads and keeps the rest readable through an index signature.
-  const herds = asArray(record['herds']) as readonly HerdView[];
+  // Gestation length and the body-condition trend are joined from engine
+  // authorities here so the desk never has to re-derive them.
+  const herdStateById = new Map(
+    state.livestock.map((herd) => [herd.id, herd] as const),
+  );
+  const herds: HerdView[] = asArray(record['herds']).map((entry) => {
+    const herd = asRecord(entry);
+    const herdId = str(herd['id']);
+    const live = herdId === undefined ? undefined : herdStateById.get(herdId);
+    const breeding = asRecord(herd['breeding'] ?? live?.breeding);
+    const breedClass =
+      typeof breeding['species'] === 'string' ? breeding['species'] : undefined;
+    const gestationDays =
+      breedClass === undefined
+        ? undefined
+        : BREEDING_WINDOWS[breedClass]?.gestationDays;
+    const history = live?.conditionScoreHistory;
+    const evasion =
+      live === undefined ? null : movementEvasionFromHerd(live);
+    return {
+      ...(herd as unknown as HerdView),
+      ...(gestationDays === undefined ? {} : { gestationDays }),
+      ...(evasion === null ? {} : { evasion }),
+      ...(history === undefined || history.length === 0
+        ? {}
+        : {
+            conditionHistory: [...history],
+            bcsTrend: bcsTrend(history),
+          }),
+    } satisfies HerdView;
+  });
   const livestock = input.session.run.catalog.animals.animals.map((animal) => ({
     speciesId: animal.id,
     name: animal.name,
@@ -6061,6 +6950,17 @@ export function buildTurnContext(input: TurnContextInput): TurnContext {
         error instanceof Error ? error.message : String(error);
     }
     const coverageRuns = truth.coverage?.doneRuns.length;
+    // Split-N staging is decided by the engine planner; forward its verdict
+    // so the crop desk can compare the split before the pass is committed.
+    const effect = truth.effectData;
+    const split =
+      effect?.kind === 'fertilize_soil'
+        ? splitNStagingNotes(
+            state,
+            truth.fieldId,
+            effect.growthStageAtApplication,
+          )
+        : undefined;
     return {
       ...view,
       ...(coverageRuns === undefined ? {} : { coverageRuns }),
@@ -6068,6 +6968,16 @@ export function buildTurnContext(input: TurnContextInput): TurnContext {
       ...(coverageInvariantsError === undefined
         ? {}
         : { coverageInvariantsError }),
+      ...(split === undefined
+        ? {}
+        : {
+            splitStaging: {
+              warnings: split.warnings,
+              ...(split.splitNote === undefined
+                ? {}
+                : { note: split.splitNote }),
+            },
+          }),
     };
   });
   const pendingInputs = asArray(
@@ -6120,6 +7030,37 @@ export function buildTurnContext(input: TurnContextInput): TurnContext {
             .slice(0, MAX_DESK_ARRAY),
         };
   const basis = basisDisclosureView(record);
+  // Barley protein is the decisive malting gate. The persisted N program is
+  // the truth; when it has not recorded a protein, the engine's own response
+  // surface derives it from the planned N and soil supply. Non-barley fields
+  // pass through untouched.
+  const fieldStateById = new Map(
+    state.fields.map((field) => [field.id, field] as const),
+  );
+  const fieldRows = asArray(record['fields']).map((entry) => {
+    const field = asRecord(entry);
+    const fieldId = str(field['id']);
+    const live = fieldId === undefined ? undefined : fieldStateById.get(fieldId);
+    if (live?.cropStand?.cropId !== 'barley') return entry;
+    const recorded = live.proteinInputs?.proteinPct;
+    const projected =
+      recorded ??
+      barleyProteinPctFromNitrogen({
+        nitrogenRateLbAc: live.proteinInputs?.nitrogenRateLbAc ?? 0,
+        ...(live.proteinInputs?.nitrogenTiming === undefined
+          ? {}
+          : { nitrogenTiming: live.proteinInputs.nitrogenTiming }),
+        soilNSupplyLbAc: kgHaToLbAc(live.soil.nitrogenKgHa),
+      });
+    return {
+      ...field,
+      projectedGrainProteinPct: Math.round(projected * 100) / 100,
+      maltingProteinBandPct: [
+        MALTING_PROTEIN_BAND_PCT.min,
+        MALTING_PROTEIN_BAND_PCT.max,
+      ],
+    };
+  });
   // Deliberately not projected: `capabilities` (the domainCoverage desk
   // re-derives the same report from the public API), `systems` (engine
   // tick-system bookkeeping with no player action) and `lineage` (processing
@@ -6148,7 +7089,7 @@ export function buildTurnContext(input: TurnContextInput): TurnContext {
     ...(spatial === undefined ? {} : { spatial }),
     ...(nightClose === undefined ? {} : { nightClose }),
     ...(reviewBacklog === undefined ? {} : { reviewBacklog }),
-    fields: asArray(record['fields']),
+    fields: fieldRows,
     herds,
     ...(poultryNextActions.length === 0 ? {} : { poultryNextActions }),
     ...(parlourCrew.length === 0 ? {} : { parlourCrew }),

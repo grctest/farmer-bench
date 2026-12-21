@@ -29,7 +29,7 @@ export const infoEventsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'attend_event',
       phase: '*',
       description:
-        'Attend a published workshop, training or clinic. Consumes owner hours and a fee, and grants a permanent knowledge flag that reduces the relevant risk rate.',
+        'Attend a published workshop, training or clinic. Consumes owner hours and a fee, and grants a permanent knowledge flag that tightens the error band of advice from the relevant source; it does not change field risk rates or settlement prices.',
       inputSchema: {
         type: 'object',
         additionalProperties: false,

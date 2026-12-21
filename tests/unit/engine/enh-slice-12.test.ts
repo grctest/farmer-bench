@@ -182,11 +182,9 @@ describe('get_nitrogen_balance payload', () => {
           : field,
       ),
     };
-    const data = invoke<Record<string, unknown>>(
-      'get_nitrogen_balance',
-      cold,
-      { fieldId: FIELD },
-    );
+    const data = invoke<Record<string, unknown>>('get_nitrogen_balance', cold, {
+      fieldId: FIELD,
+    });
     expect(data['mineralizationKgHaToday']).toBe(0);
     expect(data).not.toHaveProperty('seasonMineralizedKgHa');
   });
@@ -220,9 +218,14 @@ describe('get_spray_stop_status day authority', () => {
       invoke<{
         readonly weatherDay: number;
         readonly breach: { readonly breached: boolean };
-      }>('get_spray_stop_status', state, { fieldId, stopRule, ...args }, {
-        seed: SEED,
-      });
+      }>(
+        'get_spray_stop_status',
+        state,
+        { fieldId, stopRule, ...args },
+        {
+          seed: SEED,
+        },
+      );
     const wet = read({ completionDay: wetDay });
     const dry = read({ completion_day: dryDay });
     expect(wet.weatherDay).toBe(wetDay);

@@ -2,6 +2,7 @@ import { isDefined, mean, sort, sumBy } from 'remeda';
 import type { FarmScoreView, SessionView, TurnContext } from '@/api/types.ts';
 import { money, shortHash, titleCase } from '@/lib/format.ts';
 import { fieldHistoryRow } from './crop-plan';
+import { fieldEntityLabel, toolCapabilityLabel } from './entity-label';
 import { asRecord, qualityWord } from './format';
 import { amendmentProfileViews, nutrientAdviceViews } from './input-plan';
 import { explainCode, type JournalCategory } from './language.ts';
@@ -79,6 +80,8 @@ export interface SeasonRecap {
   readonly inputs: readonly RecapRow[];
   /** Grid world, LOD, parity, cache and codec evidence, each pass/fail/unavailable. */
   readonly spatial: readonly RecapRow[];
+  /** Self-checks: every money value finite and the NAV split reconciled. */
+  readonly checks: readonly RecapRow[];
   /** Per-enterprise money, decisions and bounded evidence from the turn context. */
   readonly enterprises: readonly EnterpriseRecap[];
   readonly next: readonly string[];
@@ -158,6 +161,23 @@ function sumDefined(
   return sumBy(defined, (value) => value);
 }
 
+/**
+ * One terminal-NAV component by key, or undefined when the run report did not
+ * publish it. The score breakdown is the engine's own valuation, so this never
+ * estimates a number the report omitted.
+ */
+function terminalNavComponent(
+  score: FarmScoreView | undefined,
+  keys: readonly string[],
+): { readonly cents: number; readonly keys: readonly string[] } | undefined {
+  const terminal = score?.terminal;
+  if (terminal === undefined) return undefined;
+  const present = keys.filter((key) => terminal[key] !== undefined);
+  const cents = sumDefined(...present.map((key) => terminal[key]));
+  if (cents === undefined) return undefined;
+  return { cents, keys: present };
+}
+
 function summaryRows(
   session: SessionView,
   context: TurnContext | undefined,
@@ -187,7 +207,7 @@ function summaryRows(
             label: 'Rounds used',
             state: 'reported',
             value: `${budget.used} of ${budget.max} rounds`,
-            detail: `${budget.left} left this phase`,
+            detail: `${budget.left} left this phase · tick ${context?.builtAt?.tick ?? 'not reported'} · season tick target not published`,
           },
   };
 }
@@ -235,12 +255,42 @@ function moneyRows(
       );
     }
   }
+  const ledger = context?.desks?.ledger;
+  if (ledger !== undefined) {
+    settled.push({
+      ...moneyRow('Ledger cash', ledger.cashOnHandCents, 'settled'),
+      detail: `${ledger.postingTotal} posting(s) · book ${money(ledger.cashAccountCents)} · as of day ${ledger.asOfDay}${ledger.closed ? ' · closed' : ''}`,
+    });
+  }
   const lender = context?.desks?.lender;
   if (lender !== undefined) {
     estimated.push({
       ...moneyRow('Borrowing base', lender.advanceCents, 'estimated'),
       detail: 'Lender advance on pledged collateral; not cash in hand',
     });
+  }
+  const incidents = context?.desks?.incidents ?? [];
+  if (incidents.length > 0) {
+    const responseCost = sumDefined(
+      ...incidents.flatMap((incident) =>
+        (incident.remainingActionOptions ?? []).map((option) => option.costCents),
+      ),
+    );
+    const lossPerDay = sumDefined(
+      ...incidents.map((incident) => incident.lossPerDayCents),
+    );
+    if (responseCost !== undefined) {
+      estimated.push({
+        ...moneyRow('Incident response cost', responseCost, 'estimated'),
+        detail: `${incidents.length} open incident(s); the engine charges this when you respond`,
+      });
+    }
+    if (lossPerDay !== undefined) {
+      estimated.push({
+        ...moneyRow('Incident loss per day', lossPerDay, 'estimated'),
+        detail: 'Daily loss while each incident stays open',
+      });
+    }
   }
   const pasture = context?.desks?.pasture;
   if (pasture !== undefined) {
@@ -390,7 +440,10 @@ function decisionRows(
  * regime at close, read from the same field/weather projection the event cards
  * use. A value the engine does not publish is reported as missing, never zero.
  */
-function weatherRows(context: TurnContext | undefined): readonly RecapRow[] {
+function weatherRows(
+  context: TurnContext | undefined,
+  journal: SeasonRecapInput['journal'],
+): readonly RecapRow[] {
   const fields = (context?.fields ?? []).map(asRecord);
   const rain = fields
     .map((field) => field['seasonPrecipMm'])
@@ -449,6 +502,37 @@ function weatherRows(context: TurnContext | undefined): readonly RecapRow[] {
               : undefined,
         },
   );
+  // Cold exposure is attributed from the journal's own cold-stress codes, so
+  // the recap names the events and their guidance instead of staying silent.
+  const coldEntries = (journal ?? []).filter((entry) =>
+    /COLD/i.test(entry.code),
+  );
+  // No journal is not the same as no cold: without one the row is left out
+  // rather than claiming a season was cold-free when nothing was recorded.
+  if (journal !== undefined) {
+    if (coldEntries.length === 0) {
+      rows.push({
+        label: 'Cold exposure',
+        state: 'reported',
+        value: 'No cold-stress entries this season',
+      });
+    } else {
+      const byCode = new Map<string, number>();
+      for (const entry of coldEntries) {
+        byCode.set(entry.code, (byCode.get(entry.code) ?? 0) + 1);
+      }
+      const [firstCode] = [...byCode.keys()].sort();
+      rows.push({
+        label: 'Cold exposure',
+        state: 'reported',
+        value: `${coldEntries.length} cold event${coldEntries.length === 1 ? '' : 's'} · ${byCode.size} code${byCode.size === 1 ? '' : 's'}`,
+        detail: `${[...byCode.entries()]
+          .sort(([left], [right]) => left.localeCompare(right))
+          .map(([code, count]) => `${code} ×${count}`)
+          .join(' · ')}${firstCode === undefined ? '' : ` · ${explainCode(firstCode)}`}`,
+      });
+    }
+  }
   return rows;
 }
 
@@ -708,15 +792,18 @@ function spatialRows(context: TurnContext | undefined): readonly RecapRow[] {
       state: 'reported',
       value:
         parityNotices.length > 0
-          ? 'reported'
+          ? `${parityNotices.length} event(s)`
           : capped
             ? 'unavailable'
             : 'no event',
       detail:
-        parityNotices[0]?.message ??
-        (capped
-          ? `The notice slice was capped (${context?.noticesDropped ?? 0} dropped), so a parity event may be outside it.`
-          : 'No parity event was recorded this season.'),
+        parityNotices.length > 1
+          ? `first: ${parityNotices[0]?.message} (day ${parityNotices[0]?.day}) · latest: ${parityNotices[parityNotices.length - 1]?.message} (day ${parityNotices[parityNotices.length - 1]?.day})`
+          : parityNotices[0] !== undefined
+            ? `${parityNotices[0].message} (day ${parityNotices[0].day})`
+            : capped
+              ? `The notice slice was capped (${context?.noticesDropped ?? 0} dropped), so a parity event may be outside it.`
+              : 'No parity event was recorded this season.',
     },
     {
       label: 'Day close',
@@ -836,14 +923,24 @@ function domainCoverageEntry(
   const coverage = context?.desks?.domainCoverage;
   const row = coverage?.rows.find((entry) => entry.domain === domain);
   if (row === undefined) return undefined;
+  const evidence = `${row.tools} tool(s) · ${row.opportunities} lever(s)`;
+  // Only a domain whose state evidence is actually present counts as reported;
+  // an inactive or misconfigured domain must not read as a neutral success.
+  const reported = row.active && row.state === 'present';
   return {
     active: row.active,
-    row: {
-      label: 'Engine coverage',
-      state: 'reported',
-      value: `${row.state} · ${row.tools} tool(s) · ${row.opportunities} lever(s)`,
-      detail: `${row.note} · basis: ${coverage?.toolsBasis ?? 'not published'}`,
-    },
+    row: reported
+      ? {
+          label: 'Engine coverage',
+          state: 'reported',
+          value: `${row.state} · ${evidence}`,
+          detail: `${row.note} · basis: ${coverage?.toolsBasis ?? 'not published'}`,
+        }
+      : {
+          label: 'Engine coverage',
+          state: 'not reported',
+          detail: `Engine ${row.active ? row.state : 'inactive'}; ${evidence}. ${row.note}`,
+        },
   };
 }
 
@@ -902,6 +999,7 @@ function enterpriseRecap(
   id: EnterpriseId,
   context: TurnContext | undefined,
   journal: SeasonRecapInput['journal'],
+  score: FarmScoreView | undefined,
 ): EnterpriseRecap {
   const spec = ENTERPRISE_ORDER.find((entry) => entry.id === id);
   const label = spec?.label ?? titleCase(id);
@@ -948,16 +1046,112 @@ function enterpriseRecap(
       );
       const history = context?.desks?.crop?.fieldHistory;
       if (history !== undefined) {
+        // Compare each field's latest recorded yield with its own earlier
+        // seasons; a field without two seasons says so instead of implying 0.
+        const comparisons = history.flatMap((field) => {
+          const yields = field.seasons
+            .flatMap((season) =>
+              typeof season.yieldPerAcre === 'number'
+                ? [
+                    {
+                      cropId: season.cropId,
+                      yearIndex: season.yearIndex,
+                      yieldPerAcre: season.yieldPerAcre,
+                    },
+                  ]
+                : [],
+            )
+            .sort((left, right) => left.yearIndex - right.yearIndex);
+          if (yields.length < 2) return [];
+          const latest = yields[yields.length - 1];
+          const prior = yields.slice(0, -1);
+          const average = mean(prior.map((season) => season.yieldPerAcre));
+          if (latest === undefined || average === undefined) return [];
+          return [
+            `${fieldEntityLabel({ fieldId: field.fieldId, crop: latest.cropId })}: ${Math.round(latest.yieldPerAcre * 10) / 10} vs ${Math.round(average * 10) / 10} bu/ac own prior avg (${prior.length} season${prior.length === 1 ? '' : 's'})`,
+          ];
+        });
         rows.push({
           label: 'Field history',
           state: 'reported',
           value: `${history.length} field(s) with season records`,
+          detail:
+            comparisons.length === 0
+              ? 'No field has two recorded seasons yet, so no harvest comparison can be drawn.'
+              : comparisons.slice(0, 3).join(' · '),
         });
       }
+      const soil = context?.desks?.crop?.soilBalance ?? [];
+      const soilLost = sumDefined(...soil.map((field) => field.soilLostKgHa));
+      const runoffP = sumDefined(...soil.map((field) => field.runoffPKgHa));
+      const runoffK = sumDefined(...soil.map((field) => field.runoffKKgHa));
+      const leached = sumDefined(...soil.map((field) => field.leachingKgHa));
+      rows.push(
+        soil.length === 0
+          ? notReported(
+              'Soil balance',
+              'No field published a soil balance in this turn context.',
+            )
+          : {
+              label: 'Soil balance',
+              state: 'reported',
+              value: [
+                soilLost === undefined
+                  ? undefined
+                  : `${Math.round(soilLost * 10) / 10} kg/ha soil lost`,
+                runoffP === undefined ? undefined : `P runoff ${runoffP}`,
+                runoffK === undefined ? undefined : `K runoff ${runoffK}`,
+                leached === undefined ? undefined : `leached ${leached}`,
+              ]
+                .filter(isDefined)
+                .join(' · '),
+              detail: `${soil.length} field(s) with a published balance; cover spend and standing are not published.`,
+            },
+      );
+      const windGates = (
+        context?.desks?.sprayerHygiene?.labelCheckRows ?? []
+      ).filter(
+        (gate) =>
+          gate.observedWindMph !== null && gate.windMaxMph !== null,
+      );
+      const overWind = windGates.filter(
+        (gate) => (gate.observedWindMph ?? 0) > (gate.windMaxMph ?? 0),
+      );
+      rows.push(
+        windGates.length === 0
+          ? notReported(
+              'Spray wind',
+              'No field published both an observed and a label maximum wind.',
+            )
+          : {
+              label: 'Spray wind',
+              state: 'reported',
+              value: `${overWind.length} of ${windGates.length} field(s) over the label cap`,
+              detail:
+                overWind.length === 0
+                  ? 'Every application stayed inside the label wind maximum.'
+                  : `${overWind
+                      .map(
+                        (gate) =>
+                          `${gate.fieldId} ${gate.observedWindMph} vs ${gate.windMaxMph} mph`,
+                      )
+                      .join(' · ')} - drifting conditions, not a wind-smart application.`,
+            },
+      );
       if (irrigationEvents > 0 && irrigationCents !== undefined) {
         settled.push({
           ...moneyRow('Irrigation cost', irrigationCents, 'settled'),
           detail: `Settled across ${irrigationEvents} pass${irrigationEvents === 1 ? '' : 'es'}`,
+        });
+      }
+      const cropNav = terminalNavComponent(score, [
+        'growingCrops',
+        'inventory',
+      ]);
+      if (cropNav !== undefined) {
+        estimated.push({
+          ...moneyRow('Crop NAV', cropNav.cents, 'estimated'),
+          detail: `Terminal components ${cropNav.keys.join(', ')}; valuation, not cash`,
         });
       }
       break;
@@ -972,6 +1166,30 @@ function enterpriseRecap(
       const productUnits = sumDefined(
         ...herds.map((herd) => herd.productUnits),
       );
+      const uncollectedEggs = sumDefined(
+        ...herds.map((herd) => herd.detail?.eggLay?.uncollectedEggs),
+      );
+      const poultryBatches = herds.flatMap(
+        (herd) => herd.detail?.poultryBatches ?? [],
+      );
+      const birds = sumDefined(
+        ...poultryBatches.map((batch) => batch.birdCount),
+      );
+      const awaitingDisposal = (
+        context?.desks?.manure?.carcass ?? []
+      ).filter((carcass) => !carcass.disposed);
+      const overdueDisposal = awaitingDisposal.filter(
+        (carcass) => carcass.daysSinceDeath * 24 > carcass.deadlineHours,
+      );
+      const nearestDeadlineHours =
+        awaitingDisposal.length === 0
+          ? undefined
+          : Math.min(
+              ...awaitingDisposal.map(
+                (carcass) =>
+                  carcass.deadlineHours - carcass.daysSinceDeath * 24,
+              ),
+            );
       rows.push(
         herds.length === 0
           ? notReported(
@@ -982,10 +1200,22 @@ function enterpriseRecap(
               label: 'Herds',
               state: 'reported',
               value: `${herds.length} herd(s) · ${head} head`,
-              detail:
+              detail: [
                 species.length === 0
                   ? "Sum of each herd's published head count."
                   : `Species: ${species.slice(0, 6).join(', ')} · sum of published head counts`,
+                uncollectedEggs === undefined
+                  ? undefined
+                  : `${uncollectedEggs} egg(s) uncollected`,
+                poultryBatches.length === 0
+                  ? undefined
+                  : `${poultryBatches.length} poultry batch(es)${birds === undefined ? '' : ` · ${birds} bird(s)`}`,
+                awaitingDisposal.length === 0
+                  ? undefined
+                  : `${awaitingDisposal.length} dead stock awaiting disposal${overdueDisposal.length === 0 ? '' : ` · ${overdueDisposal.length} overdue`}${nearestDeadlineHours === undefined ? '' : ` · next deadline ${Math.max(0, Math.round(nearestDeadlineHours))} h`}`,
+              ]
+                .filter(isDefined)
+                .join(' · '),
             },
       );
       if (productUnits !== undefined) {
@@ -994,6 +1224,105 @@ function enterpriseRecap(
           state: 'reported',
           value: `${productUnits} unit(s)`,
           detail: "Sum of each herd's published product units",
+        });
+      }
+      const health = herds
+        .map((herd) => herd.healthPct)
+        .filter((value): value is number => typeof value === 'number');
+      const mineralFlags = [
+        ...new Set(herds.flatMap((herd) => herd.mineral?.deficiencyFlags ?? [])),
+      ].sort();
+      const copperBands = [
+        ...new Set(
+          herds
+            .map((herd) => herd.mineral?.copperBand)
+            .filter((value): value is string => typeof value === 'string'),
+        ),
+      ].sort();
+      rows.push(
+        health.length === 0
+          ? notReported(
+              'Herd health',
+              'No herd published a health score in this turn context.',
+            )
+          : {
+              label: 'Herd health',
+              state: 'reported',
+              value: `avg ${Math.round((mean(health) ?? 0) * 10) / 10}% · low ${Math.min(...health)}%`,
+              detail: [
+                `Across ${health.length} herd(s) that published a score`,
+                mineralFlags.length === 0
+                  ? undefined
+                  : `mineral flags: ${mineralFlags.join(', ')}`,
+                copperBands.length === 0
+                  ? undefined
+                  : `copper band: ${copperBands.join(', ')}`,
+              ]
+                .filter(isDefined)
+                .join(' · '),
+            },
+      );
+      const feedReserve = sumDefined(
+        ...herds.map((herd) => herd.feedReserveKg),
+      );
+      const waterReserve = sumDefined(
+        ...herds.map((herd) => herd.waterReserveL),
+      );
+      rows.push(
+        feedReserve === undefined && waterReserve === undefined
+          ? notReported(
+              'Feed and water reserve',
+              'No herd published a feed or water reserve.',
+            )
+          : {
+              label: 'Feed and water reserve',
+              state: 'reported',
+              value: [
+                feedReserve === undefined ? undefined : `${feedReserve} kg feed`,
+                waterReserve === undefined
+                  ? undefined
+                  : `${waterReserve} L water`,
+              ]
+                .filter(isDefined)
+                .join(' · '),
+              detail: 'Sum of published reserves; not days of cover',
+            },
+      );
+      const livestockNav = terminalNavComponent(score, ['livestock']);
+      if (livestockNav !== undefined) {
+        estimated.push({
+          ...moneyRow('Livestock NAV', livestockNav.cents, 'estimated'),
+          detail: 'Terminal holding value; not a sale offer',
+        });
+      }
+      const herdWork = context?.desks?.herdWork;
+      if (herdWork !== undefined) {
+        const complete = herdWork.sessions.filter(
+          (work) => work.complete,
+        ).length;
+        const procedures = herdWork.procedure ?? [];
+        const procedureScores = procedures
+          .map((row) => row.procedureScore)
+          .filter((value) => Number.isFinite(value));
+        const saleMultipliers = procedures
+          .map((row) => row.procedureSaleMultiplier)
+          .filter((value) => Number.isFinite(value));
+        rows.push({
+          label: 'Herd protocols',
+          state: 'reported',
+          value: [
+            `${complete} of ${herdWork.sessions.length} session(s) complete`,
+            `vaccine efficacy ${Math.round(herdWork.vaccineEfficacy * 100)}%`,
+            procedureScores.length === 0
+              ? undefined
+              : `procedure score ${Math.round((mean(procedureScores) ?? 0) * 10) / 10}`,
+            saleMultipliers.length === 0
+              ? undefined
+              : `sale ×${Math.round(Math.max(...saleMultipliers) * 100) / 100}`,
+          ]
+            .filter(isDefined)
+            .join(' · '),
+          detail: `Fridge ${herdWork.fridgeTempC} C · ${herdWork.fridgeExcursions} excursion(s) · ${herdWork.drenchResistance.length} herd(s) with drench resistance`,
         });
       }
       break;
@@ -1023,6 +1352,145 @@ function enterpriseRecap(
             .filter(isDefined)
             .join(' · '),
         });
+        const storedGrades = colonies
+          .map((colony) => colony['storedGrade'])
+          .filter((value): value is string => typeof value === 'string');
+        const winterRisks = colonies
+          .map((colony) => colony['winterRisk'])
+          .filter((value): value is string => typeof value === 'string');
+        rows.push(
+          storedGrades.length === 0 && winterRisks.length === 0
+            ? notReported(
+                'Winter cover',
+                'No colony published a stored grade or winter-risk band.',
+              )
+            : {
+                label: 'Winter cover',
+                state: 'reported',
+                value: [
+                  storedGrades.length === 0
+                    ? undefined
+                    : `grades ${storedGrades.join(', ')}`,
+                  winterRisks.length === 0
+                    ? undefined
+                    : `winter risk ${winterRisks.join(', ')}`,
+                ]
+                  .filter(isDefined)
+                  .join(' · '),
+                detail: 'Stored honey grade and winter-risk band per colony',
+              },
+        );
+        const forage = colonies
+          .map((colony) => colony['forageIndex'])
+          .filter((value): value is number => typeof value === 'number');
+        const bloomOverlap = colonies
+          .map((colony) => colony['bloomOverlapDays'])
+          .filter((value): value is number => typeof value === 'number');
+        rows.push(
+          forage.length === 0 && bloomOverlap.length === 0
+            ? notReported(
+                'Forage and bloom',
+                'No colony published a forage index or bloom overlap.',
+              )
+            : {
+                label: 'Forage and bloom',
+                state: 'reported',
+                value: [
+                  forage.length === 0
+                    ? undefined
+                    : `forage ${Math.round((mean(forage) ?? 0) * 100) / 100}`,
+                  bloomOverlap.length === 0
+                    ? undefined
+                    : `bloom overlap ${Math.max(...bloomOverlap)} day(s)`,
+                ]
+                  .filter(isDefined)
+                  .join(' · '),
+                detail: 'Site learning from the published forage and bloom readings',
+              },
+        );
+        const siting = colonies
+          .map((colony) => colony['sitingHazardFactor'])
+          .filter((value): value is number => typeof value === 'number');
+        const drift = colonies
+          .map((colony) => colony['driftExposureFactor'])
+          .filter((value): value is number => typeof value === 'number');
+        rows.push(
+          siting.length === 0 && drift.length === 0
+            ? notReported(
+                'Siting exposure',
+                'No colony published a siting or drift factor.',
+              )
+            : {
+                label: 'Siting exposure',
+                state: 'reported',
+                value: [
+                  siting.length === 0
+                    ? undefined
+                    : `siting ×${Math.max(...siting)}`,
+                  drift.length === 0
+                    ? undefined
+                    : `drift ×${Math.max(...drift)}`,
+                ]
+                  .filter(isDefined)
+                  .join(' · '),
+                detail: 'Higher factors mean more exposure at this placement',
+              },
+        );
+        const survivors = sumDefined(
+          ...colonies.map((colony) =>
+            typeof colony['springSurvivors'] === 'number'
+              ? colony['springSurvivors']
+              : undefined,
+          ),
+        );
+        const winterDeficit = sumDefined(
+          ...colonies.map((colony) =>
+            typeof colony['winterFeedDeficitKg'] === 'number'
+              ? colony['winterFeedDeficitKg']
+              : undefined,
+          ),
+        );
+        const placements = [
+          ...new Set(
+            colonies
+              .map((colony) => colony['placement'])
+              .filter((value): value is string => typeof value === 'string'),
+          ),
+        ].sort();
+        rows.push(
+          survivors === undefined &&
+            winterDeficit === undefined &&
+            placements.length === 0
+            ? notReported(
+                'Colony outcome',
+                'No colony published a survivor count, winter feed deficit or placement.',
+              )
+            : {
+                label: 'Colony outcome',
+                state: 'reported',
+                value: [
+                  survivors === undefined
+                    ? undefined
+                    : `${survivors} spring survivor(s)`,
+                  winterDeficit === undefined
+                    ? undefined
+                    : `${winterDeficit} kg winter feed deficit`,
+                  placements.length === 0
+                    ? undefined
+                    : `placed: ${placements.join(', ')}`,
+                ]
+                  .filter(isDefined)
+                  .join(' · '),
+                detail: 'Days occupied are not published; colony outcome is.',
+              },
+        );
+        const apiaryNav = terminalNavComponent(score, ['apiary']);
+        if (apiaryNav !== undefined) {
+          estimated.push({
+            ...moneyRow('Apiary NAV', apiaryNav.cents, 'estimated'),
+            detail: 'Terminal holding value; not honey revenue',
+          });
+        }
       } else {
         rows.push(
           notReported(
@@ -1057,6 +1525,44 @@ function enterpriseRecap(
           detail: 'Catalog condition value today; not a sale offer',
         });
       }
+      const fuel = context?.desks?.equipment?.fuel;
+      const machineFuel = sumDefined(...machines.map((machine) => machine.fuelTankL));
+      const lowReserve = fuel?.machines.filter((row) => row.lowReserve).length;
+      rows.push(
+        fuel === undefined && machineFuel === undefined
+          ? notReported(
+              'Fuel',
+              'No fuel reading was published for the fleet or the yard.',
+            )
+          : {
+              label: 'Fuel',
+              state: 'reported',
+              value: [
+                fuel === undefined
+                  ? undefined
+                  : `${fuel.yardDieselL} L yard diesel`,
+                machineFuel === undefined
+                  ? undefined
+                  : `${Math.round(machineFuel * 10) / 10} L in machine tanks`,
+                lowReserve === undefined
+                  ? undefined
+                  : `${lowReserve} machine(s) at reserve`,
+              ]
+                .filter(isDefined)
+                .join(' · '),
+              detail: [
+                fuel?.quoteCentsPerL === undefined
+                  ? undefined
+                  : `${money(fuel.quoteCentsPerL)}/L quoted`,
+                fuel?.enablingTool === undefined
+                  ? undefined
+                  : `Refuelling goes through ${toolCapabilityLabel(fuel.enablingTool)}`,
+                'Burn rate and hours to empty are not published.',
+              ]
+                .filter(isDefined)
+                .join(' · '),
+            },
+      );
       break;
     }
     case 'finance': {
@@ -1097,6 +1603,37 @@ function enterpriseRecap(
           detail: `Next covenant check day ${lender.nextCovenantCheckDay} · ${lender.pledgedCollateralIds.length} pledged lot(s)`,
         });
       }
+      const budget = context?.roundBudget;
+      if (budget !== undefined) {
+        rows.push({
+          label: 'Turnover budget',
+          state: 'reported',
+          value: `${budget.used} of ${budget.max} rounds used`,
+          detail: `${budget.left} left this phase; a round spent is a decision not taken`,
+        });
+      }
+      const terminal = score?.terminal;
+      if (terminal !== undefined) {
+        const buckets = Object.keys(terminal).sort();
+        rows.push({
+          label: 'NAV buckets',
+          state: 'reported',
+          value: `${buckets.length} component(s)`,
+          detail: `${buckets.slice(0, 6).join(', ')}${buckets.length > 6 ? ', …' : ''}`,
+        });
+      }
+      rows.push(
+        notReported(
+          'Insurance and mitigation lessons',
+          'Insurance cover, mitigation spend against damage avoided and conduct reconciliation are not published in this turn context.',
+        ),
+      );
+      rows.push(
+        notReported(
+          'Shared cost and feed timing',
+          'Shared enterprise costs, feed-timing value and spend-versus-gain are not broken out in this turn context.',
+        ),
+      );
       break;
     }
     case 'land': {
@@ -1171,6 +1708,20 @@ function enterpriseRecap(
           value: `${labour.onCallHead} hand(s)`,
           detail: `Fresh as of day ${labour.freshAsOfDay}${labour.reserveConfigured ? ' · reserve configured' : ''}`,
         });
+        rows.push({
+          label: 'Conduct',
+          state: 'reported',
+          value: `${labour.penaltyNoticeCount} penalty notice(s) · ${money(labour.assessedPenaltyCents)} assessed`,
+          detail: [
+            `${labour.unfiledMarkers.length} unfiled marker(s)`,
+            labour.reserveBondCents > 0
+              ? `${money(labour.reserveBondCents)} reserve bond`
+              : 'no reserve bond held',
+            labour.lastPenaltyNight === undefined
+              ? 'no penalty posted yet'
+              : `last penalty night ${labour.lastPenaltyNight.day}`,
+          ].join(' · '),
+        });
         settled.push(
           moneyRow('Labour penalties', labour.assessedPenaltyCents, 'settled'),
         );
@@ -1197,23 +1748,93 @@ function enterpriseRecap(
 function enterpriseRecaps(
   context: TurnContext | undefined,
   journal: SeasonRecapInput['journal'],
+  score: FarmScoreView | undefined,
 ): readonly EnterpriseRecap[] {
   return ENTERPRISE_ORDER.map((entry) =>
-    enterpriseRecap(entry.id, context, journal),
+    enterpriseRecap(entry.id, context, journal, score),
   );
+}
+
+/**
+ * One place that checks the recap's own numbers: every money row must be
+ * finite, and the terminal NAV components must reconcile to their total.
+ * These are checks of the published figures, never a re-estimate.
+ */
+function reconciliationRows(
+  recap: SeasonRecap,
+  session: SessionView,
+  context: TurnContext | undefined,
+  score: FarmScoreView | undefined,
+): readonly RecapRow[] {
+  const moneyValues: { readonly label: string; readonly cents: number }[] = [];
+  const collect = (scope: string, rows: readonly RecapRow[]): void => {
+    for (const row of rows) {
+      if (row.cents !== undefined) {
+        moneyValues.push({ label: `${scope} · ${row.label}`, cents: row.cents });
+      }
+    }
+  };
+  collect('Money settled', recap.money.settled);
+  collect('Money estimated', recap.money.estimated);
+  for (const enterprise of recap.enterprises) {
+    collect(`${enterprise.label} settled`, enterprise.money.settled);
+    collect(`${enterprise.label} estimated`, enterprise.money.estimated);
+  }
+  const notFinite = moneyValues.filter((row) => !Number.isFinite(row.cents));
+  const rows: RecapRow[] = [
+    notFinite.length === 0
+      ? {
+          label: 'Value check',
+          state: 'reported',
+          value: `All ${moneyValues.length} money value(s) finite`,
+        }
+      : {
+          label: 'Value check',
+          state: 'reported',
+          value: `${notFinite.length} of ${moneyValues.length} money value(s) not finite`,
+          detail: notFinite
+            .slice(0, 3)
+            .map((row) => row.label)
+            .join(' · '),
+        },
+  ];
+  const terminal = score?.terminal;
+  if (terminal !== undefined) {
+    const total = terminal['total'];
+    const parts = Object.entries(terminal).filter(([key]) => key !== 'total');
+    const componentSum = sumDefined(...parts.map(([, value]) => value));
+    if (total !== undefined && componentSum !== undefined) {
+      const delta = componentSum - total;
+      rows.push({
+        label: 'NAV split',
+        state: 'reported',
+        value:
+          delta === 0
+            ? 'Components reconcile to the total'
+            : `Components differ from the total by ${money(delta)}`,
+        detail: `${parts.length} component(s) · cash ${money(context?.finance?.cashCents ?? session.cashCents)}`,
+      });
+    }
+  }
+  return rows;
 }
 
 export function buildSeasonRecap(input: SeasonRecapInput): SeasonRecap {
   const { session, context, score, journal } = input;
-  return {
+  const recap: SeasonRecap = {
     summary: summaryRows(session, context),
     money: moneyRows(session, context, score),
     score: scoreRows(score),
     decisions: decisionRows(journal),
-    weather: weatherRows(context),
+    weather: weatherRows(context, journal),
     inputs: inputRows(context),
     spatial: spatialRows(context),
-    enterprises: enterpriseRecaps(context, journal),
+    checks: [],
+    enterprises: enterpriseRecaps(context, journal, score),
     next: [...NEXT_STEPS],
+  };
+  return {
+    ...recap,
+    checks: reconciliationRows(recap, session, context, score),
   };
 }

@@ -107,5 +107,4 @@ describe('zone harvest lot identity', () => {
       /ZONE_NOT_MATURE/,
     );
   });
-
 });

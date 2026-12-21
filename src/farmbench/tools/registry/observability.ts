@@ -54,7 +54,7 @@ import {
 } from '../../engine/crop-zones.ts';
 import {
   aerationEquilibriumMoisturePct,
-  MAX_DRYING_AIR_TEMP_C,
+  maxDryingAirTempCForCrop,
   preSaleStorageRiskView,
   SAMPLE_GRADE_MYCOTOXIN_THRESHOLD,
 } from '../../engine/drying.ts';
@@ -156,6 +156,7 @@ import {
   dailyWeather,
   fieldWeatherProfileForField,
   frostPocketOffsetForProfile,
+  NEUTRAL_RELATIVE_HUMIDITY_PCT,
   weatherForField,
   weatherForStateRead,
 } from '../../engine/weather.ts';
@@ -251,19 +252,14 @@ const getStorageStatus: OrderedToolDefinition = {
       if (lotId.length > 0 && lots.length === 0) {
         return { state, code: 'UNKNOWN_LOT', data: { lotId } };
       }
-      let airTemperatureC = 20;
-      let relativeHumidityPct = 65;
-      try {
-        const weather = dailyWeather(
-          context?.seed ?? 'farmbench',
-          state.clock.day,
-        );
-        airTemperatureC = (weather.tMinC + weather.tMaxC) / 2;
-        relativeHumidityPct = weather.relativeHumidityPct;
-      } catch {
-        airTemperatureC = 20;
-        relativeHumidityPct = 65;
-      }
+      // One regime-aware weather authority: the storage read must resolve the
+      // same day aeration and the observation do, not raw normal-regime weather.
+      const weather = weatherForRead(state, context);
+      const airTemperatureC =
+        weather === undefined ? 20 : (weather.tMinC + weather.tMaxC) / 2;
+      const relativeHumidityPct =
+        weather?.relativeHumidityPct ?? NEUTRAL_RELATIVE_HUMIDITY_PCT;
+      const airSource = weather === undefined ? 'default' : 'weather';
       const equilibriumMoisturePct = aerationEquilibriumMoisturePct(
         airTemperatureC,
         relativeHumidityPct,
@@ -373,6 +369,7 @@ const getStorageStatus: OrderedToolDefinition = {
         data: {
           airTemperatureC,
           relativeHumidityPct,
+          airSource,
           equilibriumMoisturePct,
           mycotoxinSampleGradeThreshold: SAMPLE_GRADE_MYCOTOXIN_THRESHOLD,
           // The heating estimate is scored on a lot's own grain temperature
@@ -551,7 +548,12 @@ const getFieldStatus: OrderedToolDefinition = {
             ? detail?.zones.map((zone) => ({
                 zoneId: zone.id,
                 acres: zone.acres,
-                cropId: zone.cropId,
+                cropId:
+                  zone.cropStand?.cropId ??
+                  zone.cropId ??
+                  field.cropStand?.cropId ??
+                  null,
+                stage: zone.cropStand?.stage ?? field.cropStand?.stage ?? null,
                 yieldPotentialPct: zone.yieldPotentialPct,
               }))
             : undefined;
@@ -572,6 +574,20 @@ const getFieldStatus: OrderedToolDefinition = {
             | { sensors?: readonly { fieldId: string | null }[] }
             | undefined
         )?.sensors ?? []) as readonly { fieldId: string | null }[];
+        // An absent measurement is "not published", not a real zero/cleared
+        // flag: null keeps that distinction visible to the agent.
+        const notPublishedFieldMetrics = [
+          ...(field.erosionLossKgHa === undefined ? ['erosionLossKgHa'] : []),
+          ...(field.cropStand?.soilLostKgHa === undefined
+            ? ['soilLostKgHa']
+            : []),
+          ...(field.cropStand?.crustLossPct === undefined
+            ? ['crustLossPct']
+            : []),
+          ...(field.cropStand?.replantRecommended === undefined
+            ? ['replantRecommended']
+            : []),
+        ];
         return {
           fieldId: field.id,
           acres: field.acres,
@@ -672,16 +688,22 @@ const getFieldStatus: OrderedToolDefinition = {
           waterwayConditionPct: Math.round(
             (field.drainage?.waterwayCondition ?? 1) * 100,
           ),
-          erosionLossKgHa: field.erosionLossKgHa ?? 0,
-          soilLostKgHa: field.cropStand?.soilLostKgHa ?? 0,
-          crustLossPct: field.cropStand?.crustLossPct ?? 0,
+          erosionLossKgHa: field.erosionLossKgHa ?? null,
+          soilLostKgHa: field.cropStand?.soilLostKgHa ?? null,
+          crustLossPct: field.cropStand?.crustLossPct ?? null,
+          ...(notPublishedFieldMetrics.length > 0
+            ? {
+                notPublished: [...notPublishedFieldMetrics],
+                source: 'field_state:unpublished' as const,
+              }
+            : {}),
           emergedPlantsPerAcre: field.cropStand?.emergedPlantsPerAcre ?? null,
           targetPlantsPerAcre:
             field.cropStand?.targetPlantsPerAcre ??
             (field.cropStand === undefined
               ? null
               : (replantTargetForCrop(field.cropStand.cropId) ?? null)),
-          replantRecommended: field.cropStand?.replantRecommended ?? false,
+          replantRecommended: field.cropStand?.replantRecommended ?? null,
           leafWetnessHours: field.cropStand?.leafWetnessHours ?? null,
           infectionPressure: field.cropStand?.infectionPressure ?? null,
           // Shared-host rotation pressure and the settled Sclerotinia band are
@@ -1257,6 +1279,27 @@ const getZoneDetail: OrderedToolDefinition = {
       if (fieldId.length > 0 && fields.length === 0) {
         return { state, code: 'UNKNOWN_ID', data: { fieldId } };
       }
+      if (fieldId.length === 0) {
+        // Zone ids are only field-scoped; refuse to guess between fields.
+        const matchingFieldIds = fields
+          .filter((field) =>
+            (field.zones ?? field.managementZones ?? []).some(
+              (zone) => zone.id === zoneId,
+            ),
+          )
+          .map((field) => field.id);
+        if (matchingFieldIds.length > 1) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              zoneId,
+              reason: 'zoneId is field-scoped and matches several fields',
+              candidateFieldIds: matchingFieldIds,
+            },
+          };
+        }
+      }
       let pendingZone:
         | {
             readonly fieldId: string;
@@ -1267,11 +1310,12 @@ const getZoneDetail: OrderedToolDefinition = {
           }
         | undefined;
       for (const field of fields) {
-        const pendingTest = (field.soilTests ?? []).find(
+        const pendingTests = (field.soilTests ?? []).filter(
           (test) =>
             test.samplingMode === 'precision_grid' &&
             !soilTestResultAvailable(test, state.clock),
         );
+        const pendingTest = pendingTests[0];
         const availableZones =
           field.zones ??
           (pendingTest === undefined ? field.managementZones : undefined) ??
@@ -1280,6 +1324,10 @@ const getZoneDetail: OrderedToolDefinition = {
           readonly id: string;
           readonly acres: number;
           readonly cropId?: string;
+          readonly cropStand?: {
+            readonly cropId: string;
+            readonly stage: string;
+          };
           readonly yieldPotentialPct?: number;
           readonly pestLevel?: number;
           readonly diseaseLevel?: number;
@@ -1300,7 +1348,11 @@ const getZoneDetail: OrderedToolDefinition = {
           }
           continue;
         }
-        const prescriptionsPending = pendingTest !== undefined;
+        // A pending test only hides prescriptions for the zone it covers; a
+        // zone-scoped test must not blank every other zone's prescriptions.
+        const prescriptionsPending = pendingTests.some(
+          (test) => test.zoneId === undefined || test.zoneId === zone.id,
+        );
         const prescriptions = prescriptionsPending
           ? []
           : (
@@ -1340,8 +1392,12 @@ const getZoneDetail: OrderedToolDefinition = {
             fieldId: field.id,
             zoneId: zone.id,
             acres: zone.acres,
-            cropId: zone.cropId ?? field.cropStand?.cropId ?? null,
-            stage: field.cropStand?.stage ?? null,
+            cropId:
+              zone.cropStand?.cropId ??
+              zone.cropId ??
+              field.cropStand?.cropId ??
+              null,
+            stage: zone.cropStand?.stage ?? field.cropStand?.stage ?? null,
             yieldPotentialPct: zone.yieldPotentialPct ?? 100,
             pestLevel: zone.pestLevel ?? null,
             diseaseLevel: zone.diseaseLevel ?? null,
@@ -1414,6 +1470,8 @@ function navComponents(nav: NavBreakdown): Record<string, number> {
     automationAssets: nav.automationAssets ?? 0,
     sensors: nav.sensors ?? 0,
     waterRights: nav.waterRights ?? 0,
+    infrastructureAssets: nav.infrastructureAssetNavCents ?? 0,
+    manureFacilities: nav.manureFacilityNavCents ?? 0,
     margin: nav.margin ?? 0,
     ecosystemCredits: nav.ecosystemCredits ?? nav.ecosystemCreditsNavCents ?? 0,
     environmentalQuality: nav.environmentalQuality ?? 0,
@@ -1836,7 +1894,7 @@ const getCropGuide: OrderedToolDefinition = {
               safeStorageMoisturePct:
                 handlingProfile?.safe_storage_moisture_pct?.max ??
                 ZONE_SAFE_MOISTURE_PCT,
-              maxDryingAirTempC: MAX_DRYING_AIR_TEMP_C,
+              maxDryingAirTempC: maxDryingAirTempCForCrop(catalogCrop.id),
               testWeight: handlingProfile?.test_weight_lb_per_bu?.max ?? null,
               storageSensitive: catalogCrop.flags.includes('storage_sensitive'),
               specialtyCrop: isSpecialtyCrop(catalogCrop.id),

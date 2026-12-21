@@ -29,6 +29,7 @@ import {
   processorPickupOutcome,
 } from './livestock-health.ts';
 import { postBedding } from './livestock-nutrition.ts';
+import { advanceDiseaseControlZonesNight } from './livestock-reportable.ts';
 import { conditionDrift } from './livestock-reserves.ts';
 import {
   advanceHerdForTick,
@@ -677,11 +678,13 @@ export function createLivestockSystem(
           context.completedClock,
           'Livestock mortality book-value write-down',
           livestockWriteOffs,
+          `LIVESTOCK-MORTALITY:${context.completedClock.yearIndex}-${context.completedClock.day}-${context.completedClock.phase}`,
         );
       }
       detailGenetics = tickContext.detailGenetics;
       let scheduled = state.scheduled;
       let pickupMisses = 0;
+      const pickupMissesByHerd = new Map<string, number>();
       if (night) {
         const wx = { precipMm: runWx.precipMm, tMaxC: runWx.tMaxC };
         const todayOrdinal =
@@ -719,12 +722,19 @@ export function createLivestockSystem(
           });
           if (!outcome.missed) return item;
           pickupMisses += 1;
+          if (item.sourceHerdId !== undefined) {
+            pickupMissesByHerd.set(
+              item.sourceHerdId,
+              (pickupMissesByHerd.get(item.sourceHerdId) ?? 0) + 1,
+            );
+          }
           const amount = item.amountCents ?? 0;
           const reducedAmount = Math.max(
             0,
             Math.round(amount * (1 - outcome.penaltyPct / 100)),
           );
           const rescheduledOrdinal = dueOrdinal + 3;
+          const pickupMissCount = (item.pickupMissCount ?? 0) + 1;
           notices.push({
             id: uniqueNoticeId(
               `NOTICE-PICKUP-${item.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
@@ -739,6 +749,18 @@ export function createLivestockSystem(
           return {
             ...item,
             amountCents: reducedAmount,
+            // The Night processor-miss path is authoritative too: accumulate
+            // the value removed from this receivable so `settleProcessingItems`
+            // posts the matching once-keyed `losses` write-off. The count keys
+            // that posting per miss, so a second miss before settlement is not
+            // swallowed by the first key.
+            ...(amount - reducedAmount > 0
+              ? {
+                  missedPickupCents:
+                    (item.missedPickupCents ?? 0) + (amount - reducedAmount),
+                }
+              : {}),
+            pickupMissCount,
             dueYearIndex: Math.floor((rescheduledOrdinal - 1) / 365),
             dueDay: ((rescheduledOrdinal - 1) % 365) + 1,
           };
@@ -762,16 +784,42 @@ export function createLivestockSystem(
       // matched records and tag movement animalIds). Gated behind
       // livestock.detail: `herd` stays legacy-exact (hashes unchanged).
       const genetics = detailGenetics;
+      const livestockAfterPickupMisses =
+        pickupMissesByHerd.size === 0
+          ? livestock
+          : livestock.map((herd) => {
+              const missed = pickupMissesByHerd.get(herd.id);
+              return missed === undefined
+                ? herd
+                : {
+                    ...herd,
+                    pickupMisses: (herd.pickupMisses ?? 0) + missed,
+                  };
+            });
+      const diseaseControlZones = night
+        ? advanceDiseaseControlZonesNight(
+            state.extendedSystems?.diseaseControlZones,
+          )
+        : state.extendedSystems?.diseaseControlZones;
       const nextState = {
         ...state,
         ledger,
         inventory,
         notices,
-        livestock,
+        livestock: livestockAfterPickupMisses,
         fields,
         scheduled,
         ...(paddocks === undefined ? {} : { paddocks }),
         ...(genetics === state.genetics ? {} : { genetics }),
+        ...(diseaseControlZones === undefined ||
+        diseaseControlZones === state.extendedSystems?.diseaseControlZones
+          ? {}
+          : {
+              extendedSystems: {
+                ...state.extendedSystems,
+                diseaseControlZones,
+              },
+            }),
       };
       return pickupMisses === 0
         ? nextState

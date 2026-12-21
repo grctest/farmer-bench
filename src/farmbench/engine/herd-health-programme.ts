@@ -5,6 +5,7 @@
  * actions that record bounded results. Herds without a programme are untouched,
  * so standard runs keep their existing state and hashes.
  */
+import { calendarDateFromRunDay } from '../core/calendar.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import { ANTIBIOTIC_WITHDRAWAL_DAYS } from './calibrated-livestock.ts';
@@ -15,6 +16,8 @@ import { herdWorkFor } from './herd-work.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { vaccinateHerd } from './livestock-disease.ts';
 import { recordTreatment } from './livestock-health.ts';
+import { FEC_VALID_DAYS } from './livestock-husbandry.ts';
+import { powerAvailable } from './power-system.ts';
 import type { HealthTaskRecord, HerdState } from './state/herd-state.ts';
 import type { FarmState } from './state/types.ts';
 import { vaccineEfficacy } from './vaccine-efficacy.ts';
@@ -44,7 +47,9 @@ export const HEALTH_TASKS = {
   fec: {
     costCents: 1200,
     minSkill: 0.5,
-    intervalDays: 90,
+    // A FEC result is decision-valid for FEC_VALID_DAYS, so the programme
+    // re-tests at that interval instead of leaving a stale window.
+    intervalDays: FEC_VALID_DAYS,
     diagnostic: true,
   },
   scc: {
@@ -97,6 +102,10 @@ export type HealthResult =
       readonly ok: false;
       readonly code: string;
       readonly nextDueDay?: number;
+      /** Crop-year index of the next due day, so a year-boundary projection is not lost. */
+      readonly nextDueYearIndex?: number;
+      /** Calendar date of the next due day, projected through `calendarDateFromRunDay`. */
+      readonly nextDueDate?: { readonly month: number; readonly day: number };
     };
 
 /** Absolute day used for due-date comparisons. */
@@ -248,11 +257,19 @@ export function runHealthDiagnostic(
       task.lastDoneDay !== undefined
         ? absoluteDay(task.lastDoneYearIndex, task.lastDoneDay)
         : absoluteDay(task.dueYearIndex, task.dueDay);
+    // Absolute day (1-based, day 1 of year 0 is 1) so a year boundary is kept:
+    // the old `% 365` projection reported day 55 of the current year instead of
+    // the following year's day 55.
+    const nextDueOrdinal = lastOrdinal + profile.intervalDays;
+    const nextDueYearIndex = Math.floor((nextDueOrdinal - 1) / 365);
+    const nextDueDay = ((nextDueOrdinal - 1) % 365) + 1;
+    const nextDueDate = calendarDateFromRunDay(nextDueDay);
     return {
       ok: false,
       code: 'TASK_NOT_DUE',
-      nextDueDay:
-        Math.min(365, (lastOrdinal + profile.intervalDays) % 365) || 365,
+      nextDueDay,
+      nextDueYearIndex,
+      nextDueDate,
     };
   }
   if (state.finance.cashCents < profile.costCents) {
@@ -315,6 +332,8 @@ export function runHealthDiagnostic(
     | {
         readonly vaccineEfficacy: number;
         readonly vaccineEffective: boolean;
+        /** Recovery path when the cold chain failed the efficacy roll. */
+        readonly enablingTool?: string;
       }
     | undefined;
   let nextState = state;
@@ -342,7 +361,18 @@ export function runHealthDiagnostic(
       0,
     );
     const effective = coldChainRoll < efficacy;
-    vaccineData = { vaccineEfficacy: efficacy, vaccineEffective: effective };
+    // A failed cold-chain roll is only actionable if the result names the
+    // repair path: power first when the farm is dark, else the herd-work fridge.
+    const enablingTool = effective
+      ? undefined
+      : powerAvailable(nextState)
+        ? 'manage_herd_work'
+        : 'repair_infrastructure_asset';
+    vaccineData = {
+      vaccineEfficacy: efficacy,
+      vaccineEffective: effective,
+      ...(enablingTool === undefined ? {} : { enablingTool }),
+    };
     if (effective) {
       updatedHerd = vaccinateHerd(
         updatedHerd,

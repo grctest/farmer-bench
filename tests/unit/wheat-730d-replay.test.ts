@@ -95,9 +95,7 @@ describe('winter-wheat 730-day boundary', () => {
   });
 
   test('a year-one harvest attempt settles nothing and keeps NAV still', () => {
-    const wheat = bundle.crops.crops.find(
-      (crop) => crop.id === 'winter_wheat',
-    );
+    const wheat = bundle.crops.crops.find((crop) => crop.id === 'winter_wheat');
     if (wheat?.harvest.kind !== 'date_range') {
       throw new Error('missing winter-wheat harvest window');
     }
@@ -127,9 +125,7 @@ describe('winter-wheat 730-day boundary', () => {
   });
 
   test('the same window in year two reaches harvest and replays byte-identical', () => {
-    const wheat = bundle.crops.crops.find(
-      (crop) => crop.id === 'winter_wheat',
-    );
+    const wheat = bundle.crops.crops.find((crop) => crop.id === 'winter_wheat');
     if (wheat?.harvest.kind !== 'date_range') {
       throw new Error('missing winter-wheat harvest window');
     }

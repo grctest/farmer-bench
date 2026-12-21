@@ -16,6 +16,7 @@ import {
   truckCapacityBu,
 } from '../engine/elevator.ts';
 import { combineSettingsInBounds } from '../engine/harvest.ts';
+import { activateHerdWorkOrder } from '../engine/herd-work.ts';
 import {
   HOURS_PER_ORDER_PHASE_TICK,
   OWNER_OPERATOR_BANDS,
@@ -85,9 +86,15 @@ import {
 import { ROLL_WINDOW_DAYS } from '../engine/timing-curves.ts';
 import { ownerWellbeingScore } from '../engine/wellbeing-system.ts';
 import {
+  equipmentOperationSafetyGate,
   WORKER_SPECIALTIES,
   workerCommittedToSprayDuty,
 } from '../engine/workforce.ts';
+import {
+  foulingFuelUpliftPct,
+  implementCleaningGate,
+  implementFoulingPct,
+} from './registry/machinery-logistics.ts';
 import {
   asRecord,
   stringArgAny,
@@ -140,6 +147,8 @@ export function activateOperationWorkOrder(
         readonly capabilities: readonly string[];
         readonly payload_tons?: number | null;
         readonly required_power_hp?: number | null;
+        /** Catalog equipment kind; `tillage`/`planter` carry a paid cleanout. */
+        readonly kind?: string;
       }[];
     };
     readonly crops?: {
@@ -161,6 +170,32 @@ export function activateOperationWorkOrder(
   const order = state.workOrders[index];
   if (order === undefined) {
     return { state, code: 'UNKNOWN_ID', data: { id } };
+  }
+  // A muster order is settled by its herd-work session, so it binds an
+  // operator only; the machine-centric preflight below does not apply.
+  if (order.operation === 'herd_work') {
+    const operatorId =
+      order.operatorId ??
+      stringArgAny(input, 'operatorId', 'operator', 'operator_id');
+    const activated = activateHerdWorkOrder(state, order.id, operatorId ?? '');
+    if (!activated.ok) {
+      return {
+        state,
+        code: activated.code,
+        data: { id: order.id, enablingTool: 'manage_herd_work' },
+      };
+    }
+    return {
+      state: activated.state,
+      code: 'OK',
+      data: {
+        id: order.id,
+        activationPath: 'manage_herd_work',
+        workOrder: activated.state.workOrders.find(
+          (candidate) => candidate.id === order.id,
+        ),
+      },
+    };
   }
 
   const machineId =
@@ -451,6 +486,25 @@ export function activateOperationWorkOrder(
           minSkill: WORKER_SPECIALTIES.spray_hand.minSkill,
           enablingTool: 'manage_workforce',
         },
+      };
+    }
+  }
+  // CD-02: a matching machine-operator specialty must not clear an equipment
+  // operation without the earned safety certificate. The shared gate excludes
+  // spray, milking, haul and transport (each keeps its own authority above),
+  // and the owner is exempt. Surface the missing credential and its enabling
+  // tool here instead of collapsing it into the generic skill/specialty refusal.
+  if (operatorId !== 'W-owner') {
+    const equipmentGate = equipmentOperationSafetyGate(
+      state,
+      operatorId,
+      order.operation,
+    );
+    if (!equipmentGate.ok) {
+      return {
+        state,
+        code: equipmentGate.code,
+        data: { id, ...equipmentGate.data },
       };
     }
   }
@@ -958,6 +1012,45 @@ export function activateOperationWorkOrder(
       },
     };
   }
+  // Implement fouling gate: a tillage/planter implement above the persisted
+  // residue limit is refused until the paid `clean_implement` runs. The residue
+  // share also uplifts the first-session fuel projection, so fouling is
+  // consequential before any work tick settles. Both come from persisted
+  // stamps, never caller economics.
+  const implementMachine =
+    binding.attachmentEquipmentId !== undefined
+      ? (state.machinery.machines.find(
+          (candidate) =>
+            candidate.equipmentId === binding.attachmentEquipmentId,
+        ) ?? machine)
+      : machine;
+  const implementCatalogRow = catalog?.equipment?.machines.find(
+    (entry) => entry.id === implementMachine.equipmentId,
+  );
+  const cleanable =
+    implementCatalogRow?.kind === 'tillage' ||
+    implementCatalogRow?.kind === 'planter';
+  const foulingPct = cleanable
+    ? implementFoulingPct(
+        implementMachine,
+        state.clock.yearIndex,
+        state.clock.day,
+      )
+    : 0;
+  if (cleanable) {
+    const foulingBlock = implementCleaningGate(
+      implementMachine,
+      state.clock.yearIndex,
+      state.clock.day,
+    );
+    if (foulingBlock !== null) {
+      return {
+        state,
+        code: foulingBlock.code,
+        data: { id, machineId, ...foulingBlock.data },
+      };
+    }
+  }
   // Pre-flight fuel gate: the reserve is otherwise only enforced after a work
   // tick has progressed. A fuelled machine must cover a first work session
   // above the 5 L floor before it is allowed to take the order at all; longer
@@ -980,14 +1073,15 @@ export function activateOperationWorkOrder(
       trafficOverride: order.trafficOverride === true,
       effectData: order.effectData,
     });
-    if (projectedBurnL > usableL + 1e-9) {
+    const fouledBurnL = projectedBurnL * (1 + foulingFuelUpliftPct(foulingPct));
+    if (fouledBurnL > usableL + 1e-9) {
       return {
         state,
         code: 'FUEL_RESERVE_INSUFFICIENT',
         data: {
           id,
           machineId,
-          requiredL: projectedBurnL,
+          requiredL: fouledBurnL,
           usableL,
           enablingTool: 'refuel',
         },

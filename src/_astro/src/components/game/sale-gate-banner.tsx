@@ -6,6 +6,7 @@ import type {
   SaleGateStatus,
   SaleGateView,
 } from '@/game/herd-plan';
+import { toolLabel } from '@/game/tool-labels';
 import type { GameActionView } from '@/game/types';
 
 // @lat: [[web-client#Web client#Components#Sale gate banner]]
@@ -56,12 +57,37 @@ export function SaleGateBanner({
   onOpenAction?: (id: string, prefill?: Record<string, unknown>) => void;
   title?: string;
 }) {
+  const parseRemedy = (
+    remedy: string | undefined,
+  ): { tool: string; actionToken?: string } | undefined => {
+    if (remedy === undefined) return undefined;
+    const parts = remedy.trim().split(/\s+/);
+    const tool = parts[0];
+    if (tool === undefined || tool.length === 0) return undefined;
+    const token = parts.find((part) => part.startsWith('action:'));
+    const actionToken = token?.slice('action:'.length);
+    return { tool, ...(actionToken === undefined ? {} : { actionToken }) };
+  };
   const remedyAction = (
     remedy: string | undefined,
   ): GameActionView | undefined => {
-    if (remedy === undefined) return undefined;
-    const tool = remedy.split(' ')[0];
-    return actions.find((entry) => entry.toolName === tool && entry.available);
+    const parsed = parseRemedy(remedy);
+    if (parsed === undefined) return undefined;
+    // Match the specific verb encoded in the remedy, not merely the first
+    // available action on the same tool (which could be "Feed a herd").
+    return actions.find(
+      (entry) =>
+        entry.toolName === parsed.tool &&
+        entry.available &&
+        (parsed.actionToken === undefined ||
+          entry.fixedArgs?.action === parsed.actionToken),
+    );
+  };
+  const remedyText = (remedy: string | undefined): string => {
+    const parsed = parseRemedy(remedy);
+    if (parsed === undefined) return '';
+    const verb = parsed.actionToken?.replace(/_/g, ' ') ?? '';
+    return `${toolLabel(parsed.tool)}${verb.length > 0 ? ` — ${verb}` : ''}`;
   };
   return (
     <section aria-label={title} className="space-y-1">
@@ -83,7 +109,7 @@ export function SaleGateBanner({
                 {...(block.remedy === undefined ||
                 (action !== undefined && onOpenAction !== undefined)
                   ? {}
-                  : { detail: `Next step: ${block.remedy}` })}
+                  : { detail: `Next step: ${remedyText(block.remedy)}` })}
                 {...(action === undefined || onOpenAction === undefined
                   ? {}
                   : {
@@ -115,7 +141,9 @@ export function SaleGateBanner({
                   )}
                   {block.remedy === undefined ? null : action === undefined ||
                     onOpenAction === undefined ? (
-                    <span className={MUTED}>Next step: {block.remedy}</span>
+                    <span className={MUTED}>
+                      Next step: {remedyText(block.remedy)}
+                    </span>
                   ) : (
                     <Button
                       size="sm"

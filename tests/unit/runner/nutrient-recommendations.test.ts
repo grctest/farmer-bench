@@ -141,8 +141,7 @@ describe('nutrient recommendations', () => {
         0,
         135 -
           data.creditedRecommendation.appliedCreditLbNPerAcre +
-          data.creditedRecommendation.details
-            .cerealRyeImmobilizationLbNPerAcre,
+          data.creditedRecommendation.details.cerealRyeImmobilizationLbNPerAcre,
       ),
       10,
     );
@@ -151,8 +150,7 @@ describe('nutrient recommendations', () => {
         0,
         160 -
           data.creditedRecommendation.appliedCreditLbNPerAcre +
-          data.creditedRecommendation.details
-            .cerealRyeImmobilizationLbNPerAcre,
+          data.creditedRecommendation.details.cerealRyeImmobilizationLbNPerAcre,
       ),
       10,
     );

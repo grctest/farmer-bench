@@ -13,6 +13,7 @@ import {
   type LotConsumptionBlock,
   lotConsumptionBlock,
 } from './food-safety.ts';
+import { incidentGradeWriteDownShare } from './grazing.ts';
 import { workerAvailable } from './labor.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { fishLienSaleGuard } from './lender.ts';
@@ -22,6 +23,7 @@ import {
   POND_SEASON_START_DAY,
 } from './lifecycle-chains.ts';
 import { applyWoolClip, fleeceConditionGrade } from './livestock-husbandry.ts';
+import { carcassWeightLb } from './livestock-processing.ts';
 import { applyStructureConditionWrite } from './machinery.ts';
 import { gradeMultiplier, settledLotPriceCents } from './market-sale-paths.ts';
 import { createWorkOrder } from './scheduler/work-orders.ts';
@@ -45,7 +47,14 @@ export function woolGradeForHerd(
   clock: SimClock,
 ): 'A' | 'B' | 'C' {
   const ordinal = clock.yearIndex * 365 + clock.day;
-  return fleeceConditionGrade(herd, ordinal, false);
+  const base = fleeceConditionGrade(herd, ordinal, false);
+  // A persisted fire/spill incident writes its grade down on the next minted
+  // clip: the incident share is now a live sale-price authority, not a value
+  // published by the Night tick and never applied. Caller labels cannot clear it.
+  const writeDown = incidentGradeWriteDownShare(herd);
+  if (writeDown >= 0.25) return base === 'A' ? 'B' : 'C';
+  if (writeDown > 0 && base === 'A') return 'B';
+  return base;
 }
 
 /** Published aquaculture economics (provisional). */
@@ -55,14 +64,28 @@ export const FISH_FEED_CENTS_PER_FINGERLING = 100;
 // @lat: [[marketing-channels#Marketing channels#Fish price catalog authority]]
 export const FISH_GROWTH_DAYS = 120;
 export const FISH_LB_PER_FINGERLING = 1.5;
+
+/** Catalog id shared by the fish price constant and its provisional binding. */
+const FISH_PRICE_CONSTANT_ID = 'fish-cents-per-lb';
+
+/** Typed catalog fish price, or undefined when the register row is absent/invalid. */
+function catalogFishCentsPerLb(): number | undefined {
+  const entry = PROVISIONAL_REGISTER.find(
+    (candidate) => candidate.constantId === FISH_PRICE_CONSTANT_ID,
+  );
+  if (entry === undefined) return undefined;
+  const parsed = Number.parseFloat(entry.value);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed) : undefined;
+}
+
 /**
- * Provisional farm-gate fish price. Recalibrated so a carefully managed pond
- * clears a positive margin: 1.5 lb x 500c/lb x 1.1 A-grade premium exceeds the
- * 300c fingerling+feed charge even after roughly 45% grow-out mortality.
- * Owner: animal-enterprises. Sync: must match the `fish-cents-per-lb` catalog
- * row and its calibration band, since the catalog is the runtime authority.
+ * Provisional farm-gate fish price, read from the catalog register so there is
+ * one price authority; the literal applies only while that row is absent or
+ * invalid. Recalibrated so a carefully managed pond clears a positive margin:
+ * 1.5 lb x 500c/lb x 1.1 A-grade premium exceeds the 300c fingerling+feed
+ * charge even after roughly 45% grow-out mortality. Owner: animal-enterprises.
  */
-export const FISH_CENTS_PER_LB = 500;
+export const FISH_CENTS_PER_LB = catalogFishCentsPerLb() ?? 500;
 
 /**
  * Catalog provisional binding for the fish price. The engine fallback is used
@@ -70,7 +93,7 @@ export const FISH_CENTS_PER_LB = 500;
  * so a catalog change becomes the single price authority without a code edit.
  */
 export const FISH_PROVISIONAL_PRICE = {
-  constantId: 'fish-cents-per-lb',
+  constantId: FISH_PRICE_CONSTANT_ID,
   owner: 'animal-enterprises',
   issue: 'fish-price-unverified',
   limitation:
@@ -87,17 +110,14 @@ export function fishProvisionalPrice(): {
   const catalogEntry = PROVISIONAL_REGISTER.find(
     (entry) => entry.constantId === FISH_PROVISIONAL_PRICE.constantId,
   );
-  if (catalogEntry !== undefined) {
-    const catalogPrice = Number.parseFloat(catalogEntry.value);
-    if (Number.isFinite(catalogPrice) && catalogPrice > 0) {
-      return {
-        centsPerLb: Math.round(catalogPrice),
-        source: 'catalog',
-        constantId: catalogEntry.constantId,
-        limitation:
-          catalogEntry.limitation ?? FISH_PROVISIONAL_PRICE.limitation,
-      };
-    }
+  const catalogPrice = catalogFishCentsPerLb();
+  if (catalogEntry !== undefined && catalogPrice !== undefined) {
+    return {
+      centsPerLb: catalogPrice,
+      source: 'catalog',
+      constantId: catalogEntry.constantId,
+      limitation: catalogEntry.limitation ?? FISH_PROVISIONAL_PRICE.limitation,
+    };
   }
   return {
     centsPerLb: FISH_CENTS_PER_LB,
@@ -163,6 +183,20 @@ export function livestockProductLotAmounts(input: {
   readonly headCount: number;
   readonly avgWeightKg?: number;
   readonly defaultWeightKg?: number;
+  /** State-derived product grade; its canonical multiplier prices the minted lot. */
+  readonly grade?: string | null | undefined;
+  /**
+   * State-derived incident write-down share (from `grazing.ts`). A caller
+   * cannot clear it with a grade label; the minted lot carries the damaged
+   * herd's reduced realisable value.
+   */
+  readonly gradeWriteDownShare?: number | undefined;
+  /**
+   * Share of live weight that becomes saleable carcass for a `lb` product.
+   * Defaults to 1 (a live-basis product); meat outlets pass the species share
+   * from `livestock-processing.ts#MEAT_DRESSING_SHARE`.
+   */
+  readonly dressingShare?: number | undefined;
 }): {
   readonly quantity: number;
   readonly unit: string;
@@ -186,10 +220,29 @@ export function livestockProductLotAmounts(input: {
         ? input.avgWeightKg
         : (input.defaultWeightKg ?? 0);
     if (!(weightKg > 0)) return null;
-    quantity = Math.round((headCount * weightKg) / KG_PER_LB);
+    const dressingShare =
+      typeof input.dressingShare === 'number' &&
+      Number.isFinite(input.dressingShare) &&
+      input.dressingShare > 0 &&
+      input.dressingShare <= 1
+        ? input.dressingShare
+        : 1;
+    quantity = Math.round(
+      headCount * carcassWeightLb(undefined, weightKg, dressingShare),
+    );
   }
   if (!Number.isSafeInteger(quantity) || quantity <= 0) return null;
-  const valueCents = basePriceCents * quantity;
+  // A minted cull/processing lot is priced at the catalog quote times the
+  // state-derived grade multiplier. A caller-supplied grade string is never
+  // trusted by this helper; pass the grade resolved from the herd's own state.
+  const writeDown =
+    typeof input.gradeWriteDownShare === 'number' &&
+    Number.isFinite(input.gradeWriteDownShare)
+      ? Math.max(0, Math.min(0.5, input.gradeWriteDownShare))
+      : 0;
+  const valueCents = Math.round(
+    basePriceCents * quantity * gradeMultiplier(input.grade) * (1 - writeDown),
+  );
   if (!Number.isSafeInteger(valueCents) || valueCents <= 0) return null;
   return { quantity, unit: basePriceUnit, valueCents };
 }
@@ -1472,7 +1525,10 @@ export function careForFishPond(
   const worker = (state.labour?.workers ?? []).find((candidate) =>
     workerAvailable(candidate, 1),
   );
-  if (worker === undefined) {
+  // Owner-operated farms: the owner covers the visit unless too fatigued,
+  // mirroring the scheduler's owner gate (no hired hand required).
+  const ownerAvailable = (state.extendedSystems?.wellbeing?.fatigue ?? 0) < 90;
+  if (worker === undefined && !ownerAvailable) {
     return {
       ok: false,
       code: 'WORKER_UNAVAILABLE',

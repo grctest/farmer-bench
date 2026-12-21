@@ -1,5 +1,6 @@
 /** Acceptance: starting-lease buyout flips tenure and land finance posts a mortgage. */
 import { describe, expect, test } from 'bun:test';
+import { clockAtTick } from '../../src/farmbench/engine/clock.ts';
 import { createRun, navSnapshot } from '../../src/farmbench/engine/facade.ts';
 import { accountBalanceCents } from '../../src/farmbench/engine/ledger.ts';
 import {
@@ -142,7 +143,7 @@ describe('land fixes: tenure and finance', () => {
       ...run,
       state: {
         ...run.state,
-        clock: { ...run.state.clock, yearIndex: 1 },
+        clock: clockAtTick(365 * 4),
         land: { parcels: [...run.state.land.parcels, owned] },
       },
     });

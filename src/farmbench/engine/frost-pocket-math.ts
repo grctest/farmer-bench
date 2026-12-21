@@ -44,7 +44,10 @@ export function frostPocketPayableDeltaCents(
   const late = clampShare(input.lateRetainedShare, 'lateRetainedShare');
   assertNonNegative(input.yieldBuPerAcre, 'yieldBuPerAcre');
   assertNonNegative(input.acres, 'acres');
-  if (!Number.isSafeInteger(input.priceCentsPerBu) || input.priceCentsPerBu < 0) {
+  if (
+    !Number.isSafeInteger(input.priceCentsPerBu) ||
+    input.priceCentsPerBu < 0
+  ) {
     throw new RangeError('priceCentsPerBu must be a non-negative integer');
   }
   const advantageBu = Math.max(

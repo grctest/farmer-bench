@@ -110,6 +110,102 @@ describe('CH-12: negotiated sale cannot mint a caller-chosen price', () => {
   }, 120_000);
 });
 
+describe('CH-09: the accepted offer is the sale quantity authority', () => {
+  /** Opens a negotiation, then forces it accepted with the chosen offer terms. */
+  async function acceptedSession(
+    session: ToolSession,
+    lotId: string,
+    offerQuantity?: number,
+  ): Promise<string> {
+    withCornLot(session, lotId, 100);
+    const opened = await invokeTool(session, 'open_negotiation', {
+      profileId: 'neg-buyer-standard',
+      subjectKind: 'output',
+      subjectId: lotId,
+    });
+    if (opened.code !== 'OK') throw new Error(`open failed: ${opened.code}`);
+    const data = opened.data as {
+      fairPriceCents: number;
+      session: { id: string };
+    };
+    const state = sessionState(session);
+    const persisted = state.negotiation?.sessions?.find(
+      (candidate) => candidate.id === data.session.id,
+    );
+    if (persisted === undefined) throw new Error('missing session');
+    session.run = {
+      ...session.run,
+      state: {
+        ...state,
+        negotiation: {
+          sessions: [
+            {
+              ...persisted,
+              status: 'accepted',
+              offers: [
+                {
+                  round: 1,
+                  by: 'farmer',
+                  priceCents: data.fairPriceCents,
+                  ...(offerQuantity === undefined
+                    ? {}
+                    : { quantity: offerQuantity }),
+                  unit: 'bu',
+                  yearIndex: state.clock.yearIndex,
+                  day: state.clock.day,
+                },
+              ],
+            },
+          ],
+        },
+      },
+    };
+    return data.session.id;
+  }
+
+  test('an accepted offer with no quantity settles the subject lot, not the caller number', async () => {
+    const session = await sessionFor('ch09-quantity');
+    const sessionId = await acceptedSession(session, 'CH09-LOT-1');
+    const settled = await invokeTool(session, 'settle_negotiated_sale', {
+      sessionId,
+      quantity: 1,
+    });
+    expect(settled.code).toBe('OK');
+    expect((settled.data as { quantity: number }).quantity).toBe(100);
+    expect((settled.data as { ignoredQuantity: number }).ignoredQuantity).toBe(
+      1,
+    );
+  });
+
+  test('an explicit offer quantity still wins over the caller', async () => {
+    const session = await sessionFor('ch09-offer-quantity');
+    const sessionId = await acceptedSession(session, 'CH09-LOT-2', 40);
+    const settled = await invokeTool(session, 'settle_negotiated_sale', {
+      sessionId,
+      quantity: 100,
+    });
+    expect(settled.code).toBe('OK');
+    expect((settled.data as { quantity: number }).quantity).toBe(40);
+  });
+
+  test('a caller quantity above the lot is refused with no inventory change', async () => {
+    const session = await sessionFor('ch09-quantity-over');
+    const sessionId = await acceptedSession(session, 'CH09-LOT-3');
+    const before = sessionState(session).inventory.find(
+      (lot) => lot.id === 'CH09-LOT-3',
+    )?.quantity;
+    const refused = await invokeTool(session, 'settle_negotiated_sale', {
+      sessionId,
+      quantity: 101,
+    });
+    expect(refused.code).toBe('INVENTORY_SHORT');
+    expect(
+      sessionState(session).inventory.find((lot) => lot.id === 'CH09-LOT-3')
+        ?.quantity,
+    ).toBe(before);
+  });
+});
+
 describe('CH-6b/CH-7b: session carries fair price and run seed', () => {
   test('offers use the persisted fair price and counter quotes use the run seed', async () => {
     const catalog = await loadNegotiationCatalog();
@@ -176,6 +272,35 @@ describe('CH-6b/CH-7b: session carries fair price and run seed', () => {
   }, 120_000);
 });
 
+describe('CH-18: the published HTA lock fee posts once', () => {
+  test('pricing an HTA charges the fee and a replay cannot charge again', async () => {
+    const session = await sessionFor('ch18-hta-fee');
+    withCornLot(session, 'CH18-LOT', 20);
+    const signed = await invokeTool(session, 'sign_marketing_contract', {
+      type: 'hta',
+      crop: 'corn',
+      buyer: 'coop_contract',
+      qty: 10,
+      deliveryDay: 2,
+      deliverySlot: 'morning',
+    });
+    expect(signed.code).toBe('OK');
+    const contractId = (signed.data as { id: string }).id;
+    const cashBefore = sessionState(session).finance.cashCents;
+    const priced = await invokeTool(session, 'price_hta', { contractId });
+    expect(priced.code).toBe('OK');
+    const feeCents = (priced.data as { lockFeeCents: number }).lockFeeCents;
+    expect(feeCents).toBe(30);
+    expect(sessionState(session).finance.cashCents).toBe(cashBefore - feeCents);
+    const replay = await invokeTool(session, 'price_hta', { contractId });
+    expect(replay.code).toBe('VALIDATION_ERROR');
+    expect(
+      sessionState(session).ledger.postings.filter((posting) =>
+        posting.onceKey?.startsWith(`hta-lock-fee:${contractId}`),
+      ).length,
+    ).toBe(1);
+  });
+});
 describe('CH-13: HTA/basis/min-price contracts stay valid through settlement', () => {
   test('each forward-family type signs, settles and survives phase close', async () => {
     for (const type of ['forward', 'hta', 'basis', 'min_price'] as const) {
@@ -292,5 +417,19 @@ describe('CH-14: force-majeure relief needs recorded evidence', () => {
         (notice) => notice.code === 'FORCE_MAJEURE_RELIEF',
       ),
     ).toBe(true);
+    // A relieved contract carrying delivery is still rejected.
+    if (relieved === undefined) throw new Error('missing relieved contract');
+    const relievedState = sessionState(session);
+    const market = relievedState.market;
+    if (market === undefined) throw new Error('missing market');
+    expect(() =>
+      assertStateInvariants({
+        ...relievedState,
+        market: {
+          ...market,
+          contracts: [{ ...relieved, deliveredQuantity: 1 }],
+        },
+      }),
+    ).toThrow(/forward contract/);
   }, 120_000);
 });

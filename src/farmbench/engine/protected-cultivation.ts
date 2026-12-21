@@ -5,8 +5,10 @@
  * NAV applies). They raise field quality through a published multiplier and
  * charge a nightly energy cost; they do not reveal hidden weather truth.
  */
-import type { SimClock } from './clock.ts';
+
 import { fishPondForField } from './animal-enterprises.ts';
+import type { SimClock } from './clock.ts';
+import { STRUCTURE_FAILED_CONDITION_PCT } from './infrastructure-service.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FieldState } from './state/field-state.ts';
 import type { FarmState } from './state/types.ts';
@@ -89,11 +91,37 @@ export const FROST_BUFFER_C: Readonly<Record<ProtectedStructureKind, number>> =
     cold_frame: 1,
   };
 
-/** Extra degrees against frost kill inside a protected structure. */
+/**
+ * Condition-derived service factor of the covering structure, 0..1.
+ * Purpose: protected benefits must derate with the cover they come from.
+ * Owner: engine protected cultivation. Sync: zero at or below
+ * STRUCTURE_FAILED_CONDITION_PCT, linear to 1 at full condition; an unsynced
+ * seam keeps full service so legacy states price identically.
+ */
+export function protectedStructureConditionFactor(field: FieldState): number {
+  const conditionPct = field.protectedStructure?.conditionPct;
+  if (conditionPct === undefined) return 1;
+  if (
+    !Number.isFinite(conditionPct) ||
+    conditionPct <= STRUCTURE_FAILED_CONDITION_PCT
+  ) {
+    return 0;
+  }
+  const service =
+    (conditionPct - STRUCTURE_FAILED_CONDITION_PCT) /
+    (100 - STRUCTURE_FAILED_CONDITION_PCT);
+  return Math.round(Math.max(0, Math.min(1, service)) * 1000) / 1000;
+}
+
+/** Extra degrees against frost kill inside a protected structure, over its covered share. */
 export function frostBufferC(field: FieldState): number {
   const kind = field.protectedStructure?.kind;
   if (kind === undefined) return 0;
-  return FROST_BUFFER_C[kind] ?? 0;
+  return (
+    (FROST_BUFFER_C[kind] ?? 0) *
+    protectedCoverShare(field) *
+    protectedStructureConditionFactor(field)
+  );
 }
 
 /** Covered acres of one installed structure, zero on open ground. */
@@ -102,6 +130,18 @@ export function protectedCoverAcres(field: FieldState): number {
   return kind === undefined
     ? 0
     : (PROTECTED_STRUCTURES[kind]?.coveredAcres ?? 0);
+}
+
+/**
+ * Share of the field's acres actually under the structure, 0..1. Purpose: a
+ * 1-acre greenhouse must not buffer or lift all 40 acres; every protected
+ * effect scales by this share.
+ */
+export function protectedCoverShare(field: FieldState): number {
+  if (field.protectedStructure === undefined) return 0;
+  const acres = Math.max(0, field.acres);
+  if (!(acres > 0)) return 0;
+  return Math.min(1, protectedCoverAcres(field) / acres);
 }
 
 /** Price one structure by its covered footprint, not by the whole field. */
@@ -126,14 +166,31 @@ export function frostAdjustedForecastMinC(
 /** Field quality multiplier from an installed protected structure. */
 export function protectedYieldFactor(field: FieldState): number {
   const kind = field.protectedStructure?.kind;
-  return kind === undefined
-    ? 1
-    : (PROTECTED_STRUCTURES[kind]?.yieldMultiplier ?? 1);
+  if (kind === undefined) return 1;
+  const full = PROTECTED_STRUCTURES[kind]?.yieldMultiplier ?? 1;
+  // Proportional to the covered share, so an acre of cover lifts an acre.
+  return (
+    1 +
+    (full - 1) *
+      protectedCoverShare(field) *
+      protectedStructureConditionFactor(field)
+  );
 }
 
 /** True when the field is already protected. */
 function hasProtectedStructure(field: FieldState): boolean {
   return field.protectedStructure !== undefined;
+}
+
+/** Extra crop-calendar days a protected structure keeps the season open. */
+export function protectedSeasonExtensionDays(field: FieldState): number {
+  const kind = field.protectedStructure?.kind;
+  if (kind === undefined) return 0;
+  return Math.round(
+    (PROTECTED_STRUCTURES[kind]?.seasonExtensionDays ?? 0) *
+      protectedCoverShare(field) *
+      protectedStructureConditionFactor(field),
+  );
 }
 
 /**
@@ -227,6 +284,13 @@ export function buildProtectedStructure(
   if (hasProtectedStructure(field)) {
     return { ok: false, code: 'ALREADY_PROTECTED' };
   }
+  // The published structure cap is a pre-build gate: refuse before cash moves.
+  if (
+    (state.extendedSystems?.protectedStructures ?? []).length >=
+    MAX_PROTECTED_STRUCTURES
+  ) {
+    return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
+  }
   const costCents = protectedStructureCostCents(kind);
   if (state.finance.cashCents < costCents) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
@@ -243,7 +307,7 @@ export function buildProtectedStructure(
     clock,
     `Protected structure: ${profile.label} on ${fieldId}`,
     [
-      { accountId: 'equipment', direction: 'debit', amountCents: costCents },
+      { accountId: 'structures', direction: 'debit', amountCents: costCents },
       { accountId: 'cash', direction: 'credit', amountCents: costCents },
     ],
   );
@@ -254,6 +318,7 @@ export function buildProtectedStructure(
       kind,
       installedYearIndex: clock.yearIndex,
       installedDay: clock.day,
+      conditionPct: 100,
     },
   };
   return {
@@ -289,19 +354,71 @@ export function buildProtectedStructure(
   };
 }
 
-/** Charges one Night of protected-structure energy. */
+/**
+ * Persists each field cover's condition from its owning structure row.
+ * Purpose: the field seam is what every frost/yield/season consumer reads, so
+ * it must carry the condition of the asset that provides the benefit. Owner:
+ * engine protected cultivation. Sync: a structure row is authoritative; a
+ * missing row or unchanged condition keeps field object identity.
+ */
+export function syncProtectedStructureConditions(state: FarmState): FarmState {
+  const structures = state.extendedSystems?.protectedStructures ?? [];
+  if (structures.length === 0) return state;
+  const conditionByField = new Map<string, number>();
+  for (const structure of structures) {
+    const asset = state.structures.find(
+      (candidate) => candidate.id === structure.id,
+    );
+    if (asset !== undefined) {
+      conditionByField.set(structure.fieldId, asset.condition);
+    }
+  }
+  if (conditionByField.size === 0) return state;
+  let changed = false;
+  const fields = state.fields.map((field) => {
+    const cover = field.protectedStructure;
+    const conditionPct = conditionByField.get(field.id);
+    if (
+      cover === undefined ||
+      conditionPct === undefined ||
+      cover.conditionPct === conditionPct
+    ) {
+      return field;
+    }
+    changed = true;
+    return { ...field, protectedStructure: { ...cover, conditionPct } };
+  });
+  return changed ? { ...state, fields } : state;
+}
+
+/**
+ * Syncs the field cover condition and charges one Night of protected-structure
+ * energy. Purpose: a failed cover must not keep billing or keep its benefits.
+ * Owner: engine protected cultivation. Sync: a climate-enabled cover prices
+ * its mode-scaled energy in the greenhouse pass instead.
+ */
 export function advanceProtectedNight(state: FarmState): FarmState {
   const structures = state.extendedSystems?.protectedStructures ?? [];
   if (structures.length === 0) return state;
-  const costCents = structures.reduce(
-    (total, structure) =>
-      total + (PROTECTED_STRUCTURES[structure.kind]?.energyCentsPerNight ?? 0),
-    0,
-  );
-  if (costCents === 0 || state.finance.cashCents < costCents) return state;
+  const next = syncProtectedStructureConditions(state);
+  const costCents = structures.reduce((total, structure) => {
+    const field = next.fields.find(
+      (candidate) => candidate.id === structure.fieldId,
+    );
+    // A climate-enabled cover prices its own mode-scaled energy at Night;
+    // charging the flat rate as well would bill the same structure twice.
+    if (field?.greenhouseClimate !== undefined) return total;
+    if (field !== undefined && protectedStructureConditionFactor(field) <= 0) {
+      return total;
+    }
+    return (
+      total + (PROTECTED_STRUCTURES[structure.kind]?.energyCentsPerNight ?? 0)
+    );
+  }, 0);
+  if (costCents === 0 || next.finance.cashCents < costCents) return next;
   const ledger = postLedgerEntry(
-    state.ledger,
-    state.clock,
+    next.ledger,
+    next.clock,
     'Protected-structure energy',
     [
       { accountId: 'utilities', direction: 'debit', amountCents: costCents },
@@ -309,10 +426,10 @@ export function advanceProtectedNight(state: FarmState): FarmState {
     ],
   );
   return {
-    ...state,
+    ...next,
     ledger,
     finance: {
-      ...state.finance,
+      ...next.finance,
       cashCents: accountBalanceCents(ledger, 'cash'),
     },
   };

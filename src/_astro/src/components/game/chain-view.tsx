@@ -13,13 +13,27 @@ import {
 
 // @lat: [[web-client#Web client#Components#Chain map panel]]
 /**
- * Chain map, hop inspector and break card over persisted carriers.
+ * Failure chain map, hop inspector and break card over persisted carriers.
  *
- * Hops come only from id-valued fields the engine recorded on a record; two
- * failures on the same day are drawn as two origins. Every value the record
- * projection does not publish is shown as Not published with the reason, never
- * reconstructed from another field.
+ * This is the cross-entity failure chain, not the snapshot hash chain (which
+ * lives on the History desk). Hops come only from id-valued fields the engine
+ * recorded on a record; two failures on the same day are drawn as two origins.
+ * Every value the record projection does not publish is shown as Not published
+ * with the reason, never reconstructed from another field.
  */
+
+/** Plain words for a record kind or carrier field; ids stay in the title. */
+function humanWord(value: string): string {
+  const spaced = value
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/[_-]+/g, ' ')
+    .trim();
+  return spaced.length === 0 ? 'reference' : spaced.toLowerCase();
+}
+
+function humanCarrier(field: string): string {
+  return humanWord(field.replace(/(_?ids?)$/i, ''));
+}
 export function ChainViewPanel({
   records,
   currentYearIndex,
@@ -37,6 +51,7 @@ export function ChainViewPanel({
   const coincident = coincidentOrigins(chains);
   const [pickedOrigin, setPickedOrigin] = useState<string | undefined>();
   const [pickedHop, setPickedHop] = useState<string | undefined>();
+  const [pickedEntity, setPickedEntity] = useState<string | undefined>();
   const active =
     chains.find((chain) => chain.originId === pickedOrigin) ?? chains[0];
   const hop =
@@ -51,17 +66,44 @@ export function ChainViewPanel({
     active === undefined || hop === undefined
       ? undefined
       : breakPlan(active, hop.id);
+  const nodeFor = (id: string) => active?.nodes.find((node) => node.id === id);
+  /** A label the player can read; the raw id stays in the element title. */
+  const labelFor = (id: string): string => {
+    const node = nodeFor(id);
+    if (node === undefined) return 'Unknown entity';
+    return node.label === id
+      ? `Unnamed ${humanWord(node.kind)}`
+      : node.label;
+  };
+  const focusEntity = (id: string): void => {
+    setPickedEntity(id);
+    const reaching = active?.hops.find((entry) => entry.toId === id);
+    const leaving = active?.hops.find((entry) => entry.fromId === id);
+    const picked = reaching ?? leaving;
+    if (picked !== undefined) setPickedHop(picked.id);
+  };
+  const focused = pickedEntity === undefined ? undefined : nodeFor(pickedEntity);
+  /** Readable hop identity for the break card; the raw id stays internal. */
+  const hopName = (id: string): string => {
+    const index = active?.hops.findIndex((entry) => entry.id === id) ?? -1;
+    const entry = index < 0 ? undefined : active?.hops[index];
+    if (entry === undefined || index < 0) return 'unknown hop';
+    return `#${index + 1} ${labelFor(entry.fromId)} → ${labelFor(entry.toId)}`;
+  };
 
   return (
     <div className="space-y-3">
       <header className="flex flex-wrap items-center gap-2">
-        <h2 className="text-sm font-semibold">Chain map</h2>
+        <h2 className="text-sm font-semibold">Failure chain</h2>
         <Badge variant="outline">{chains.length} origin(s)</Badge>
-        <BasisChip basis="settled" />
         <p className="w-full text-[11px] text-muted-foreground">
           One origin per view. A hop is drawn only when a persisted carrier on
           the source record is read by the target; the same day or the same
-          severity alone never draws one.
+          severity alone never draws one. This is the cross-entity failure
+          chain, not the snapshot hash chain on the History desk. Carrier links
+          are persisted; every severity, day and stop condition carries its own
+          basis below and reads Not published when the engine does not project
+          it.
         </p>
       </header>
 
@@ -88,9 +130,14 @@ export function ChainViewPanel({
                   }`}
                 >
                   <span className="flex flex-wrap items-baseline gap-1.5">
-                    <span className="font-mono">{chain.originId}</span>
-                    <span className="text-muted-foreground">
-                      {chain.originLabel}
+                    <span title={chain.originId}>
+                      {chain.originLabel === chain.originId
+                        ? `Unnamed ${humanWord(
+                            chain.nodes.find(
+                              (node) => node.id === chain.originId,
+                            )?.kind ?? 'entity',
+                          )}`
+                        : chain.originLabel}
                     </span>
                     {chain.symptomIds.length >= 2 ? (
                       <Badge variant="destructive">Second symptom</Badge>
@@ -121,9 +168,14 @@ export function ChainViewPanel({
                   <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
                     Origin
                   </span>
-                  <span className="font-mono">{active.originId}</span>
-                  <span className="text-muted-foreground">
-                    {active.originLabel}
+                  <span title={active.originId}>
+                    {active.originLabel === active.originId
+                      ? `Unnamed ${humanWord(
+                          active.nodes.find(
+                            (node) => node.id === active.originId,
+                          )?.kind ?? 'entity',
+                        )}`
+                      : active.originLabel}
                   </span>
                 </div>
                 {active.crossesYear ? (
@@ -148,11 +200,11 @@ export function ChainViewPanel({
                           <span className="w-4 text-right font-mono text-[10px] text-muted-foreground">
                             {index + 1}
                           </span>
-                          <span className="font-mono">
-                            {entry.fromId} → {entry.toId}
+                          <span title={`${entry.fromId} → ${entry.toId}`}>
+                            {labelFor(entry.fromId)} → {labelFor(entry.toId)}
                           </span>
                           <span className="text-muted-foreground">
-                            carrier {entry.carrierField}
+                            via {humanCarrier(entry.carrierField)}
                           </span>
                           {entry.firstDay === undefined ? (
                             <span className="text-[10px] text-muted-foreground">
@@ -163,10 +215,24 @@ export function ChainViewPanel({
                               day {entry.firstDay}
                             </span>
                           )}
-                          {entry.severityAtTarget === undefined ? null : (
-                            <Badge variant="outline">
-                              {entry.severityAtTarget}
-                            </Badge>
+                          {entry.severityAtSource === undefined &&
+                          entry.severityAtTarget === undefined ? (
+                            <span className="text-[10px] text-muted-foreground">
+                              severity not reported
+                            </span>
+                          ) : (
+                            <>
+                              {entry.severityAtSource === undefined ? null : (
+                                <Badge variant="outline">
+                                  from {entry.severityAtSource}
+                                </Badge>
+                              )}
+                              {entry.severityAtTarget === undefined ? null : (
+                                <Badge variant="outline">
+                                  to {entry.severityAtTarget}
+                                </Badge>
+                              )}
+                            </>
                           )}
                         </button>
                       </li>
@@ -186,14 +252,19 @@ export function ChainViewPanel({
                       <CardTitle className="text-xs">Hop inspector</CardTitle>
                     </CardHeader>
                     <CardContent className="space-y-1 text-xs">
-                      <Row label="Carrier" value={hop.carrierField} />
+                      <Row
+                        label="Carrier"
+                        value={humanCarrier(hop.carrierField)}
+                        basis="settled"
+                      />
                       <Row
                         label="Reader"
-                        value={`${hop.readerId}${
+                        value={
                           hop.readerLabel === hop.readerId
-                            ? ''
-                            : ` · ${hop.readerLabel}`
-                        }`}
+                            ? labelFor(hop.readerId)
+                            : hop.readerLabel
+                        }
+                        basis="settled"
                       />
                       {hop.severityAtSource === undefined ? (
                         <NotPublished
@@ -204,6 +275,7 @@ export function ChainViewPanel({
                         <Row
                           label="Severity at source"
                           value={hop.severityAtSource}
+                          basis="settled"
                         />
                       )}
                       {hop.severityAtTarget === undefined ? (
@@ -215,6 +287,7 @@ export function ChainViewPanel({
                         <Row
                           label="Severity at target"
                           value={hop.severityAtTarget}
+                          basis="settled"
                         />
                       )}
                       {hop.firstDay === undefined ? (
@@ -223,7 +296,11 @@ export function ChainViewPanel({
                           reason="Neither end publishes a day scalar."
                         />
                       ) : (
-                        <Row label="First day" value={String(hop.firstDay)} />
+                        <Row
+                          label="First day"
+                          value={String(hop.firstDay)}
+                          basis="settled"
+                        />
                       )}
                       {inspection.stopAction === undefined ? (
                         <NotPublished
@@ -234,6 +311,7 @@ export function ChainViewPanel({
                         <Row
                           label="Stop condition"
                           value={inspection.stopAction}
+                          basis="settled"
                         />
                       )}
                     </CardContent>
@@ -248,8 +326,8 @@ export function ChainViewPanel({
                       </CardHeader>
                       <CardContent className="space-y-1 text-xs">
                         <p className="text-muted-foreground">
-                          Break {hop.carrierField} from {hop.fromId} to{' '}
-                          {hop.toId}.
+                          Break {humanCarrier(hop.carrierField)} from{' '}
+                          {labelFor(hop.fromId)} to {labelFor(hop.toId)}.
                         </p>
                         <NotPublished
                           field="break quote"
@@ -260,7 +338,7 @@ export function ChainViewPanel({
                           value={
                             breakView.stoppedHopIds.length === 0
                               ? 'no hop'
-                              : breakView.stoppedHopIds.join(', ')
+                              : breakView.stoppedHopIds.map(hopName).join('; ')
                           }
                         />
                         <Row
@@ -268,7 +346,9 @@ export function ChainViewPanel({
                           value={
                             breakView.continuingHopIds.length === 0
                               ? 'no hop'
-                              : breakView.continuingHopIds.join(', ')
+                              : breakView.continuingHopIds
+                                  .map(hopName)
+                                  .join('; ')
                           }
                         />
                         <Row
@@ -276,12 +356,30 @@ export function ChainViewPanel({
                           value={
                             breakView.residualIds.length === 0
                               ? 'no alternate carrier path'
-                              : breakView.residualIds.join(', ')
+                              : breakView.residualIds
+                                  .map((id) => labelFor(id))
+                                  .join(', ')
                           }
                         />
+                        {breakView.residualIds.length === 0 ? null : (
+                          <p className="rounded border border-warning/40 bg-warning/10 p-1.5 text-[11px]">
+                            Warning: breaking this carrier does not stop{' '}
+                            {breakView.residualIds.length === 1
+                              ? 'one entity'
+                              : `${breakView.residualIds.length} entities`}{' '}
+                            - another carrier path still reaches{' '}
+                            {breakView.residualIds
+                              .map((id) => labelFor(id))
+                              .join(', ')}
+                            . Confirm the alternate path before paying for a
+                            break.
+                          </p>
+                        )}
                         <p className="text-[10px] text-muted-foreground">
-                          Settlement is the engine&apos;s receipt; this card
-                          never posts a second break.
+                          This card computes reachability only - it shows no
+                          settlement receipt and posts no break. The engine
+                          settles any paid break and its receipt is the
+                          authority.
                         </p>
                       </CardContent>
                     </Card>
@@ -291,19 +389,127 @@ export function ChainViewPanel({
 
               <div className="rounded border p-2">
                 <h3 className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                  Ends at
+                </h3>
+                {active.terminalIds.length === 0 ? (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    No terminal entity: every reached entity carries a further
+                    carrier, or the hop limit cut the chain.
+                  </p>
+                ) : (
+                  <ul className="mt-1 space-y-0.5 text-xs">
+                    {active.terminalIds.map((id) => {
+                      const node = nodeFor(id);
+                      return (
+                        <li key={id} className="flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            className="fb-focus text-left underline-offset-2 hover:underline"
+                            title={id}
+                            onClick={() => focusEntity(id)}
+                          >
+                            {labelFor(id)}
+                          </button>
+                          <span className="text-muted-foreground">
+                            {humanWord(node?.kind ?? 'unresolved')}
+                          </span>
+                          {node?.symptom === true ? (
+                            <Badge variant="destructive">symptom</Badge>
+                          ) : null}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+
+              <div className="rounded border p-2">
+                <h3 className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                   Affected entities
                 </h3>
                 <div className="mt-1 space-y-1 text-xs">
                   {active.affected.map((group) => (
-                    <p key={group.kind}>
+                    <p key={group.kind} className="flex flex-wrap gap-1">
                       <span className="text-muted-foreground">
-                        {group.kind}:
-                      </span>{' '}
-                      <span className="font-mono">{group.ids.join(', ')}</span>
+                        {humanWord(group.kind)}:
+                      </span>
+                      {group.ids.map((id, index) => (
+                        <span key={id}>
+                          {index === 0 ? null : (
+                            <span className="text-muted-foreground">, </span>
+                          )}
+                          <button
+                            type="button"
+                            className="fb-focus underline-offset-2 hover:underline"
+                            title={id}
+                            onClick={() => focusEntity(id)}
+                          >
+                            {labelFor(id)}
+                          </button>
+                        </span>
+                      ))}
                     </p>
                   ))}
                 </div>
               </div>
+
+              {focused === undefined ? null : (
+                <div className="rounded border p-2">
+                  <div className="flex flex-wrap items-baseline gap-1.5 text-xs">
+                    <h3 className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                      Entity
+                    </h3>
+                    <span title={focused.id}>{labelFor(focused.id)}</span>
+                    <span className="text-muted-foreground">
+                      {humanWord(focused.kind)}
+                    </span>
+                    {active.terminalIds.includes(focused.id) ? (
+                      <Badge variant="outline">terminal</Badge>
+                    ) : null}
+                    {focused.symptom ? (
+                      <Badge variant="destructive">symptom</Badge>
+                    ) : null}
+                  </div>
+                  <div className="mt-1 space-y-1 text-xs">
+                    {focused.severity === undefined ? (
+                      <NotPublished
+                        field="severity"
+                        reason="No severity scalar on this record."
+                      />
+                    ) : (
+                      <Row
+                        label="Severity"
+                        value={focused.severity}
+                        basis="settled"
+                      />
+                    )}
+                    {focused.status === undefined ? (
+                      <NotPublished
+                        field="status"
+                        reason="No status scalar on this record."
+                      />
+                    ) : (
+                      <Row
+                        label="Status"
+                        value={focused.status}
+                        basis="settled"
+                      />
+                    )}
+                    {focused.day === undefined ? (
+                      <NotPublished
+                        field="day"
+                        reason="No day or due day scalar on this record."
+                      />
+                    ) : (
+                      <Row
+                        label="Day"
+                        value={String(focused.day)}
+                        basis="settled"
+                      />
+                    )}
+                  </div>
+                </div>
+              )}
             </section>
           )}
         </div>
@@ -326,11 +532,20 @@ export function ChainViewPanel({
   );
 }
 
-function Row({ label, value }: { label: string; value: string }) {
+function Row({
+  label,
+  value,
+  basis,
+}: {
+  label: string;
+  value: string;
+  basis?: 'settled' | 'estimate' | 'not-published';
+}) {
   return (
     <p className="flex flex-wrap items-baseline gap-1.5">
       <span className="text-muted-foreground">{label}:</span>
-      <span className="font-mono">{value}</span>
+      <span>{value}</span>
+      {basis === undefined ? null : <BasisChip basis={basis} />}
     </p>
   );
 }

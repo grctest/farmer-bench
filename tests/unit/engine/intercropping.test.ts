@@ -5,11 +5,11 @@ import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   FORAGE_KG_PER_HEAD_DAY,
-  MANURE_KG_PER_HEAD_DAY,
   grazeCoverCrop,
   intercropAlerts,
   intercropFactor,
   isIntercropId,
+  MANURE_KG_PER_HEAD_DAY,
   plantIntercrop,
   terminateIntercrop,
 } from '../../../src/farmbench/engine/intercropping.ts';
@@ -76,9 +76,7 @@ describe('intercropping and polyculture', () => {
     const lowForageState = {
       ...herdState,
       fields: herdState.fields.map((candidate) =>
-        candidate.id === FIELD
-          ? { ...candidate, forageKgHa: 850 }
-          : candidate,
+        candidate.id === FIELD ? { ...candidate, forageKgHa: 850 } : candidate,
       ),
     };
     const lowForageGraze = grazeCoverCrop(
@@ -95,8 +93,7 @@ describe('intercropping and polyculture', () => {
     );
     const initialHerd = herdState.livestock.find((item) => item.id === HERD);
     const addedFeedKg =
-      (lowForageHerd?.feedReserveKg ?? 0) -
-      (initialHerd?.feedReserveKg ?? 0);
+      (lowForageHerd?.feedReserveKg ?? 0) - (initialHerd?.feedReserveKg ?? 0);
     const addedManureKg =
       (lowForageHerd?.manureKg ?? 0) - (initialHerd?.manureKg ?? 0);
     expect(addedManureKg).toBeCloseTo(

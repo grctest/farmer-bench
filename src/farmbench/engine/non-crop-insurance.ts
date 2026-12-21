@@ -131,13 +131,32 @@ export function claimPayoutCents(
      * indemnity.
      */
     readonly alreadySettled?: boolean;
+    /**
+     * State-derived annual aggregate ceiling and cents already paid on this
+     * policy this year (F16-06). Both are computed by the engine from persisted
+     * policy/claim state, never from caller input; they stop N separate
+     * incidents from each recovering a full sum insured.
+     */
+    readonly annualCapCents?: number;
+    readonly annualPaidCents?: number;
   },
 ): number {
   if (options.alreadySettled === true) return 0;
   if (!options.noticeMet || !options.policyActive) return 0;
+  const annualRemainingCents =
+    options.annualCapCents === undefined
+      ? Math.max(
+          options.carriedCents,
+          options.sumInsuredCents ?? options.carriedCents,
+        )
+      : Math.max(
+          0,
+          options.annualCapCents - Math.max(0, options.annualPaidCents ?? 0),
+        );
   const maxRecoveryCents = Math.min(
     options.carriedCents,
     options.sumInsuredCents ?? options.carriedCents,
+    annualRemainingCents,
   );
   return deductiblePayoutCents(
     lossCents,
@@ -396,6 +415,42 @@ export function isNonCropClaimSettled(
   );
 }
 
+/**
+ * Funds marker for the cents a non-crop policy has recovered this crop year.
+ * F16-06: an annual aggregate ceiling on top of the per-incident once-key, so
+ * twelve separate contained incidents cannot each recover a full sum insured.
+ */
+export function nonCropAnnualPaidKey(
+  policyId: string,
+  yearIndex: number,
+): string {
+  return `noncrop_annual_paid:${encodeURIComponent(policyId)}:${yearIndex}`;
+}
+
+/** Cents already recovered on one policy in one crop year. */
+export function nonCropAnnualPaidCents(
+  funds: Readonly<Record<string, number>> | undefined,
+  policyId: string,
+  yearIndex: number,
+): number {
+  const paid = funds?.[nonCropAnnualPaidKey(policyId, yearIndex)];
+  return typeof paid === 'number' && Number.isSafeInteger(paid) && paid > 0
+    ? paid
+    : 0;
+}
+
+/**
+ * State-derived annual aggregate ceiling: a policy can never recover more
+ * than the insured asset's carried value in one crop year. No caller input
+ * reaches this ceiling.
+ */
+export function nonCropAnnualCapCents(policy: NonCropPolicyRecord): number {
+  return Math.max(
+    0,
+    Math.round(Math.min(policy.carriedCents, policy.sumInsuredCents)),
+  );
+}
+
 /** A registered non-crop asset policy (additive state seam, read-only to status). */
 export interface NonCropPolicyRecord {
   readonly policyId: string;
@@ -501,6 +556,22 @@ export function findNonCropPolicy(
     if (record !== null && record.policyId === policyId) return record;
   }
   return null;
+}
+
+/**
+ * Every registered non-crop asset policy, decoded from the applications seam.
+ * Purpose: the record walker only stores a count under `nonCropInsurance`, so
+ * this is the structured authority a status/records surface should read.
+ */
+export function listNonCropPolicies(
+  applications: readonly string[],
+): readonly NonCropPolicyRecord[] {
+  const policies: NonCropPolicyRecord[] = [];
+  for (const application of applications) {
+    const record = decodeNonCropPolicy(application);
+    if (record !== null) policies.push(record);
+  }
+  return policies;
 }
 
 /** Where a non-crop loss amount was derived from. */
@@ -638,6 +709,12 @@ export function deriveNonCropLossCents(
       (candidate) => candidate.id === incidentId,
     );
     if (incident !== undefined) {
+      // F16-06: a contained incident stops accruing Night loss. Paying it
+      // again here (or falling through to the bare-asset full-value fallback)
+      // lets a completed playbook mint an indemnity for a loss that no longer
+      // exists. Fail closed: the only state-derived incident loss responds
+      // while the incident is still open or escalated.
+      if (incident.status === 'contained') return null;
       const playbook = INCIDENT_PLAYBOOKS[incident.kind];
       const elapsedDays = Math.max(
         0,

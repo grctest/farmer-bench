@@ -15,9 +15,10 @@ import {
   activeGreenhouseBeneficialReleaseCount,
   disableGreenhouseClimate,
   enableGreenhouseClimate,
+  fieldHasBeneficialTarget,
   greenhouseAlerts,
-  greenhouseDiseaseFactorForDay,
   greenhouseFor,
+  greenhouseSettlementDiseaseFactor,
   releaseGreenhouseBeneficials,
   STICKY_PEST_ALERT_THRESHOLD,
   scoutGreenhouse,
@@ -235,7 +236,7 @@ export const greenhouseToolEntries: readonly OrderedToolDefinition[] = [
                       diseaseFactor:
                         climate === undefined
                           ? 1
-                          : greenhouseDiseaseFactorForDay(
+                          : greenhouseSettlementDiseaseFactor(
                               seed,
                               state.clock.day,
                               climate,
@@ -248,7 +249,9 @@ export const greenhouseToolEntries: readonly OrderedToolDefinition[] = [
                           ? 'manage_greenhouse action=service'
                           : (climate?.stickyCount ?? 0) >=
                               STICKY_PEST_ALERT_THRESHOLD
-                            ? 'manage_greenhouse action=beneficials'
+                            ? fieldHasBeneficialTarget(field)
+                              ? 'manage_greenhouse action=beneficials'
+                              : 'manage_greenhouse action=scout'
                             : 'manage_greenhouse action=climate',
                     };
                   }),

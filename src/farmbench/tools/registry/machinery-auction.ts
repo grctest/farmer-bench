@@ -1,14 +1,20 @@
 /** Machinery auction tools: listings, seeded settlement, reserves and relists . */
 import { applyEffects } from '../../engine/effects.ts';
-import { accountBalanceCents } from '../../engine/ledger.ts';
+import {
+  accountBalanceCents,
+  hasLedgerOnceKey,
+  postLedgerEntry,
+} from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
 import {
+  AUCTION_MARKET_NOISE_PCT,
   AUCTION_RELIST_COST_CENTS,
   auctionMeetsReserve,
   auctionRealisedGrossCents,
   auctionSettlement,
   fullConditionValueCents,
   machineBookValueCents,
+  machineSaleQuoteCents,
 } from '../../engine/machinery.ts';
 import { equipmentDealerQuote } from '../../engine/quote.ts';
 import { boundMachineIds } from '../../engine/scheduler/work-orders.ts';
@@ -23,6 +29,74 @@ import {
 
 // @lat: [[tool-catalog#Tool catalog#Machinery and labor#Machinery, repair, and auctions]]
 // @lat: [[machinery-labor#Machinery, labor, and stores#Acquisition and auctions]]
+/** Structured machinery auction quote shared by the read and settle surfaces. */
+export interface MachineryAuctionQuote {
+  readonly bookCents: number;
+  readonly navMarkCents: number;
+  readonly uncappedGrossCents: number;
+  readonly grossCents: number;
+  readonly noisePct: number;
+  readonly cappedByAuthority: boolean;
+  readonly settlement: ReturnType<typeof auctionSettlement>;
+}
+
+/**
+ * The one machinery valuation authority for auction. F49-02: the engine hammer
+ * uses a full-condition/gentler-hours basis, while NAV and the direct-sale
+ * quote use `resaleValueCents` with the used-sale haircut. Liquidating at the
+ * former reliably pumped NAV. The persisted resale mark is therefore the
+ * ceiling; the seeded day noise may lift the hammer only inside the published
+ * `AUCTION_MARKET_NOISE_PCT` band. Quotes and settlement call this one helper.
+ */
+export function machineryAuctionQuoteFor(
+  state: FarmState,
+  machine: FarmState['machinery']['machines'][number],
+  seed: string,
+): MachineryAuctionQuote {
+  const bookCents = fullConditionValueCents(machine);
+  const persistedMark = machine.resaleValueCents;
+  const navMarkCents = Math.max(
+    0,
+    Math.round(
+      typeof persistedMark === 'number' && Number.isFinite(persistedMark)
+        ? persistedMark
+        : machineSaleQuoteCents(machine, {
+            yearIndex: state.clock.yearIndex,
+            day: state.clock.day,
+          }),
+    ),
+  );
+  const realised = auctionRealisedGrossCents({
+    bookCents,
+    condition: machine.condition,
+    engineHours: machine.engineHours ?? null,
+    seed,
+    yearIndex: state.clock.yearIndex,
+    day: state.clock.day,
+    machineId: machine.machineId,
+    ...(machine.acquisitionYearIndex === undefined ||
+    machine.acquisitionDay === undefined
+      ? {}
+      : {
+          acquisitionYearIndex: machine.acquisitionYearIndex,
+          acquisitionDay: machine.acquisitionDay,
+        }),
+  });
+  const authorityCeilingCents = Math.round(
+    navMarkCents * (1 + AUCTION_MARKET_NOISE_PCT),
+  );
+  const grossCents = Math.min(realised.grossCents, authorityCeilingCents);
+  return {
+    bookCents,
+    navMarkCents,
+    uncappedGrossCents: realised.grossCents,
+    grossCents,
+    noisePct: realised.noisePct,
+    cappedByAuthority: grossCents < realised.grossCents,
+    settlement: auctionSettlement(grossCents),
+  };
+}
+
 /** Shared auction tool entries constant used across machinery auction calculations. */
 export const auctionToolEntries: readonly OrderedToolDefinition[] = [
   {
@@ -75,14 +149,26 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
             data: { machineId, listingId: alreadyOpen.id },
           };
         }
-        if (
-          (state.machineAuctions ?? []).length >=
-          FOUNDATION_BOUNDS.maxMachineAuctions
-        ) {
+        // F49-03: the cap is a concurrency limit on live lots, not a lifetime
+        // limit on auction actions. Terminal sold/withdrawn rows are evidence,
+        // not slots; a failed or relisted lot still occupies one.
+        const liveListings = (state.machineAuctions ?? []).filter(
+          (listing) =>
+            listing.status === 'open' ||
+            listing.status === 'relisted' ||
+            listing.status === 'not_sold',
+        );
+        if (liveListings.length >= FOUNDATION_BOUNDS.maxMachineAuctions) {
           return {
             state,
             code: 'AUCTION_LIMIT_EXCEEDED',
-            data: { max: FOUNDATION_BOUNDS.maxMachineAuctions },
+            data: {
+              max: FOUNDATION_BOUNDS.maxMachineAuctions,
+              liveListings: liveListings.length,
+              terminalListings:
+                (state.machineAuctions ?? []).length - liveListings.length,
+              enablingTool: 'settle_machine_auction',
+            },
           };
         }
         const reserveRaw =
@@ -207,44 +293,33 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
         }
         const seed =
           typeof context?.seed === 'string' ? context.seed : 'farmbench';
-        // Stable full-condition basis: the engine hammer applies condition
-        // exactly once (the old fallback re-applied it to already-scaled
-        // opening-fleet resale). The engine reserve gates settlement.
-        const bookCents = fullConditionValueCents(machine);
-        const realised = auctionRealisedGrossCents({
-          bookCents,
-          condition: machine.condition,
-          engineHours: machine.engineHours,
-          seed,
-          yearIndex: state.clock.yearIndex,
-          day: state.clock.day,
-          machineId: machine.machineId,
-          ...(machine.acquisitionYearIndex === undefined ||
-          machine.acquisitionDay === undefined
-            ? {}
-            : {
-                acquisitionYearIndex: machine.acquisitionYearIndex,
-                acquisitionDay: machine.acquisitionDay,
-              }),
-        });
+        // F49-02: one valuation authority for quote and settlement. The
+        // persisted resale (NAV) mark caps the engine hammer; only the
+        // published market-noise band can lift it above NAV.
+        const quote = machineryAuctionQuoteFor(state, machine, seed);
+        const { bookCents, grossCents, navMarkCents } = quote;
         const reserveMet = auctionMeetsReserve(
-          realised.grossCents,
+          grossCents,
           listing.reservePriceCents ?? null,
         );
         if (!reserveMet) {
           // The failed sale owns the flat fee: post it once per listing here,
           // stamp the listing, and let relisting stay free of charge.
-          const feeAlreadyPaid = (listing.relistCostCents ?? 0) > 0;
+          const feeOnceKey = `auction-failed-fee:${listingId}`;
+          const feeAlreadyPaid =
+            (listing.relistCostCents ?? 0) > 0 ||
+            hasLedgerOnceKey(state.ledger, feeOnceKey);
           const failedSaleFeeCents = feeAlreadyPaid
             ? 0
             : (dealerQuote.relistFeeCents ?? AUCTION_RELIST_COST_CENTS);
           const charged =
             failedSaleFeeCents > 0
-              ? applyEffects(state, [
-                  {
-                    type: 'post',
-                    memo: `Auction failed sale ${listingId}`,
-                    entries: [
+              ? (() => {
+                  const ledger = postLedgerEntry(
+                    state.ledger,
+                    state.clock,
+                    `Auction failed sale ${listingId}`,
+                    [
                       {
                         accountId: 'contractor_expense',
                         direction: 'debit',
@@ -256,8 +331,17 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
                         amountCents: failedSaleFeeCents,
                       },
                     ],
-                  },
-                ])
+                    feeOnceKey,
+                  );
+                  return {
+                    ...state,
+                    ledger,
+                    finance: {
+                      ...state.finance,
+                      cashCents: accountBalanceCents(ledger, 'cash'),
+                    },
+                  };
+                })()
               : state;
           const relistCostCents =
             (listing.relistCostCents ?? 0) + failedSaleFeeCents;
@@ -265,32 +349,53 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
           listings[index] = {
             ...listing,
             status: 'not_sold',
-            realisedPriceCents: realised.grossCents,
+            realisedPriceCents: grossCents,
             ...(relistCostCents > 0 ? { relistCostCents } : {}),
           };
           return {
-            state: { ...charged, machineAuctions: listings },
+            state: {
+              ...charged,
+              machineAuctions: listings,
+              notices: [
+                ...charged.notices,
+                {
+                  id: `NOTICE-MACHINE-AUCTION-UNSOLD-${listingId}`,
+                  day: state.clock.day,
+                  yearIndex: state.clock.yearIndex,
+                  phase: state.clock.phase,
+                  code: 'MACHINE_AUCTION_UNSOLD',
+                  message: `Auction ${listingId} passed its reserve; relist to try another sale day`,
+                  enablingTool: 'relist_machine_auction',
+                },
+              ],
+            },
             code: 'OK',
             data: {
               listingId,
               sold: false,
               machineId: machine.machineId,
               bookCents,
-              grossCents: realised.grossCents,
-              noisePct: realised.noisePct,
+              navMarkCents,
+              uncappedGrossCents: quote.uncappedGrossCents,
+              cappedByAuthority: quote.cappedByAuthority,
+              grossCents,
+              noisePct: quote.noisePct,
               reservePriceCents: listing.reservePriceCents ?? null,
               reserveBasis: 'gross',
               reserveMet: false,
               relistFeeCents: failedSaleFeeCents,
               relistCostCents,
+              feeOnceKey,
               reason: 'reserve_not_met',
+              enablingTool: 'relist_machine_auction',
               dealerQuote,
               ignoredArgs: dealerQuote.ignoredArgs,
             },
           };
         }
-        // Hammer clears the reserve: settle net of commission + transport.
-        const settlement = auctionSettlement(realised.grossCents);
+        // Hammer clears the reserve: settle net of commission + transport on
+        // the capped, single-authority gross.
+        const settlement = quote.settlement;
         const proceeds = settlement.netCents;
         const bookValue = machineBookValueCents(
           machine,
@@ -350,7 +455,7 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
         listings[index] = {
           ...listing,
           status: 'sold',
-          realisedPriceCents: realised.grossCents,
+          realisedPriceCents: grossCents,
         };
         return {
           state: {
@@ -361,6 +466,17 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
               ),
             },
             machineAuctions: listings,
+            notices: [
+              ...posted.notices,
+              {
+                id: `NOTICE-MACHINE-AUCTION-SOLD-${listingId}`,
+                day: state.clock.day,
+                yearIndex: state.clock.yearIndex,
+                phase: state.clock.phase,
+                code: 'MACHINE_AUCTION_SOLD',
+                message: `Auction ${listingId} sold for ${grossCents}c gross (${proceeds}c net)`,
+              },
+            ],
           },
           code: 'OK',
           data: {
@@ -368,8 +484,11 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
             sold: true,
             machineId: machine.machineId,
             bookCents,
+            navMarkCents,
+            uncappedGrossCents: quote.uncappedGrossCents,
+            cappedByAuthority: quote.cappedByAuthority,
             grossCents: settlement.grossCents,
-            noisePct: realised.noisePct,
+            noisePct: quote.noisePct,
             reserveMet,
             reserveBasis: 'gross',
             commissionCents: settlement.commissionCents,

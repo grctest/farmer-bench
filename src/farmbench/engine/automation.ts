@@ -728,7 +728,7 @@ export function runNightAutomations(
             ? `needs_activation: ${order.id} is proposed; ${
                 pivot === undefined
                   ? `no free irrigation pivot machine is available for ${field.id}; install or configure one, or call `
-                  : `no qualified operator is free; call `
+                  : 'no qualified operator is free; call '
               }activate_work_order with machine_id and operator. An irrigation_controller tuning the pivot is a separate asset effect and does not deliver field water`
             : `auto_activated: ${activated.id} is active on ${activated.machineId} with ${activated.operatorId}`,
         enablingTool: 'activate_work_order',

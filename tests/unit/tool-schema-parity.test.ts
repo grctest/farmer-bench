@@ -19,6 +19,7 @@ import {
   findTool,
   listTools,
 } from '../../src/farmbench/tools/registry.ts';
+import { TOOL_ARG_ALIASES } from '../../src/farmbench/tools/registry-types.ts';
 
 // @lat: [[unit#Unit test suite#tool-schema-parity]]
 const generated = listTools().filter(
@@ -28,17 +29,31 @@ const providerSchemas = new Map(
   exportToolSchemas().map((entry) => [entry.name, entry] as const),
 );
 
+/**
+ * True when the surface carries `key` under either spelling. The provider
+ * projection collapses an alias pair to one canonical spelling, so a parity
+ * check must ask about the concept, not one spelling.
+ */
+function hasArg(
+  keys: readonly string[] | Record<string, unknown>,
+  key: string,
+): boolean {
+  const has = Array.isArray(keys)
+    ? (candidate: string) => keys.includes(candidate)
+    : (candidate: string) => Object.hasOwn(keys, candidate);
+  if (has(key)) return true;
+  const camel = TOOL_ARG_ALIASES[key];
+  if (camel !== undefined && has(camel)) return true;
+  return Object.entries(TOOL_ARG_ALIASES).some(
+    ([snake, camel]) => camel === key && has(snake),
+  );
+}
+
 const HANDLER_ARGS: Readonly<Record<string, readonly string[]>> = {
-  sign_specialty_contract: ['programmeId', 'programme', 'program', 'action'],
-  file_specialty_document: [
-    'document',
-    'doc',
-    'documentId',
-    'contractId',
-    'contract_id',
-  ],
+  sign_specialty_contract: ['programme_id', 'programme', 'program', 'action'],
+  file_specialty_document: ['document', 'doc', 'documentId', 'contract_id'],
   sample_lot: ['programmeId'],
-  get_specialty_terms: ['programmeId', 'programme'],
+  get_specialty_terms: ['programme_id', 'programme'],
   record_isolation: [
     'distanceM',
     'distance',
@@ -62,7 +77,7 @@ const HANDLER_ARGS: Readonly<Record<string, readonly string[]>> = {
     'buyer',
     'buyerId',
   ],
-  haul_load: ['bushels', 'quantityBu', 'dest'],
+  haul_load: ['bushels', 'dest'],
   schedule_delivery: ['bushels', 'dest'],
   get_elevator_matrix: ['bushels', 'quantityBu', 'dest'],
   settle_elevator: ['inspect', 'quantityBu', 'dest', 'enforceDelivery'],
@@ -78,12 +93,13 @@ const HANDLER_ARGS: Readonly<Record<string, readonly string[]>> = {
   manage_poultry: ['hours'],
   get_winter_ration: ['shelterKind'],
   submit_forecast: ['p10', 'p90'],
-  get_storage_status: ['grainTemperatureC'],
+  // get_storage_status reads grain temperature from lot state, not from args.
+  get_storage_status: [],
   bin_entry: ['grainTemperatureC'],
   resume_work_order: ['machine_id', 'operator'],
   dip_footbath: ['chemical', 'product'],
   sell_product: ['housing', 'product', 'weightKg', 'transport'],
-  manage_bees: ['siteKind', 'supersOn', 'heated'],
+  manage_bees: ['siteKind', 'supersOn'],
   manage_livestock: [
     'shelterKind',
     'heated',
@@ -115,8 +131,8 @@ describe('tool schema parity', () => {
       const properties = propertiesFor(name);
       const fallback = fallbackArgKeysFor(name);
       for (const key of keys) {
-        expect(Object.hasOwn(properties, key), `${name}.${key}`).toBe(true);
-        expect(fallback, `${name}.fallback.${key}`).toContain(key);
+        expect(hasArg(properties, key), `${name}.${key}`).toBe(true);
+        expect(hasArg(fallback, key), `${name}.fallback.${key}`).toBe(true);
         expect(vocabulary.has(key), `vocabulary.${key}`).toBe(true);
       }
     }
@@ -164,18 +180,19 @@ describe('tool schema parity', () => {
     const named: Readonly<Record<string, readonly string[]>> = {
       buy_livestock: ['housing'],
       manage_greenhouse: ['targetHumidityPct'],
+      sign_specialty_contract: ['quantity'],
+      price_hta: ['signalRef'],
+      roll_forward_contract: ['deliveryDay'],
       arm_disaster_campaign: ['eventId'],
       set_field_microclimate: ['locationM', 'latitudeDeg'],
-      pause_work_order: ['workOrderId', 'reason'],
+      pause_work_order: ['work_order_id', 'reason'],
     };
     for (const [name, keys] of Object.entries(named)) {
       const schema = providerSchemas.get(name);
       if (schema === undefined) throw new Error(`missing schema ${name}`);
       expect(schema.inputSchema['additionalProperties'], name).toBe(false);
       for (const key of keys) {
-        expect(Object.hasOwn(propertiesFor(name), key), `${name}.${key}`).toBe(
-          true,
-        );
+        expect(hasArg(propertiesFor(name), key), `${name}.${key}`).toBe(true);
       }
     }
     expect(toolArgSchema('locationM')).toEqual({

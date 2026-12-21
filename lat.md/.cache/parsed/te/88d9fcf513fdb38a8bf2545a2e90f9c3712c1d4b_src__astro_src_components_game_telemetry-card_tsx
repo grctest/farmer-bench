@@ -1,2 +1,2 @@
 v6:af3b05d8f24d959f596b5d75afcc2046b54fc8c5
-{"path":"src/_astro/src/components/game/telemetry-card.tsx","symbols":[{"name":"TelemetryCard","kind":"function","startLine":14,"endLine":48,"signature":"function TelemetryCard({"}],"timings":{"readMs":2.711742999999842,"hashMs":0.02782100000331411,"cacheReadMs":2.462967999999819,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.4352900000012596}}
+{"path":"src/_astro/src/components/game/telemetry-card.tsx","symbols":[{"name":"TelemetryCard","kind":"function","startLine":14,"endLine":48,"signature":"function TelemetryCard({"}],"timings":{"readMs":3.0605309999664314,"hashMs":0.030220000015106052,"cacheReadMs":1.7811729999957606,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.3700470000039786}}

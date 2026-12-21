@@ -6,10 +6,10 @@ import {
   PHASES_PER_DAY,
 } from '../../../src/farmbench/core/calendar.ts';
 import {
-  cancelConsultation,
-  consultationAlerts,
   type ConsultationRecord,
   type ConsultTopic,
+  cancelConsultation,
+  consultationAlerts,
   consultationsFor,
   consultationsForYear,
   MAX_CONSULTATIONS,
@@ -44,8 +44,7 @@ async function base(): Promise<FarmState> {
 }
 
 function at(state: FarmState, yearIndex: number, day: number): FarmState {
-  const ticks =
-    (yearIndex * DAYS_PER_CROP_YEAR + (day - 1)) * PHASES_PER_DAY;
+  const ticks = (yearIndex * DAYS_PER_CROP_YEAR + (day - 1)) * PHASES_PER_DAY;
   return { ...state, clock: { ...state.clock, yearIndex, day, ticks } };
 }
 
@@ -272,9 +271,9 @@ describe('consultation second opinions', () => {
         (request) => request.id === target.id,
       );
       expect(resolved?.secondOpinion).toBeDefined();
-      expect(
-        resolved?.secondOpinion?.confidence ?? 0,
-      ).toBeGreaterThanOrEqual(0.3);
+      expect(resolved?.secondOpinion?.confidence ?? 0).toBeGreaterThanOrEqual(
+        0.3,
+      );
     }
   });
 

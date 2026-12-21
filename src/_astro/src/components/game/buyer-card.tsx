@@ -18,6 +18,12 @@ function multiplier(value: number): string {
   return `×${Math.round(value * 100) / 100}`;
 }
 
+/** The same multiplier as a signed change, e.g. ×1.02 is +2%. */
+function signedPercent(value: number): string {
+  const pct = Math.round((value - 1) * 100);
+  return `${pct >= 0 ? '+' : ''}${pct}%`;
+}
+
 /**
  * Suspension label with the authority the engine reported. An unknown cause
  * stays unqualified rather than guessing band or list.
@@ -133,15 +139,19 @@ export function BuyerCard({
       }`}
     >
       <div className="flex flex-wrap items-baseline gap-2">
-        <span className="font-mono">{buyer.counterpartyId}</span>
+        <span className="font-medium">Buyer</span>
         <Badge variant="outline">{buyer.band}</Badge>
         {suspension === undefined ? null : (
           <Badge variant="destructive">{suspension}</Badge>
         )}
         <span className={`ml-auto tabular-nums ${MUTED}`}>
-          {multiplier(buyer.priceMultiplier)}
+          Price {signedPercent(buyer.priceMultiplier)}
         </span>
       </div>
+      <details className="text-[10px] text-muted-foreground">
+        <summary className="cursor-pointer">Buyer record</summary>
+        <span className="font-mono">{buyer.counterpartyId}</span>
+      </details>
       <dl className="mt-1 grid grid-cols-2 gap-x-3 text-[11px]">
         {facts.map((fact) => (
           <div key={fact.label} className="contents">
@@ -156,11 +166,16 @@ export function BuyerCard({
           </div>
         ))}
       </dl>
-      <p className={`mt-1 text-[10px] ${MUTED}`}>
-        {BUYER_UNPUBLISHED.map(
-          (item) => `${item.field}: Not published (${item.reason}).`,
-        ).join(' ')}
-      </p>
+      <details className={`mt-1 text-[10px] ${MUTED}`}>
+        <summary className="cursor-pointer">
+          What the engine does not publish
+        </summary>
+        <p>
+          {BUYER_UNPUBLISHED.map(
+            (item) => `${item.field}: Not published (${item.reason}).`,
+          ).join(' ')}
+        </p>
+      </details>
     </li>
   );
 }

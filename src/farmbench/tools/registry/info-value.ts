@@ -131,23 +131,37 @@ export const infoValueToolEntries: readonly OrderedToolDefinition[] = [
                 seed,
                 state.market?.closeHistory,
               );
+        const sensors = activeSensors(info.sensors, current);
+        const subscriptions = activeSubscriptions(
+          info.subscriptionRecords,
+          current,
+        );
+        const scouting = histories.map((entry) => ({
+          fieldId: entry.fieldId,
+          visits: entry.records.length,
+          latest: entry.records[0] ?? null,
+        }));
+        const trialEstimates = (info.stripTrials ?? []).map((trial) =>
+          stripTrialEstimate(trial, state.clock, seed),
+        );
+        // The inbox keeps only primitive top-level details, so the nested
+        // portfolio below is unreadable there. This one-line summary is the
+        // readable projection: counts only, no hidden yields or prices.
+        const summary =
+          `Information portfolio: ${sensors.length} sensor(s) active, ` +
+          `${subscriptions.length} subscription(s) active, ` +
+          `${scouting.length} field(s) scouted, ` +
+          `${trialEstimates.length} strip trial(s) recorded. ` +
+          'Forecast calibration and per-row pricing are in the structured fields.';
         return {
           state,
           code: 'OK',
           data: {
-            sensors: activeSensors(info.sensors, current),
-            subscriptions: activeSubscriptions(
-              info.subscriptionRecords,
-              current,
-            ),
-            scouting: histories.map((entry) => ({
-              fieldId: entry.fieldId,
-              visits: entry.records.length,
-              latest: entry.records[0] ?? null,
-            })),
-            trialEstimates: (info.stripTrials ?? []).map((trial) =>
-              stripTrialEstimate(trial, state.clock, seed),
-            ),
+            summary,
+            sensors,
+            subscriptions,
+            scouting,
+            trialEstimates,
             forecastCalibration: {
               ...forecastCalibrationReport(
                 info.forecastSubmissions,

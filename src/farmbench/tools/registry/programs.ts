@@ -24,11 +24,10 @@ import {
   allocateEcosystemRecordId,
   cancelEcosystemEnrollmentRecord,
   ECOSYSTEM_SHORT_TERM_CONTRACT_YEARS,
-  ecosystemEnrollmentDuplicate,
+  ecosystemEnrollmentGuards,
   ecosystemEnrollmentRecordForSeason,
   ecosystemFieldPracticeEligible,
   ecosystemShortTermProgram,
-  ecosystemStackingConflict,
   ecosystemYearsHeld,
 } from '../../engine/ecosystem-markets.ts';
 import {
@@ -639,9 +638,14 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
                 eligibleCostCents: 0,
                 filedDocuments,
                 activeProgramIds: applications,
-                practiceStarted: input['practiceStarted'] === true,
-                approved: input['approved'] === true,
-                conservationCompliant: input['conservationCompliant'] !== false,
+                // Approval and practice progress are state facts, never
+                // caller assertions; conservation compliance is the same
+                // persisted-violation read EQIP and the FSA path use.
+                practiceStarted: false,
+                approved: false,
+                conservationCompliant: !(
+                  state.extendedSystems?.compliance?.violations ?? []
+                ).some((violation) => violation.kind === 'crp_planting'),
                 acreageReportFiled: applications.some((application) => {
                   const parsed = parseAcreageReportKey(application);
                   return (
@@ -987,15 +991,14 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             eqipCost !== null && !eqipCost.isFallback
               ? eqipCost.costCents
               : undefined;
-          const practiceStarted = isEqip
-            ? practiceWorkOrderIds.length > 0
-            : input['practiceStarted'] === true;
-          const approved = isEqip ? preapproved : input['approved'] === true;
-          const conservationCompliant = isEqip
-            ? !(state.extendedSystems?.compliance?.violations ?? []).some(
-                (violation) => violation.kind === 'crp_planting',
-              )
-            : input['conservationCompliant'] !== false;
+          // Every gate reads persisted state: completed practice work orders,
+          // the recorded EQIP preapproval marker, and conservation violations.
+          // A caller assertion is echoed as ignored, never fed to the gate.
+          const practiceStarted = practiceWorkOrderIds.length > 0;
+          const approved = preapproved;
+          const conservationCompliant = !(
+            state.extendedSystems?.compliance?.violations ?? []
+          ).some((violation) => violation.kind === 'crp_planting');
           const poolRemaining =
             state.programsState?.funds[baseProgram] ?? definition.poolCents;
           const decision = evaluateExtendedProgram(
@@ -1585,38 +1588,21 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const duplicate = ecosystemEnrollmentDuplicate(
+        const guards = ecosystemEnrollmentGuards(
           records,
           programId,
           fieldId,
           state.clock.yearIndex,
         );
-        if (duplicate !== undefined) {
+        if (!guards.ok) {
           return {
             state,
-            code: 'ALREADY_ENROLLED',
+            code: guards.code,
             data: {
               programId,
               fieldId,
               yearIndex: state.clock.yearIndex,
-              existingRecordId: duplicate.id,
-            },
-          };
-        }
-        const conflict = ecosystemStackingConflict(
-          records,
-          fieldId,
-          state.clock.yearIndex,
-        );
-        if (conflict !== undefined) {
-          return {
-            state,
-            code: 'PROGRAM_CONFLICT',
-            data: {
-              programId,
-              fieldId,
-              yearIndex: state.clock.yearIndex,
-              conflictingRecordId: conflict.id,
+              conflictingRecordId: guards.existingRecordId,
             },
           };
         }
@@ -1717,10 +1703,18 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'cancel_ecosystem_enrollment',
       phase: 'M/A/E',
       description:
-        'Cancel a verified ecosystem enrollment. An early exit breaches permanence and posts the clawback as a real fine paid from cash.',
+        'Cancel an ecosystem enrollment by recordId (alias record_id). An early exit on a verified record breaches permanence and posts the clawback as a real fine paid from cash.',
+      inputSchema: schemaWithExtraArgs(
+        'cancel_ecosystem_enrollment',
+        'programs',
+        {
+          recordId: { type: 'string' },
+          record_id: { type: 'string' },
+        },
+      ),
       invoke: (state, args, context) => {
         const input = asRecord(args);
-        const recordId = stringArg(input, 'recordId');
+        const recordId = stringArgAny(input, 'recordId', 'record_id');
         const record = (state.ecosystemMarkets?.records ?? []).find(
           (candidate) => candidate.id === recordId,
         );

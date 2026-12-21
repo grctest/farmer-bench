@@ -42,8 +42,10 @@ import { waterOpsFor } from './water-operations.ts';
 declare module './state/types.ts' {
   interface ExtendedSystemsState {
     /**
-     * Legacy opt-in flag retained for state-format stability. Nightly disposal
-     * compounding is always on, so this field is no longer read.
+     * Opt-out flag for Nightly disposal compounding. Absent keeps the published
+     * default-on behaviour; an explicit `false` suppresses the charge, complaint
+     * and outbreak while `disposalCompoundingPreview` still discloses the due
+     * clock. Read by `advanceDisposalCompounding`.
      */
     readonly enableDisposalCompounding?: boolean;
     /**
@@ -449,7 +451,9 @@ export function herdDiscipline(
     const brooder = assessBrooder(herd.brooderTempC, herd.daysSinceBirth);
     if (brooder.code !== 'BROODER_OK') {
       healthPenalty += brooder.healthPenalty;
-      const brooderHead = newbornHeadFor(herd, herd.head);
+      // Only the tracked young cohort is exposed; an untracked flock gets a
+      // zero cohort rather than losing 2% of every bird in the herd.
+      const brooderHead = newbornHeadFor(herd, 0);
       headLost += Math.min(
         brooderHead,
         Math.ceil(brooderHead * brooder.mortalityRate),
@@ -530,7 +534,7 @@ export function herdDiscipline(
     mortalityRate += AMMONIA_MORTALITY_RATE;
     notices.push(
       `ammonia ${ammoniaPpm} ppm in stale litter: muck out or run paid ` +
-        `ventilation before intake and health slide further`,
+        'ventilation before intake and health slide further',
     );
   }
 
@@ -1142,6 +1146,30 @@ export function vetScriptFor(
   );
 }
 
+/**
+ * The one vet script that authorises a restricted treatment: a live, persisted
+ * `vet_visit` script for this herd. A caller-supplied id is only a match check;
+ * it never creates authority. Owner: livestock husbandry. Sync: the precision
+ * gate below is the single consumer.
+ */
+export function treatmentVetScriptFor(
+  state: FarmState,
+  herdId: string,
+  requestedScriptId?: string,
+): VetScriptState | undefined {
+  const script = vetScriptFor(state, herdId, 'vet_visit');
+  if (script === undefined) return undefined;
+  const requested = requestedScriptId?.trim();
+  if (
+    requested !== undefined &&
+    requested.length > 0 &&
+    requested !== script.id
+  ) {
+    return undefined;
+  }
+  return script;
+}
+
 /** Persists one issued vet script, bounded by id and record count. */
 export function issueVetScriptForState(input: {
   readonly state: FarmState;
@@ -1217,6 +1245,9 @@ export function assessTreatmentPrecision(input: {
   readonly durationDays?: number;
   readonly vetScriptId?: string;
   readonly requestedWithdrawalTicks?: number;
+  /** Authoritative state + herd: when present, a restricted product requires a matching live script. */
+  readonly state?: FarmState;
+  readonly herdId?: string;
 }): TreatmentPrecisionAssessment {
   const rule = TREATMENT_PRODUCT_RULES.find(
     (candidate) => candidate.productId === input.product,
@@ -1241,18 +1272,29 @@ export function assessTreatmentPrecision(input: {
       note: `${input.product} is not licensed for ${input.speciesId}: treated the wrong stock`,
     };
   }
-  if (
-    RESTRICTED_PRODUCTS.includes(input.product) &&
-    (input.vetScriptId ?? '').trim().length === 0
-  ) {
-    return {
-      allowed: false,
-      code: 'VET_SCRIPT_REQUIRED',
-      doseAssessment: 'on_label',
-      withdrawalTicks: 0,
-      clearsCondition: false,
-      note: `${input.product} is restricted: the vet script must be on file before handling`,
-    };
+  if (RESTRICTED_PRODUCTS.includes(input.product)) {
+    // State-authoritative path: a persisted, matching, unexpired vet script for
+    // this herd is the only authority. A caller id alone is never enough.
+    const script =
+      input.state !== undefined && input.herdId !== undefined
+        ? treatmentVetScriptFor(input.state, input.herdId, input.vetScriptId)
+        : undefined;
+    const legacyIdPresent = (input.vetScriptId ?? '').trim().length > 0;
+    // Fail closed when state is supplied but no script matches; the legacy
+    // caller-id path is retained only for state-free pure callers/tests.
+    if (
+      script === undefined &&
+      (input.state !== undefined || !legacyIdPresent)
+    ) {
+      return {
+        allowed: false,
+        code: 'VET_SCRIPT_REQUIRED',
+        doseAssessment: 'on_label',
+        withdrawalTicks: 0,
+        clearsCondition: false,
+        note: `${input.product} is restricted: a live vet script must be on file for this herd before handling`,
+      };
+    }
   }
   // Weight-estimated dosing: mg/kg against the live weight prices the guess.
   if (input.doseMgPerKg !== undefined) {
@@ -1660,6 +1702,10 @@ export function advanceDisposalCompounding(
   clock: SimClock,
   seed: string,
 ): FarmState {
+  // Explicit opt-out suppresses the charge, complaint and outbreak. Absent
+  // keeps the published default-on behaviour, and the preview stays ungated so
+  // the due clock is always disclosed. Single source: the persisted run flag.
+  if (state.extendedSystems?.enableDisposalCompounding === false) return state;
   const clockOrdinal = clock.yearIndex * 365 + clock.day;
   let next = state;
   for (const herd of state.livestock) {
@@ -1951,8 +1997,7 @@ export function fleeceConditionGrade(
 ): FleeceGrade {
   const order: Readonly<Record<FleeceGrade, number>> = { A: 0, B: 1, C: 2 };
   const health = herd.healthPct ?? 100;
-  const healthBand: FleeceGrade =
-    health >= 85 ? 'A' : health >= 70 ? 'B' : 'C';
+  const healthBand: FleeceGrade = health >= 85 ? 'A' : health >= 70 ? 'B' : 'C';
   const days = daysSinceShearFor(herd, clockOrdinal);
   const fleeceBand: FleeceGrade =
     days === null

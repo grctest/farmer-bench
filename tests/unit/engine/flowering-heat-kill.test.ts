@@ -6,20 +6,18 @@
  */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
-import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { createAgronomySystem } from '../../../src/farmbench/engine/agronomy.ts';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import {
   evaluateCropKillGates,
   floweringHeatKillMinimumHotDays,
   floweringHeatKillThresholdC,
 } from '../../../src/farmbench/engine/crop-kill-gates.ts';
-import {
-  environmentalReadinessAlerts,
-} from '../../../src/farmbench/engine/observe-alerts.ts';
+import { environmentalReadinessAlerts } from '../../../src/farmbench/engine/observe-alerts.ts';
 import {
   advanceCropStandTick,
-  createCropStand,
   type CropStand,
+  createCropStand,
   type DailyQualityRecord,
   daysPastMaturityForStand,
   predictedFloweringDayFor,
@@ -30,9 +28,9 @@ import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { runTick } from '../../../src/farmbench/engine/tick.ts';
 import {
   FLOWERING_HEAT_RULES,
+  STANDING_SHATTER_MOISTURE_PCT,
   shatterLossFactor,
   standingShatterPct,
-  STANDING_SHATTER_MOISTURE_PCT,
 } from '../../../src/farmbench/engine/timing-curves.ts';
 import {
   fieldWeatherProfileForField,
@@ -147,7 +145,9 @@ describe('flowering heat grades before it kills', () => {
   });
 
   test('the legacy corn-only wrapper is retired from the curve surface', async () => {
-    const module = await import('../../../src/farmbench/engine/timing-curves.ts');
+    const module = await import(
+      '../../../src/farmbench/engine/timing-curves.ts'
+    );
     expect('floweringHeatFactor' in module).toBe(false);
   });
 });
@@ -230,10 +230,7 @@ describe('flowering heat alert', () => {
   test('the remedy is irrigation only when the field has a water system', () => {
     const dry = alertsFor(floweringStand({ floweringHotDays: 1 }));
     expect(dry[0]?.message).toContain('no water system');
-    const irrigated = alertsFor(
-      floweringStand({ floweringHotDays: 1 }),
-      true,
-    );
+    const irrigated = alertsFor(floweringStand({ floweringHotDays: 1 }), true);
     expect(irrigated[0]?.message).toContain('irrigate_field');
     expect(irrigated[0]?.message).not.toContain('no water system');
   });
@@ -388,9 +385,7 @@ describe('standing shatter accrues after maturity', () => {
 
   test('a mature stand accrues shatter every night past maturity', () => {
     const stand = standWithHistory([qualityRecord(100, 950)]);
-    expect(
-      daysPastMaturityForStand(stand, { day: 107, yearIndex: 0 }),
-    ).toBe(7);
+    expect(daysPastMaturityForStand(stand, { day: 107, yearIndex: 0 })).toBe(7);
     const advanced = advanceCropStandTick(stand, {
       day: 107,
       yearIndex: 0,
@@ -416,9 +411,10 @@ describe('standing shatter accrues after maturity', () => {
 
   test('the accrual is the harvest curve at the standing moisture basis', () => {
     expect(standingShatterPct(0)).toBe(0);
-    expect(
-      standingShatterPct(7),
-    ).toBeCloseTo((1 - shatterLossFactor(STANDING_SHATTER_MOISTURE_PCT, 7)) * 100, 10);
+    expect(standingShatterPct(7)).toBeCloseTo(
+      (1 - shatterLossFactor(STANDING_SHATTER_MOISTURE_PCT, 7)) * 100,
+      10,
+    );
     expect(standingShatterPct(8)).toBeGreaterThan(standingShatterPct(7));
   });
 });
@@ -430,7 +426,11 @@ describe('agronomy tick keeps a hot flowering corn stand alive below the kill ba
 
   const findFieldDay = (
     predicate: (tMaxC: number) => boolean,
-  ): { readonly seed: string; readonly day: number; readonly tMaxC: number } => {
+  ): {
+    readonly seed: string;
+    readonly day: number;
+    readonly tMaxC: number;
+  } => {
     for (let seedIndex = 0; seedIndex < 100; seedIndex += 1) {
       const seed = String(seedIndex);
       for (let day = 120; day <= 260; day += 1) {
@@ -515,9 +515,9 @@ describe('agronomy tick keeps a hot flowering corn stand alive below the kill ba
 test('standing shatter starts at the mature stage fraction', () => {
   expect(STAGE_GDD_FRACTIONS.mature).toBe(0.95);
   expect(
-    daysPastMaturityForStand(
-      standWithHistory([qualityRecord(100, 949)]),
-      { day: 120, yearIndex: 0 },
-    ),
+    daysPastMaturityForStand(standWithHistory([qualityRecord(100, 949)]), {
+      day: 120,
+      yearIndex: 0,
+    }),
   ).toBe(0);
 });

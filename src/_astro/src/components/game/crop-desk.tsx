@@ -17,10 +17,12 @@ import {
   fieldStress,
   harvestReadiness,
   lossExplanations,
+  plantingWindows,
   type RiskChip,
   rotationHint,
   type StressChip,
 } from '@/game/crop-plan';
+import { fieldEntityLabel, toolCapabilityLabel } from '@/game/entity-label';
 import { asRecord } from '@/game/format.ts';
 import { attributeLosses, harvestLots } from '@/game/harvest-attribution';
 import {
@@ -120,7 +122,7 @@ function fieldRows(context: TurnContext): Row[] {
   });
 }
 
-function daysToNextPhase(context: TurnContext, rows: readonly Row[]): string {
+function gddToNextPhase(context: TurnContext, rows: readonly Row[]): string {
   const maturity = new Map<string, number>();
   for (const entry of context.crops) {
     const crop = asRecord(entry);
@@ -134,10 +136,12 @@ function daysToNextPhase(context: TurnContext, rows: readonly Row[]): string {
     const days = cropId === undefined ? undefined : maturity.get(cropId);
     if (days === undefined || gdd === undefined) continue;
     const next = BOUNDS.find((bound) => bound > gdd) ?? 1;
+    // gddFraction is a share of the crop's total GDD, so the product is the
+    // growing-degree-day remainder - a GDD count, never a calendar day count.
     const remaining = Math.max(0, Math.round((next - gdd) * days));
     if (best === undefined || remaining < best) best = remaining;
   }
-  return best === undefined ? '—' : `${best}d`;
+  return best === undefined ? 'not published' : `${best} GDD`;
 }
 
 function prefillFor(
@@ -274,6 +278,21 @@ function dateWindow(value: unknown): string | undefined {
   return `${start ?? '?'} - ${end ?? '?'}`;
 }
 
+function plantingWindowText(
+  value:
+    | {
+        readonly startMonth: number;
+        readonly startDay: number;
+        readonly endMonth: number;
+        readonly endDay: number;
+      }
+    | undefined,
+): string | undefined {
+  if (value === undefined) return undefined;
+  const month = (index: number): string => MONTHS[index - 1] ?? String(index);
+  return `${month(value.startMonth)} ${value.startDay} - ${month(value.endMonth)} ${value.endDay}`;
+}
+
 type StoredLot = NonNullable<
   NonNullable<TurnContext['desks']>['storage']
 >['lots'][number];
@@ -296,14 +315,6 @@ function ProduceGuideCard({
   const cropId =
     typeof record['cropId'] === 'string' ? record['cropId'] : undefined;
   const handling = cropHandlingProfile(entry);
-  if (handling?.handlingClass !== 'produce') return null;
-  const harvest = asRecord(record['harvestWindow']);
-  const harvestWindow = dateWindow(harvest['window']);
-  const holdingHours = handling.shortTermHoldingHours;
-  const holdingWindow =
-    holdingHours === undefined
-      ? undefined
-      : `${Math.round(holdingHours.min / 24)}-${Math.round(holdingHours.max / 24)} days`;
   const outlets = Array.isArray(record['marketOutlets'])
     ? record['marketOutlets']
     : [];
@@ -314,6 +325,25 @@ function ProduceGuideCard({
   const elevatorOutlet = outletRows.some(
     (outlet) => outlet['channelType'] === 'elevator',
   );
+  if (handling === undefined || handling.handlingClass !== 'produce') {
+    if (outletRows.length === 0) return null;
+    return (
+      <p className="mt-1.5 text-[10px]">
+        <span className="font-medium">Outlets: </span>
+        {outletNames.length === 0 ? 'none published' : outletNames.join(', ')}
+        {elevatorOutlet
+          ? ''
+          : ' · no spot elevator outlet; sell direct or on contract'}
+      </p>
+    );
+  }
+  const harvest = asRecord(record['harvestWindow']);
+  const harvestWindow = dateWindow(harvest['window']);
+  const holdingHours = handling.shortTermHoldingHours;
+  const holdingWindow =
+    holdingHours === undefined
+      ? undefined
+      : `${Math.round(holdingHours.min / 24)}-${Math.round(holdingHours.max / 24)} days`;
   const storedLots =
     cropId === undefined ? [] : lots.filter((lot) => lot.productId === cropId);
   const pollination =
@@ -399,6 +429,9 @@ function CropCard(props: {
   const unit = crop['seedRateUnit'];
   const maturity = crop['daysToMaturity'];
   const standLife = crop['standLifeYears'];
+  const windows = plantingWindows(entry);
+  const windowText = plantingWindowText(windows.window);
+  const optimalText = plantingWindowText(windows.optimal);
   const cropKey = plantAction?.propertyKeys.find((key) =>
     /^(crop|crop_id|cropId)$/.test(key),
   );
@@ -427,6 +460,13 @@ function CropCard(props: {
           Plant
         </Button>
       </div>
+      {plantAction !== undefined &&
+      !plantAction.available &&
+      plantAction.reason !== undefined ? (
+        <p className="mt-1 text-[10px] text-muted-foreground">
+          {plantAction.reason}
+        </p>
+      ) : null}
       <dl className="mt-1 flex flex-wrap gap-x-3 text-[11px]">
         <Meta
           label="Seed rate"
@@ -437,14 +477,24 @@ function CropCard(props: {
           }
         />
         <Meta
-          label="Maturity"
+          label="Maturity (GDD)"
           value={
-            typeof maturity === 'number' ? `${Math.round(maturity)}d` : '—'
+            typeof maturity === 'number'
+              ? `${Math.round(maturity)} GDD`
+              : 'not published'
           }
         />
         <Meta
           label="Stand life"
           value={typeof standLife === 'number' ? `${standLife} yr` : 'Annual'}
+        />
+        <Meta
+          label="Planting window"
+          value={windowText ?? 'not published'}
+        />
+        <Meta
+          label="Optimal window"
+          value={optimalText ?? 'not published'}
         />
       </dl>
     </div>
@@ -480,10 +530,12 @@ function amendmentProfileLine(
 function AmendmentDrawer({
   views,
   amendAction,
+  currentYearIndex,
   onOpenAction,
 }: {
   views: readonly AmendmentProfileView[];
   amendAction: GameActionView | undefined;
+  currentYearIndex: number;
   onOpenAction: (
     id: string,
     prefill?: Record<string, unknown>,
@@ -511,7 +563,7 @@ function AmendmentDrawer({
         {views.map((view) => (
           <div key={view.fieldId} className="space-y-1.5 rounded border p-2">
             <div className="flex flex-wrap items-baseline gap-2 text-xs">
-              <span className="font-mono">{view.fieldId}</span>
+              <span>{fieldEntityLabel({ fieldId: view.fieldId })}</span>
               {view.slotsUsed === undefined || view.slotsCap === undefined ? (
                 <span className={MUTED}>Slot capacity not published</span>
               ) : (
@@ -523,6 +575,20 @@ function AmendmentDrawer({
                     : ` · uptake ${view.uptakeFactor} of ${view.uptakeCap}`}
                 </span>
               )}
+              {view.slotsUsed !== undefined &&
+              view.slotsCap !== undefined &&
+              view.slotsUsed >= view.slotsCap ? (
+                <span className="text-[10px] text-warning">
+                  Slot cap reached: a new amendment may be refused.
+                </span>
+              ) : null}
+              {view.uptakeFactor !== undefined &&
+              view.uptakeCap !== undefined &&
+              view.uptakeFactor >= view.uptakeCap ? (
+                <span className="text-[10px] text-warning">
+                  Uptake at cap: renewing may be refused.
+                </span>
+              ) : null}
               {view.waterFactor === undefined ? null : (
                 <Badge variant="outline">water ×{view.waterFactor}</Badge>
               )}
@@ -541,7 +607,7 @@ function AmendmentDrawer({
                   <li key={record.id} className="space-y-0.5">
                     <div className="flex flex-wrap items-baseline gap-2">
                       <span className="font-medium">
-                        {record.name ?? titleCase(record.amendmentId)}
+                        {record.name ?? 'Amendment name not published'}
                       </span>
                       <Badge variant={record.active ? 'secondary' : 'outline'}>
                         {record.active ? 'active' : 'expired'}
@@ -552,7 +618,7 @@ function AmendmentDrawer({
                     </div>
                     <div className="flex items-center gap-2">
                       <progress
-                        aria-label={`${record.amendmentId} ${record.elapsedDays} of ${record.durationDays} days`}
+                        aria-label={`${record.name ?? 'Amendment'} ${record.elapsedDays} of ${record.durationDays} days`}
                         className="h-1.5 flex-1 overflow-hidden rounded accent-foreground"
                         value={record.elapsedDays}
                         max={Math.max(1, record.durationDays)}
@@ -562,6 +628,30 @@ function AmendmentDrawer({
                         {record.remainingDays} left
                       </span>
                     </div>
+                    {(() => {
+                      const carried =
+                        record.appliedYearIndex !== currentYearIndex;
+                      const firstSeason = Math.max(
+                        0,
+                        Math.min(record.durationDays, 365 - record.appliedDay),
+                      );
+                      const secondSeason = Math.max(
+                        0,
+                        record.durationDays - firstSeason,
+                      );
+                      return (
+                        <p className="text-[10px] text-muted-foreground">
+                          Applied day {record.appliedDay} of year{' '}
+                          {record.appliedYearIndex + 1}
+                          {carried
+                            ? ` · carried over the year boundary into year ${currentYearIndex + 1}`
+                            : ''}
+                          {secondSeason === 0
+                            ? ''
+                            : ` · two-season strip: ${firstSeason} d this season, ${secondSeason} d next season`}
+                        </p>
+                      );
+                    })()}
                     {record.overApplicationPenaltyCents === undefined ? null : (
                       <p className="text-[10px] text-warning">
                         Over-applied:{' '}
@@ -1007,6 +1097,9 @@ function CropInputsCard({
         <AmendmentDrawer
           views={amendmentViews}
           amendAction={amendAction}
+          currentYearIndex={
+            context.calendar?.yearIndex ?? context.session.yearIndex
+          }
           onOpenAction={onOpenAction}
         />
 
@@ -1066,7 +1159,7 @@ function CropInputsCard({
                     </p>
                   ) : (
                     <MetricGauge
-                      label={`Population${
+                      label={`Seed quantity${
                         row.unit === undefined
                           ? ''
                           : ` (${row.unit.replace(/\/ac(?:re)?$/i, '')})`
@@ -1141,7 +1234,7 @@ function CropInputsCard({
                               scope="col"
                               className="py-0.5 text-right font-medium"
                             >
-                              Seed cost
+                              Seed cost vs base
                             </th>
                           </tr>
                         </thead>
@@ -1168,8 +1261,13 @@ function CropInputsCard({
                                 {variety.diseaseResistancePct}%
                               </td>
                               <td className="py-0.5 text-right">
-                                {variety.seedCostPremiumPct >= 0 ? '+' : ''}
-                                {variety.seedCostPremiumPct}%
+                                {variety.seedCostPremiumPct === 0
+                                  ? 'base price'
+                                  : `${variety.seedCostPremiumPct > 0 ? '+' : ''}${variety.seedCostPremiumPct}% ${
+                                      variety.seedCostPremiumPct > 0
+                                        ? 'dearer'
+                                        : 'cheaper'
+                                    }`}
                               </td>
                             </tr>
                           ))}
@@ -1267,15 +1365,9 @@ function NitrogenPlanner({ views }: { views: readonly NitrogenPlannerView[] }) {
             value === undefined ? [] : [`${label} ${round(value)}`],
           );
           const flux = [
-            row.mineralisationKgHa === undefined
-              ? undefined
-              : `mineralisation ${round(row.mineralisationKgHa)}`,
-            row.denitrificationKgHa === undefined
-              ? undefined
-              : `denitrification ${round(row.denitrificationKgHa)}`,
-            row.leachingKgHa === undefined
-              ? undefined
-              : `leaching ${round(row.leachingKgHa)}`,
+            row.mineralisationKgHa,
+            row.denitrificationKgHa,
+            row.leachingKgHa,
           ].filter(isDefined);
           const pool = [
             row.soilNitrateKgHa === undefined
@@ -1345,18 +1437,41 @@ function NitrogenPlanner({ views }: { views: readonly NitrogenPlannerView[] }) {
                 </p>
               )}
               {flux.length === 0 ? null : (
-                <p
-                  className={`tabular-nums ${
-                    row.leachingKgHa === undefined || row.leachingKgHa <= 0
-                      ? MUTED
-                      : 'text-warning'
-                  }`}
-                >
-                  Daily N flux kg/ha · {flux.join(' · ')}
-                  {row.leachingKgHa === undefined || row.leachingKgHa <= 0
-                    ? ''
-                    : ' · N is leaving the root zone; a split application keeps it for peak demand.'}
-                </p>
+                <div className="tabular-nums">
+                  <p className={MUTED}>Daily N flux kg/ha today</p>
+                  <dl className="grid grid-cols-2 gap-x-3">
+                    {row.mineralisationKgHa === undefined ? null : (
+                      <>
+                        <dt className="text-success">Mineralisation +</dt>
+                        <dd className="text-right">
+                          {round(row.mineralisationKgHa)}
+                        </dd>
+                      </>
+                    )}
+                    {row.denitrificationKgHa === undefined ? null : (
+                      <>
+                        <dt className="text-warning">Denitrification −</dt>
+                        <dd className="text-right">
+                          {round(row.denitrificationKgHa)}
+                        </dd>
+                      </>
+                    )}
+                    {row.leachingKgHa === undefined ? null : (
+                      <>
+                        <dt className="text-warning">Leaching −</dt>
+                        <dd className="text-right">
+                          {round(row.leachingKgHa)}
+                        </dd>
+                      </>
+                    )}
+                  </dl>
+                  {row.leachingKgHa === undefined || row.leachingKgHa <= 0 ? null : (
+                    <p className="text-warning">
+                      N is leaving the root zone; a split application keeps it
+                      for peak demand.
+                    </p>
+                  )}
+                </div>
               )}
               {row.fertilizerPriceCentsPerLb === undefined ? null : (
                 <p className="tabular-nums">
@@ -1413,7 +1528,9 @@ function FieldPerformanceCard({ context }: { context: TurnContext }) {
                 className="rounded border p-2"
               >
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="font-mono text-xs">{row.fieldId}</span>
+                  <span className="text-xs">
+                    {fieldEntityLabel({ fieldId: row.fieldId })}
+                  </span>
                   <span className={`text-[10px] ${MUTED}`}>
                     {row.lotIds.length} lot
                     {row.lotIds.length === 1 ? '' : 's'} · {row.factors.length}{' '}
@@ -1583,6 +1700,10 @@ export function CropDesk({ context, actions, onOpenAction }: DeskProps) {
     activeField === undefined
       ? undefined
       : harvestReadiness(activeField.raw, activeCropEntry);
+  const activeHandling =
+    activeCropEntry === undefined
+      ? undefined
+      : cropHandlingProfile(activeCropEntry);
   const activeHistory =
     activeField === undefined
       ? undefined
@@ -1597,6 +1718,7 @@ export function CropDesk({ context, actions, onOpenAction }: DeskProps) {
       ? []
       : lossExplanations(context.alerts, activeField.id);
   const bins = binStrip(context.desks?.storage?.lots ?? []);
+  const rotationDesk = context.desks?.crop?.rotation;
   const guides = context.crops.map((entry) => ({
     guide: cropGuide(entry),
     entry,
@@ -1644,8 +1766,8 @@ export function CropDesk({ context, actions, onOpenAction }: DeskProps) {
           <Chip label="Planted acres" value={round(plantedAcres)} />
           <Chip label="Distinct crops" value={distinctCrops} />
           <Chip
-            label="Days to next phase"
-            value={daysToNextPhase(context, rows)}
+            label="GDD to next phase"
+            value={gddToNextPhase(context, rows)}
           />
         </div>
       </div>
@@ -1667,22 +1789,134 @@ export function CropDesk({ context, actions, onOpenAction }: DeskProps) {
 
       <Card>
         <CardContent className="space-y-2">
+          <h3 className="font-medium">Rotation checker</h3>
+          {rotationDesk === undefined ? (
+            <p className={`text-xs ${MUTED}`}>
+              Not published - the crop rotation slice is not in this turn.
+            </p>
+          ) : (
+            <>
+              <p className={`text-xs ${MUTED}`}>
+                {rotationDesk.fieldCount} field
+                {rotationDesk.fieldCount === 1 ? '' : 's'} in the mix · next
+                step {toolCapabilityLabel(rotationDesk.enablingTool)}
+                {rotationDesk.truncated === true
+                  ? ' · the crop list is capped'
+                  : ''}
+              </p>
+              <div className="flex flex-wrap gap-1">
+                {rotationDesk.crops.length === 0 ? (
+                  <span className={`text-xs ${MUTED}`}>
+                    No crops in the rotation mix.
+                  </span>
+                ) : (
+                  rotationDesk.crops.map((cropId) => (
+                    <Badge key={cropId} variant="outline">
+                      {names.get(cropId) ?? titleCase(cropId)}
+                    </Badge>
+                  ))
+                )}
+              </div>
+            </>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent className="space-y-2">
           <h3 className="font-medium">Crop catalog</h3>
+          {context.crops.some((entry) =>
+            /corn|maize/i.test(String(asRecord(entry)['cropId'] ?? '')),
+          ) ? null : (
+            <p className="rounded border border-dashed p-2 text-xs text-muted-foreground">
+              No corn on the farm yet. Corn appears here after you plant it in a
+              field; its stand, nitrogen planner and harvest window then fill
+              in.
+            </p>
+          )}
           {context.crops.length === 0 ? (
             <p className={`py-2 text-center text-sm ${MUTED}`}>
               No crops in the catalog.
             </p>
           ) : (
-            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-              {context.crops.map((entry, index) => (
-                <CropCard
-                  key={index}
-                  entry={entry}
-                  plantAction={plantAction}
-                  onOpenAction={onOpenAction}
-                />
-              ))}
-            </div>
+            <>
+              <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                {context.crops.map((entry, index) => (
+                  <CropCard
+                    key={index}
+                    entry={entry}
+                    plantAction={plantAction}
+                    onOpenAction={onOpenAction}
+                  />
+                ))}
+              </div>
+              <div className="overflow-auto">
+                <table className="w-full text-[11px] tabular-nums">
+                  <caption className="pb-1 text-left text-[10px] uppercase tracking-wide text-muted-foreground">
+                    Crops side by side; windows are the catalog windows
+                  </caption>
+                  <thead>
+                    <tr className="border-b text-left text-muted-foreground">
+                      <th scope="col" className="py-1 font-medium">
+                        Crop
+                      </th>
+                      <th scope="col" className="py-1 font-medium">
+                        Planting window
+                      </th>
+                      <th scope="col" className="py-1 font-medium">
+                        Optimal window
+                      </th>
+                      <th scope="col" className="py-1 text-right font-medium">
+                        Maturity (GDD)
+                      </th>
+                      <th scope="col" className="py-1 text-right font-medium">
+                        Stand life
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {context.crops.map((entry, index) => {
+                      const crop = asRecord(entry);
+                      const guide = cropGuide(entry);
+                      const windows = plantingWindows(entry);
+                      const maturity = crop['daysToMaturity'];
+                      const standLife = crop['standLifeYears'];
+                      return (
+                        <tr
+                          key={`compare-${index}`}
+                          className="border-b border-border/50"
+                        >
+                          <th scope="row" className="py-1 text-left font-normal">
+                            {guide?.name ??
+                              titleCase(String(crop['cropId'] ?? 'crop'))}
+                          </th>
+                          <td className="py-1">
+                            {plantingWindowText(windows.window) ?? (
+                              <span className={MUTED}>not published</span>
+                            )}
+                          </td>
+                          <td className="py-1">
+                            {plantingWindowText(windows.optimal) ?? (
+                              <span className={MUTED}>not published</span>
+                            )}
+                          </td>
+                          <td className="py-1 text-right">
+                            {typeof maturity === 'number'
+                              ? `${Math.round(maturity)} GDD`
+                              : 'not published'}
+                          </td>
+                          <td className="py-1 text-right">
+                            {typeof standLife === 'number'
+                              ? `${standLife} yr`
+                              : 'Annual'}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </CardContent>
       </Card>
@@ -1717,8 +1951,8 @@ export function CropDesk({ context, actions, onOpenAction }: DeskProps) {
                   <dl className="mt-1 flex flex-wrap gap-x-3 text-[11px]">
                     {guide.daysToMaturity === undefined ? null : (
                       <Meta
-                        label="Maturity"
-                        value={`${Math.round(guide.daysToMaturity)}d`}
+                        label="Maturity (GDD)"
+                        value={`${Math.round(guide.daysToMaturity)} GDD`}
                       />
                     )}
                     {guide.seedRate === undefined ? null : (
@@ -2049,7 +2283,11 @@ export function CropDesk({ context, actions, onOpenAction }: DeskProps) {
         </CardContent>
       </Card>
 
-      <FieldStandCard context={context} onOpenAction={onOpenAction} />
+      <FieldStandCard
+        context={context}
+        actions={actions}
+        onOpenAction={onOpenAction}
+      />
 
       <WinterWheatCard context={context} />
 
@@ -2121,6 +2359,15 @@ export function CropDesk({ context, actions, onOpenAction }: DeskProps) {
                     {readiness.moisture.severeMoisturePct === undefined
                       ? ''
                       : ` · severe gate ${readiness.moisture.severeMoisturePct}%`}
+                  </p>
+                  <p className={`text-[10px] ${MUTED}`}>
+                    {readiness.moisture.dryingGatePct === undefined
+                      ? 'Elevator drying gate: Not published for this crop.'
+                      : `Elevator drying gate ${readiness.moisture.dryingGatePct}%: above it the load is dried (fee and shrink apply), at or below it it is accepted as-is.`}
+                    {' '}
+                    {activeHandling?.drydownPctPerDay === undefined
+                      ? 'Field drydown: Not published - a drydown projection cannot be drawn.'
+                      : `Field drydown ${activeHandling.drydownPctPerDay}%/day (estimate).`}
                   </p>
                 </div>
               )}

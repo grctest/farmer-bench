@@ -12,6 +12,7 @@ import {
 import { usablePPEQuantity } from './labour-compliance.ts';
 import { postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
+import { NEUTRAL_RELATIVE_HUMIDITY_PCT } from './weather.ts';
 
 // @lat: [[environmental-systems#Environmental systems#Worker safety]]
 declare module './state/types.ts' {
@@ -157,7 +158,7 @@ const BIN_DUST_FIRE_QUANTITY_LOSS_SHARE = 0.02;
 export function binDustFireRisk(
   lot: FarmState['inventory'][number] | undefined,
   grainTemperatureC: number,
-  relativeHumidityPct = 50,
+  relativeHumidityPct = NEUTRAL_RELATIVE_HUMIDITY_PCT,
   context?: MycotoxinRiskContext | null,
 ): number {
   if (lot === undefined) return 0;
@@ -295,7 +296,7 @@ export function performBinEntry(
 export function binSafetyStatus(
   lot: FarmState['inventory'][number] | undefined,
   grainTemperatureC: number,
-  relativeHumidityPct = 50,
+  relativeHumidityPct = NEUTRAL_RELATIVE_HUMIDITY_PCT,
 ): {
   readonly lotId: string | null;
   readonly binDustFireRisk: number;

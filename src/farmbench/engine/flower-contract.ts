@@ -49,6 +49,31 @@ export const FLOWER_STEMS_PER_BUNCH: Readonly<Record<FlowerCropId, number>> = {
 };
 
 /**
+ * Whole bunches in a stem count for one flower crop, rounding down to whole
+ * marketable bunches. Purpose: the prompt teaches "1,240 stems -> 40 bunches"
+ * but lots settle in bunches, so the conversion must be engine-owned and
+ * exact rather than a player-side guess.
+ */
+export function bunchesFromStems(cropId: FlowerCropId, stems: number): number {
+  if (!Number.isFinite(stems) || stems < 0) {
+    throw new RangeError('flower stems must be finite and non-negative');
+  }
+  const perBunch = FLOWER_STEMS_PER_BUNCH[cropId];
+  return Math.floor(stems / perBunch);
+}
+
+/** Stems represented by a whole-bunch lot count, the inverse teaching number. */
+export function stemsFromBunches(
+  cropId: FlowerCropId,
+  bunches: number,
+): number {
+  if (!Number.isFinite(bunches) || bunches < 0) {
+    throw new RangeError('flower bunches must be finite and non-negative');
+  }
+  return Math.floor(bunches) * FLOWER_STEMS_PER_BUNCH[cropId];
+}
+
+/**
  * Net mass used to convert bunch counts for nutrient, residue, and cooling
  * math. Purpose: mass-based subsystems must not treat a bunch as a bushel or a
  * ton. Owner: engine/flower-contract.ts. Sync: mirrored by the handling

@@ -1,16 +1,16 @@
 /** Owned-slice regressions: brooder accounting, predation attribution, evasion fines and indemnity. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import {
+  accountBalanceCents,
+  createLedgerState,
+} from '../../../src/farmbench/engine/ledger.ts';
 import { createLivestockSystem } from '../../../src/farmbench/engine/livestock.ts';
 import { herdDiscipline } from '../../../src/farmbench/engine/livestock-husbandry.ts';
 import {
   postEvasionFine,
   UNREPORTED_MOVEMENT_EVASION_FINE_CENTS,
 } from '../../../src/farmbench/engine/livestock-sale-gate.ts';
-import {
-  accountBalanceCents,
-  createLedgerState,
-} from '../../../src/farmbench/engine/ledger.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type {
   FarmState,
@@ -199,7 +199,9 @@ describe('unreported-movement fine settlement', () => {
       movementId: 'MV-TEST-2',
     });
     expect(result.posted).toBe(true);
-    expect(accountBalanceCents(result.state.ledger, 'accounts_payable')).toBe(0);
+    expect(accountBalanceCents(result.state.ledger, 'accounts_payable')).toBe(
+      0,
+    );
     expect(accountBalanceCents(result.state.ledger, 'cash')).toBe(
       cashBefore - UNREPORTED_MOVEMENT_EVASION_FINE_CENTS,
     );
@@ -255,9 +257,9 @@ describe('depopulation indemnity and evasion', () => {
     expect(data.indemnityCents).toBe(0);
     expect(data.indemnityForfeited).toBe(true);
     expect(data.indemnityRate).toBe(0);
-    expect(
-      accountBalanceCents(depopulated.state.ledger, 'gov_payments'),
-    ).toBe(accountBalanceCents(reported.ledger, 'gov_payments'));
+    expect(accountBalanceCents(depopulated.state.ledger, 'gov_payments')).toBe(
+      accountBalanceCents(reported.ledger, 'gov_payments'),
+    );
   });
 
   test('a clean herd keeps the calibrated indemnity', () => {

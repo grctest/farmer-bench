@@ -125,6 +125,39 @@ export function probeDigestsMatch(first: string, second: string): boolean {
   return first === second;
 }
 
+/**
+ * Replay-equality harness: builds both digests for a fixed-seed run and its
+ * replay, compares them and lists the tick hashes that diverged. This is the
+ * callable check the CLI `replay --probe` path should use instead of leaving
+ * the probe helpers unwired.
+ */
+export function compareProbeReplay(
+  run: ProbeDigestInput,
+  replay: ProbeDigestInput,
+): {
+  readonly matched: boolean;
+  readonly runDigest: string;
+  readonly replayDigest: string;
+  readonly mismatchedTicks: readonly number[];
+} {
+  const runDigest = buildProbeDigest(run);
+  const replayDigest = buildProbeDigest(replay);
+  const replayHashes = new Map(
+    replay.tickHashes.map((hash) => [hash.tick, hash.stateHash]),
+  );
+  const mismatchedTicks = run.tickHashes
+    .filter((hash) => replayHashes.get(hash.tick) !== hash.stateHash)
+    .map((hash) => hash.tick);
+  return {
+    matched:
+      probeDigestsMatch(runDigest, replayDigest) &&
+      mismatchedTicks.length === 0,
+    runDigest,
+    replayDigest,
+    mismatchedTicks,
+  };
+}
+
 /** Leaderboard entry carrying the ruleset its digest was built under. */
 export interface ProbeLeaderboardEntry {
   readonly rulesetId: string;

@@ -28,6 +28,7 @@ import {
   assertSeasonCloseable,
   completeSeasonAttempt,
   failSeasonAttempt,
+  replaceHarnessFailedAttempt,
   type SeasonFailureClass,
   type SeasonModelAttempt,
   sealSeasonArchives,
@@ -382,6 +383,74 @@ export async function orchestrateSeason(
     });
     progressTerminal.add(attempt.runId);
   }
+  const runAttempt = async (attempt: SeasonModelAttempt): Promise<void> => {
+    if (seasonAborted()) return;
+    let adapter: ProviderAdapter | undefined;
+    try {
+      adapter = resolveAdapter(attempt.modelKey);
+      const release = await acquireProvider(adapter.name);
+      if (release === null) return;
+      try {
+        if (seasonAborted()) return;
+        await recordProgress({
+          attempt,
+          status: 'started',
+          provider: adapter.name,
+        });
+        const result = await executeAttempt(
+          attempt,
+          adapter,
+          options,
+          days,
+          catalog,
+          preflight[attempt.modelKey],
+        );
+        outcomes.push({
+          attempt,
+          manifest: result.manifest,
+          ...(result.archivePath === undefined
+            ? {}
+            : { archivePath: result.archivePath }),
+        });
+        await recordProgress({
+          attempt,
+          status:
+            result.manifest.failureClass === null ? 'completed' : 'failed',
+          provider: result.manifest.provider,
+          failureClass: result.manifest.failureClass,
+          ...(result.archivePath === undefined
+            ? {}
+            : { archivePath: result.archivePath }),
+          manifest: result.manifest,
+        });
+      } finally {
+        release();
+      }
+    } catch (error) {
+      // A harness exception is recorded once as evidence, never retried.
+      const failure =
+        error instanceof AttemptHarnessFailure ? error : undefined;
+      await recordProgress({
+        attempt,
+        status: 'failed',
+        failureClass: 'harness_error',
+        message: error instanceof Error ? error.message : String(error),
+        ...(failure?.providerName === undefined
+          ? {}
+          : { provider: failure.providerName }),
+      });
+      outcomes.push({
+        attempt,
+        error,
+        ...(failure?.providerName === undefined
+          ? {}
+          : { provider: failure.providerName }),
+        ...(failure?.openingState === undefined
+          ? {}
+          : { openingState: failure.openingState }),
+      });
+    }
+  };
   let nextIndex = 0;
   const worker = async (): Promise<void> => {
     while (true) {
@@ -389,72 +458,7 @@ export async function orchestrateSeason(
       nextIndex += 1;
       const attempt = working[index];
       if (attempt === undefined) return;
-      if (seasonAborted()) return;
-      let adapter: ProviderAdapter | undefined;
-      try {
-        adapter = resolveAdapter(attempt.modelKey);
-        const release = await acquireProvider(adapter.name);
-        if (release === null) return;
-        try {
-          if (seasonAborted()) return;
-          await recordProgress({
-            attempt,
-            status: 'started',
-            provider: adapter.name,
-          });
-          const result = await executeAttempt(
-            attempt,
-            adapter,
-            options,
-            days,
-            catalog,
-            preflight[attempt.modelKey],
-          );
-          outcomes.push({
-            attempt,
-            manifest: result.manifest,
-            ...(result.archivePath === undefined
-              ? {}
-              : { archivePath: result.archivePath }),
-          });
-          await recordProgress({
-            attempt,
-            status:
-              result.manifest.failureClass === null ? 'completed' : 'failed',
-            provider: result.manifest.provider,
-            failureClass: result.manifest.failureClass,
-            ...(result.archivePath === undefined
-              ? {}
-              : { archivePath: result.archivePath }),
-            manifest: result.manifest,
-          });
-        } finally {
-          release();
-        }
-      } catch (error) {
-        // A harness exception is recorded once as evidence, never retried.
-        const failure =
-          error instanceof AttemptHarnessFailure ? error : undefined;
-        await recordProgress({
-          attempt,
-          status: 'failed',
-          failureClass: 'harness_error',
-          message: error instanceof Error ? error.message : String(error),
-          ...(failure?.providerName === undefined
-            ? {}
-            : { provider: failure.providerName }),
-        });
-        outcomes.push({
-          attempt,
-          error,
-          ...(failure?.providerName === undefined
-            ? {}
-            : { provider: failure.providerName }),
-          ...(failure?.openingState === undefined
-            ? {}
-            : { openingState: failure.openingState }),
-        });
-      }
+      await runAttempt(attempt);
     }
   };
   await Promise.all(
@@ -478,7 +482,9 @@ export async function orchestrateSeason(
         : 0,
   );
   const manifests: AttemptManifest[] = [];
-  for (const outcome of outcomes) {
+  const settleOutcome = async (
+    outcome: (typeof outcomes)[number],
+  ): Promise<void> => {
     let manifest: AttemptManifest;
     if ('manifest' in outcome) {
       manifest = outcome.manifest;
@@ -519,6 +525,36 @@ export async function orchestrateSeason(
             archivePath,
           );
     manifests.push(manifest);
+  };
+  for (const outcome of outcomes) await settleOutcome(outcome);
+  // Harness failures are replaced once on the same seed: the close contract
+  // requires a started or finished replacement, not a merely declared one.
+  const replaceable = live.filter(
+    (attempt) =>
+      attempt.status === 'failed' &&
+      attempt.failureClass === 'harness_error' &&
+      attempt.archivePath !== undefined &&
+      attempt.replacedByRunId === undefined &&
+      !attempt.runId.includes(':replacement'),
+  );
+  for (const failed of replaceable) {
+    if (seasonAborted()) break;
+    let replacementRunId = `${failed.runId}:replacement`;
+    for (
+      let suffix = 2;
+      live.some((entry) => entry.runId === replacementRunId);
+      suffix += 1
+    ) {
+      replacementRunId = `${failed.runId}:replacement-${suffix}`;
+    }
+    live = replaceHarnessFailedAttempt(live, failed.runId, replacementRunId);
+    const replacement = live.find((entry) => entry.runId === replacementRunId);
+    if (replacement === undefined) continue;
+    const firstNewOutcome = outcomes.length;
+    await runAttempt(replacement);
+    for (const outcome of outcomes.slice(firstNewOutcome)) {
+      await settleOutcome(outcome);
+    }
   }
   manifests.sort((firstManifest, secondManifest) =>
     firstManifest.runId < secondManifest.runId
@@ -527,6 +563,11 @@ export async function orchestrateSeason(
         ? 1
         : 0,
   );
+  // The close-time retention contract (a harness error needs a started or
+  // finished same-seed replacement) is not optional. The archive-content
+  // reader only decides how archive bytes are sealed, not whether the season
+  // may close at all.
+  assertSeasonCloseable(live);
   const archiveContentSeal =
     options.archiveContentReader === undefined
       ? undefined
@@ -575,7 +616,6 @@ async function closeSeasonArchiveContent(
     }
     return content;
   };
-  assertSeasonCloseable(attempts, readArchiveContent);
   return sealSeasonArchives(attempts, readArchiveContent).archiveSeal;
 }
 

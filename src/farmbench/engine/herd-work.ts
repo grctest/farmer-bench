@@ -17,6 +17,7 @@ import { DEFAULT_CULL_WEIGHT_KG } from './livestock-breeding.ts';
 import { nextBcsHistory } from './livestock-depth.ts';
 import { recordTreatment } from './livestock-health.ts';
 import {
+  assessTreatmentPrecision,
   drenchEfficacy,
   TREATMENT_PRODUCT_RULES,
 } from './livestock-husbandry.ts';
@@ -29,6 +30,14 @@ import {
   phaseCapacity,
   resolveOverheadReserveHours,
 } from './scheduler/capacity.ts';
+import {
+  activateManualWorkOrder,
+  allocateWorkOrderId,
+  cancelWorkOrder,
+  completeWorkOrder,
+  createWorkOrder,
+  queueWorkOrder,
+} from './scheduler/work-orders.ts';
 import type { FarmState } from './state/types.ts';
 
 // @lat: [[livestock-systems#Livestock systems#Herd-work days]]
@@ -71,6 +80,8 @@ export interface HerdWorkSession {
   readonly costCents: number;
   readonly complete: boolean;
   readonly completedPhaseKey?: string;
+  /** Proposed work order anchored to this muster; absent on legacy sessions. */
+  readonly workOrderId?: string;
 }
 
 /** Optional herd-work seam. */
@@ -313,38 +324,210 @@ export function scheduleHerdWorkDay(
     costCents: profile.costCents,
     complete: false,
   };
+  // Booking only reserves the work: the locked cost settles once when the
+  // session completes (`postHerdWorkSessionCost`), so an abandoned booking
+  // never charges the farm.
+  const workOrderAllocation = allocateWorkOrderId(
+    state.workOrders,
+    state.workOrderIdSequence,
+  );
+  // A muster happens at a handling site, not on a field. The order is anchored
+  // to the farm's first trafficable field only because a work-order record is
+  // field-keyed; the session, not the field, is its execution authority.
+  const musterFieldId =
+    state.fields.find((field) => field.trafficable)?.id ?? state.fields[0]?.id;
+  const order =
+    musterFieldId === undefined
+      ? undefined
+      : createWorkOrder({
+          id: workOrderAllocation.id,
+          operation: 'herd_work',
+          fieldId: musterFieldId,
+          acres: 1,
+          domain: 'livestock',
+          enterpriseId: herd.id,
+          dueDay: session.scheduledDay,
+          dueYearIndex: clock.yearIndex,
+          createdTick: clock.ticks,
+          effectData: {
+            kind: 'herd_work',
+            herdId: herd.id,
+            sessionId: session.id,
+            herdWorkKind: kind,
+          },
+          plan: {
+            passes: 1,
+            distanceKm: 0,
+            fieldEfficiency: 1,
+            areaRateHaH: 0,
+            areaRateAcH: 1,
+            timeHours: profile.hours,
+          },
+        });
+  const bookedSession =
+    order === undefined ? session : { ...session, workOrderId: order.id };
+  const withOrder: FarmState =
+    order === undefined
+      ? state
+      : {
+          ...state,
+          workOrders: [...state.workOrders, order],
+          workOrderIdSequence: workOrderAllocation.sequence,
+        };
+  return {
+    ok: true,
+    state: withWork(withOrder, {
+      ...current,
+      sessions: [...retainedSessions, bookedSession],
+    }),
+    data: {
+      id: session.id,
+      costCents: profile.costCents,
+      ...(order === undefined
+        ? {}
+        : {
+            workOrderId: order.id,
+            activationPath: 'activate_work_order',
+          }),
+    },
+  };
+}
+
+/** Posts one muster's locked cost exactly once, when its session completes. */
+function postHerdWorkSessionCost(
+  state: FarmState,
+  session: HerdWorkSession,
+  clock: SimClock,
+): FarmState {
+  if (!(session.costCents > 0)) return state;
+  const onceKey = `herdwork:${session.id}`;
+  if (state.ledger.postings.some((posting) => posting.onceKey === onceKey)) {
+    return state;
+  }
   const ledger = postLedgerEntry(
     state.ledger,
     clock,
-    `Herd work: ${kind} on ${herdId}`,
+    `Herd work: ${session.kind} on ${session.herdId}`,
     [
       {
         accountId: 'labor',
         direction: 'debit',
-        amountCents: profile.costCents,
+        amountCents: session.costCents,
       },
       {
         accountId: 'cash',
         direction: 'credit',
-        amountCents: profile.costCents,
+        amountCents: session.costCents,
       },
     ],
+    onceKey,
   );
   return {
-    ok: true,
-    state: {
-      ...withWork(state, {
-        ...current,
-        sessions: [...retainedSessions, session],
-      }),
-      ledger,
-      finance: {
-        ...state.finance,
-        cashCents: accountBalanceCents(ledger, 'cash'),
-      },
+    ...state,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
     },
-    data: { id: session.id, costCents: profile.costCents },
   };
+}
+
+/**
+ * Closes the muster's anchor work order when the session settles.
+ * Purpose: the session is the execution authority, so its order must not
+ * linger proposed or active afterwards. Owner: herd-work. Sync: an active
+ * order completes, an unactivated one is cancelled.
+ */
+function settleHerdWorkOrder(
+  state: FarmState,
+  session: HerdWorkSession,
+): FarmState {
+  const workOrderId = session.workOrderId;
+  if (workOrderId === undefined) return state;
+  const index = state.workOrders.findIndex((order) => order.id === workOrderId);
+  const order = state.workOrders[index];
+  if (
+    order === undefined ||
+    order.status === 'complete' ||
+    order.status === 'cancelled' ||
+    order.status === 'failed'
+  ) {
+    return state;
+  }
+  const settled =
+    order.status === 'active'
+      ? completeWorkOrder({ ...order, progressPct: 100 })
+      : cancelWorkOrder(order, 'herdwork_session_completed');
+  const workOrders = [...state.workOrders];
+  workOrders[index] = settled;
+  return { ...state, workOrders };
+}
+
+/** Result of activating a muster's anchor work order. */
+export type HerdWorkActivationResult =
+  | { readonly ok: true; readonly state: FarmState; readonly orderId: string }
+  | { readonly ok: false; readonly code: string };
+
+/**
+ * Activates the proposed work order of a booked muster without a field machine.
+ * Purpose: herd work is gated by the session's crew hours, so the anchor order
+ * binds only an operator. Owner: herd-work. Sync: the scheduler leaves
+ * `herd_work` orders to the session instead of pausing them for a machine.
+ */
+export function activateHerdWorkOrder(
+  state: FarmState,
+  orderId: string,
+  operatorId: string,
+): HerdWorkActivationResult {
+  const index = state.workOrders.findIndex((order) => order.id === orderId);
+  const order = state.workOrders[index];
+  if (order === undefined || order.operation !== 'herd_work') {
+    return { ok: false, code: 'UNKNOWN_WORK_ORDER' };
+  }
+  if (order.status === 'active') return { ok: true, state, orderId };
+  if (
+    order.status === 'complete' ||
+    order.status === 'cancelled' ||
+    order.status === 'failed'
+  ) {
+    return { ok: false, code: 'PRECONDITION_FAILED' };
+  }
+  const sessionId =
+    order.effectData?.kind === 'herd_work'
+      ? order.effectData.sessionId
+      : undefined;
+  const session = herdWorkFor(state).sessions.find(
+    (item) => item.id === sessionId,
+  );
+  if (session === undefined) return { ok: false, code: 'NOT_FOUND' };
+  if (session.complete) return { ok: false, code: 'ALREADY_CONTAINED' };
+  const resolvedOperator =
+    operatorId.length === 0 ? (order.operatorId ?? 'W-owner') : operatorId;
+  const operatorExists =
+    resolvedOperator === 'W-owner' ||
+    state.labour?.workers.some(
+      (worker) => worker.id === resolvedOperator && worker.employed,
+    ) === true;
+  if (!operatorExists) return { ok: false, code: 'NO_OPERATOR' };
+  const operatorBusy = state.workOrders.some(
+    (candidate) =>
+      candidate.id !== orderId &&
+      candidate.operatorId === resolvedOperator &&
+      (candidate.status === 'active' || candidate.status === 'reserved'),
+  );
+  if (operatorBusy) return { ok: false, code: 'OPERATOR_BUSY' };
+  const queued =
+    order.status === 'proposed'
+      ? queueWorkOrder(order, 'herdwork_manual_activation')
+      : order;
+  const active = activateManualWorkOrder(
+    queued,
+    resolvedOperator,
+    state.clock.ticks,
+  );
+  const workOrders = [...state.workOrders];
+  workOrders[index] = active;
+  return { ok: true, state: { ...state, workOrders }, orderId };
 }
 
 /** Weigh session: updates the herd's average weight with a seeded reading. */
@@ -402,14 +585,18 @@ export function runWeighSession(
     completedPhaseKey: `${state.clock.yearIndex}-${state.clock.day}-${state.clock.phase}`,
   };
   const chore = recordDirectHerdChore(
-    withWork(state, { ...current, sessions }),
+    withWork(postHerdWorkSessionCost(state, session, state.clock), {
+      ...current,
+      sessions,
+    }),
     session.herdId,
   );
+  const settled = settleHerdWorkOrder(chore.state, session);
   return {
     ok: true,
     state: {
-      ...chore.state,
-      livestock: chore.state.livestock.map((herd) =>
+      ...settled,
+      livestock: settled.livestock.map((herd) =>
         herd.id === session.herdId
           ? {
               ...herd,
@@ -456,12 +643,15 @@ export function runHoofTrimSession(
   };
   const cared = recordCareTask(state, session.herdId, 'foot_trim');
   const chore = recordDirectHerdChore(
-    withWork(cared, { ...current, sessions }),
+    withWork(postHerdWorkSessionCost(cared, session, state.clock), {
+      ...current,
+      sessions,
+    }),
     session.herdId,
   );
   return {
     ok: true,
-    state: chore.state,
+    state: settleHerdWorkOrder(chore.state, session),
     data: {
       id: sessionId,
       costCents: chore.overtimeCents,
@@ -504,6 +694,17 @@ export function runDrenchDecision(
   if (rule !== undefined && !rule.species.includes(herd.speciesId)) {
     return { ok: false, state, code: 'PRODUCT_SPECIES_MISMATCH' };
   }
+  // Same precision authority as the husbandry treatment tool: a restricted
+  // product needs a live vet script for this herd, and dose bands are graded.
+  const precision = assessTreatmentPrecision({
+    speciesId: herd.speciesId,
+    product,
+    state,
+    herdId: herd.id,
+  });
+  if (!precision.allowed) {
+    return { ok: false, state, code: precision.code };
+  }
   const resistance = current.drenchResistance[session.herdId] ?? 0;
   const lastProduct = current.lastDrenchProduct?.[session.herdId] ?? null;
   const rotated = lastProduct === null || lastProduct !== product;
@@ -545,8 +746,14 @@ export function runDrenchDecision(
     undefined,
     sessionId,
   );
+  // The advertised clean-out is a real production effect: a targeted drench
+  // lifts health and clears the faecal-egg burden, while a blind repeat only
+  // accrues resistance (the efficacy note says which happened).
+  const targeted = outcome.efficacy >= 0.9;
+  const healthGain = Math.round(outcome.efficacy * 2);
+  const cared = recordCareTask(state, herd.id, 'deworm', clock);
   const chore = recordDirectHerdChore(
-    withWork(state, {
+    withWork(postHerdWorkSessionCost(cared, session, state.clock), {
       ...current,
       sessions,
       drenchResistance: {
@@ -561,13 +768,26 @@ export function runDrenchDecision(
     session.herdId,
     clock,
   );
+  const settled = settleHerdWorkOrder(chore.state, session);
   return {
     ok: true,
     state: {
-      ...chore.state,
-      livestock: chore.state.livestock.map((item) =>
+      ...settled,
+      livestock: settled.livestock.map((item) =>
         item.id === herd.id
-          ? { ...item, treatments: [...(item.treatments ?? []), treatment] }
+          ? {
+              ...item,
+              treatments: [...(item.treatments ?? []), treatment],
+              healthPct: Math.min(100, (item.healthPct ?? 100) + healthGain),
+              ...(targeted
+                ? {
+                    parasiteProgramme: {
+                      ...(item.parasiteProgramme ?? {}),
+                      fecEpg: 0,
+                    },
+                  }
+                : {}),
+            }
           : item,
       ),
     },
@@ -582,6 +802,9 @@ export function runDrenchDecision(
       resistance: nextResistance,
       note: outcome.note,
       withdrawalTicks,
+      healthGain,
+      burdenCleared: targeted,
+      complianceCode: precision.code,
       residueTestedProducts: [...RESIDUE_TESTED_PRODUCTS].sort(),
       directChoresThisPhase: chore.count,
       choreCapacityBound: chore.count > HERD_CHORE_PHASE_CAP,
@@ -660,7 +883,11 @@ export function herdWorkAlerts(state: FarmState): readonly {
       message: `${session.kind} session due on ${session.herdId}`,
       severity: 'medium' as const,
       enablingTool: 'manage_herd_work',
-      deadlineDay: session.scheduledYearIndex * 365 + session.scheduledDay,
+      // deadlineDay is a day-of-year like every other alert producer; the
+      // absolute ordinal is only internal to the due comparison above.
+      deadlineDay:
+        ((session.scheduledYearIndex * 365 + session.scheduledDay - 1) % 365) +
+        1,
     }));
   if (current.fridgeTempC >= VACCINE_FRIDGE_EXCURSION_C) {
     alerts.push({
@@ -669,7 +896,7 @@ export function herdWorkAlerts(state: FarmState): readonly {
       message: 'Vaccine fridge temperature excursion',
       severity: 'high',
       enablingTool: 'manage_herd_work',
-      deadlineDay: now,
+      deadlineDay: state.clock.day,
     });
   }
   return alerts;

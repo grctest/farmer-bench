@@ -18,6 +18,15 @@ import {
   accountBalanceCents,
   postLedgerEntry,
 } from '../../../src/farmbench/engine/ledger.ts';
+import {
+  advanceProtectedNight,
+  buildProtectedStructure,
+  frostBufferC,
+  PROTECTED_STRUCTURES,
+  protectedCoverShare,
+  protectedSeasonExtensionDays,
+  protectedYieldFactor,
+} from '../../../src/farmbench/engine/protected-cultivation.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
@@ -303,10 +312,8 @@ describe('greenhouse climate and IPM', () => {
     );
     expect(greenhouseFor(expired, fieldId)?.beneficialReleases).toBe(0);
     expect(
-      releaseGreenhouseBeneficials(
-        { ...expired, clock: laterClock },
-        fieldId,
-      ).ok,
+      releaseGreenhouseBeneficials({ ...expired, clock: laterClock }, fieldId)
+        .ok,
     ).toBe(true);
   });
 });
@@ -315,3 +322,95 @@ describe('greenhouse climate and IPM', () => {
 expectTypeOf(enableGreenhouseClimate).not.toBeAny();
 expectTypeOf(advanceGreenhouseNight).not.toBeAny();
 expectTypeOf(greenhouseDiseaseFactor).not.toBeAny();
+
+describe('protected structure acreage', () => {
+  test('a 1-acre structure only affects its covered share of a field', async () => {
+    const catalog = await loadCatalogBundle();
+    const opening = buildStartingState(catalog);
+    const field = opening.fields[0];
+    if (field === undefined) throw new TypeError('missing field');
+    const structure = {
+      kind: 'greenhouse' as const,
+      installedYearIndex: 0,
+      installedDay: 1,
+    };
+    const wide = { ...field, acres: 40, protectedStructure: structure };
+    const narrow = { ...field, acres: 1, protectedStructure: structure };
+    expect(frostBufferC(wide)).toBeLessThan(frostBufferC(narrow));
+    expect(protectedYieldFactor(wide)).toBeLessThan(
+      protectedYieldFactor(narrow),
+    );
+    expect(protectedYieldFactor(narrow)).toBe(
+      PROTECTED_STRUCTURES.greenhouse?.yieldMultiplier,
+    );
+    expect(protectedCoverShare(wide)).toBeCloseTo(1 / 40, 10);
+  });
+});
+
+describe('protected structure condition', () => {
+  test('a failed cover prices no frost buffer, yield lift or season extension', async () => {
+    const state = await base();
+    const fieldId = state.fields[0]?.id ?? '';
+    const built = buildProtectedStructure(
+      state,
+      fieldId,
+      'greenhouse',
+      state.clock,
+    );
+    if (!built.ok) throw new TypeError('build failed');
+    const structureId =
+      built.state.extendedSystems?.protectedStructures?.at(-1)?.id;
+    const failed: FarmState = {
+      ...built.state,
+      structures: built.state.structures.map((structure) =>
+        structure.id === structureId
+          ? { ...structure, condition: 0 }
+          : structure,
+      ),
+    };
+    const synced = advanceProtectedNight(failed);
+    const field = synced.fields.find((item) => item.id === fieldId);
+    if (field === undefined) throw new TypeError('missing field');
+    expect(field.protectedStructure?.conditionPct).toBe(0);
+    expect(frostBufferC(field)).toBe(0);
+    expect(protectedYieldFactor(field)).toBe(1);
+    expect(protectedSeasonExtensionDays(field)).toBe(0);
+
+    const healthy = advanceProtectedNight(built.state);
+    const healthyField = healthy.fields.find((item) => item.id === fieldId);
+    if (healthyField === undefined) throw new TypeError('missing field');
+    expect(healthyField.protectedStructure?.conditionPct).toBe(100);
+    expect(protectedYieldFactor(healthyField)).toBeGreaterThan(1);
+    expect(frostBufferC(healthyField)).toBeGreaterThan(0);
+  });
+
+  test('a failed climate cover stops its loop and names repair_structure', async () => {
+    const state = await base();
+    const fieldId = state.fields[0]?.id ?? '';
+    const built = buildProtectedStructure(
+      state,
+      fieldId,
+      'greenhouse',
+      state.clock,
+    );
+    if (!built.ok) throw new TypeError('build failed');
+    const enabled = enableGreenhouseClimate(built.state, fieldId, state.clock);
+    if (!enabled.ok) throw new TypeError('enable failed');
+    const structureId =
+      enabled.state.extendedSystems?.protectedStructures?.at(-1)?.id;
+    const failed: FarmState = {
+      ...enabled.state,
+      structures: enabled.state.structures.map((structure) =>
+        structure.id === structureId
+          ? { ...structure, condition: 0 }
+          : structure,
+      ),
+    };
+    const next = advanceGreenhouseNight(failed, failed.clock, SEED);
+    const notice = next.notices.find(
+      (entry) => entry.code === 'PROTECTED_STRUCTURE_FAILED',
+    );
+    expect(notice?.enablingTool).toBe('repair_structure');
+    expect(next.ledger.postings).toEqual(failed.ledger.postings);
+  });
+});

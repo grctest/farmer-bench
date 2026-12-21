@@ -2,6 +2,7 @@
 import { agAssessmentCentsPerAcre } from './calibrated-finance.ts';
 import type { SimClock } from './clock.ts';
 import { applyEffects } from './effects.ts';
+import { accountBalanceCents, postOnceKeyedLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
 import { propertyTaxLiabilityCents } from './tax.ts';
 
@@ -124,32 +125,46 @@ export function applyPropertyTax(
     0,
     paymentDueCents - next.finance.cashCents - availableCreditCents,
   );
-  next = applyEffects(
-    next,
+  const coveredCents = paymentDueCents - paymentShortfallCents;
+  // Post only the covered part to cash and carry the rest as a payable: an
+  // uncovered installment must not drive cash negative.
+  const posted = postOnceKeyedLedgerEntry(
+    next.ledger,
+    clock,
+    `Owned-land property tax installment ${dueInstallment + 1}`,
     [
       {
-        type: 'post',
-        memo: `Owned-land property tax installment ${dueInstallment + 1}`,
-        entries: [
-          {
-            accountId: 'taxes_payable',
-            direction: 'debit',
-            amountCents: paymentDueCents,
-          },
-          {
-            accountId: 'cash',
-            direction: 'credit',
-            amountCents: paymentDueCents,
-          },
-        ],
+        accountId: 'taxes_payable',
+        direction: 'debit',
+        amountCents: paymentDueCents,
       },
+      ...(coveredCents > 0
+        ? [
+            {
+              accountId: 'cash',
+              direction: 'credit' as const,
+              amountCents: coveredCents,
+            },
+          ]
+        : []),
+      ...(paymentShortfallCents > 0
+        ? [
+            {
+              accountId: 'accounts_payable',
+              direction: 'credit' as const,
+              amountCents: paymentShortfallCents,
+            },
+          ]
+        : []),
     ],
-    clock,
+    `settlement:property-tax:${clock.yearIndex}:${dueInstallment + 1}`,
   );
   next = {
     ...next,
+    ledger: posted.ledger,
     finance: {
       ...next.finance,
+      cashCents: accountBalanceCents(posted.ledger, 'cash'),
       propertyTaxInstallmentsPaid: dueInstallment + 1,
     },
   };

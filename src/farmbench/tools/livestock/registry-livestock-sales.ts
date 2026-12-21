@@ -23,14 +23,17 @@ import {
   bulkTankObservation,
   deriveMilkComponents,
   MILK_ALTERNATE_OUTLETS,
+  MILK_SCC_THRESHOLDS,
   type MilkOutlet,
   milkAndBlock,
   milkComponentPricing,
   milkGrade,
   milkOutletBlock,
+  milkPayableCeiling,
   milkSettlementValueCents,
   milkSpoilageShare,
   purchaseLactationDay,
+  TANK_TEMP_SAFE_MAX_C,
   tankDumpShare,
 } from '../../engine/dairy-operations.ts';
 import {
@@ -121,6 +124,7 @@ import {
   type ToolInvocationContext,
   type ToolInvocationResult,
 } from '../registry-types.ts';
+import { lotSettlementGuard } from '../settlement-guard.ts';
 import { honeyTradeBlocked } from './registry-apiary-harvest.ts';
 
 /** Allocates the next herd id above live ids and the persisted high-water mark. */
@@ -552,16 +556,63 @@ export function sellLivestockProduct(
   const schedulePickup =
     input['schedulePickup'] === true || channel === 'processor';
   const pickupDayArg = numberArg(input, 'pickupDay', 0);
-  if (
-    schedulePickup &&
-    (!Number.isSafeInteger(pickupDayArg) ||
-      (pickupDayArg !== 0 && pickupDayArg < state.clock.day))
-  ) {
-    return {
-      state,
-      code: 'VALIDATION_ERROR',
-      data: { pickupDay: pickupDayArg, earliestDay: state.clock.day },
-    };
+  const hasPickupYear =
+    input['pickupYearIndex'] !== undefined ||
+    input['pickup_year_index'] !== undefined;
+  const pickupYearIndexArg = numberArg(
+    input,
+    'pickupYearIndex',
+    state.clock.yearIndex,
+  );
+  const todayOrdinal = state.clock.yearIndex * 365 + state.clock.day;
+  // A pickup is addressed by crop-year day, optionally with an explicit year.
+  // Without the year the historical day-of-year+365 rollover stays valid.
+  const requestedPickupOrdinal =
+    pickupDayArg === 0
+      ? 0
+      : hasPickupYear
+        ? (pickupYearIndexArg - state.clock.yearIndex) * 365 + pickupDayArg
+        : pickupDayArg;
+  if (schedulePickup) {
+    const maxPickupDay = hasPickupYear ? 365 : 730;
+    if (
+      !Number.isSafeInteger(pickupDayArg) ||
+      pickupDayArg < 0 ||
+      pickupDayArg > maxPickupDay
+    ) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: {
+          pickupDay: pickupDayArg,
+          allowedDays: `1-${maxPickupDay} or 0 to omit`,
+        },
+      };
+    }
+    if (!Number.isSafeInteger(pickupYearIndexArg)) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: { pickupYearIndex: pickupYearIndexArg },
+      };
+    }
+    if (
+      pickupDayArg !== 0 &&
+      (requestedPickupOrdinal < todayOrdinal ||
+        requestedPickupOrdinal > state.clock.yearIndex * 365 + 730)
+    ) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: {
+          pickupDay: pickupDayArg,
+          pickupYearIndex: pickupYearIndexArg,
+          earliestDay: state.clock.day,
+          earliestYearIndex: state.clock.yearIndex,
+          latestPickupOrdinal: state.clock.yearIndex * 365 + 730,
+        },
+      };
+    }
   }
   if (product.id === 'honey_extracted' && channel.length > 0) {
     if (
@@ -626,6 +677,22 @@ export function sellLivestockProduct(
         ...lotHold,
         enablingTool: 'manage_livestock action:inspect',
       },
+    };
+  }
+  // Shared secondary-outlet guard: lien release, graded-lot hold/expiry and
+  // byproduct non-sale are enforced here as they are on the crop outlets. The
+  // food-safety block above is authoritative, so it is not re-run.
+  const settlementBlock = lotSettlementGuard({
+    state,
+    lots,
+    foodSafety: false,
+    holdEnablingTool: 'manage_livestock action:inspect',
+  });
+  if (settlementBlock !== null) {
+    return {
+      state,
+      code: settlementBlock.code,
+      data: { productId, ...settlementBlock },
     };
   }
   const availableQuantity = lots.reduce(
@@ -1015,8 +1082,10 @@ export function sellLivestockProduct(
       },
       {
         withdrawalActive,
-        tankTempC: milkTankTempC,
-        sccLimit: 400,
+        // A 4-9 C tank is settled as a graded partial dump below; only a full
+        // dump is a hard refusal, and the outlet gate already owns that.
+        tankTempC: TANK_TEMP_SAFE_MAX_C,
+        sccLimit: MILK_SCC_THRESHOLDS.limit,
       },
     );
     if (block.saleBlocked) {
@@ -1246,10 +1315,17 @@ export function sellLivestockProduct(
   let revenueCents = baseRevenueCents;
   let milkSpoilageShareApplied = 0;
   let tankDumpShareApplied = 0;
+  let milkNetMultiplierApplied: number | undefined;
   if (milkPricing !== undefined) {
+    // One ceiling for the gate and the settlement: a settled multiplier can
+    // never pay more than the outlet advertises.
+    milkNetMultiplierApplied = Math.min(
+      milkPricing.netMultiplier,
+      milkPayableCeiling(milkOutlet),
+    );
     revenueCents = milkSettlementValueCents(
       baseRevenueCents,
-      milkPricing.netMultiplier,
+      milkNetMultiplierApplied,
     );
     const dairyHerds = welfareHerds.filter(
       (herd) => herd.speciesId === 'dairy_cow',
@@ -1434,7 +1510,7 @@ export function sellLivestockProduct(
     }
   }
   const effectivePickupDay =
-    pickupDayArg !== 0 ? pickupDayArg : state.clock.day + 14;
+    pickupDayArg !== 0 ? requestedPickupOrdinal : state.clock.day + 14;
   const pickupItem = schedulePickup
     ? processorPickupFromSale({
         herdId: state.livestock[herdIndex]?.id ?? productId,
@@ -1607,7 +1683,8 @@ export function sellLivestockProduct(
             milkProteinPct: milkPricing.proteinPct,
             milkComponentMultiplier: milkPricing.componentMultiplier,
             milkSccDiscount: milkPricing.sccDiscount,
-            milkNetPriceMultiplier: milkPricing.netMultiplier,
+            milkNetPriceMultiplier:
+              milkNetMultiplierApplied ?? milkPricing.netMultiplier,
             milkSpoilageShare: milkSpoilageShareApplied,
             milkGrade: milkPricing.grade,
           }),

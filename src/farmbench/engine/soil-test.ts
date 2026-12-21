@@ -172,6 +172,8 @@ export interface SoilTestRecord {
     readonly creditedKgHa: number;
     readonly settledAt: SoilTestDate;
   };
+  /** Zone scope requested when the test was ordered; absent means field-wide. */
+  readonly zoneId?: string;
 }
 
 /** Structured soil class coarse estimate exchanged between soil test callers. */
@@ -361,6 +363,8 @@ export function createSoilTestRecord(input: {
   readonly widthM?: number;
   readonly lengthM?: number;
   readonly samplingConditions?: SoilTestSamplingConditions;
+  /** Zone scope the caller asked the read to cover; persisted for observability. */
+  readonly zoneId?: string;
 }): SoilTestRecord {
   if (input.id.length === 0 || input.fieldId.length === 0) {
     throw new RangeError('soil-test and field identifiers must not be empty');
@@ -433,6 +437,7 @@ export function createSoilTestRecord(input: {
     warnings,
     invalidatedAnalytes,
     samplingConditions,
+    ...(input.zoneId === undefined ? {} : { zoneId: input.zoneId }),
   };
 }
 

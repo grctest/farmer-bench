@@ -132,7 +132,11 @@ export const DEFAULT_CULL_PRICE_CENTS_PER_KG: Readonly<Record<string, number>> =
     feedlot: 463,
     sheep: 397,
     swine: 165,
-    broiler: 287,
+    // Live-weight basis: the 130 c/lb meat-chicken carcass quote times the
+    // published 72% broiler dressing share (~206 c/kg live). The old 287 was a
+    // dressed-meat price applied to live kilograms, paying more than the meat
+    // outlet for the same bird.
+    broiler: 206,
     layer: 75,
   };
 
@@ -253,6 +257,7 @@ export function advanceHerdGestation(
     | 'litterAccumulator'
     | 'lastFarrowingYearIndex'
     | 'lastFarrowingDay'
+    | 'embryoDonorGenetics'
   >
 > {
   if (phase !== 'night') return {};
@@ -311,13 +316,15 @@ export function advanceHerdGestation(
     const accumulator = herd.litterAccumulator ?? 0;
     if (loss) {
       // A lost pregnancy is not a calving: reopen the dam but mint no
-      // newborn, reset no age/lactation, and bank no colostrum.
+      // newborn, reset no age/lactation, and bank no colostrum. The ET donor
+      // stamp dies with the pregnancy.
       return {
         breeding: {
           status: 'open',
           daysBred: 0,
           species: herd.breeding.species,
         },
+        embryoDonorGenetics: undefined,
       };
     }
     const running = accumulator + expectedLitter;
@@ -327,6 +334,7 @@ export function advanceHerdGestation(
       breeding: { status: 'open', daysBred: 0, species: herd.breeding.species },
       head: herd.head + litter,
       litterAccumulator: remainder,
+      embryoDonorGenetics: undefined,
       ...(herd.speciesId === 'swine'
         ? {
             lastFarrowingYearIndex: context.yearIndex,

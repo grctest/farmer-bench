@@ -9,8 +9,8 @@ import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   ecosystemEnrollmentRecordForSeason,
   ecosystemFieldPracticeEligible,
-  verifyEcosystemCreditsFromState,
   verifyEcosystemCreditsForYear,
+  verifyEcosystemCreditsFromState,
 } from '../../../src/farmbench/engine/ecosystem-markets.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
@@ -339,8 +339,7 @@ describe('land enterprise sweep ordering', () => {
 });
 
 describe('land enterprise payment proration', () => {
-  const band =
-    LAND_ENTERPRISES.conservation_easement.annualPaymentCentsPerAcre;
+  const band = LAND_ENTERPRISES.conservation_easement.annualPaymentCentsPerAcre;
 
   test('a late enrollment is paid for the remaining days only', () => {
     const base = buildStartingState(catalog);

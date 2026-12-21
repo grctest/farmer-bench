@@ -419,7 +419,9 @@ function ReplayPanel({ runRef }: { runRef: string }) {
           <CardDescription>
             {replay.data === undefined
               ? 'Loading frames'
-              : `${replay.data.total} frames · showing ${offset + 1}–${offset + frames.length}`}
+              : replay.data.total === 0
+                ? '0 frames'
+                : `${replay.data.total} frames · showing ${offset + 1}–${offset + frames.length}`}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -429,6 +431,7 @@ function ReplayPanel({ runRef }: { runRef: string }) {
             <>
               <input
                 type="range"
+                aria-label="Replay frame"
                 min={0}
                 max={frames.length - 1}
                 value={selected}
@@ -467,6 +470,7 @@ function ReplayPanel({ runRef }: { runRef: string }) {
                   <input
                     type="number"
                     min={0}
+                    max={Math.max(0, (replay.data?.total ?? 1) - 1)}
                     className="ml-1 w-20 rounded border bg-background px-2 py-1 text-sm"
                     value={diffFrom}
                     onChange={(event) =>
@@ -479,6 +483,7 @@ function ReplayPanel({ runRef }: { runRef: string }) {
                   <input
                     type="number"
                     min={0}
+                    max={Math.max(0, (replay.data?.total ?? 1) - 1)}
                     className="ml-1 w-20 rounded border bg-background px-2 py-1 text-sm"
                     value={diffTo}
                     onChange={(event) => setDiffTo(Number(event.target.value))}

@@ -1,12 +1,12 @@
 /** Colony-loss contract reconciliation regressions (P100-01). */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { pollinationDepositRefundOnceKey } from '../../../src/farmbench/engine/apiary-booking-fee.ts';
 import {
   type ApiaryPollinationContract,
   createApiarySystem,
 } from '../../../src/farmbench/engine/bees.ts';
 import { PHASES } from '../../../src/farmbench/engine/clock.ts';
-import { pollinationDepositRefundOnceKey } from '../../../src/farmbench/engine/apiary-booking-fee.ts';
 import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
@@ -176,8 +176,7 @@ describe('apiary colony loss and persisted contracts', () => {
     expect(
       after.ledger.postings.filter(
         (posting) =>
-          posting.onceKey ===
-          pollinationDepositRefundOnceKey(contract.id),
+          posting.onceKey === pollinationDepositRefundOnceKey(contract.id),
       ),
     ).toHaveLength(1);
     expect(() => assertStateInvariants(after)).not.toThrow();

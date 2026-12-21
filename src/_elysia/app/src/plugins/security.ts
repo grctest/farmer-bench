@@ -8,6 +8,7 @@ import {
   OPERATOR_COOKIE,
   parseCookieHeader,
 } from '../auth/cookies.ts';
+import type { ConsumedTokenStore } from '../auth/consumed-tokens.ts';
 import type { OperatorSessionStore } from '../auth/operator-sessions.ts';
 import { forbidden, unauthorized } from '../errors.ts';
 import type { AuthContext, HttpSet, RequestContext } from '../http.ts';
@@ -19,6 +20,11 @@ export interface SecurityOptions {
   readonly tokenSecret?: string;
   readonly dev: boolean;
   readonly sessions?: OperatorSessionStore;
+  /**
+   * Durable single-use ledger for exchange JWT ids. When omitted, a
+   * process-local map is used (kept for callers without a data dir).
+   */
+  readonly consumedTokens?: ConsumedTokenStore;
   readonly secureCookies?: boolean;
   readonly headers?: Readonly<Record<string, string>>;
 }
@@ -204,11 +210,30 @@ function isAuthorizedPath(url: URL): boolean {
 }
 
 export function securityPlugin(options: SecurityOptions) {
-  const consumedExchangeTokens = new Map<string, number>();
-  const pruneConsumedExchangeTokens = (nowSeconds: number): void => {
-    for (const [tokenId, expiresAt] of consumedExchangeTokens) {
-      if (expiresAt <= nowSeconds) consumedExchangeTokens.delete(tokenId);
+  // Process-local fallback for callers that provide no data dir. The durable
+  // store is preferred: a consumed id must stay consumed across a restart and
+  // across instances sharing the data dir. Both ledgers share one interface so
+  // the pruner and the public token format stay unchanged.
+  const fallbackTokens = new Map<string, number>();
+  const pruneFallback = (nowSeconds: number): void => {
+    for (const [tokenId, expiresAt] of fallbackTokens) {
+      if (expiresAt <= nowSeconds) fallbackTokens.delete(tokenId);
     }
+  };
+  const durable = options.consumedTokens;
+  const consumedTokens = {
+    has(tokenId: string): boolean {
+      if (durable !== undefined) return durable.has(tokenId);
+      pruneFallback(Math.floor(Date.now() / 1_000));
+      return fallbackTokens.has(tokenId);
+    },
+    consume(tokenId: string, expiresAtSeconds: number): boolean {
+      if (durable !== undefined) return durable.consume(tokenId, expiresAtSeconds);
+      pruneFallback(Math.floor(Date.now() / 1_000));
+      if (fallbackTokens.has(tokenId)) return false;
+      fallbackTokens.set(tokenId, expiresAtSeconds);
+      return true;
+    },
   };
   return new Elysia({ name: 'security' })
     .use(
@@ -256,23 +281,23 @@ export function securityPlugin(options: SecurityOptions) {
           const tokenId = claims['jti'];
           const expiresAt = claims['exp'];
           const nowSeconds = Math.floor(Date.now() / 1000);
-          pruneConsumedExchangeTokens(nowSeconds);
           if (typeof tokenId !== 'string' || tokenId.length === 0) {
             throw unauthorized('Bearer token is invalid or expired');
           }
-          if (consumedExchangeTokens.has(tokenId)) {
+          if (consumedTokens.has(tokenId)) {
             throw unauthorized('Bearer token was already used');
           }
           if (
             request.method === 'POST' &&
             url.pathname === '/api/auth/session'
           ) {
-            consumedExchangeTokens.set(
-              tokenId,
-              typeof expiresAt === 'number'
-                ? expiresAt
-                : nowSeconds + 3_600,
-            );
+            const expiresAtSeconds =
+              typeof expiresAt === 'number' ? expiresAt : nowSeconds + 3_600;
+            // Fail closed: if the id cannot be durably recorded, the exchange
+            // is refused rather than granting a token we cannot track.
+            if (!consumedTokens.consume(tokenId, expiresAtSeconds)) {
+              throw unauthorized('Bearer token was already used');
+            }
           }
           return;
         }

@@ -1,15 +1,15 @@
 /** Manages inventory movement, storage capacity, and grain logistics across the farm. */
+import { absoluteRunDay } from '../core/calendar.ts';
 import { CALIBRATED_MACHINERY } from './calibrated-livestock.ts';
 import type { SimClock } from './clock.ts';
+import { resolveAerationHumidity } from './harvest-moisture.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type {
   InventoryLotState,
   StructureState,
 } from './state/storage-state.ts';
 import type { FarmState } from './state/types.ts';
-
-/** Neutral RH fallback matching the weather module's published neutral day. */
-const NEUTRAL_STORAGE_HUMIDITY_PCT = 65;
+import { airTemperatureForPhase } from './weather.ts';
 
 /**
  * Residual value haircut after a dry-bean overheat: recovery is one bounded step
@@ -37,6 +37,15 @@ export function clampDryBeanHeatRecovery(
   return Math.max(stepped, DRY_BEAN_RESIDUAL_HEAT_DOCK_SHARE);
 }
 
+/** Provenance of an aeration equilibrium target: the crop, lot state and air used. */
+export interface AerationEquilibriumStamp {
+  readonly cropId: string;
+  readonly moisturePct?: number;
+  readonly grainTemperatureC?: number;
+  readonly airTemperatureC: number;
+  readonly relativeHumidityPct: number;
+}
+
 declare module './state/storage-state.ts' {
   interface InventoryLotState {
     readonly grainTemperatureC?: number;
@@ -45,6 +54,8 @@ declare module './state/storage-state.ts' {
     readonly lastAeratedDay?: number;
     readonly lastAeratedYearIndex?: number;
     readonly aerationEquilibriumTargetPct?: number;
+    /** Provenance of the target; a missing or drifted stamp ignores it. */
+    readonly aerationEquilibriumStamp?: AerationEquilibriumStamp;
     /** Sticky contamination stamp read by buyer gates until a paid bait. */
     readonly pestContaminated?: boolean;
     readonly pestExposureYearIndex?: number;
@@ -84,29 +95,171 @@ declare module './state/record-state.ts' {
   }
 }
 
+/** Moisture distance within which a lot is treated as having approached its aeration equilibrium. */
+export const AERATION_EQUILIBRIUM_APPROACH_PCT = 1.5;
+/** Days an aeration equilibrium can cap mould risk before the Night pass retires it. */
+export const AERATION_EQUILIBRIUM_VALID_DAYS = 14;
+/** Lot-moisture move that invalidates an aeration equilibrium. */
+export const AERATION_EQUILIBRIUM_MOISTURE_DRIFT_PCT = 0.5;
+/** Grain-temperature move that invalidates an aeration equilibrium. */
+export const AERATION_EQUILIBRIUM_TEMPERATURE_DRIFT_C = 3;
+
+type LotWithAeration = InventoryLotState & {
+  readonly aerationEquilibriumTargetPct?: number;
+  readonly aerationEquilibriumStamp?: AerationEquilibriumStamp;
+  readonly lastAeratedDay?: number;
+  readonly lastAeratedYearIndex?: number;
+};
+
+/** Drops every aeration-equilibrium stamp from a lot. */
+function withoutAerationEquilibrium(
+  lot: InventoryLotState,
+): InventoryLotState {
+  const {
+    aerationEquilibriumTargetPct: _target,
+    aerationEquilibriumStamp: _stamp,
+    ...rest
+  } = lot as LotWithAeration;
+  return rest;
+}
+
+/**
+ * The stamped equilibrium that may still cap mould risk, or undefined.
+ * Purpose: a target is only honoured for the same crop while the lot's
+ * moisture and grain temperature have not moved away from what the fan saw;
+ * otherwise the cap would keep under-pricing risk from a stale air run.
+ * Owner: engine/storage-logistics.ts. Sync: the day window is enforced by
+ * `expireAerationEquilibria` on the Night pass.
+ */
+export function validAerationEquilibriumPct(lot: {
+  readonly productId: string;
+  readonly moisturePct?: number | null;
+  readonly grainTemperatureC?: number;
+  readonly aerationEquilibriumTargetPct?: number | null | undefined;
+  readonly aerationEquilibriumStamp?: AerationEquilibriumStamp;
+}): number | undefined {
+  const target = lot.aerationEquilibriumTargetPct;
+  if (
+    typeof target !== 'number' ||
+    !Number.isFinite(target) ||
+    target < 0 ||
+    target > 100
+  ) {
+    return undefined;
+  }
+  const stamp = lot.aerationEquilibriumStamp;
+  if (stamp === undefined || stamp.cropId !== lot.productId) {
+    return undefined;
+  }
+  if (
+    typeof stamp.moisturePct === 'number' &&
+    typeof lot.moisturePct === 'number' &&
+    Math.abs(lot.moisturePct - stamp.moisturePct) >
+      AERATION_EQUILIBRIUM_MOISTURE_DRIFT_PCT
+  ) {
+    return undefined;
+  }
+  if (
+    typeof stamp.grainTemperatureC === 'number' &&
+    typeof lot.grainTemperatureC === 'number' &&
+    Math.abs(lot.grainTemperatureC - stamp.grainTemperatureC) >
+      AERATION_EQUILIBRIUM_TEMPERATURE_DRIFT_C
+  ) {
+    return undefined;
+  }
+  return target;
+}
+
+/**
+ * Retires aeration equilibria that are no longer trustworthy: past the day
+ * window, or invalidated by a crop, moisture or temperature change. Runs on
+ * the Night pass so every read site sees one bounded stamp without carrying a
+ * clock. Returns the same array when nothing changed.
+ */
+export function expireAerationEquilibria(state: FarmState): FarmState {
+  const today = absoluteRunDay(state.clock.yearIndex, state.clock.day);
+  let changed = false;
+  const inventory = state.inventory.map((lot) => {
+    const stamped = lot as LotWithAeration;
+    if (
+      stamped.aerationEquilibriumTargetPct === undefined &&
+      stamped.aerationEquilibriumStamp === undefined
+    ) {
+      return lot;
+    }
+    const stampedDay =
+      stamped.lastAeratedYearIndex === undefined ||
+      stamped.lastAeratedDay === undefined
+        ? undefined
+        : absoluteRunDay(stamped.lastAeratedYearIndex, stamped.lastAeratedDay);
+    const fresh =
+      stampedDay !== undefined &&
+      today - stampedDay <= AERATION_EQUILIBRIUM_VALID_DAYS;
+    if (fresh && validAerationEquilibriumPct(stamped) !== undefined) {
+      return lot;
+    }
+    changed = true;
+    return withoutAerationEquilibrium(lot);
+  });
+  return changed ? { ...state, inventory } : state;
+}
+
 // @lat: [[crop-operations#Crop operations#Hauling and storage#Storage logistics and market settlement]]
 // @lat: [[machinery-labor#Machinery, labor, and stores#Fuel and logistics]]
-/** Persists the equilibrium target and air used by an aeration run. */
+/**
+ * Persists the aeration equilibrium target on the lot after a fan run.
+ *
+ * Purpose: the equilibrium only caps risk when the lot actually approached
+ * it, so a fan run that barely moved the grain clears the old target instead
+ * of keeping a stale cap. The air actually used is recorded beside the target
+ * (the bin's own sensor readings stay untouched). Owner:
+ * engine/storage-logistics.ts. Sync: `validAerationEquilibriumPct` is the read
+ * authority and `expireAerationEquilibria` the Night expiry.
+ */
 export function withAerationMetadata(
   state: FarmState,
   lotId: string,
   air: StorageAir,
   equilibriumMoisturePct: number,
 ): FarmState {
+  const equilibrium =
+    Number.isFinite(equilibriumMoisturePct) &&
+    equilibriumMoisturePct >= 0 &&
+    equilibriumMoisturePct <= 100
+      ? equilibriumMoisturePct
+      : undefined;
   return {
     ...state,
-    inventory: state.inventory.map((lot) =>
-      lot.id === lotId
-        ? {
-            ...lot,
-            lastAeratedDay: state.clock.day,
-            lastAeratedYearIndex: state.clock.yearIndex,
-            aerationEquilibriumTargetPct: equilibriumMoisturePct,
-            grainTemperatureC: air.airTemperatureC,
-            grainHumidityPct: air.relativeHumidityPct,
-          }
-        : lot,
-    ),
+    inventory: state.inventory.map((lot) => {
+      if (lot.id !== lotId) return lot;
+      const moisturePct =
+        typeof lot.moisturePct === 'number' && Number.isFinite(lot.moisturePct)
+          ? lot.moisturePct
+          : undefined;
+      if (
+        equilibrium === undefined ||
+        (moisturePct !== undefined &&
+          Math.abs(moisturePct - equilibrium) >
+            AERATION_EQUILIBRIUM_APPROACH_PCT)
+      ) {
+        return withoutAerationEquilibrium(lot);
+      }
+      return {
+        ...lot,
+        lastAeratedDay: state.clock.day,
+        lastAeratedYearIndex: state.clock.yearIndex,
+        aerationEquilibriumTargetPct: equilibrium,
+        aerationEquilibriumStamp: {
+          cropId: lot.productId,
+          ...(moisturePct === undefined ? {} : { moisturePct }),
+          ...(typeof lot.grainTemperatureC === 'number'
+            ? { grainTemperatureC: lot.grainTemperatureC }
+            : {}),
+          airTemperatureC: air.airTemperatureC,
+          relativeHumidityPct: air.relativeHumidityPct,
+        },
+      };
+    }),
   };
 }
 
@@ -290,12 +443,15 @@ export function storageAirForDay(
     readonly tMaxC: number;
     readonly relativeHumidityPct: number;
   },
+  phase?: 'morning' | 'afternoon' | 'evening' | 'night',
 ): StorageAir {
   const weatherTemp =
     weather !== undefined &&
     Number.isFinite(weather.tMinC) &&
     Number.isFinite(weather.tMaxC)
-      ? (weather.tMinC + weather.tMaxC) / 2
+      ? phase === undefined
+        ? (weather.tMinC + weather.tMaxC) / 2
+        : airTemperatureForPhase(weather, phase)
       : undefined;
   const weatherRh =
     weather !== undefined && Number.isFinite(weather.relativeHumidityPct)
@@ -304,9 +460,16 @@ export function storageAirForDay(
   const ignoredArgs = STORAGE_AIR_OVERRIDE_KEYS.filter(
     (key) => (overrides as Record<string, unknown>)[key] !== undefined,
   );
+  const humidity = resolveAerationHumidity({
+    ...(weatherRh === undefined
+      ? {}
+      : { weatherRelativeHumidityPct: weatherRh }),
+  });
   return {
     airTemperatureC: weatherTemp ?? 20,
-    relativeHumidityPct: weatherRh ?? NEUTRAL_STORAGE_HUMIDITY_PCT,
+    // Only seeded weather may supply humidity; caller keys are never passed.
+    // The resolver is the one humidity authority, including its neutral value.
+    relativeHumidityPct: humidity.relativeHumidityPct,
     source:
       weatherTemp !== undefined && weatherRh !== undefined
         ? 'weather'

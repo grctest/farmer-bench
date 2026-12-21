@@ -3,12 +3,25 @@ import { compareCodeUnits } from '../core/canonical.ts';
 import { uniform } from '../core/rng.ts';
 import {
   CANONICAL_GRADE_DISCOUNTS,
-  DEFAULT_GRADE_DISCOUNT,
   GRADE_DISCOUNTS,
+  gradeDiscountResolution,
 } from './grade-discounts.ts';
 import { bushelOnlyLotBlock } from './market-sale-paths.ts';
 import { reputationTermsMultiplier } from './reputation.ts';
 import type { ElevatorSettlementRecord, FarmState } from './state/types.ts';
+
+// Freight math moved to a lower-level module so logistics code does not import
+// the elevator; these names stay available from here for existing callers.
+export {
+  DEFAULT_BUSHEL_WEIGHT_LB,
+  freightCostCents,
+  POUNDS_PER_SHORT_TON,
+  PROVISIONAL_FREIGHT_CENTS_PER_KM,
+  TRUCK_PAYLOAD_LB,
+  TRUCK_PAYLOAD_SHORT_TONS,
+  truckCapacityBu,
+  truckLoadsForBushels,
+} from './freight.ts';
 
 // @lat: [[marketing-channels#Marketing channels#Elevator and freight]]
 /** Scale ticket. */
@@ -26,18 +39,6 @@ export interface ScaleTicket {
  */
 export const PROVISIONAL_ELEVATOR_DRYING_CENTS_PER_BU = 8;
 
-/** Published truck + trailer payload from (25 short tons). */
-export const TRUCK_PAYLOAD_SHORT_TONS = 25;
-/**
- * Pounds in one short ton (2,000 lb, published).
- * Owner: engine/elevator.ts. Sync: derives TRUCK_PAYLOAD_LB from the 25-short-ton
- * truck limit; do not confuse with the 56/60 lb-per-bushel test weights.
- */
-export const POUNDS_PER_SHORT_TON = 2_000;
-/** Shared truck payload lb constant used across elevator calculations. */
-export const TRUCK_PAYLOAD_LB = TRUCK_PAYLOAD_SHORT_TONS * POUNDS_PER_SHORT_TON;
-/** Corn test weight; soybean loads use 60 lb/bu in the same published rule. */
-export const DEFAULT_BUSHEL_WEIGHT_LB = 56;
 /** Provisional receiving rate implied by a 5,000 bu/day elevator and 10 h day. */
 export const ELEVATOR_UNLOADING_RATE_BU_PER_HOUR = 500;
 /** Shared elevator operating hours per day constant used across elevator calculations. */
@@ -52,8 +53,6 @@ export const TRUCK_QUEUE_IDLE_CENTS_PER_HOUR = 4_500;
  * `grain-handling` catalog profile and the ledger `storage`/`cash` posting.
  */
 export const ELEVATOR_HANDLING_CENTS_PER_BU = 3;
-/** Provisional freight rate per truck per kilometre. */
-export const PROVISIONAL_FREIGHT_CENTS_PER_KM = 185;
 /** Provisional one-way distance to the local elevator. */
 export const PROVISIONAL_ELEVATOR_DISTANCE_KM = 18;
 
@@ -75,43 +74,6 @@ export function handlingFeeCents(
     throw new RangeError('handling fee exceeds safe cents');
   }
   return feeCents;
-}
-
-/** Bushel payload of one truck at the published short-ton limit. */
-export function truckCapacityBu(
-  bushelWeightLb: number = DEFAULT_BUSHEL_WEIGHT_LB,
-): number {
-  if (!Number.isFinite(bushelWeightLb) || bushelWeightLb <= 0) {
-    throw new RangeError('bushel weight must be finite and positive');
-  }
-  return Math.round(TRUCK_PAYLOAD_LB / bushelWeightLb);
-}
-
-/** Number of truckloads needed for a grain quantity. */
-export function truckLoadsForBushels(
-  bushels: number,
-  bushelWeightLb: number = DEFAULT_BUSHEL_WEIGHT_LB,
-): number {
-  assertNonNegative(bushels, 'haul bushels');
-  const capacity = truckCapacityBu(bushelWeightLb);
-  if (bushels === 0) return 0;
-  return Math.ceil(bushels / capacity);
-}
-
-/** Freight bill for a haul after truck-capacity and distance effects. */
-export function freightCostCents(
-  distanceKm: number,
-  loads: number,
-  centsPerKm: number = PROVISIONAL_FREIGHT_CENTS_PER_KM,
-): number {
-  assertNonNegative(distanceKm, 'haul distance');
-  assertNonNegative(loads, 'truck loads');
-  assertNonNegative(centsPerKm, 'freight rate');
-  const cost = Math.round(distanceKm * loads * centsPerKm);
-  if (!Number.isSafeInteger(cost)) {
-    throw new RangeError('freight cost exceeds safe cents');
-  }
-  return cost;
 }
 
 /** Queue/demurrage cost for a truck waiting at the buyer. */
@@ -320,7 +282,7 @@ export { CANONICAL_GRADE_DISCOUNTS };
 
 /** Haircut rate for a grade from the canonical table, with a safe default. */
 export function canonicalGradeDiscountRate(grade: string): number {
-  return GRADE_DISCOUNTS[grade] ?? DEFAULT_GRADE_DISCOUNT;
+  return gradeDiscountResolution(grade).rate;
 }
 
 // @lat: [[crops#Crops and soil#Engine-authoritative settlement]]
@@ -1301,8 +1263,14 @@ export function destinationRealizedPriceCents(
 
 // @lat: [[finance#Finance and capital#Final finance parity pass#Idempotent settlement and observation parity#Once-only settlement keys]]
 /**
- * Applies counterparty terms to an already-floored settlement price. The price
- * floor stays authoritative; terms only scale it and never lift a zero bid.
+ * Applies *credit-term* reputation (`reputationTermsMultiplier`, 0.9..1.1) to
+ * an already-floored price. The price floor stays authoritative; terms only
+ * scale it and never lift a zero bid.
+ *
+ * Advisory for sale cash: the live spot/elevator price authority is
+ * `market-sale-paths.ts#settledLotPriceCents`, which applies the distinct
+ * `reputationPriceMultiplier` (0.95..1.05) exactly once. Applying both helpers
+ * to one ticket compounds two different multipliers; callers must pick one.
  */
 export function applyReputationTermsToSettlement(
   priceCentsPerUnit: number,
@@ -1317,7 +1285,16 @@ export function applyReputationTermsToSettlement(
   );
 }
 
-/** Settlement ticket priced from the floored price after reputation terms. */
+/**
+ * ADVISORY ticket calculator — NOT the live sale-settlement authority.
+ *
+ * It prices a credit-terms haircut once (via `applyReputationTermsToSettlement`)
+ * and refuses a caller-supplied multiplier so a second application throws. The
+ * live spot and `settle_elevator` paths must use `settledLotPriceCents` (the
+ * `reputationPriceMultiplier` authority) with `buildSettlementTicket`, never
+ * this helper: choosing this one would pay a different standing multiplier.
+ * Kept for the published advisory calculator and its parity tests only.
+ */
 export function elevatorSettlementWithReputation(
   input: SettlementTicketInput,
   reputationScore: number,

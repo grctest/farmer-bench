@@ -21,6 +21,7 @@ import {
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 import {
+  applyAgentObservability,
   applyObservability,
   observabilityReportKey,
   parseObservabilityLevel,
@@ -215,6 +216,106 @@ describe('partial-observability levels', () => {
     expect(
       observabilityReportKey({ level: 'noisy', seed: 'operator-secret-seed' }),
     ).toBe(reportKey);
+  });
+
+  test('delayed withholds today-dated records from a bare root array', () => {
+    const notices = [
+      { id: 'N-TODAY', day: 1, yearIndex: 0, message: 'today' },
+      { id: 'N-PRIOR', day: 365, yearIndex: -1, message: 'prior' },
+      { id: 'N-TODAY-NO-YEAR', day: 1, message: 'today, implicit year' },
+    ];
+    const projected = applyAgentObservability(notices, {
+      level: 'delayed',
+      seed: 'delayed-root-array',
+      currentDay: 1,
+      currentYearIndex: 0,
+    }) as { items: readonly { id: string }[] };
+    // A bare root array is wrapped, and the date predicate applies at the root
+    // exactly as it does under a named key.
+    expect(projected.items.map((entry) => entry.id)).toEqual(['N-PRIOR']);
+  });
+
+  test('missing thins a root array and reconciles paged totals', () => {
+    const rows = Array.from({ length: 100 }, (_unused, index) => ({
+      id: `ROW-${index}`,
+      value: index,
+    }));
+    const root = applyAgentObservability(rows, {
+      level: 'missing',
+      seed: 'missing-root-array',
+    }) as { items: readonly { id: string }[] };
+    expect(root.items.length).toBeGreaterThan(0);
+    expect(root.items.length).toBeLessThan(rows.length);
+
+    const paged = { items: rows, total: 500, nextCursor: 120, limit: 100 };
+    const projected = applyAgentObservability(paged, {
+      level: 'missing',
+      seed: 'missing-root-array',
+    }) as {
+      items: readonly { id: string }[];
+      total: number;
+      nextCursor: number | null;
+    };
+    expect(projected.items.length).toBeLessThan(rows.length);
+    // Totals never claim more rows than the projected view returns.
+    expect(projected.total).toBe(projected.items.length);
+    expect(projected.nextCursor).toBeNull();
+  });
+
+  test('missing omission is stable across phases', () => {
+    const rows = Array.from({ length: 50 }, (_unused, index) => ({
+      id: `STABLE-${index}`,
+    }));
+    const at = (currentDay: number) =>
+      (
+        applyAgentObservability(rows, {
+          level: 'missing',
+          seed: 'flicker',
+          currentDay,
+          currentYearIndex: 0,
+        }) as { items: readonly { id: string }[] }
+      ).items.map((entry) => entry.id);
+    const morning = at(1);
+    const evening = at(2);
+    // The omission key is per record (seed + level + id), never the clock, so
+    // a record cannot change its fate between phases.
+    expect(evening).toEqual(morning);
+    // The draw still varies per record rather than omitting everything.
+    expect(morning.length).toBeGreaterThan(0);
+    expect(morning.length).toBeLessThan(rows.length);
+  });
+
+  test('fidelity projection is view-only at every level', async () => {
+    const rows = Array.from({ length: 40 }, (_unused, index) => ({
+      id: `N-${index}`,
+      day: 1,
+      yearIndex: 0,
+      healthPct: 90,
+      message: `notice ${index}`,
+    }));
+    const snapshot = JSON.stringify(rows);
+    expect(
+      applyAgentObservability(rows, { level: 'full', seed: 'view-only' }),
+    ).toBe(rows);
+    for (const level of ['noisy', 'delayed', 'missing'] as const) {
+      const projected = applyAgentObservability(rows, {
+        level,
+        seed: 'view-only',
+        currentDay: 1,
+        currentYearIndex: 0,
+        noisyScalars: true,
+      });
+      // The source payload is never mutated...
+      expect(JSON.stringify(rows)).toBe(snapshot);
+      // ...and every level actually changes what the agent sees.
+      expect(projected).not.toEqual(rows);
+    }
+    // A read tool dispatch does not move the canonical state hash.
+    const run = await createRun({ seed: 'view-only' });
+    const session = createSession(run);
+    const before = stateHash(session.run.state);
+    await invokeTool(session, 'get_notices', {});
+    expect(stateHash(session.run.state)).toBe(before);
   });
 });
 

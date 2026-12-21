@@ -27,7 +27,11 @@ export function bounded(
 export function infrastructureAssetNavValueCents(state: FarmState): number {
   return (state.extendedSystems?.infrastructure?.assets ?? []).reduce(
     (total, asset) => {
-      const basis = infrastructureRegistrationCostCents(asset.kind);
+      // One cost-basis authority: the registering tool stamps the actual
+      // registration cost; legacy assets fall back to the catalog rate.
+      const basis =
+        asset.registrationCostCents ??
+        infrastructureRegistrationCostCents(asset.kind);
       const condition = bounded(asset.conditionPct, 0, 100, 100) / 100;
       const writeDown = asset.failed === true ? asset.repairCostCents : 0;
       return (

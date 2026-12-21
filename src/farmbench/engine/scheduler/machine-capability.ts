@@ -86,6 +86,28 @@ export interface MachineCapabilityVerdict {
 
 const OK_VERDICT: MachineCapabilityVerdict = { ok: true, code: 'OK', data: {} };
 
+/**
+ * Hand/specialty harvests the catalog publishes no scoped header for. They bind
+ * the fleet's general harvest-capable implement instead of minting a machine;
+ * a fleet with no such implement fails closed with an actionable remedy.
+ */
+const SPECIALTY_HAND_HARVEST_CROPS: ReadonlySet<string> = new Set([
+  'pumpkin',
+  'fish',
+]);
+
+function specialtyHarvestHeader(
+  catalog: MachineCapabilityCatalog,
+): MachineCapabilityCatalog['machines'][number] | undefined {
+  return catalog.machines.find(
+    (entry) =>
+      entry.capabilities.includes('harvest') &&
+      (entry.kind === 'header' ||
+        entry.kind === 'specialist' ||
+        entry.kind === 'mower'),
+  );
+}
+
 /** True when a catalog implement is a scoped header, lifter or forage mower. */
 export function harvestImplementCoversCrop(
   entry: MachineCapabilityCatalog['machines'][number] | undefined,
@@ -531,6 +553,9 @@ export function machineCapabilityVerdict(
         machine.headerId ??
         machine.configure?.headerId)
       : undefined;
+  // Scope owner for a headerless operation is the implement actually bound to
+  // the machine, never a caller label.
+  const scopeEntry = attachment ?? boundEquip;
   if (cropScopedOperation && configuredHeader === undefined) {
     const effectCrop =
       order.effectData?.kind === 'harvest_crop' ||
@@ -538,9 +563,11 @@ export function machineCapabilityVerdict(
         ? order.effectData.cropId
         : undefined;
     const cropId = workField?.cropStand?.cropId ?? effectCrop;
-    const scopeEntry = attachment ?? boundEquip;
+    // Pumpkin/fish are hand-harvest specialties with no scoped header; the
+    // crop-scope rule must not strand them before the specialty mapping below.
     if (
       cropId !== undefined &&
+      !SPECIALTY_HAND_HARVEST_CROPS.has(cropId) &&
       scopeEntry?.crop_scope !== undefined &&
       !headerCoversCrop(scopeEntry.crop_scope, cropId)
     ) {
@@ -832,6 +859,36 @@ export function machineCapabilityVerdict(
     order.effectData?.kind === 'harvest_crop'
   ) {
     const { cropId } = order.effectData;
+    if (SPECIALTY_HAND_HARVEST_CROPS.has(cropId)) {
+      // No catalog header scopes pumpkin or fish, so the scoped-implement rule
+      // below would strand the order with a dead refusal. Map it to an owned
+      // harvest-capable implement (never mint one); if none exists, refuse with
+      // the exact acquisition remedy.
+      const mapped = specialtyHarvestHeader(catalog);
+      if (mapped === undefined) {
+        return {
+          ok: false,
+          code: 'IMPLEMENT_INCOMPATIBLE',
+          data: {
+            operation: order.operation,
+            machineId: machine.machineId,
+            cropId,
+            reason: `${cropId} harvest needs an owned harvest-capable header; none is available`,
+            enablingTool: 'buy_machine',
+          },
+        };
+      }
+      return {
+        ok: true,
+        code: 'OK',
+        data: {
+          operation: order.operation,
+          machineId: machine.machineId,
+          cropId,
+          headerId: mapped.id,
+        },
+      };
+    }
     // An order created with `mismatchOverride` carries an acknowledged header
     // mismatch. The gate then permits binding and the priced field loss is
     // settled onto the lot instead of the order being a dead refusal.

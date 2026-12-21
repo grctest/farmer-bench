@@ -4,6 +4,10 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { hashCatalogProvenance } from '../../../src/farmbench/catalog/loader.ts';
+// Imported before the rest of the graph on purpose: `tool-validation` owns the
+// registry-dependent initializer, so this order avoids the known circular
+// TOOL_REGISTRY TDZ in single-file runs.
+import { validateToolArgs } from '../../../src/farmbench/runner/tool-validation.ts';
 import { NO_ACTION_POLICY } from '../../../src/farmbench/runner/failure-classification.ts';
 import { DEFAULT_STANCE } from '../../../src/farmbench/runner/stance.ts';
 import type { AttemptManifest } from '../../../src/farmbench/season/orchestration.ts';
@@ -178,6 +182,37 @@ describe('slice 24: season report validity', () => {
     try {
       const path = join(directory, 'report.json');
       await expect(writeSeasonReport(path, seasonReport())).resolves.toBe(path);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  test('RPS-02 an unreplaced harness failure cannot be published', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'farmbench-slice-24-'));
+    try {
+      await expect(
+        writeSeasonReport(
+          join(directory, 'report.json'),
+          seasonReport(),
+          undefined,
+          {
+            attempts: [
+              {
+                runId: 'RUN-HARNESS',
+                seasonId: 'S1',
+                modelKey: 'model',
+                seed: 'seed-1',
+                seedIndex: 0,
+                runNumber: 1,
+                status: 'failed',
+                failureClass: 'harness_error',
+                archivePath: 'archive/RUN-HARNESS',
+              },
+            ],
+          },
+        ),
+      ).rejects.toThrow(/unreplaced harness failures/);
+      void validateToolArgs;
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

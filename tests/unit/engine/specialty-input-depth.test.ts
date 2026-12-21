@@ -21,7 +21,16 @@ import {
 function eveningSession(run: Awaited<ReturnType<typeof createRun>>) {
   return createSession({
     ...run,
-    state: { ...run.state, clock: { ...run.state.clock, phase: 'evening' } },
+    state: {
+      ...run.state,
+      clock: {
+        ...run.state.clock,
+        phase: 'evening',
+        // Ticks are the authority the invariant reconstructs day/phase from.
+        ticks:
+          run.state.clock.yearIndex * 1460 + (run.state.clock.day - 1) * 4 + 2,
+      },
+    },
   });
 }
 
@@ -117,6 +126,7 @@ function stageLot(
   const base = session.run.state;
   const field = base.fields[0];
   if (field === undefined) throw new TypeError('no field');
+  const machineId = base.machinery.machines[0]?.machineId ?? 'M-001';
   session.run = {
     ...session.run,
     state: {
@@ -161,7 +171,7 @@ function stageLot(
           operation: 'plant' as const,
           fieldId: field.id,
           acres: field.acres,
-          machineId: 'M-SPEC',
+          machineId,
           operatorId: null,
           priority: 0,
           createdTick: 0,
@@ -191,7 +201,7 @@ function stageLot(
         sprayerHygiene: {
           machines: [
             {
-              machineId: 'M-SPEC',
+              machineId,
               lastCleanoutYearIndex: base.clock.yearIndex,
               lastCleanoutDay: base.clock.day,
             },

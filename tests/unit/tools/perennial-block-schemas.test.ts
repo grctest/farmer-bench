@@ -20,10 +20,12 @@ function issuesOf(
   result: ToolEnvelope,
 ): readonly { readonly path: string; readonly message: string }[] {
   return (
-    result.data as {
-      issues?: readonly { path: string; message: string }[];
-    }
-  ).issues ?? [];
+    (
+      result.data as {
+        issues?: readonly { path: string; message: string }[];
+      }
+    ).issues ?? []
+  );
 }
 
 describe('perennial block tool schemas', () => {

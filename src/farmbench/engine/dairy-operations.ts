@@ -959,7 +959,7 @@ export function milkOutletBlock(
   }
   if (settlement.rejected) return refused('SCC_REJECTED', 'milk_test');
   if (dumpShare >= 1) return refused('DUMPED', 'manage_livestock');
-  const ceiling = input.outlet === 'processor' ? 1.25 : 1;
+  const ceiling = milkPayableCeiling(input.outlet);
   const payableMultiplier =
     Math.round(
       Math.max(0, Math.min(ceiling, settlement.netMultiplier)) *
@@ -1141,8 +1141,15 @@ export const MILK_REFERENCE_PROTEIN_PCT = 3.0;
 export const MILK_SCC_THRESHOLDS = {
   elevated: 200,
   mastitis: 250,
-  limit: 400,
+  // One ladder with CALIBRATED_DAIRY: 750k cells/mL is the calibrated reject
+  // (thousands of cells is the live herd-unit convention).
+  limit: 750,
 } as const;
+
+/** Published payable ceiling for one milk outlet; shared by gate and settlement. */
+export function milkPayableCeiling(outlet: MilkOutlet): number {
+  return outlet === 'processor' ? 1.25 : 1;
+}
 
 /** SCC discount factor, delegated to the single calibrated settlement table. */
 export function milkSccDiscountFactor(scc: number): number {

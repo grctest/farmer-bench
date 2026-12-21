@@ -1,4 +1,5 @@
 /** Settles cooperative patronage distributions and related member obligations. */
+import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
 import type { CropCatalog } from '../catalog/schemas.ts';
 import type { SimClock } from './clock.ts';
 import { adjustNeighbourStanding } from './community.ts';
@@ -14,6 +15,7 @@ import {
   COOP_CAPITAL_CALL_ISSUE_DAY,
   COOP_CAPITAL_CALL_NOTICE_DAYS,
   COOP_CAPITAL_CALL_PCT,
+  COOP_DELIVERY_BUYER_ID,
   COOP_FAILURE_STANDING_PENALTY,
   COOP_NEIGHBOUR_ID,
   COOP_PATRONAGE_CENTS_PER_BU,
@@ -422,11 +424,16 @@ export function settleOverdueCoopCalls(
     consolidateLegacyCoopCallDebt(state),
     clock,
   );
+  const todayOrdinal = clock.yearIndex * 365 + clock.day;
   const overdue = reconciled.scheduled.filter(
     (item) =>
       item.kind === COOP_CAPITAL_CALL_KIND &&
       (item.amountCents ?? 0) > 0 &&
-      coopCallDeferrals(reconciled, item.id) > COOP_CALL_DEFERRAL_CAP,
+      coopCallDeferrals(reconciled, item.id) > COOP_CALL_DEFERRAL_CAP &&
+      // The cap is a count of chances, not an early default: the call must
+      // actually reach its shifted due date first (CH-11).
+      (item.dueYearIndex ?? clock.yearIndex) * 365 + (item.dueDay ?? 0) <=
+        todayOrdinal,
   );
   if (overdue.length === 0) return reconciled;
   let next = reconciled;
@@ -497,6 +504,29 @@ export function coopDefaultExposure(state: FarmState): CoopDefaultExposure {
   };
 }
 
+/**
+ * True when the co-op membership is live: shares are held and no failure is
+ * still uncleared for the current crop year. Mutating co-op tools and the
+ * capital-call settlement should gate on this instead of `coop !== undefined`,
+ * so a failed or departed membership cannot keep delivering or paying calls.
+ */
+export function coopMembershipActive(state: FarmState): boolean {
+  const coop = state.extendedSystems?.coop;
+  if (coop === undefined) return false;
+  // Absent shares is a legacy member record; an explicit zero means the
+  // membership was departed or written down.
+  if (coop.membershipShares !== undefined && coop.membershipShares <= 0) {
+    return false;
+  }
+  if (
+    coop.failedYearIndex !== undefined &&
+    coop.failedYearIndex >= state.clock.yearIndex
+  ) {
+    return false;
+  }
+  return true;
+}
+
 // @lat: [[community-welfare#Community and welfare#Cooperatives]]
 /** Settles scheduled co-op capital calls as cash into co-op equity. */
 export function settleDueCoopCapitalCalls(
@@ -512,7 +542,9 @@ export function settleDueCoopCapitalCalls(
   );
   if (due.length === 0) return state;
   const coop = state.extendedSystems?.coop;
-  if (coop === undefined) return state;
+  // A failed or departed member holds no live membership: scheduled calls are
+  // cancelled by the failure write-down, and any legacy leftover must not settle.
+  if (coop === undefined || !coopMembershipActive(state)) return state;
   let next = state;
   for (const item of due) {
     const callCents = item.amountCents ?? 0;
@@ -644,8 +676,36 @@ export function writeDownCoopFailure(
   if (applications.includes(writtenKey)) return state;
   const exposure = coopFailureExposure({
     equityCents: coop.equityCents,
-    unpaidCheckCents:
-      state.programsState?.funds?.[`coop_unpaid_check_${clock.yearIndex}`] ?? 0,
+    // Unpaid co-op checks are the open money the co-op still owes the farm:
+    // deferred/forward receivables and queued collections under its buyer
+    // key, plus any legacy recorded funds figure. Deriving it from state
+    // keeps the notice's exposure leg live instead of reading a key no path
+    // writes.
+    unpaidCheckCents: Math.max(
+      state.programsState?.funds?.[`coop_unpaid_check_${clock.yearIndex}`] ??
+        0,
+      (state.market?.contracts ?? [])
+        .filter(
+          (contract) =>
+            contract.buyer === COOP_DELIVERY_BUYER_ID ||
+            contract.buyer === COOP_NEIGHBOUR_ID,
+        )
+        .reduce(
+          (total, contract) =>
+            total + Math.max(0, contract.receivableCents ?? 0),
+          0,
+        ) +
+        state.scheduled
+          .filter(
+            (item) =>
+              item.kind === 'collection' &&
+              item.productId === COOP_DELIVERY_BUYER_ID,
+          )
+          .reduce(
+            (total, item) => total + Math.max(0, item.amountCents ?? 0),
+            0,
+          ),
+    ),
   });
   // The ledger asset is the source of truth for what is actually at risk. A
   // capital call can already be booked there before state equity catches up,
@@ -692,6 +752,10 @@ export function writeDownCoopFailure(
   };
   const written: FarmState = {
     ...withApplications(next, [...applications, writtenKey]),
+    // A failed membership cannot carry open capital calls into a future year.
+    scheduled: next.scheduled.filter(
+      (item) => item.kind !== COOP_CAPITAL_CALL_KIND,
+    ),
     extendedSystems: {
       ...next.extendedSystems,
       coop: {
@@ -847,6 +911,8 @@ export interface ContractorBookingEffectInput {
   readonly seedUnits?: number;
   readonly seedUnit?: string;
   readonly crops?: CropCatalog;
+  /** Grain-handling catalog for harvest settlement (drying, grade, shrink). */
+  readonly grainHandling?: GrainHandlingCatalog;
 }
 
 // @lat: [[enterprise-economics#Enterprise economics#Ancillary income]]
@@ -1014,7 +1080,7 @@ function contractorBookingFieldEffect(
       order,
       input.crops,
       clock,
-      undefined,
+      input.grainHandling,
       seed,
     );
   }
@@ -1327,6 +1393,7 @@ export function settleDueContractorBookings(
         );
         continue;
       }
+      const beforeEffect = next;
       try {
         next = contractorBookingFieldEffect(
           next,
@@ -1344,10 +1411,11 @@ export function settleDueContractorBookings(
         );
         continue;
       }
-      const harvested = next.fields.find(
-        (candidate) => candidate.id === (item.supplierId ?? ''),
-      );
-      if (harvested?.cropStand !== undefined) {
+      // Success is the settlement that actually happened, not the stand shape:
+      // a perennial stand survives its harvest (regrow/reset), so checking
+      // `cropStand` would defer a completed cut and never charge the locked
+      // cost. The effect returns the same state object when it applied nothing.
+      if (next === beforeEffect) {
         next = deferUnharvestedContractorBooking(
           next,
           item,

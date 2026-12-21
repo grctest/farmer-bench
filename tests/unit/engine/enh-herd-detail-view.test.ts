@@ -76,6 +76,7 @@ function herdWithSheepClip(state: FarmState): FarmState {
         woolLastShearYearIndex: 2,
         care: {
           ...(herd.care ?? {}),
+          recentTasks: [],
           lastShearYearIndex: 2,
           lastShearDay: 40,
         },

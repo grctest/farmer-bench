@@ -6,6 +6,7 @@ import {
   emergencyMicroLoanInterestCents,
 } from '../../../src/farmbench/engine/credit.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import { borrowOperatingLine } from '../../../src/farmbench/engine/finance.ts';
 import { createFinanceSystem } from '../../../src/farmbench/engine/finance-system.ts';
 import {
   accountBalanceCents,
@@ -139,13 +140,17 @@ describe('emergency micro-loan tool and Night accrual', () => {
 describe('overdraft-to-distress gate', () => {
   test('posts a distress fee and downgrades the rating after N days', async () => {
     const run = await createRun({ seed: 'overdraft-distress' });
-    // Cash is ledger-derived at Night, so the overdraft rides the ledger.
-    const negative = withCash(run.state, -300_000);
+    // Cash is ledger-derived at Night, so the overdraft rides the ledger; a
+    // real draw keeps debt and the operating-line ledger consistent.
+    const drawn = borrowOperatingLine(
+      run.state,
+      run.state.finance.operatingLineCents,
+    );
+    const negative = withCash(drawn, -300_000);
     const overdrawn: FarmState = {
       ...negative,
       finance: {
         ...negative.finance,
-        debtCents: run.state.finance.operatingLineCents,
         negativeCashDays: 3,
       },
     };
@@ -250,11 +255,13 @@ describe('lender covenant check and rollover', () => {
 
   test('freezes the operating line on a failed day-275 rollover', async () => {
     const run = await createRun({ seed: 'rollover-freeze' });
+    // A real draw keeps debt and the operating-line ledger consistent; the
+    // line is then set to the test's smaller cap.
+    const borrowed = borrowOperatingLine(run.state, 50_000);
     const seeded: FarmState = {
-      ...withApps(run.state, ['lender_doc:balance_sheet']),
+      ...withApps(borrowed, ['lender_doc:balance_sheet']),
       finance: {
-        ...run.state.finance,
-        debtCents: 50_000,
+        ...borrowed.finance,
         operatingLineCents: 200_000,
       },
     };

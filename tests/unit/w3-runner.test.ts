@@ -52,7 +52,7 @@ describe('W3 runner regressions', () => {
     const observed = await invokeTool(session, 'get_observation');
     expect(observed.code).toBe('OK');
     expect(observed.data).toMatchObject({
-      rounds: { used: 0, left: 5, max: 5, phase: 'morning' },
+      rounds: { used: 0, left: 10, max: 10, phase: 'morning' },
     });
   });
 

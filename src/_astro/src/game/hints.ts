@@ -34,6 +34,24 @@ const ACTION_HINTS: Readonly<Record<string, string>> = {
     'A batch has a ready date and an expiry window. Check the Nursery card before raising another tray.',
   'plant-transplants':
     'One batch is consumed once. Check the night low and the frost gate on the Nursery card first; a cold hand-off reduces the stand.',
+  manage_greenhouse:
+    'Protected cultivation: watch the temperature, humidity and controller mode before trusting a transplant window.',
+  cut_flowers:
+    'Cut at the right bloom stage and cool the stems quickly. A warm bunch loses vase life even when the field looked fine.',
+  graze:
+    'Grazing recovers pasture: check the residual height and rest days before moving the herd.',
+  move_livestock:
+    'Moving stock changes feed, water and pasture pressure. Check the destination before the herd walks.',
+  apply_soil_amendment:
+    'Amendments are priced per acre and persist across seasons. Compare cost, duration and the nutrient cap before applying.',
+  install_drainage:
+    'Drainage pays back slowly: check the outlet, spacing and soil before spending on tile.',
+  mix_tmr:
+    'A ration is only as good as its feed test. Check each ingredient and the mixer hours before feeding.',
+  respond_to_complaint:
+    'Answer a complaint with the priced mitigation, not silence: standing moves on the response.',
+  get_zone_detail:
+    'Zones split one field into management areas. The desk lists the published zone ids; a zone detail rolls their crops and values up.',
 };
 
 export function actionHint(action: {

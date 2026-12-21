@@ -24,6 +24,7 @@ import {
 } from '@/components/ui/card';
 import { orderAlerts } from '@/game/alert-order';
 import { asRecord, summaryOf } from '@/game/format.ts';
+import { toolLabel } from '@/game/tool-labels';
 import {
   explainCode,
   type JournalEntry,
@@ -78,6 +79,9 @@ export function JournalPanel({
     matches(toolCategory(String(asRecord(deadline)['kind'] ?? ''))),
   );
   const entries = journal.filter((entry) => matches(entry.category));
+  const notices = (context?.notices ?? []).filter((notice) =>
+    matches(toolCategory(notice.message)),
+  );
   const counts: Record<Tab, number> = {
     turns: journal.length,
     inbox: detail?.inbox?.length ?? 0,
@@ -102,7 +106,7 @@ export function JournalPanel({
                 key={entry}
                 type="button"
                 onClick={() => setTab(entry)}
-                className={`fb-focus rounded border px-2 py-1 text-xs capitalize ${
+                className={`fb-focus rounded border px-2 py-1 text-xs capitalize tabular-nums ${
                   tab === entry
                     ? 'bg-foreground text-background'
                     : 'hover:bg-muted'
@@ -163,7 +167,7 @@ export function JournalPanel({
             />
           ) : (
             <NoticesTab
-              notices={context?.notices ?? []}
+              notices={notices}
               total={context?.noticeCount ?? context?.notices?.length ?? 0}
               {...(context?.noticesDropped === undefined
                 ? {}
@@ -347,7 +351,7 @@ function TurnsTab({
             title={explainCode(lastResult.code)}
             subtitle={`${lastResult.roundsLeft} actions left`}
             rows={lastResult.results.map((result, index) => ({
-              label: result.name ?? `action ${index + 1}`,
+              label: toolLabel(result.name ?? `action ${index + 1}`),
               value: [
                 explainCode(result.code),
                 result.message,
@@ -409,7 +413,7 @@ function TurnsTab({
                 className="rounded border p-2 text-xs"
               >
                 <summary className="cursor-pointer text-muted-foreground">
-                  {result.name ?? `action ${index + 1}`} details
+                  {toolLabel(result.name ?? `action ${index + 1}`)} details
                 </summary>
                 <dl className="mt-1 grid grid-cols-2 gap-x-3">
                   {Object.entries(result.details).map(([key, value]) => (
@@ -527,10 +531,12 @@ function InboxEntryContent({
   onOpenJournalRow?: (entryId: string) => void;
 }) {
   const { entry, journalRow, links } = item;
+  const [fullText, setFullText] = useState(false);
+  const textIsLong = entry.text.length > 280;
   return (
     <>
       <div className="flex flex-wrap items-center gap-1.5">
-        <Badge variant="secondary">{entry.tool}</Badge>
+        <Badge variant="secondary">{toolLabel(entry.tool)}</Badge>
         {entry.ok === undefined ? null : (
           <Badge variant={entry.ok ? 'outline' : 'destructive'}>
             {entry.ok ? 'done' : 'refused'}
@@ -544,9 +550,24 @@ function InboxEntryContent({
           </span>
         )}
       </div>
-      <p className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap">
+      <p
+        className={`mt-1 overflow-auto whitespace-pre-wrap ${
+          fullText ? '' : 'max-h-32'
+        }`}
+      >
         {entry.text}
       </p>
+      {textIsLong ? (
+        <button
+          type="button"
+          onClick={() => setFullText(!fullText)}
+          className="mt-0.5 rounded border px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-muted"
+        >
+          {fullText
+            ? 'Show less'
+            : `Show full text (${entry.text.length} characters)`}
+        </button>
+      ) : null}
       {entry.stateHash === undefined && links.length === 0 ? null : (
         <div className="mt-1 flex flex-wrap items-center gap-1">
           {entry.stateHash === undefined ? null : (
@@ -738,6 +759,31 @@ export function InboxTab({
 
 const ALERT_LIMIT = 10;
 
+/** Zone or field identity carried by a zone briefing alert, when published. */
+function alertZone(alert: unknown): string | undefined {
+  const record = asRecord(alert);
+  const data = asRecord(record['data']);
+  for (const value of [
+    data['zoneId'],
+    data['fieldId'],
+    record['zoneId'],
+    record['fieldId'],
+  ]) {
+    if (typeof value === 'string' && value.length > 0) return value;
+  }
+  return undefined;
+}
+
+/** The engine's structured cause chain, when the alert carries one. */
+function alertCauseChain(alert: unknown): readonly string[] {
+  const chain = asRecord(alert)['causeChain'];
+  return Array.isArray(chain)
+    ? chain.filter(
+        (step): step is string => typeof step === 'string' && step.length > 0,
+      )
+    : [];
+}
+
 function AlertsTab({
   alerts,
   records,
@@ -749,15 +795,48 @@ function AlertsTab({
   onOpenRecord?: (kind: string, id: string) => void;
   onOpenTool?: (tool: string) => void;
 }) {
+  const [showAll, setShowAll] = useState(false);
+  const [zoneFilter, setZoneFilter] = useState('all');
   if (alerts.length === 0) {
     return <p className="text-xs text-muted-foreground">No alerts.</p>;
   }
   // Critical work first, one row per event; the total below stays the
   // engine's count, not the de-duplicated length.
   const ordered = orderAlerts(alerts);
-  const shown = ordered.slice(0, ALERT_LIMIT);
+  const zones = [
+    ...new Set(alerts.map(alertZone).filter(isDefined)),
+  ].sort();
+  const matching =
+    zoneFilter === 'all'
+      ? ordered
+      : ordered.filter((alert) => alertZone(alert) === zoneFilter);
+  const shown = showAll ? matching : matching.slice(0, ALERT_LIMIT);
+  const folded = alerts.length - ordered.length;
   return (
     <>
+      <p className="text-[10px] text-muted-foreground">
+        {alerts.length} alerts, ranked critical first
+        {folded === 0 ? '' : `; ${folded} duplicate rows folded`}
+        {zones.length === 0 ? '' : `; ${zones.length} zones`}
+      </p>
+      {zones.length < 2 ? null : (
+        <label className="flex items-center gap-1 text-[10px]">
+          Zone
+          <select
+            aria-label="Alert zone"
+            className="rounded border bg-background px-1 py-0.5"
+            value={zoneFilter}
+            onChange={(event) => setZoneFilter(event.target.value)}
+          >
+            <option value="all">All zones</option>
+            {zones.map((zone) => (
+              <option key={zone} value={zone}>
+                {zone}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <ul className="space-y-1 text-xs">
         {shown.map((alert, index) => {
           const record = asRecord(alert);
@@ -766,6 +845,10 @@ function AlertsTab({
           const basis = record['basis'];
           const id = record['id'];
           const kind = record['kind'];
+          const chain = alertCauseChain(alert);
+          const zone = alertZone(alert);
+          const alertTool =
+            typeof enablingTool === 'string' ? enablingTool : undefined;
           return (
             <li key={`${String(record['id'] ?? summaryOf(alert))}-${index}`}>
               <AlertRow
@@ -773,26 +856,65 @@ function AlertsTab({
                 {...(typeof kind === 'string' ? { kind } : {})}
                 message={summaryOf(alert)}
                 {...(typeof severity === 'string' ? { severity } : {})}
-                {...(typeof enablingTool === 'string' ? { enablingTool } : {})}
+                {...(alertTool === undefined
+                  ? {}
+                  : { enablingTool: toolLabel(alertTool) })}
                 {...(typeof basis === 'string' ? { basis } : {})}
                 links={linkedRecordsFromText(
                   `${summaryOf(alert)} ${JSON.stringify(record)}`,
                   records,
                 )}
                 {...(onOpenRecord === undefined ? {} : { onOpenRecord })}
-                {...(onOpenTool === undefined ? {} : { onOpenTool })}
+                {...(alertTool === undefined || onOpenTool === undefined
+                  ? {}
+                  : { onOpenTool: () => onOpenTool?.(alertTool ?? '') })}
               />
+              {zone === undefined && chain.length === 0 ? null : (
+                <div className="mt-0.5 flex flex-wrap items-baseline gap-1 pl-2 text-[10px] text-muted-foreground">
+                  {zone === undefined ? null : (
+                    <span className="rounded border px-1 py-0.5">
+                      zone {zone}
+                    </span>
+                  )}
+                  {chain.length === 0 ? null : (
+                    <span>cause: {chain.join(' ← ')}</span>
+                  )}
+                </div>
+              )}
             </li>
           );
         })}
       </ul>
-      {alerts.length > ALERT_LIMIT ? (
-        <p className="mt-1 text-[10px] text-muted-foreground">
-          Showing {ALERT_LIMIT} of {alerts.length} alerts.
-        </p>
-      ) : null}
+      <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px] text-muted-foreground">
+        {matching.length > ALERT_LIMIT ? (
+          <button
+            type="button"
+            onClick={() => setShowAll(!showAll)}
+            className="rounded border px-1.5 py-0.5 hover:bg-muted"
+          >
+            {showAll ? `Show first ${ALERT_LIMIT}` : `Show all ${matching.length}`}
+          </button>
+        ) : null}
+        <span>
+          Showing {shown.length} of {matching.length}
+          {zoneFilter === 'all' ? '' : ` in zone ${zoneFilter}`}.
+        </span>
+      </div>
+      <details className="text-[10px] text-muted-foreground">
+        <summary className="cursor-pointer">
+          Compare engine order with ranked order
+        </summary>
+        <p>Engine order: {alerts.map(alertTitle).join(' · ')}</p>
+        <p>Ranked order: {ordered.map(alertTitle).join(' · ')}</p>
+      </details>
     </>
   );
+}
+
+function alertTitle(alert: unknown): string {
+  const record = asRecord(alert);
+  const id = record['id'];
+  return typeof id === 'string' ? id : summaryOf(alert);
 }
 
 const DEADLINE_LIMIT = 10;
@@ -871,16 +993,16 @@ function DeadlinesTab({
                 )}
                 {typeof enablingTool !== 'string' ? null : onOpenTool ===
                   undefined ? (
-                  <span className="rounded border px-1.5 py-0.5 font-mono text-[10px]">
-                    {enablingTool}
+                  <span className="rounded border px-1.5 py-0.5 text-[10px]">
+                    {toolLabel(enablingTool)}
                   </span>
                 ) : (
                   <button
                     type="button"
                     onClick={() => onOpenTool(enablingTool)}
-                    className="rounded border px-1.5 py-0.5 font-mono text-[10px] hover:bg-muted"
+                    className="rounded border px-1.5 py-0.5 text-[10px] hover:bg-muted"
                   >
-                    Open {enablingTool}
+                    Open {toolLabel(enablingTool)}
                   </button>
                 )}
               </div>
@@ -899,6 +1021,13 @@ function DeadlinesTab({
 
 const NOTICE_LIMIT = 10;
 
+function copyText(value: string): void {
+  if (typeof navigator === 'undefined' || navigator.clipboard === undefined) {
+    return;
+  }
+  void navigator.clipboard.writeText(value);
+}
+
 /**
  * Engine notices with the truthful total beside the visible slice. The total
  * comes from the engine, never from the rows on screen, and no severity is
@@ -916,6 +1045,7 @@ export function NoticesTab({
     readonly message: string;
     readonly day: number;
     readonly phase: string;
+    readonly yearIndex?: number;
     readonly enablingTool?: string;
   }[];
   total: number;
@@ -923,14 +1053,34 @@ export function NoticesTab({
   actionable?: number;
   onOpenTool?: (tool: string) => void;
 }) {
-  const shown = notices.slice(0, NOTICE_LIMIT);
+  const [year, setYear] = useState('all');
+  const [actionOnly, setActionOnly] = useState(false);
+  const [showAll, setShowAll] = useState(false);
+  const years = [
+    ...new Set(
+      notices
+        .map((notice) => notice.yearIndex)
+        .filter((index): index is number => typeof index === 'number'),
+    ),
+  ].sort((left, right) => left - right);
+  const matching = notices.filter(
+    (notice) =>
+      (year === 'all' || String(notice.yearIndex) === year) &&
+      (!actionOnly || notice.enablingTool !== undefined),
+  );
+  // The engine keeps the latest notices but the observation sorts them
+  // ascending by id, so the newest kept entries are at the end of the slice.
+  const shown = showAll ? matching : matching.slice(-NOTICE_LIMIT);
   return (
     <div className="space-y-1 text-xs">
       <p className="flex flex-wrap items-baseline gap-1">
         <span className="font-semibold tabular-nums">{total}</span>
         <span>notices</span>
         <span className="text-muted-foreground">
-          - showing {shown.length} of {notices.length}, sorted by id
+          - showing the newest {shown.length} of {matching.length} matching
+          {matching.length === notices.length
+            ? ', by id'
+            : ` (${notices.length} kept), by id`}
           {dropped === undefined || dropped === 0
             ? ''
             : `; ${dropped} dropped by the engine cap`}
@@ -939,9 +1089,50 @@ export function NoticesTab({
             : `; ${actionable} carry an action`}
         </span>
       </p>
+      <div className="flex flex-wrap items-center gap-2 text-[10px]">
+        {years.length < 2 ? null : (
+          <label className="flex items-center gap-1">
+            Year
+            <select
+              aria-label="Notice year"
+              className="rounded border bg-background px-1 py-0.5"
+              value={year}
+              onChange={(event) => setYear(event.target.value)}
+            >
+              <option value="all">All years</option>
+              {years.map((index) => (
+                <option key={index} value={String(index)}>
+                  Year {index + 1}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <label className="flex items-center gap-1">
+          <input
+            type="checkbox"
+            checked={actionOnly}
+            onChange={(event) => setActionOnly(event.target.checked)}
+          />
+          Actionable only
+        </label>
+        {matching.length > NOTICE_LIMIT ? (
+          <button
+            type="button"
+            onClick={() => setShowAll(!showAll)}
+            className="rounded border px-1.5 py-0.5 hover:bg-muted"
+          >
+            {showAll ? `Newest ${NOTICE_LIMIT}` : `Show all ${matching.length}`}
+          </button>
+        ) : null}
+      </div>
       {notices.length === 0 ? (
         <p className="text-muted-foreground">
           No notices yet. Events appear here as the farm runs.
+        </p>
+      ) : matching.length === 0 ? (
+        <p className="text-muted-foreground">
+          No notices match this year or filter.
         </p>
       ) : (
         <ul className="space-y-1">
@@ -951,22 +1142,34 @@ export function NoticesTab({
                 <span className="select-text font-mono text-[10px] text-muted-foreground">
                   {notice.id}
                 </span>
-                <span className="min-w-0 flex-1">{notice.message}</span>
-                <span className="text-[10px] text-muted-foreground">
+                <button
+                  type="button"
+                  onClick={() => copyText(notice.id)}
+                  className="rounded border px-1 py-0.5 text-[10px] text-muted-foreground hover:bg-muted"
+                >
+                  Copy id
+                </button>
+                <span className="min-w-0 flex-1" title={notice.message}>
+                  {notice.message}
+                </span>
+                <span className="tabular-nums text-[10px] text-muted-foreground">
+                  {notice.yearIndex === undefined
+                    ? ''
+                    : `year ${notice.yearIndex + 1} · `}
                   day {notice.day} · {notice.phase}
                 </span>
                 {notice.enablingTool === undefined ? null : onOpenTool ===
                   undefined ? (
-                  <span className="rounded border px-1.5 py-0.5 font-mono text-[10px]">
-                    {notice.enablingTool}
+                  <span className="rounded border px-1.5 py-0.5 text-[10px]">
+                    {toolLabel(notice.enablingTool ?? '')}
                   </span>
                 ) : (
                   <button
                     type="button"
                     onClick={() => onOpenTool(notice.enablingTool ?? '')}
-                    className="rounded border px-1.5 py-0.5 font-mono text-[10px] hover:bg-muted"
+                    className="rounded border px-1.5 py-0.5 text-[10px] hover:bg-muted"
                   >
-                    {notice.enablingTool}
+                    {toolLabel(notice.enablingTool ?? '')}
                   </button>
                 )}
               </div>
@@ -974,10 +1177,10 @@ export function NoticesTab({
           ))}
         </ul>
       )}
-      {notices.length > NOTICE_LIMIT ? (
+      {matching.length > shown.length ? (
         <p className="text-[10px] text-muted-foreground">
-          Showing {NOTICE_LIMIT} of {notices.length} kept notices; the engine
-          holds {total} in total.
+          Showing the newest {shown.length} of {matching.length} matching
+          notices; the engine holds {total} in total.
         </p>
       ) : null}
     </div>

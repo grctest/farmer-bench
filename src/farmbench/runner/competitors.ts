@@ -9,8 +9,9 @@ import type {
   CompetitorDefinition,
 } from '../catalog/schemas.ts';
 import {
+  advanceCompetitorDayEconomics,
+  competitorBookedUnitsForPct,
   competitorOpeningEconomics,
-  DAILY_RETURN_BPS,
 } from '../engine/competitor-arena.ts';
 
 export {
@@ -43,6 +44,8 @@ export interface CompetitorArena {
   readonly seed: string;
   readonly day: number;
   readonly competitors: readonly CompetitorFarm[];
+  /** Caller inputs the engine economics does not read, reported not applied. */
+  readonly ignoredArgs?: readonly string[];
 }
 
 function competitorFarm(
@@ -87,8 +90,8 @@ export function createCompetitorArena(
 
 // @lat: [[runner-internals#Runner internals#Scripted dispatch, competitors, play, stance]]
 /**
- * Advances every NPC by one deterministic market day. Price strength scales
- * returns; aggressive farms carry more downside and less cash. No competitor
+ * Advances every NPC by one deterministic market day through the engine's own
+ * arena economics, so the preview and the tick cannot diverge. No competitor
  * may consume farm state or another competitor's private information.
  */
 export function advanceCompetitorArena(
@@ -104,32 +107,35 @@ export function advanceCompetitorArena(
       'competitor price strength must be within [-100, 100]',
     );
   }
+  // The engine formula has no caller price-strength knob; disclose it instead
+  // of applying a second, divergent return curve.
+  const ignoredArgs =
+    options.priceStrengthPct === undefined ? [] : ['priceStrengthPct'];
   return {
     ...arena,
     day: options.day,
     competitors: arena.competitors.map((competitor) => {
-      const base = DAILY_RETURN_BPS[competitor.behaviour];
-      const volatile =
-        competitor.behaviour === 'aggressive'
-          ? 2
-          : competitor.behaviour === 'balanced'
-            ? 1
-            : 0.5;
-      const returnBps = Math.round(base + (strength * volatile) / 10);
-      const navCents = Math.max(
-        0,
-        Math.round(competitor.navCents * (1 + returnBps / 10_000)),
-      );
+      const advanced = advanceCompetitorDayEconomics({
+        navCents: competitor.navCents,
+        cashCents: competitor.cashCents,
+        behaviour: competitor.behaviour,
+        bookedCapacityUnits: competitorBookedUnitsForPct(
+          competitor.contractorCapacityPct,
+        ),
+        crew: competitor.labourCrew,
+        machineCount: competitor.machineCount,
+        cropCount: competitor.cropIds.length,
+        // The preview has no year; year 0 with the same day is the engine key.
+        jitterKey: `${arena.sharedMarketId}:${competitor.id}:0:${options.day}`,
+      });
       return {
         ...competitor,
-        navCents,
-        cashCents: Math.max(
-          0,
-          Math.round(competitor.cashCents * (1 + returnBps / 20_000)),
-        ),
+        navCents: advanced.navCents,
+        cashCents: advanced.cashCents,
         lastActionDay: options.day,
       };
     }),
+    ...(ignoredArgs.length === 0 ? {} : { ignoredArgs }),
   };
 }
 
@@ -153,11 +159,14 @@ export interface SharedMarketClearing {
   readonly elevatorCapacityBu: number;
   readonly elevatorQueueBu: number;
   readonly farmAllocationBu: number;
+  /** Always true: this clearing is a read-only projection, not a settlement. */
+  readonly projection: true;
 }
 
 /**
- * Clears one shared commodity market. NPC supply and the farm's own volume
- * move the local basis together; regional futures are deliberately not moved.
+ * Projects one shared commodity market. NPC supply and the farm's own volume
+ * move the projected local basis together; the run's market prices are never
+ * moved by this read (the Night market pass is the settlement authority).
  */
 export function clearSharedMarket(
   input: SharedMarketInput,
@@ -201,6 +210,7 @@ export function clearSharedMarket(
     elevatorCapacityBu: capacity,
     elevatorQueueBu: Math.max(0, totalSupplyBu - capacity),
     farmAllocationBu,
+    projection: true,
   };
 }
 

@@ -6,17 +6,17 @@ import type { SaleGateBlock, SaleGateView } from './herd-plan';
 /**
  * Display bands for the bulk-tank temperature on the Dairy desk.
  *
- * DISPLAY ONLY: these bands exist to teach the cold-chain idea and are
- * deliberately wider than the engine's own limits (the engine treats <= 4 C
- * as cooling OK and >= 9 C as a full dump). The engine remains the authority
- * for dump share, sale blocks and penalties; never derive a gameplay outcome
- * from these bands.
+ * DISPLAY ONLY: these bands exist to teach the cold-chain idea and now sit on
+ * the engine's own marks (the engine treats <= 4 C as cooling OK and >= 9 C as
+ * a full dump), so a "cool" reading is never already over the safe maximum.
+ * The engine remains the authority for dump share, sale blocks and penalties;
+ * never derive a gameplay outcome from these bands.
  */
 export type TankBand = 'no-reading' | 'cool' | 'warm' | 'critical';
 
-/** Teaching thresholds: at or below 4.5 C is cool, at or below 10 C is warm. */
-export const TANK_BAND_COOL_MAX_C = 4.5;
-export const TANK_BAND_WARM_MAX_C = 10;
+/** Teaching thresholds: at or below 4 C is cool, at or below 9 C is warm. */
+export const TANK_BAND_COOL_MAX_C = 4;
+export const TANK_BAND_WARM_MAX_C = 9;
 
 /**
  * Display band for a tank temperature. A missing or non-finite reading is

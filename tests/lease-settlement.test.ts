@@ -323,7 +323,9 @@ describe('lease settlement', () => {
     };
     const expired = advanceFinancialLifecycles(
       withSession,
-      clockAtTick(((opened.expiresYearIndex ?? 0) * 365 + (opened.expiresDay ?? 1)) * 4),
+      clockAtTick(
+        ((opened.expiresYearIndex ?? 0) * 365 + (opened.expiresDay ?? 1)) * 4,
+      ),
     ).state;
     expect(expired.negotiation?.sessions?.[0]?.status).toBe('expired');
 

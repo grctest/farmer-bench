@@ -3,7 +3,10 @@ import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import type { WorkerState } from '../../../src/farmbench/engine/labor.ts';
-import { settleWorkerPay } from '../../../src/farmbench/engine/labor.ts';
+import {
+  failedReviewWithholdingCents,
+  settleWorkerPay,
+} from '../../../src/farmbench/engine/labor.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import {
   createSession,
@@ -28,14 +31,57 @@ function worker(overrides: Partial<WorkerState> = {}): WorkerState {
 }
 
 describe('P1 labour review settlement', () => {
-  test('unreviewed critical failure withholds wages and surfaces a notice', () => {
+  test('a review label alone never withholds wages', () => {
     const settled = settleWorkerPay(worker({ reviewState: 'failed' }));
-    expect(settled.amountCents).toBe(0);
-    expect(settled.withheldCents).toBe(18_000);
-    expect(settled.worker.withheldPayCents).toBe(18_000);
-    expect(settled.worker.lastSettledPayCents).toBe(0);
-    expect(settled.notice?.code).toBe('CRITICAL_TASK_REVIEW_FAILED');
-    expect(settled.notice?.enablingTool).toBe('verify_task');
+    // LCF-01: only the task-derived amount, passed once by the Night caller,
+    // can hold pay; a worker-level label is a quality signal.
+    expect(settled.amountCents).toBe(18_000);
+    expect(settled.withheldCents).toBe(0);
+    expect(settled.worker.withheldPayCents).toBeUndefined();
+    expect(settled.notice).toBeUndefined();
+  });
+
+  test('the task-derived hold is priced once, not every Night', () => {
+    const first = settleWorkerPay(worker({ payAccruedCents: 4_000 }), 4_000);
+    expect(first.withheldCents).toBe(4_000);
+    expect(first.worker.withheldPayCents).toBe(4_000);
+    // Next Night: a new accrual with no just-failed ticket adds nothing.
+    const second = settleWorkerPay({
+      ...first.worker,
+      payAccruedCents: 4_000,
+    });
+    expect(second.withheldCents).toBe(0);
+    expect(second.worker.withheldPayCents).toBe(4_000);
+    expect(second.amountCents).toBe(4_000);
+  });
+
+  test('only unreviewed failed tickets price the Night hold', () => {
+    const base = buildStartingState(catalog);
+    const ticket = {
+      id: 'T-LCF-01',
+      kind: 'water_round' as const,
+      workerId: 'W-1',
+      hours: 2,
+      yearIndex: 0,
+      day: 1,
+      status: 'failed' as const,
+    };
+    const hand = worker({ hourlyWageCents: 2_000 });
+    expect(
+      failedReviewWithholdingCents(
+        { ...base, taskAssignments: [ticket] },
+        hand,
+      ),
+    ).toBe(4_000);
+    expect(
+      failedReviewWithholdingCents(
+        {
+          ...base,
+          taskAssignments: [{ ...ticket, reviewState: 'reviewed_ok' }],
+        },
+        hand,
+      ),
+    ).toBe(0);
   });
 
   test('an explicit partial withholding is honoured; reviewed work pays fully', () => {

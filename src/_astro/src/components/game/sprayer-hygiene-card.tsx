@@ -1,8 +1,13 @@
+import type { ReactNode } from 'react';
 import { Clock, PublishedValue } from '@/components/common/game-ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { sprayerHygieneDesk } from '@/game/desk-views';
+import {
+  type SprayerHygieneView,
+  sprayerHygieneDesk,
+} from '@/game/desk-views';
+import { fieldEntityLabel } from '@/game/entity-label';
 import { asRecord } from '@/game/format.ts';
 import { money } from '@/lib/format';
 import type { DeskProps } from './desk-types';
@@ -11,6 +16,116 @@ import type { DeskProps } from './desk-types';
 const MUTED = 'text-muted-foreground';
 const HEAD =
   'mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground';
+
+type LabelGateRow = NonNullable<SprayerHygieneView['labelCheckRows']>[number];
+
+/**
+ * Per-field label gates, one decision point per row. Every number is the
+ * engine's published value; a null or a name in `notPublished` prints an
+ * explicit not-published state, never a client-side gate or a fabricated zero.
+ */
+function FieldLabelGates({ rows }: { rows: readonly LabelGateRow[] }) {
+  // The wire uses null for "engine published no value"; PublishedValue takes
+  // undefined for the same state.
+  const pub = (value: number | null): number | undefined => value ?? undefined;
+  const gates = (row: LabelGateRow): readonly (readonly [string, ReactNode])[] => [
+    [
+      'Rate',
+      <span className="tabular-nums">
+        <PublishedValue value={pub(row.rateLbPerAcre)} unit="lb/ac" /> / max{' '}
+        <PublishedValue value={pub(row.maxRateLbPerAcre)} unit="lb/ac" />
+      </span>,
+    ],
+    [
+      'Applied this year',
+      <PublishedValue
+        value={pub(row.annualAppliedLbPerAcre)}
+        unit="lb/ac"
+        field="Annual applied"
+        reason="The engine did not publish an annual total for this field."
+      />,
+    ],
+    [
+      'Annual max',
+      <PublishedValue value={pub(row.annualMaxRateLbPerAcre)} unit="lb/ac" />,
+    ],
+    [
+      'Buffer',
+      <PublishedValue value={pub(row.bufferM)} unit="m" />,
+    ],
+    [
+      'Distance to sensitive',
+      <PublishedValue value={pub(row.distanceToSensitiveM)} unit="m" />,
+    ],
+    [
+      'Wind',
+      <span className="tabular-nums">
+        <PublishedValue value={pub(row.observedWindMph)} unit="mph" /> / max{' '}
+        <PublishedValue value={pub(row.windMaxMph)} unit="mph" />
+      </span>,
+    ],
+    [
+      'REI',
+      <span className="tabular-nums">
+        <PublishedValue value={pub(row.reiHours)} unit="h" /> · since
+        application <PublishedValue value={pub(row.hoursSinceApplication)} unit="h" />
+      </span>,
+    ],
+    [
+      'PHI',
+      <span className="tabular-nums">
+        <PublishedValue value={pub(row.phiDays)} unit="days" /> · harvest day{' '}
+        <PublishedValue value={pub(row.harvestDay)} />
+      </span>,
+    ],
+    [
+      'Plant-back',
+      <span className="tabular-nums">
+        <PublishedValue value={pub(row.plantBackDays)} unit="days" /> required
+        · <PublishedValue value={pub(row.plantBackElapsedDays)} unit="days" />{' '}
+        elapsed
+      </span>,
+    ],
+  ];
+  return (
+    <section aria-label="Label gates by field" className="space-y-1.5">
+      <h4 className={HEAD}>Label gates by field</h4>
+      {rows.map((row) => (
+        <div key={row.fieldId} className="rounded border p-2 text-xs">
+          <p className="font-medium">
+            {fieldEntityLabel({
+              fieldId: row.fieldId,
+              crop: row.cropId ?? undefined,
+            })}
+            {row.stage === null ? null : ` · ${row.stage}`}
+          </p>
+          <dl className="mt-1 grid gap-x-3 gap-y-0.5 sm:grid-cols-2">
+            {gates(row).map(([label, value]) => (
+              <div key={label} className="flex flex-wrap justify-between gap-2">
+                <dt className={MUTED}>{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+          {row.notPublished.length === 0 ? null : (
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              Not published: {row.notPublished.join(', ')}.
+            </p>
+          )}
+          {row.reasons.map((reason) => (
+            <p key={reason} className="mt-1 text-destructive">
+              Block: {reason}
+            </p>
+          ))}
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            {row.strict ? 'Strict label mode' : 'Standard label mode'} · next
+            step: {toolCapabilityLabel(row.enablingTool)}
+          </p>
+        </div>
+      ))}
+    </section>
+  );
+}
 
 /**
  * Sprayer care card: tank residue by machine, stored product with shelf life,
@@ -251,6 +366,11 @@ export function SprayerHygieneCard({
               </p>
             ))}
           </section>
+        )}
+
+        {sprayer.labelCheckRows === undefined ||
+        sprayer.labelCheckRows.length === 0 ? null : (
+          <FieldLabelGates rows={sprayer.labelCheckRows} />
         )}
 
         <section aria-label="Stored pesticide">

@@ -253,10 +253,29 @@ export function createLeaseAgreement(input: {
   noticeYearIndex?: number;
   renewalYearIndex?: number;
 }): LeaseAgreement {
+  // F52R-4: validate at the engine boundary with a typed tool-input error so a
+  // fractional or unbounded bid is a retryable VALIDATION_ERROR rather than a
+  // HARNESS_ERROR, and never reaches `createLeaseAgreement` to poison state.
+  if (
+    !Number.isFinite(input.acres) ||
+    input.acres <= 0 ||
+    !Number.isFinite(input.annualRentCentsPerAcre) ||
+    input.annualRentCentsPerAcre < 0
+  ) {
+    throw new ToolInputError(
+      'lease acres and per-acre rent must be finite and positive',
+    );
+  }
+  if (
+    input.annualRentCents === undefined &&
+    !Number.isSafeInteger(input.annualRentCentsPerAcre)
+  ) {
+    throw new ToolInputError('lease rent per acre must be whole cents');
+  }
   const annualRentCents =
     input.annualRentCents ?? input.acres * input.annualRentCentsPerAcre;
   if (!Number.isSafeInteger(annualRentCents) || annualRentCents < 0) {
-    throw new RangeError('annual rent must be non-negative whole cents');
+    throw new ToolInputError('annual rent must be non-negative whole cents');
   }
   const installments = splitLeaseRent(annualRentCents);
   return {
@@ -913,11 +932,24 @@ export function settleLeaseAuction(input: {
   readonly neighbours: readonly NeighbourBidInput[];
   readonly neighbourBidIncrementPct?: number;
 }): LeaseAuctionResult {
+  // F52R-4: the clearing bid is persisted as whole cents. Reject a fractional
+  // or unsafe bid here with a typed input error before neighbour bids are
+  // drawn or any auction result is written.
   if (
-    !Number.isFinite(input.agentBidCentsPerAcre) ||
+    !Number.isSafeInteger(input.agentBidCentsPerAcre) ||
     input.agentBidCentsPerAcre <= 0
   ) {
-    throw new RangeError('agent bid must be positive');
+    throw new ToolInputError(
+      'agent bid must be a positive whole-cents integer',
+    );
+  }
+  if (
+    !Number.isSafeInteger(input.reserveCentsPerAcre) ||
+    input.reserveCentsPerAcre < 0
+  ) {
+    throw new ToolInputError(
+      'auction reserve must be non-negative whole cents',
+    );
   }
   const bids = neighbourAuctionBids({
     reserveCentsPerAcre: input.reserveCentsPerAcre,

@@ -716,6 +716,22 @@ export function hasUnharvestedHistoryMarker(
   );
 }
 
+/**
+ * Writes the persisted carry-over marker for a marked crop: a planting-season
+ * history row with no harvest yield. Idempotent per `(cropId, yearIndex)`, and a
+ * no-op for crops without a published marker, so legacy fields stay identical.
+ * The harvest path replaces this row with a yielded one, clearing the marker.
+ */
+export function withUnharvestedCarryoverMarker<
+  T extends { readonly fieldHistory?: readonly FieldHistoryRecord[] },
+>(field: T, cropId: string, yearIndex: number): T {
+  if (unharvestedHistoryMarkerForCrop(cropId) === undefined) return field;
+  if (hasHistoryRecordForCropYear(field.fieldHistory, cropId, yearIndex)) {
+    return field;
+  }
+  return withFieldHistory(field, cropId, yearIndex);
+}
+
 /** All named unharvested markers present in a field's history. */
 export function unharvestedHistoryMarkers(
   history: readonly FieldHistoryEntry[] | undefined,

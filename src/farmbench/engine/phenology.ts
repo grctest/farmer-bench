@@ -81,7 +81,11 @@ export function projectedAnthesisDayPercentiles(input: {
   readonly gddSamples: readonly (readonly number[])[];
   readonly dailyGdd?: number;
   readonly floweringGddFraction?: number;
-}): { readonly p10: number; readonly p50: number; readonly p90: number } | null {
+}): {
+  readonly p10: number;
+  readonly p50: number;
+  readonly p90: number;
+} | null {
   if (input.gddSamples.length === 0) return null;
   const days = input.gddSamples
     .map((sample) =>

@@ -13,9 +13,7 @@ import {
   turnCompost,
 } from '../../../src/farmbench/engine/manure-storage.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
-import {
-  assertManureStorageMassConservation,
-} from '../../../src/farmbench/engine/state/manure-invariants.ts';
+import { assertManureStorageMassConservation } from '../../../src/farmbench/engine/state/manure-invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
   fieldWeatherProfileForField,
@@ -134,14 +132,7 @@ describe('enh slice 04b: manure storage mass authority', () => {
     const noHerd: FarmState = { ...base(), livestock: [] };
     const stored = withStorage(noHerd, { levelKg: 1_000 });
 
-    const hauled = haulManure(
-      stored,
-      FACILITY,
-      250,
-      0,
-      stored.clock,
-      false,
-    );
+    const hauled = haulManure(stored, FACILITY, 250, 0, stored.clock, false);
     expect(hauled.ok).toBe(true);
     if (!hauled.ok) throw new TypeError(hauled.code);
     expect(facilityLevel(hauled.state)).toBe(750);
@@ -150,12 +141,7 @@ describe('enh slice 04b: manure storage mass authority', () => {
       assertManureStorageMassConservation(hauled.state),
     ).not.toThrow();
 
-    const piled = buildCompostPile(
-      stored,
-      FACILITY,
-      200,
-      stored.clock,
-    );
+    const piled = buildCompostPile(stored, FACILITY, 200, stored.clock);
     expect(piled.ok).toBe(true);
     if (!piled.ok) throw new TypeError(piled.code);
     expect(facilityLevel(piled.state)).toBe(800);
@@ -164,14 +150,7 @@ describe('enh slice 04b: manure storage mass authority', () => {
       assertManureStorageMassConservation(piled.state),
     ).not.toThrow();
 
-    const tooMuch = haulManure(
-      stored,
-      FACILITY,
-      1_001,
-      0,
-      stored.clock,
-      false,
-    );
+    const tooMuch = haulManure(stored, FACILITY, 1_001, 0, stored.clock, false);
     expect(tooMuch.ok).toBe(false);
     expect(tooMuch.ok ? null : tooMuch.code).toBe('INSUFFICIENT_INVENTORY');
   });

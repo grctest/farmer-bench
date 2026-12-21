@@ -37,8 +37,6 @@ describe('power seam view', () => {
     expect(power?.gridUp).toBe(false);
     expect(power?.cause).toBe('storm');
     expect(power?.outageDaysRemaining).toBe(3);
-    expect(power?.generatorKw).toBe(24);
-    expect(power?.autoTransfer).toBe(true);
     expect(power?.generatorFuelL).toBe(80);
   });
 

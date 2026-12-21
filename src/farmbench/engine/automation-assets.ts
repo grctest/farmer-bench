@@ -17,6 +17,8 @@ import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import {
   applyPowerAvailabilityBucket,
+  GENERATOR_REGISTRATION_FUEL_L,
+  GENERATOR_REGISTRATION_KW,
   installedAutomationLoadKw,
   installGenerator,
   powerAvailable,
@@ -579,18 +581,46 @@ export function sellAutomationAsset(
   const { automationAssets: _soldAssets, ...withoutAssets } = {
     ...state.extendedSystems,
   };
-  // Selling the automatic-transfer generator also removes the capacity,
-  // fuel reserve and transfer switch it installed; otherwise the farm keeps
-  // free backup power after cashing the asset out.
+  // Selling one automatic-transfer generator removes only THAT asset's
+  // contribution. Clearing the whole power record also erased capacity from
+  // any other installed generator asset, leaving the farm with no backup
+  // power after a single sale. Rebuild from the remaining sources, keeping
+  // the outage/export history on the power seam.
   const clearedPower =
     asset.kind === 'generator_auto_transfer' &&
     state.extendedSystems?.power !== undefined
-      ? {
-          ...state.extendedSystems.power,
-          generatorKw: 0,
-          generatorFuelL: 0,
-          autoTransfer: false,
-        }
+      ? (() => {
+          const otherAutomation = remaining.filter(
+            (candidate) => candidate.kind === 'generator_auto_transfer',
+          );
+          const infrastructureGenerators = (
+            state.extendedSystems?.infrastructure?.assets ?? []
+          ).filter((candidate) => candidate.kind === 'generator');
+          const transferKw = otherAutomation.reduce(
+            (sum, candidate) =>
+              sum +
+              (AUTOMATION_ASSET_PROFILES[candidate.kind]?.generationKw ?? 0),
+            0,
+          );
+          const transferFuel = otherAutomation.reduce(
+            (sum, candidate) =>
+              sum +
+              (AUTOMATION_ASSET_PROFILES[candidate.kind]?.fuelReserveL ?? 0),
+            0,
+          );
+          const infraKw =
+            infrastructureGenerators.length * GENERATOR_REGISTRATION_KW;
+          const infraFuel =
+            infrastructureGenerators.length * GENERATOR_REGISTRATION_FUEL_L;
+          return {
+            ...state.extendedSystems.power,
+            generatorKw: transferKw + infraKw,
+            generatorFuelL: transferFuel + infraFuel,
+            // Any remaining generator source keeps transfer capability; the
+            // switch is cleared only when no source is left at all.
+            autoTransfer: transferKw + infraKw > 0,
+          };
+        })()
       : undefined;
   const nextExtended =
     remaining.length > 0

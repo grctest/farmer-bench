@@ -9,7 +9,11 @@ import {
 
 // @lat: [[unit-engine#Engine unit tests#ledger-invariant-journal]]
 const clock = { day: 1, phase: 'morning' as const, ticks: 4 };
-const entry = (accountId: string, direction: 'debit' | 'credit', amountCents: number) => ({
+const entry = (
+  accountId: string,
+  direction: 'debit' | 'credit',
+  amountCents: number,
+) => ({
   accountId,
   direction,
   amountCents,
@@ -50,8 +54,7 @@ describe('ledger invariant matches the writer', () => {
       ...ledger,
       accounts: ledger.accounts.filter(
         (account) =>
-          account.accountId !== 'cash' &&
-          account.accountId !== 'owner_equity',
+          account.accountId !== 'cash' && account.accountId !== 'owner_equity',
       ),
     };
     expect(() => assertLedgerBalanced(orphan)).toThrow(
@@ -71,7 +74,7 @@ describe('ledger invariant matches the writer', () => {
       ...first,
       postings: [
         ...first.postings,
-        { ...first.postings[0], id: 'POST-999998' },
+        { ...first.postings[0]!, id: 'POST-999998' },
       ],
     };
     expect(() => assertLedgerBalanced(duplicated)).toThrow(

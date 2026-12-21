@@ -342,7 +342,7 @@ describe('perennial block hints and status pricing', () => {
 });
 
 describe('structure sale book basis', () => {
-  test('book value follows the condition-scaled quote, not a stale resale', () => {
+  test('an opening structure books no basis and realizes its proceeds as income', () => {
     const state = base();
     const stale: FarmState = {
       ...state,
@@ -358,13 +358,22 @@ describe('structure sale book basis', () => {
     };
     const sell = findTool('sell_structure');
     if (sell === undefined) throw new TypeError('missing sell tool');
+    const structuresBefore = accountBalanceCents(stale.ledger, 'structures');
     const result = sell.invoke(stale, { structureId: 'barn' });
     expect(result.code).toBe('OK');
     const data = result.data as {
       bookValueCents: number;
       grossCents: number;
+      gainCents: number;
+      lossCents: number;
+      proceedsCents: number;
     };
-    expect(data.bookValueCents).toBe(data.grossCents);
-    expect(data.bookValueCents).toBeGreaterThan(1_000_000);
+    expect(data.grossCents).toBeGreaterThan(1_000_000);
+    expect(data.bookValueCents).toBe(0);
+    expect(data.gainCents).toBe(data.proceedsCents);
+    expect(data.lossCents).toBe(0);
+    expect(accountBalanceCents(result.state.ledger, 'structures')).toBe(
+      structuresBefore,
+    );
   });
 });

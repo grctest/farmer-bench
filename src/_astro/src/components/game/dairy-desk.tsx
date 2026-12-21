@@ -12,6 +12,7 @@ import {
   tankMarkText,
   withdrawalActive,
 } from '@/game/dairy-plan';
+import { toolLabel } from '@/game/tool-labels';
 import type { GameActionView } from '@/game/types';
 import type { DeskProps } from './desk-types';
 import { SaleGateBanner } from './sale-gate-banner';
@@ -168,10 +169,10 @@ function HerdMilkRoom({
           <p className={`text-[11px] ${MUTED}`}>
             Tank {row.tankTempC} °C on a 0–20 °C display scale.{' '}
             {tankMarkText(row) ?? 'Engine tank marks not reported.'}{' '}
-            {dumpThresholdText(row) ?? ''} Teaching bands - cool at or below 4.5
-            °C, warm at or below 10 °C, critical above 10 °C - are display
-            guidance, not engine limits; the engine's dump and sale rules remain
-            the authority.
+            {dumpThresholdText(row) ?? ''} Teaching bands - cool at or below 4
+            °C, warm at or below 9 °C, critical above 9 °C - match the engine's
+            cooling marks but are display guidance; the engine's dump and sale
+            rules remain the authority.
           </p>
         </div>
       )}
@@ -265,7 +266,7 @@ function HerdMilkRoom({
       ) : null}
       {row.nextStep === undefined ? null : (
         <p className={`text-[11px] ${MUTED}`}>
-          Parlour next step: {row.nextStep}
+          Parlour next step: {toolLabel(row.nextStep)}
         </p>
       )}
 

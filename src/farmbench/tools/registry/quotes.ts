@@ -2,8 +2,10 @@ import { assessHiveSiting } from '../../engine/apiary-quality.ts';
 import { convectiveRainCorrelation } from '../../engine/calibrated-weather.ts';
 import { activeCertifications } from '../../engine/certifications.ts';
 import { nearestSensitiveNeighbour } from '../../engine/community.ts';
+import { harvestShatterFactor } from '../../engine/crop-completion-harvest.ts';
 import {
   grainTestWeightBand,
+  produceHoldingDays,
   SUGAR_BEET_QUALITY_BANDS,
 } from '../../engine/crop-quality.ts';
 import {
@@ -35,11 +37,6 @@ import {
   calfPreSaleQuote,
 } from '../../engine/livestock-processing.ts';
 import { cullPriceCurve } from '../../engine/livestock-ration.ts';
-import {
-  auctionRealisedGrossCents,
-  auctionSettlement,
-  fullConditionValueCents,
-} from '../../engine/machinery.ts';
 import {
   bushelOnlyCropBlock,
   bushelOnlyLotBlock,
@@ -73,6 +70,7 @@ import {
   fieldWeatherProfileForField,
   weatherForField,
 } from '../../engine/weather.ts';
+import { biologicalYield } from '../../engine/yield.ts';
 import {
   asRecord,
   numberArg,
@@ -80,6 +78,7 @@ import {
   stringArg,
   stringArgAny,
 } from '../registry-types.ts';
+import { machineryAuctionQuoteFor } from './machinery-auction.ts';
 import { schemaWithExtraArgs } from './schema-extras.ts';
 
 type Entry = OrderedToolDefinition;
@@ -555,31 +554,23 @@ const getAuctionQuote: Entry = {
         const ignoredArgs = ['bookCents', 'condition'].filter(
           (key) => input[key] !== undefined,
         );
-        const bookCents = fullConditionValueCents(machine);
-        const realised = auctionRealisedGrossCents({
-          bookCents,
-          condition: machine.condition,
-          engineHours: machine.engineHours ?? null,
-          seed,
-          yearIndex: state.clock.yearIndex,
-          day: state.clock.day,
-          machineId,
-          ...(machine.acquisitionYearIndex === undefined ||
-          machine.acquisitionDay === undefined
-            ? {}
-            : {
-                acquisitionYearIndex: machine.acquisitionYearIndex,
-                acquisitionDay: machine.acquisitionDay,
-              }),
-        });
+        // F49-02: the pre-listing estimate and the settlement use one shared
+        // valuation authority; the persisted NAV resale mark caps the hammer.
+        const quote = machineryAuctionQuoteFor(state, machine, seed);
         return {
           state,
           code: 'OK',
           data: {
             kind: 'machinery',
             machineId,
-            ...realised,
-            settlement: auctionSettlement(realised.grossCents),
+            bookCents: quote.bookCents,
+            navMarkCents: quote.navMarkCents,
+            grossCents: quote.grossCents,
+            uncappedGrossCents: quote.uncappedGrossCents,
+            cappedByAuthority: quote.cappedByAuthority,
+            noisePct: quote.noisePct,
+            settlement: quote.settlement,
+            valuationBasis: 'persisted_nav_resale_plus_bounded_noise',
             ignoredArgs,
             enablingTool: 'list_machine_auction',
           },
@@ -1144,10 +1135,28 @@ const getFieldHarvestOutlook: Entry = {
           weatherDays,
           relativeHumidityPct: weatherDays.map(() => undefined),
         });
+        // Shatter risk comes from the settlement helper, not a copy of its curve.
+        const shatterRiskPct =
+          Math.round(
+            (1 -
+              harvestShatterFactor({
+                cropId: stand?.cropId ?? 'corn',
+                harvestMoisturePct: moisturePct,
+                daysDelayed: 0,
+                biologicalYieldPerAcre: biologicalYield(
+                  stand?.yieldPotentialPerAcre ?? 0,
+                  stand?.cumulativeQuality ?? 0,
+                ),
+                isProduceHarvest:
+                  produceHoldingDays(stand?.cropId ?? 'corn') !== undefined,
+              })) *
+              1000,
+          ) / 10;
         return {
           fieldId: candidate.id,
           cropId: stand?.cropId ?? null,
           predictedMoisturePct: moisturePct,
+          shatterRiskPct,
           testWeight: grainTestWeightBand(
             stand?.cropId ?? 'corn',
             stand?.cumulativeQuality ?? 0.7,

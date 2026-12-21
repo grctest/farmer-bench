@@ -28,11 +28,9 @@ import {
   deliveryDaysLate,
   deliveryWindowMissed,
   ELEVATOR_UNLOADING_RATE_BU_PER_HOUR,
-  elevatorDryingFeeCents,
   elevatorMoistureDisposition,
   elevatorQueueCost,
   elevatorQueueWaitHours,
-  elevatorScaleShrink,
   queueIdleCostCents,
 } from '../../engine/elevator.ts';
 import {
@@ -54,6 +52,7 @@ import {
   hasOpenBuyerContract,
   lotQualityPricingInputs,
   settledLotPriceCents,
+  wetLotSettlementAdjustment,
 } from '../../engine/market-sale-paths.ts';
 import {
   createMarketState,
@@ -68,12 +67,8 @@ import type { FarmState } from '../../engine/state/types.ts';
 import { spotSaleFrictionCents } from '../../engine/transaction-friction.ts';
 import { resolveDroughtOutlets } from '../../engine/water-rights.ts';
 import type { OrderedToolDefinition } from '../registry-types.ts';
-import {
-  asRecord,
-  numberArg,
-  stringArg,
-  stringArgAny,
-} from '../registry-types.ts';
+import { asRecord, numberArg, stringArgAny } from '../registry-types.ts';
+import { lotSettlementGuard } from '../settlement-guard.ts';
 import {
   bookedDeliveryBu,
   effectiveDeliveryEnforcement,
@@ -130,11 +125,11 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
       action: 'sell_spot',
       phase: 'E',
       description:
-        'Sell at the engine-controlled elevator spot quote; crop-specific drying fees and scale shrink may apply, and severe moisture may be rejected.',
+        'Sell at the engine-controlled elevator spot quote; crop-specific drying fees and scale shrink may apply, and severe moisture may be rejected. Non-bushel root/weight lots (cwt/t) settle at the catalog per-unit quote with dryingFee=0 and no scale shrink.',
       invoke: (initialState, args, context) => {
         let state = initialState;
         const input = asRecord(args);
-        const crop = stringArg(input, 'crop');
+        const crop = stringArgAny(input, 'crop', 'cropId', 'crop_id');
         // Spot is a bushel-denominated elevator outlet. Reject ornamentals
         // before any quote, haul or ledger posting can treat a bunch as a bu.
         const cropBlock = bushelOnlyCropBlock(crop);
@@ -445,6 +440,25 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
               },
             };
           }
+          // Same secondary-outlet guard as the auxiliary sale paths: quarantine
+          // and lien are checked above, so the shared guard adds the graded-lot
+          // hold and byproduct non-sale authority for the resolved lot.
+          if (lot !== undefined) {
+            const settlementBlock = lotSettlementGuard({
+              state,
+              lots: [lot],
+              foodSafety: false,
+              lien: false,
+              consent: false,
+            });
+            if (settlementBlock !== null) {
+              return {
+                state: preAuditState,
+                code: settlementBlock.code,
+                data: { crop, lotId: lot.id, ...settlementBlock },
+              };
+            }
+          }
           // The market table quotes per bushel: convert to the lot's catalog unit for produce
           // (e.g. pumpkin at 4c/lb) so a lot without a booked value cannot pay a bushel quote
           // per pound. The catalog base price is the authority; the state quote only supplies the buyer-standing multiplier, never a caller price.
@@ -528,51 +542,37 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
               },
             };
           }
-          const dryingFeeStatus =
-            lot === undefined
-              ? 'unavailable'
-              : !elevatorLot
-                ? 'not_applicable'
-                : lot.moisturePct === undefined ||
-                    lot.moisturePct === null ||
-                    typeof dryingGate !== 'number'
-                  ? 'unavailable'
-                  : lot.moisturePct > dryingGate
-                    ? 'charged'
-                    : 'not_required';
-          const dryingFeeCents =
-            dryingFeeStatus === 'charged' &&
-            lot !== undefined &&
-            typeof lot.moisturePct === 'number' &&
-            typeof dryingGate === 'number'
-              ? elevatorDryingFeeCents(
-                  quantityBu,
-                  lot.moisturePct,
-                  dryingGate,
-                  dryingFeeRate === null || dryingFeeRate === undefined
-                    ? null
-                    : (dryingFeeRate.min + dryingFeeRate.max) / 2,
-                )
-              : 0;
-          const scaleSettlement =
-            elevatorLot &&
-            lot !== undefined &&
-            typeof lot.moisturePct === 'number' &&
-            typeof dryingGate === 'number'
-              ? elevatorScaleShrink(
-                  quantityBu,
-                  lot.moisturePct,
-                  dryingGate,
-                  scaleShrinkRate === null || scaleShrinkRate === undefined
-                    ? null
-                    : (scaleShrinkRate.min + scaleShrinkRate.max) / 2,
-                )
-              : {
-                  grossQuantityBu: quantityBu,
-                  paidQuantityBu: quantityBu,
-                  shrinkQuantityBu: 0,
-                  shrinkPct: 0,
-                };
+          // One wet-lot authority shared with settle_elevator: catalog fee and
+          // shrink rates only, the already-paid drying credit capped once, and
+          // zero (not an invented fee) where the outlet has no drying service.
+          const paidDrying = (lot as { dryingFeePaidCents?: unknown })
+            .dryingFeePaidCents;
+          const wet = wetLotSettlementAdjustment({
+            quantity: quantityBu,
+            moisturePct: elevatorLot ? (lot?.moisturePct ?? null) : null,
+            dryingGatePct: elevatorLot ? (dryingGate ?? null) : null,
+            dryingFeeCentsPerBuPerPoint:
+              dryingFeeRate === null || dryingFeeRate === undefined
+                ? null
+                : (dryingFeeRate.min + dryingFeeRate.max) / 2,
+            shrinkPctPerMoisturePoint:
+              scaleShrinkRate === null || scaleShrinkRate === undefined
+                ? null
+                : (scaleShrinkRate.min + scaleShrinkRate.max) / 2,
+            dryingFeePaidCents:
+              typeof paidDrying === 'number' && Number.isFinite(paidDrying)
+                ? paidDrying
+                : null,
+            hasDryingService: elevatorLot,
+          });
+          const dryingFeeStatus = wet.dryingFeeStatus;
+          const dryingFeeCents = wet.dryingFeeCents;
+          const scaleSettlement = {
+            grossQuantityBu: quantityBu,
+            paidQuantityBu: wet.paidQuantityBu,
+            shrinkQuantityBu: wet.shrinkQuantityBu,
+            shrinkPct: wet.shrinkPct,
+          };
           // `paidQuantity` is always in the lot's booked unit. Bushel-only
           // shrink results are converted back to pounds for an oilseed sale.
           const paidQuantity =
@@ -788,12 +788,14 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
             deliveryDest,
             result.revenueCents,
           );
-          // Tool-layer friction: spread + fee + slippage reduce proceeds.
-          // The engine settlement is unchanged; the charge posts here.
+          // Tool-layer friction: fee + slippage reduce proceeds. The settled
+          // quote is the execution price on both sides - the market reference
+          // is not an opposing bid/ask, so passing it as the ask would charge
+          // the settlement-vs-market gap as a second spread.
           const friction = spotSaleFrictionCents({
             quantity: result.paidQuantity,
             bidUnitCents: effectivePrice,
-            askUnitCents: unitPrice,
+            askUnitCents: effectivePrice,
             revenueCents: result.revenueCents,
           });
           if (friction.totalCents > 0) {

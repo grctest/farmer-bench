@@ -93,8 +93,15 @@ export const PK_BURN_MIN_SOIL_KGHA = 1_500;
 export const SPRAY_OVER_RATE_TRIGGER = 1.5;
 /** Spray burn slope per unit of excess ratio above the trigger. */
 export const SPRAY_BURN_SLOPE = 0.4;
-/** Spray damage cap (0..0.5 legacy). */
-export const SPRAY_DAMAGE_CAP = 0.5;
+/**
+ * Zone stress alert bands shared by the observability producer and the wake
+ * gate. `warn` starts at 0.4; `critical` (which wakes a multi-day sleep) is 0.7.
+ * ZO-H2: published here so the producer and wake reader cannot drift apart.
+ */
+export const ZONE_STRESS_WARN_LEVEL = 0.4;
+export const ZONE_STRESS_CRITICAL_LEVEL = 0.7;
+/** Spray damage cap, raised to the critical band so a severe burn can wake. */
+export const SPRAY_DAMAGE_CAP = ZONE_STRESS_CRITICAL_LEVEL;
 /** Inter-zone pest spillover cap per tick (anti-chaos cap). */
 export const INTER_ZONE_SPILLOVER_CAP = 0.05;
 

@@ -4,10 +4,10 @@ import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { TICKS_PER_CROP_YEAR } from '../../../src/farmbench/core/calendar.ts';
 import { poundsPerAcreToKilogramsPerHectare } from '../../../src/farmbench/core/units.ts';
-import { applyCropWorkOrderCompletion } from '../../../src/farmbench/engine/crop-completion.ts';
-import { nitrogenRetentionForApplication } from '../../../src/farmbench/engine/fertilizer.ts';
 import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
+import { applyCropWorkOrderCompletion } from '../../../src/farmbench/engine/crop-completion.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import { nitrogenRetentionForApplication } from '../../../src/farmbench/engine/fertilizer.ts';
 import {
   isFertilizerProductExpired,
   isSplitNStage,
@@ -390,11 +390,8 @@ describe('split-vs-upfront settling', () => {
       { ...state.clock, phase: 'afternoon' as const },
     );
     const nitrogenDelta =
-      (settled.fields[0]?.soil.nitrogenKgHa ?? 0) -
-      field.soil.nitrogenKgHa;
-    expect(nitrogenDelta).toBeCloseTo(
-      poundsPerAcreToKilogramsPerHectare(67),
-    );
+      (settled.fields[0]?.soil.nitrogenKgHa ?? 0) - field.soil.nitrogenKgHa;
+    expect(nitrogenDelta).toBeCloseTo(poundsPerAcreToKilogramsPerHectare(67));
   });
 
   test('same-stage creation warns instead of blocking', async () => {
@@ -510,9 +507,7 @@ describe('split-vs-upfront settling', () => {
       'soybean',
     );
     expect(
-      data.warnings?.some((warning) =>
-        warning.includes('corn_underfed'),
-      ),
+      data.warnings?.some((warning) => warning.includes('corn_underfed')),
     ).toBe(true);
   });
 });

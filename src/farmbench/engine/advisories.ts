@@ -23,8 +23,27 @@ export interface AdvisorReport {
   readonly cashCents: number;
   readonly fieldCount: number;
   readonly standing: StandingBand;
+  /**
+   * Published standing weight. It is applied to the live advice precision term
+   * below; it is not a settlement price or a trust score.
+   */
   readonly standingWeight: number;
+  /** The live numeric term the weight is applied to. */
+  readonly weightApplication: 'advice-precision-band';
+  /**
+   * Standing-weighted cash-guidance precision band in cents. This value is
+   * published in the advice lines that `get_advice` delivers to the agent.
+   */
+  readonly appliedPrecisionBandCents: number;
 }
+
+/**
+ * Base cash-guidance precision band in cents. Purpose: gives `STANDING_WEIGHT`
+ * a live, published numeric term instead of prose only. Owner:
+ * engine/advisories.ts. Sync: `advisorAdvice` scales this once and publishes
+ * the result as `appliedPrecisionBandCents` in the delivered advice lines.
+ */
+export const BASE_ADVICE_PRECISION_BAND_CENTS = 25_000;
 
 /** Negative-cash advisory band: cash deficits and near-term debt service. */
 function cashBand(cashCents: number): 'short' | 'tight' | 'clear' {
@@ -83,12 +102,18 @@ export function advisorAdvice(state: {
       ? state.standing
       : derived;
   const weight = STANDING_WEIGHT[standing];
+  // A weaker standing widens the published precision band, so the weight now
+  // changes a numeric term the agent actually receives in `get_advice` lines.
+  const appliedPrecisionBandCents = Math.round(
+    BASE_ADVICE_PRECISION_BAND_CENTS * weight,
+  );
+  const precisionNote = `cash-guidance precision band ±${appliedPrecisionBandCents}c`;
   const qualifier =
     standing === 'good'
-      ? `Standing is good (weight ${weight.toFixed(2)}): normal credit terms apply.`
+      ? `Standing is good (weight ${weight.toFixed(2)}; ${precisionNote}): normal credit terms apply.`
       : standing === 'watch'
-        ? `Standing is on watch (weight ${weight.toFixed(2)}): confirm credit headroom before committing cash.`
-        : `Standing is poor (weight ${weight.toFixed(2)}): prioritize repayment and tighten discretionary spend.`;
+        ? `Standing is on watch (weight ${weight.toFixed(2)}; ${precisionNote}): confirm credit headroom before committing cash.`
+        : `Standing is poor (weight ${weight.toFixed(2)}; ${precisionNote}): prioritize repayment and tighten discretionary spend.`;
   const lines = [
     ...(band === 'clear'
       ? [
@@ -109,5 +134,7 @@ export function advisorAdvice(state: {
     fieldCount: state.fieldCount,
     standing,
     standingWeight: weight,
+    weightApplication: 'advice-precision-band',
+    appliedPrecisionBandCents,
   };
 }

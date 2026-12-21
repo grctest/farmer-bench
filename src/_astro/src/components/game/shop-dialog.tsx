@@ -11,7 +11,7 @@ import type { TurnContext } from '@/api/types.ts';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useFocusTrap } from '@/hooks/use-focus-trap';
-import { money } from '@/lib/format';
+import { money, titleCase } from '@/lib/format';
 
 // @lat: [[web-client#Web client#Components#Farm shop dialog]]
 type ShopTab =
@@ -166,6 +166,15 @@ function DealerRow({
           {machine.leaseCentsPerMonth === undefined ? null : (
             <span>lease {money(machine.leaseCentsPerMonth)}/mo</span>
           )}
+          {machine.requiredPowerHp === undefined ? null : (
+            <span>needs {machine.requiredPowerHp} hp</span>
+          )}
+          {machine.acresPerHour === undefined ? null : (
+            <span>{machine.acresPerHour} ac/h</span>
+          )}
+          {machine.fuelLPerHour === undefined ? null : (
+            <span>{machine.fuelLPerHour} L/h</span>
+          )}
           <span>
             {machine.leadTimeDays === 0
               ? 'available now'
@@ -174,12 +183,12 @@ function DealerRow({
         </div>
         {machine.capabilities.length === 0 ? null : (
           <p className="mt-0.5 text-xs text-muted-foreground">
-            Works: {machine.capabilities.join(', ')}
+            Works: {machine.capabilities.map(titleCase).join(', ')}
           </p>
         )}
         {machine.cropScope.length === 0 ? null : (
           <p className="text-xs text-muted-foreground">
-            Crops: {machine.cropScope.join(', ')}
+            Crops: {machine.cropScope.map(titleCase).join(', ')}
           </p>
         )}
       </div>
@@ -308,8 +317,8 @@ export function ShopDialog({
           <div>
             <h2 className="text-lg font-semibold">Farm shop</h2>
             <p className="text-sm text-muted-foreground">
-              Cash {money(context.finance.cashCents)} · orders arrive next
-              morning
+              Cash {money(context.finance.cashCents)} · delivery follows each
+              machine's lead time
             </p>
           </div>
           <Button size="sm" variant="outline" onClick={onClose}>
@@ -509,7 +518,11 @@ export function ShopDialog({
                             <td className="py-0.5 text-right">
                               {money(compared.usedPriceCents)}
                             </td>
-                            <td className="py-0.5 text-right">now</td>
+                            <td className="py-0.5 text-right">
+                              {compared.leadTimeDays === 0
+                                ? 'now'
+                                : `${compared.leadTimeDays} d`}
+                            </td>
                             <td className="py-0.5 text-right">
                               {money(cashCents - compared.usedPriceCents)}
                             </td>

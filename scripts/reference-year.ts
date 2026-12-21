@@ -1,6 +1,8 @@
 /** Publishes deterministic reference results for the scripted driver and sales-mechanic scenarios. */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { loadCatalogBundle } from '../src/farmbench/catalog/loader.ts';
+import { resolveRunConfig } from '../src/farmbench/engine/run-config.ts';
 import {
   publishLensCounterfactual,
   runAllLensCounterfactuals,
@@ -52,11 +54,17 @@ const mechanicBands = SALES_MECHANIC_SCENARIOS.map((scenario) => ({
   maxTerminalNavRatio: SCENARIO_MAX_TERMINAL_NAV_RATIO,
 }));
 
+// The scripted driver runs with default run options; publish the resolved
+// ruleset (and difficulty separately) instead of a bare 'standard' label,
+// which was neither the ruleset id nor under the right key.
+const resolvedRunConfig = resolveRunConfig(await loadCatalogBundle(), {});
+
 const artifact = {
   kind: 'reference-year-baseline',
   schemaVersion: 2,
   driver: 'scripted_farm_year',
-  ruleset: 'standard',
+  ruleset: resolvedRunConfig.rulesetId,
+  difficulty: resolvedRunConfig.difficulty,
   days: 365,
   allFields: true,
   years,

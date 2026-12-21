@@ -5,6 +5,8 @@ import {
   commodityCycleIndex,
   createLeaseAgreement,
   decideRentRenegotiationForState,
+  LEASE_INSTALLMENT_DAYS,
+  LEASE_RENT_PER_ACRE_BAND_CENTS,
   leaseAuctionReserveCentsPerAcre,
   leaseIdentityConflict,
   neighbourAuctionBids,
@@ -88,6 +90,26 @@ function catalogLotStatus(
   return auctionWindowCode(state, opensDay, closesDay) === 'OK'
     ? 'open'
     : 'closed';
+}
+
+/**
+ * Bar for a rent auction. Purpose: the advertised reserve must be a bid the
+ * gate accepts, so the engine cap-rate quote or published rent is bounded by
+ * the same cash-rent band the bid path enforces. Owner: this tool domain.
+ */
+function rentAuctionReserveCentsPerAcre(input: {
+  readonly engineReserveCentsPerAcre: number;
+  readonly catalogRentCentsPerAcre: number | undefined;
+  readonly purchasePriceCentsPerAcre: number | null;
+}): number {
+  const raw =
+    input.purchasePriceCentsPerAcre === null
+      ? (input.catalogRentCentsPerAcre ?? input.engineReserveCentsPerAcre)
+      : input.engineReserveCentsPerAcre;
+  return Math.min(
+    LEASE_RENT_PER_ACRE_BAND_CENTS.max,
+    Math.max(LEASE_RENT_PER_ACRE_BAND_CENTS.min, Math.round(raw)),
+  );
 }
 
 function engineReserveCentsPerAcre(input: {
@@ -189,12 +211,12 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
             definition === undefined || parcel === undefined
               ? undefined
               : isRent
-                ? // A rent lot with no purchase price has no cap-rate basis;
-                  // the published rent is then the gate. With a purchase
-                  // price the soil/cycle reserve stays authoritative.
-                  parcel.purchase_price_cents_per_acre === null
-                  ? (catalogRentCentsPerAcre ?? engineQuote)
-                  : engineQuote
+                ? rentAuctionReserveCentsPerAcre({
+                    engineReserveCentsPerAcre: engineQuote ?? 0,
+                    catalogRentCentsPerAcre,
+                    purchasePriceCentsPerAcre:
+                      parcel.purchase_price_cents_per_acre,
+                  })
                 : Math.round(
                     (definition.reserve_price_cents ??
                       definition.opening_bid_cents) / Math.max(1, parcel.acres),
@@ -367,9 +389,12 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
           commodityCycleIndex: cycle,
         });
         const reserveCents = isRent
-          ? parcel.purchase_price_cents_per_acre === null
-            ? (definition.rent_cents_per_acre ?? engineReservePerAcre)
-            : engineReservePerAcre
+          ? rentAuctionReserveCentsPerAcre({
+              engineReserveCentsPerAcre: engineReservePerAcre,
+              catalogRentCentsPerAcre:
+                definition.rent_cents_per_acre ?? undefined,
+              purchasePriceCentsPerAcre: parcel.purchase_price_cents_per_acre,
+            })
           : (definition.reserve_price_cents ?? definition.opening_bid_cents);
         // The engine quote is always the soil/cycle reserve, matching
         // get_land_auctions; the per-acre value of the actual gate is reported
@@ -384,7 +409,7 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
           'salePriceCents',
         ].filter((key) => input[key] !== undefined);
         const perAcreBidCents = numberArg(input, 'bidCentsPerAcre', Number.NaN);
-        const bidCents = numberArg(
+        const rawBidCents = numberArg(
           input,
           'bidCents',
           Number.isFinite(perAcreBidCents)
@@ -393,12 +418,42 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
               : Math.round(perAcreBidCents * parcel.acres)
             : numberArg(input, 'bid', reserveCents),
         );
+        // F52R-4: round at the boundary and require a safe integer before any
+        // state write. The clearing bid is persisted as whole cents; a raw
+        // fractional bid otherwise escapes as a RangeError (HARNESS_ERROR) or
+        // poisons the next Night's auction invariant.
+        const bidCents = Number.isFinite(rawBidCents)
+          ? Math.round(rawBidCents)
+          : rawBidCents;
         const bidUnit = isRent ? 'cents_per_acre' : 'total_cents';
-        if (!Number.isFinite(bidCents) || bidCents <= 0) {
+        if (!Number.isSafeInteger(bidCents) || bidCents <= 0) {
           return {
             state,
             code: 'VALIDATION_ERROR',
-            data: { bidCents, bidUnit, ignoredArgs },
+            data: {
+              bidCents: rawBidCents,
+              bidUnit,
+              reason: 'bid must be a positive whole-cents integer',
+              ignoredArgs,
+            },
+          };
+        }
+        if (
+          isRent &&
+          (bidCents < LEASE_RENT_PER_ACRE_BAND_CENTS.min ||
+            bidCents > LEASE_RENT_PER_ACRE_BAND_CENTS.max)
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              bidCents,
+              bidUnit,
+              reason: 'rent bid is outside the published cash-rent band',
+              allowed: LEASE_RENT_PER_ACRE_BAND_CENTS,
+              enablingTool: 'create_lease',
+              ignoredArgs,
+            },
           };
         }
         if (bidCents < reserveCents) {
@@ -519,9 +574,69 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
             source: 'auction',
             commodityCycleIndex: cycle,
           });
+          // F52R-1: the auction window (day 250-265) is after both canonical
+          // installment days, so without an at-settlement posting a won lease
+          // never moves cash or NAV inside a 365-day run. Book the first
+          // contracted installment now, once, with the unpaid share carried
+          // as a payable. `leaseRentNight` keeps owning later installments.
+          const firstInstallmentCents = lease.installments[0] ?? 0;
+          const installmentOnceKey = `settlement:lease-auction-first:${lease.leaseId}:${state.clock.yearIndex}`;
+          const cashPortionCents = Math.min(
+            Math.max(0, firstInstallmentCents),
+            Math.max(0, state.finance.cashCents),
+          );
+          const payablePortionCents = firstInstallmentCents - cashPortionCents;
+          const installmentLedger = postLedgerEntry(
+            state.ledger,
+            state.clock,
+            `Lease auction first installment ${lease.leaseId}`,
+            [
+              {
+                accountId: 'rent',
+                direction: 'debit',
+                amountCents: firstInstallmentCents,
+              },
+              ...(cashPortionCents > 0
+                ? [
+                    {
+                      accountId: 'cash',
+                      direction: 'credit' as const,
+                      amountCents: cashPortionCents,
+                    },
+                  ]
+                : []),
+              ...(payablePortionCents > 0
+                ? [
+                    {
+                      accountId: 'accounts_payable',
+                      direction: 'credit' as const,
+                      amountCents: payablePortionCents,
+                    },
+                  ]
+                : []),
+            ],
+            installmentOnceKey,
+          );
+          const installmentMarker = `lease_auction_installment:${lease.leaseId}:${state.clock.yearIndex}`;
+          const installmentApplications =
+            state.programsState?.applications ?? [];
+          const settledState: FarmState = {
+            ...state,
+            ledger: installmentLedger,
+            finance: {
+              ...state.finance,
+              cashCents: accountBalanceCents(installmentLedger, 'cash'),
+            },
+            programsState: {
+              applications: installmentApplications.includes(installmentMarker)
+                ? installmentApplications
+                : [...installmentApplications, installmentMarker],
+              funds: state.programsState?.funds ?? {},
+            },
+          };
           return {
             state: {
-              ...state,
+              ...settledState,
               leases: {
                 agreements: [...(state.leases?.agreements ?? []), lease],
               },
@@ -559,6 +674,11 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
               acres: parcel.acres,
               annualRentCents: lease.annualRentCents,
               annualRentCentsPerAcre: bidCents,
+              firstInstallmentCents,
+              cashPortionCents,
+              payablePortionCents,
+              installmentOnceKey,
+              installmentDays: [...LEASE_INSTALLMENT_DAYS],
               bidCents,
               bidUnit,
               commodityCycleIndex: cycle,

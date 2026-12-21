@@ -52,10 +52,12 @@ export const eventRailStore = persistentAtom<boolean>(
   booleanCodec(true),
 );
 
+// Hidden by default: a withheld seed is only withheld if the header does not
+// print it, and the Settings toggle can still opt in.
 export const seedVisibilityStore = persistentAtom<boolean>(
   'farmbench:seed-visible',
-  true,
-  booleanCodec(true),
+  false,
+  booleanCodec(false),
 );
 
 export const lastModeStore = persistentAtom<LaunchMode>(

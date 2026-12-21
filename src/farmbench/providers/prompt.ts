@@ -71,13 +71,19 @@ export interface PromptWindow {
   /** How many of the dropped alerts were critical/high severity. */
   readonly criticalAlertsDropped?: number;
   readonly droppedCriticalAlertIds?: readonly string[];
+  /** Total dropped critical ids when the published id list is capped. */
+  readonly droppedCriticalAlertIdsTotal?: number;
   /** Ids of dropped alerts that carried a containment deadline. */
   readonly droppedDeadlineAlertIds?: readonly string[];
+  /** Total dropped deadline ids when the published id list is capped. */
+  readonly droppedDeadlineAlertIdsTotal?: number;
   /**
    * Enabling tools for dropped critical/high alerts kept in the truncated
    * floor payload (12-F1). Counts alone cannot resolve a real warning.
    */
   readonly droppedCriticalEnablingTools?: readonly string[];
+  /** Total distinct dropped-critical enabling tools before the cap. */
+  readonly droppedCriticalEnablingToolsTotal?: number;
   /**
    * Critical/high alerts removed by a reduced observability level before the
    * prompt slice was built. Each is recorded with `presentInPrompt: false`,
@@ -169,7 +175,7 @@ const CORE_TOOL_ARGUMENTS: Readonly<Record<string, readonly string[]>> = {
   schedule_health_programme: ['herdId', 'kind', 'task'],
   run_herd_diagnostic: ['herdId', 'operatorSkill'],
   get_herd_health_status: ['herdId'],
-  manage_herd_work: ['herdId', 'sessionId'],
+  manage_herd_work: ['action', 'herdId', 'kind', 'day', 'sessionId', 'product'],
   log_herd_movement: [
     'herdId',
     'toPremisesId',
@@ -265,6 +271,14 @@ const EXPANSION_TOOL_NAMES: readonly string[] = [
   'complete_upkeep',
   'file_acreage_report',
   'get_records_status',
+  // Competitor and shared-market readouts are the entity's only status
+  // surface; without priority they fall past the 200-name text slice.
+  'get_competitors',
+  'get_shared_market',
+  'get_elevator_slots',
+  // Land disposition has no profit lever, so without this it falls off the
+  // 200-name text slice and is undiscoverable to a text-only caller.
+  'sell_land',
 ];
 
 /** True when an alert is critical/high severity (the wake-worthy tier). */
@@ -279,7 +293,7 @@ function isCriticalAlert(alert: AlertObservation): boolean {
  * Ranks alerts so the highest-severity, lowest-id rows survive the bounded
  * slice, and collapses duplicate ids (the highest-severity row wins).
  */
-function selectPromptAlerts(alerts: readonly AlertObservation[]): {
+export function selectPromptAlerts(alerts: readonly AlertObservation[]): {
   readonly ranked: readonly AlertObservation[];
   readonly unique: readonly AlertObservation[];
   readonly duplicates: number;
@@ -375,7 +389,7 @@ function visibleToolNames(
  * truncation marker and the critical alert/deadline payload. Returns null when
  * even the floor cannot hold that payload (a genuine context overflow).
  */
-function truncatePromptToFloor(
+export function truncatePromptToFloor(
   prompt: string,
   budget: number,
   observation: Observation,
@@ -641,11 +655,17 @@ export function buildDayPrompt(
             'Night is passive (no tool calls): `manage_water_ops` frost arms, `set_automation` irrigation timers and standing drying/manure rules resolve on the Night tick. Commit them before end_phase.',
           ]
         : []),
-      `Available tools: ${visibleToolNames(
-        session,
-        observationForPrompt,
-        options.maxToolNames ?? MAX_PROMPT_TOOL_NAMES,
-      ).join(', ')}.`,
+      (() => {
+        const maxNames = options.maxToolNames ?? MAX_PROMPT_TOOL_NAMES;
+        const shown = visibleToolNames(session, observationForPrompt, maxNames);
+        // Never truncate silently: a text-only caller must know the slice is
+        // partial and that native schemas still carry the rest.
+        const total = availableTools(session).length;
+        const more = Math.max(0, total - shown.length);
+        return `Available tools: ${shown.join(', ')}${
+          more > 0 ? ` (+${more} more in native schemas)` : ''
+        }.`;
+      })(),
       ...(options.includeToolSignatures === true
         ? (() => {
             const core = renderCoreToolSignatures(
@@ -691,6 +711,8 @@ export function buildDayPrompt(
   const trimmedSections: string[] = [];
   let alertsDropped = alertRanking.duplicates;
   let criticalAlertsDropped = 0;
+  let droppedCriticalAlertIdsTotal = 0;
+  let droppedDeadlineAlertIdsTotal = 0;
   const droppedCriticalAlertIds: string[] = [];
   const droppedDeadlineAlertIds: string[] = [];
   const droppedAlertSlice: AlertObservation[] = [];
@@ -731,6 +753,8 @@ export function buildDayPrompt(
         );
         alertsDropped += dropped.length;
         criticalAlertsDropped += droppedCritical.length;
+        droppedCriticalAlertIdsTotal += droppedCritical.length;
+        droppedDeadlineAlertIdsTotal += droppedDeadline.length;
         droppedCriticalAlertIds.push(
           ...droppedCritical
             .slice(0, MAX_DROPPED_CRITICAL_ALERT_IDS)
@@ -905,7 +929,7 @@ export function buildDayPrompt(
   }
   const prompt = rendered.prompt;
   const estimatedChars = prompt.length;
-  const droppedCriticalEnablingTools = [
+  const droppedCriticalEnablingToolSet = [
     ...new Set(
       droppedAlertSlice.flatMap((alert) =>
         isCriticalAlert(alert) && alert.enablingTool !== undefined
@@ -913,7 +937,13 @@ export function buildDayPrompt(
           : [],
       ),
     ),
-  ].slice(0, MAX_DROPPED_CRITICAL_ALERT_IDS);
+  ];
+  const droppedCriticalEnablingToolsTotal =
+    droppedCriticalEnablingToolSet.length;
+  const droppedCriticalEnablingTools = droppedCriticalEnablingToolSet.slice(
+    0,
+    MAX_DROPPED_CRITICAL_ALERT_IDS,
+  );
   return {
     prompt,
     window: {
@@ -927,13 +957,31 @@ export function buildDayPrompt(
       ...(alertsDropped === 0 ? {} : { alertsDropped, criticalAlertsDropped }),
       ...(droppedCriticalAlertIds.length === 0
         ? {}
-        : { droppedCriticalAlertIds: [...droppedCriticalAlertIds] }),
+        : {
+            droppedCriticalAlertIds: [...droppedCriticalAlertIds],
+            // The id list is bounded; the total keeps the cap from reading as
+            // "only this many were dropped".
+            ...(droppedCriticalAlertIdsTotal > droppedCriticalAlertIds.length
+              ? { droppedCriticalAlertIdsTotal }
+              : {}),
+          }),
       ...(droppedDeadlineAlertIds.length === 0
         ? {}
-        : { droppedDeadlineAlertIds: [...droppedDeadlineAlertIds] }),
+        : {
+            droppedDeadlineAlertIds: [...droppedDeadlineAlertIds],
+            ...(droppedDeadlineAlertIdsTotal > droppedDeadlineAlertIds.length
+              ? { droppedDeadlineAlertIdsTotal }
+              : {}),
+          }),
       ...(droppedCriticalEnablingTools.length === 0
         ? {}
-        : { droppedCriticalEnablingTools }),
+        : {
+            droppedCriticalEnablingTools,
+            ...(droppedCriticalEnablingToolsTotal >
+            droppedCriticalEnablingTools.length
+              ? { droppedCriticalEnablingToolsTotal }
+              : {}),
+          }),
       ...(unobservableCriticalAlerts.length === 0
         ? {}
         : { unobservableCriticalAlerts }),

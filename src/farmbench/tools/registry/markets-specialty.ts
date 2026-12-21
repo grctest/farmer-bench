@@ -17,9 +17,12 @@ import {
   FLOWER_SALE_UNIT,
   isFlowerLot,
 } from '../../engine/flower-contract.ts';
+import { flowerCoolingGate } from '../../engine/infrastructure-assets.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
 import {
+  cropShareReservedQuantity,
+  haulReservedQuantity,
   lotQualityPricingInputs,
   MALTING_FEED_DISCOUNT_CENTS_PER_BU,
   MALTING_PREMIUM_CENTS_PER_BU,
@@ -79,6 +82,7 @@ import {
   type OrderedToolDefinition,
   stringArgAny,
 } from '../registry-types.ts';
+import { lotSettlementGuard } from '../settlement-guard.ts';
 import { schemaWithExtraArgs } from './schema-extras.ts';
 
 const MAX_SIGNED_SPECIALTY_CONTRACTS = 12;
@@ -764,6 +768,16 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       description:
         'Read the full contract-doc text (paperwork, premium, obligations, traps) for a premium programme, or all programmes when no id is given.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          action: { type: 'string' },
+          programmeId: { type: 'string' },
+          programme_id: { type: 'string' },
+          programme: { type: 'string' },
+        },
+      },
       invoke: (state, args) => {
         const input = asRecord(args);
         const programmeId =
@@ -959,6 +973,29 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        // Secondary-outlet parity: byproduct, moisture and lien are checked
+        // above; the shared guard adds the graded-lot withdrawal/expiry hold
+        // so a held lot cannot settle through a specialty contract.
+        const settlementBlock = lotSettlementGuard({
+          state,
+          lots: [lot],
+          foodSafety: false,
+          graded: true,
+          byproduct: false,
+          lien: false,
+          consent: false,
+        });
+        if (settlementBlock !== null) {
+          return {
+            state,
+            code: settlementBlock.code,
+            data: {
+              lotId: lot.id,
+              productId: lot.productId,
+              ...settlementBlock,
+            },
+          };
+        }
         if (lot.productId.startsWith('processed_')) {
           const block = finishedGoodSaleGate(state, lot, state.clock);
           if (block !== null) {
@@ -978,6 +1015,21 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
             };
           }
         }
+        if (isFlowerLot(lot)) {
+          const cooling = flowerCoolingGate(state);
+          if (!cooling.ok) {
+            return {
+              state,
+              code: cooling.code,
+              data: {
+                lotId: lot.id,
+                productId: lot.productId,
+                reason: cooling.data.reason,
+                enablingTool: cooling.data.enablingTool,
+              },
+            };
+          }
+        }
         const requested = numberArg(input, 'quantity', 0);
         if (!Number.isFinite(requested) || requested <= 0) {
           return {
@@ -992,6 +1044,34 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
             state,
             code: 'VALIDATION_ERROR',
             data: { reason: 'lot is empty', lotId },
+          };
+        }
+        // Reserved bushels cannot settle through a second outlet.
+        const reservedCropShareBu = cropShareReservedQuantity(state, lot.id);
+        if (reservedCropShareBu > 0) {
+          return {
+            state,
+            code: 'PRECONDITION_FAILED',
+            data: {
+              lotId,
+              reservedCropShareBushels: reservedCropShareBu,
+              reason: 'the lot is reserved for a pending crop-share settlement',
+              enablingTool: 'settle_crop_share',
+            },
+          };
+        }
+        const reservedHaulBu = haulReservedQuantity(state, lot.id);
+        if (quantity > Math.max(0, lot.quantity - reservedHaulBu) + 1e-9) {
+          return {
+            state,
+            code: 'PRECONDITION_FAILED',
+            data: {
+              lotId,
+              quantity,
+              reservedHaulBushels: reservedHaulBu,
+              reason: 'quantity is reserved for a pending haul',
+              enablingTool: 'haul_load',
+            },
           };
         }
         const contractId = stringArgAny(input, 'contractId', 'contract_id');
@@ -1034,6 +1114,22 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
               state,
               code: 'ALREADY_SETTLED',
               data: { contractId, lotId },
+            };
+          }
+        }
+        if (contract !== undefined && contract.deliveryDay !== undefined) {
+          if (state.clock.day < contract.deliveryDay) {
+            return {
+              state,
+              code: 'DELIVERY_WINDOW_NOT_OPEN',
+              data: {
+                contractId: contract.id,
+                deliveryDay: contract.deliveryDay,
+                currentDay: state.clock.day,
+                reason:
+                  'the contract delivery window opens on its delivery day',
+                enablingTool: 'end_day',
+              },
             };
           }
         }

@@ -23,11 +23,7 @@ const hayCentsPerKg =
   catalog.products.products.find((product) => product.id === 'hay')?.base_price
     .amount_cents ?? 18;
 
-function invoke(
-  name: string,
-  state: FarmState,
-  args: Record<string, unknown>,
-) {
+function invoke(name: string, state: FarmState, args: Record<string, unknown>) {
   const tool = findTool(name);
   if (tool === undefined) throw new Error(`missing tool ${name}`);
   return tool.invoke(state, args, context);
@@ -204,8 +200,7 @@ describe('NEW-01 paddock forage pricing', () => {
     const credited = creditGrazedIntake(state, herd.id, 10, 10_000);
     const after = credited.livestock.find((entry) => entry.id === herd.id);
     expect(
-      (after?.feedReserveValueCents ?? 0) -
-        (herd.feedReserveValueCents ?? 0),
+      (after?.feedReserveValueCents ?? 0) - (herd.feedReserveValueCents ?? 0),
     ).toBe(10 * NOMINAL_FEED_VALUE_CENTS_PER_KG);
   });
 });

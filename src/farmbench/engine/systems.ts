@@ -14,21 +14,30 @@ import type {
 import { createAgronomySystem } from './agronomy.ts';
 import { advanceAquacultureNight } from './animal-enterprises.ts';
 import { createApiarySystem } from './bees.ts';
+import {
+  ENERGY_SETTLEMENT_DAYS,
+  energySeasonSolarMjTotal,
+  energyWeatherSeedForState,
+  settleEnergyContracts,
+  windResourceMultiplier,
+  windSeasonMeanMs,
+} from './diversified-enterprises.ts';
 import { createEventSystem } from './events.ts';
 import { createFinanceSystem } from './finance-system.ts';
 import { createLaborSystem } from './labor-system.ts';
 import { createLivestockSystem } from './livestock.ts';
-import { createMachinerySystem } from './machinery-system.ts';
 import type { DieselCatalogQuote } from './machinery.ts';
+import { createMachinerySystem } from './machinery-system.ts';
 import { createMarketSystem } from './market-system.ts';
 import { DEFAULT_CAPACITY_RESOURCES } from './scheduler/capacity.ts';
 import { createSchedulerSystem } from './scheduler/index.ts';
 import type { GridWorld } from './spatial/grid-tick.ts';
 import type { RunConfigState } from './state/advanced-systems-state.ts';
+import type { FarmState } from './state/types.ts';
 import { createSupplyShockSystem } from './supply-shocks.ts';
 import { systemSeed } from './system-seed.ts';
-import type { TickSystem, TickSystemName } from './tick.ts';
-import { createClimateSystem } from './weather.ts';
+import type { TickSystem, TickSystemContext, TickSystemName } from './tick.ts';
+import { createClimateSystem, weatherForRunDay } from './weather.ts';
 
 /** Structured standard system resources exchanged between systems callers. */
 export interface StandardSystemResources {
@@ -125,6 +134,71 @@ function createAquacultureSystem(): TickSystem {
   };
 }
 
+// @lat: [[enterprise-economics#Enterprise economics#Final energy settlement guards#Energy lifecycle]]
+/**
+ * F53-2/F54-H1: year-end Night pass for metered energy. Purpose: annual
+ * contracted cash and the export meter must not depend on a manual day-365
+ * tool call. Owner: systems assembly. Sync: reads the same state-derived
+ * weather source as the manual tool; the engine's per-site once key makes a
+ * prior manual settlement a no-op here, and the lien gate still applies.
+ */
+function settleEnergyAtYearEndNight(
+  state: FarmState,
+  context: TickSystemContext,
+): FarmState {
+  const clock = context.completedClock;
+  if (clock.phase !== 'night' || clock.day !== ENERGY_SETTLEMENT_DAYS) {
+    return state;
+  }
+  if ((state.extendedSystems?.diversified?.energySites.length ?? 0) === 0) {
+    return state;
+  }
+  const seed = energyWeatherSeedForState(state);
+  const weatherForDay = (day: number) => {
+    try {
+      return weatherForRunDay({
+        seed,
+        climate: state.climate,
+        yearIndex: clock.yearIndex,
+        day,
+      });
+    } catch {
+      return undefined;
+    }
+  };
+  const seasonSolarMj = energySeasonSolarMjTotal(
+    ENERGY_SETTLEMENT_DAYS,
+    (day) => weatherForDay(day)?.solarMj ?? Number.NaN,
+  );
+  const windMultiplier = windResourceMultiplier(
+    windSeasonMeanMs(
+      ENERGY_SETTLEMENT_DAYS,
+      (day) => weatherForDay(day)?.windMs ?? Number.NaN,
+    ),
+  );
+  const result = settleEnergyContracts(state, clock, {
+    solarMjSeasonTotal: seasonSolarMj,
+    windMultiplier,
+  });
+  if (!result.ok) return state;
+  const settled = result.state;
+  return {
+    ...settled,
+    notices: [
+      ...settled.notices,
+      {
+        id: `NOTICE-ENERGY-AUTO-SETTLED-${clock.yearIndex}`,
+        day: clock.day,
+        yearIndex: clock.yearIndex,
+        phase: clock.phase,
+        code: 'ENERGY_AUTO_SETTLED',
+        message: `Year ${clock.yearIndex} metered energy revenue and export credit were settled at the year-end Night pass.`,
+        enablingTool: 'settle_energy_contracts',
+      },
+    ],
+  };
+}
+
 // @lat: [[design-decisions#Design decisions#Comparability contracts]]
 // @lat: [[simulation#Simulation core#Tick ordering]]
 /** Names the exact system set createStandardSystems builds for the same options: the single contract for tick completeness, which runTick asserts the assembled set matches exactly. climate/scheduler/agronomy/machinery/labor/markets/finance always run; events/livestock/apiary/supplyShocks/competitors run when their option is present (scoring/observation are reporting passes, never ticks). */
@@ -192,6 +266,9 @@ export function createStandardSystems(
     ),
     createLaborSystem({
       ...(options.crops === undefined ? {} : { crops: options.crops }),
+      ...(options.grainHandling === undefined
+        ? {}
+        : { grainHandling: options.grainHandling }),
     }),
     createMarketSystem(options.grainHandling),
   );
@@ -201,20 +278,25 @@ export function createStandardSystems(
   if (options.competitors !== undefined) {
     systems.push(options.competitors);
   }
-  systems.push(
-    createFinanceSystem({
-      ...(options.inspectionProbability === undefined
-        ? {}
-        : { inspectionProbability: options.inspectionProbability }),
-      ...(options.ecosystemPrograms === undefined
-        ? {}
-        : { ecosystemPrograms: options.ecosystemPrograms }),
-      ...(options.certificationDefinitions === undefined
-        ? {}
-        : {
-            certificationDefinitions: options.certificationDefinitions,
-          }),
-    }),
-  );
+  const finance = createFinanceSystem({
+    ...(options.inspectionProbability === undefined
+      ? {}
+      : { inspectionProbability: options.inspectionProbability }),
+    ...(options.ecosystemPrograms === undefined
+      ? {}
+      : { ecosystemPrograms: options.ecosystemPrograms }),
+    ...(options.certificationDefinitions === undefined
+      ? {}
+      : {
+          certificationDefinitions: options.certificationDefinitions,
+        }),
+  });
+  // Keep the single `finance` tick slot; the year-end energy pass is folded
+  // into it so the canonical system set and its name contract are unchanged.
+  systems.push({
+    name: 'finance',
+    run: (state, context) =>
+      settleEnergyAtYearEndNight(finance.run(state, context), context),
+  });
   return systems;
 }

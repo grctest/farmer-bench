@@ -1,4 +1,4 @@
-import { type FocusEvent, Fragment, type ReactNode } from 'react';
+import { type FocusEvent, Fragment, type ReactNode, useState } from 'react';
 import {
   List,
   type RowComponentProps,
@@ -36,6 +36,7 @@ import {
   type SettlementRow,
   settlementPreview,
 } from '@/game/settlement-preview';
+import { toolLabel } from '@/game/tool-labels';
 import { money, titleCase } from '@/lib/format';
 import { BUYER_UNPUBLISHED, buyerFacts, buyerSuspension } from './buyer-card';
 
@@ -76,7 +77,7 @@ export function useRowFocusScroll() {
 
 function pct(value: number | null | undefined): string {
   return value === undefined || value === null
-    ? '—'
+    ? 'not tested'
     : `${Math.round(value * 100) / 100}%`;
 }
 
@@ -135,6 +136,18 @@ function LotDetail({
       {mixing === undefined ? null : (
         <p className="mb-1 text-[11px] text-warning">{mixing}</p>
       )}
+      {lot.dockagePct === undefined ? null : (
+        <p className="mb-1 text-[11px] text-muted-foreground">
+          Dockage {lot.dockagePct}% · about{' '}
+          {Math.round(lot.quantity * lot.dockagePct) / 100} {lot.unit} of this
+          lot is docked
+          {lot.unit === 'bu'
+            ? ''
+            : ' (the elevator measures dockage in bushels, so this is the lot-unit equivalent)'}
+          . Elevator defect results are not published here; these are
+          pre-haul lot readings.
+        </p>
+      )}
       <details>
         <summary className="cursor-pointer text-[11px] text-muted-foreground">
           Quality detail
@@ -164,7 +177,13 @@ function LotDetail({
   );
 }
 
-function LotGrade({ lot }: { lot: SaleableLotView }) {
+function LotGrade({
+  lot,
+  cause,
+}: {
+  lot: SaleableLotView;
+  cause?: string;
+}) {
   return (
     <>
       {lot.grade ?? 'ungraded'}
@@ -175,8 +194,20 @@ function LotGrade({ lot }: { lot: SaleableLotView }) {
       {lot.wetHoldingHours > 0 ? (
         <span className="ml-1 text-warning">{lot.wetHoldingHours}h wet</span>
       ) : null}
+      {cause === undefined ? null : (
+        <span className="ml-1 text-warning">{cause}</span>
+      )}
     </>
   );
+}
+
+/** The first warning or danger factor, so the row names its cause inline. */
+function gradeCause(
+  quality: ReturnType<typeof lotQuality>,
+): string | undefined {
+  return quality.find(
+    (line) => line.tone === 'warning' || line.tone === 'danger',
+  )?.label;
 }
 
 function Haircut({ lot }: { lot: SaleableLotView }) {
@@ -211,12 +242,12 @@ function SaleableLotRow({
     >
       <div className="flex flex-wrap items-baseline gap-2">
         <span className="font-mono">{lot.lotId}</span>
-        <span>{lot.cropId}</span>
+        <span>{titleCase(lot.cropId)}</span>
         <span className="tabular-nums">
           {lot.quantity} {lot.unit}
         </span>
         <span>
-          <LotGrade lot={lot} />
+          <LotGrade lot={lot} cause={gradeCause(quality)} />
         </span>
         <span className="tabular-nums">
           <MoneyValue cents={lot.netQuoteCentsPerUnit} />
@@ -263,7 +294,10 @@ export function SaleableLots({
     <div>
       <h3 className={HEADING}>Saleable lots ({lots.length})</h3>
       {lots.length === 0 ? (
-        <p className={`text-xs ${MUTED}`}>No saleable lots in storage.</p>
+        <p className={`text-xs ${MUTED}`}>
+          Nothing to sell yet. Harvest, milk or finish an animal, and the lot
+          will appear here.
+        </p>
       ) : lots.length > VIRTUALIZE_AT ? (
         <List
           tagName="ul"
@@ -291,7 +325,7 @@ export function SaleableLots({
             <thead>
               <tr className={`text-left ${MUTED}`}>
                 <th scope="col">Lot</th>
-                <th scope="col">Crop</th>
+                <th scope="col">Product</th>
                 <th scope="col" className="text-right">
                   Qty
                 </th>
@@ -321,12 +355,12 @@ export function SaleableLots({
                   <Fragment key={lot.lotId}>
                     <tr className={TABLE_ROW}>
                       <td className="font-mono">{lot.lotId}</td>
-                      <td>{lot.cropId}</td>
+                      <td>{titleCase(lot.cropId)}</td>
                       <td className="text-right">
                         {lot.quantity} {lot.unit}
                       </td>
                       <td>
-                        <LotGrade lot={lot} />
+                        <LotGrade lot={lot} cause={gradeCause(quality)} />
                       </td>
                       <td className="text-right">
                         <MoneyValue cents={lot.netQuoteCentsPerUnit} />
@@ -366,7 +400,9 @@ export function SaleableLots({
       {lots.length === 0 ? null : (
         <p className={`mt-1 text-[10px] ${MUTED}`}>
           Net/unit is the engine quote after grade, standing and moisture
-          adjustments. Final settlement comes from the elevator ticket.
+          adjustments - an estimate, not the ticket. Final settlement comes
+          from the elevator ticket; the price advice card sits under Marketing
+          signals.
         </p>
       )}
     </div>
@@ -421,6 +457,7 @@ const COMPARISON_COLUMNS =
 type ComparisonRowProps = {
   rows: readonly BuyerComparisonRow[];
   suspendedIds: ReadonlySet<string>;
+  bestId?: string;
 };
 
 function comparisonRowKey(index: number, data: ComparisonRowProps): string {
@@ -431,6 +468,7 @@ function ComparisonRow({
   index,
   rows,
   suspendedIds,
+  bestId,
   style,
   ariaAttributes,
 }: RowComponentProps<ComparisonRowProps>) {
@@ -446,8 +484,10 @@ function ComparisonRow({
       }`}
     >
       <span className="truncate font-mono">
+        <span className="mr-1 text-muted-foreground">#{index + 1}</span>
         {row.counterpartyId}
         {suspended ? ' · suspended' : ''}
+        {row.counterpartyId === bestId ? ' · best net' : ''}
       </span>
       <span className="truncate">{row.band}</span>
       <span className="text-right">{row.score}</span>
@@ -533,14 +573,18 @@ export function BuyerBoard({
   suspended?: readonly string[];
   receivableByBuyer?: ReadonlyMap<string, number>;
 }) {
-  const buyers = standing?.counterparties ?? [];
+  const [hideSuspended, setHideSuspended] = useState(false);
+  const suspendedIds = new Set(suspended ?? []);
+  const allBuyers = standing?.counterparties ?? [];
+  const buyers = hideSuspended
+    ? allBuyers.filter((buyer) => !suspendedIds.has(buyer.counterpartyId))
+    : allBuyers;
   const rowHeight = useDynamicRowHeight({
     defaultRowHeight: 104,
     key: buyers.length,
   });
   const { listRef, onRowFocus } = useRowFocusScroll();
-  const suspendedIds = new Set(suspended ?? []);
-  const comparison =
+  const comparison = (
     standing === undefined || lot === undefined
       ? []
       : [...buyerComparison(lot, standing.counterparties)].sort(
@@ -548,7 +592,10 @@ export function BuyerBoard({
             Number(suspendedIds.has(left.counterpartyId)) -
               Number(suspendedIds.has(right.counterpartyId)) ||
             right.netEstimateCents - left.netEstimateCents,
-        );
+        )
+  ).filter(
+    (row) => !hideSuspended || !suspendedIds.has(row.counterpartyId),
+  );
   const bestOpen = comparison.find(
     (row) => !suspendedIds.has(row.counterpartyId),
   );
@@ -561,6 +608,16 @@ export function BuyerBoard({
   return (
     <div className="space-y-2">
       <h3 className={HEADING}>Buyers & elevator</h3>
+      {suspendedIds.size === 0 ? null : (
+        <label className="flex items-center gap-1 text-[11px] text-muted-foreground">
+          <input
+            type="checkbox"
+            checked={hideSuspended}
+            onChange={(event) => setHideSuspended(event.target.checked)}
+          />
+          Exclude suspended buyers
+        </label>
+      )}
       {standing === undefined ? (
         <p className={`text-xs ${MUTED}`}>No buyer standing reported.</p>
       ) : (
@@ -612,7 +669,13 @@ export function BuyerBoard({
                 rowCount={comparison.length}
                 rowHeight={28}
                 rowComponent={ComparisonRow}
-                rowProps={{ rows: comparison, suspendedIds }}
+                rowProps={{
+                  rows: comparison,
+                  suspendedIds,
+                  ...(bestOpen === undefined
+                    ? {}
+                    : { bestId: bestOpen.counterpartyId }),
+                }}
                 rowKey={comparisonRowKey}
                 defaultHeight={320}
                 overscanCount={4}
@@ -639,7 +702,7 @@ export function BuyerBoard({
                 </tr>
               </thead>
               <tbody className="tabular-nums">
-                {comparison.map((row) => (
+                {comparison.map((row, index) => (
                   <tr
                     key={row.counterpartyId}
                     className={`${TABLE_ROW} ${
@@ -647,9 +710,15 @@ export function BuyerBoard({
                     }`}
                   >
                     <td className="font-mono">
+                      <span className="mr-1 text-muted-foreground">
+                        #{index + 1}
+                      </span>
                       {row.counterpartyId}
                       {suspendedIds.has(row.counterpartyId)
                         ? ' · suspended'
+                        : ''}
+                      {bestOpen?.counterpartyId === row.counterpartyId
+                        ? ' · best net'
                         : ''}
                     </td>
                     <td>{row.band}</td>
@@ -749,7 +818,24 @@ export function BuyerBoard({
             <dd className="text-right tabular-nums">
               {money(elevator.queueCostCentsPerHour)}/h
             </dd>
+            <dt className={MUTED}>Operating hours</dt>
+            <dd className="text-right tabular-nums">
+              {elevator.operatingHoursPerDay === undefined
+                ? 'Not published'
+                : `${elevator.operatingHoursPerDay} h/day`}
+            </dd>
+            <dt className={MUTED}>Delivery slots</dt>
+            <dd className="text-right">
+              {elevator.deliverySlots === undefined ||
+              elevator.deliverySlots.length === 0
+                ? 'Not published'
+                : elevator.deliverySlots.join(', ')}
+            </dd>
           </dl>
+          <p className={`mt-1 text-[10px] ${MUTED}`}>
+            Deliveries outside the operating hours are refused, so book a slot
+            above before hauling.
+          </p>
         </div>
       )}
     </div>
@@ -930,7 +1016,7 @@ export function CustomHireBoard({
   onOpenTool,
 }: {
   customHire: CustomHireDeskView | undefined;
-  onOpenTool?: (tool: string) => void;
+  onOpenTool?: (tool: string, prefill?: Record<string, unknown>) => void;
 }) {
   const offers = customHire?.offers ?? [];
   return (
@@ -958,7 +1044,9 @@ export function CustomHireBoard({
               key={offer.offerId}
               className="flex flex-wrap items-baseline gap-2 rounded border border-border/50 p-1.5"
             >
-              <span className="font-mono">{offer.offerId}</span>
+              <span className="font-medium" title={offer.offerId}>
+                Custom work offer
+              </span>
               {offer.licenceRequired ? (
                 <Badge variant="secondary">licence required</Badge>
               ) : null}
@@ -969,7 +1057,9 @@ export function CustomHireBoard({
                   size="sm"
                   variant="outline"
                   className="ml-auto h-6"
-                  onClick={() => onOpenTool(offer.enablingTool)}
+                  onClick={() =>
+                    onOpenTool(offer.enablingTool, { offerId: offer.offerId })
+                  }
                 >
                   Record the job
                 </Button>
@@ -1051,7 +1141,8 @@ export function MarketingSignals({
                 }
               >
                 accuracy {Math.round(marketing.adviceSignal.accuracy * 100)}% ·
-                bias {marketing.adviceSignal.bias} · expires day{' '}
+                bias {marketing.adviceSignal.bias} · issued day{' '}
+                {marketing.adviceSignal.observedDay} · expires day{' '}
                 {marketing.adviceSignal.expiresDay}
                 {currentDay !== undefined &&
                 currentDay > marketing.adviceSignal.expiresDay
@@ -1086,6 +1177,10 @@ export function MarketingSignals({
               </span>
             </div>
           ))}
+          <p className="text-[10px] text-muted-foreground">
+            ± is the advisor&apos;s error band around its estimate; p10–p90 is
+            the forecast interval, not the same band.
+          </p>
         </div>
       )}
       {buyerTerms === undefined ? null : (
@@ -1209,8 +1304,18 @@ function sliceTitle(
   return typeof value === 'string' ? value : `#${index + 1}`;
 }
 
+/** `appliedReports` / `credentials.api_key` as spaced player words. */
+function sliceLabel(key: string): string {
+  return titleCase(
+    key
+      .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+      .replace(/[._]/g, ' ')
+      .trim(),
+  );
+}
+
 function sliceVerb(tool: string): string {
-  return tool.replace(/[_:]/g, ' ').replace(/\s+/g, ' ').trim();
+  return toolLabel(tool);
 }
 
 function SliceFacts({
@@ -1234,7 +1339,7 @@ function SliceFacts({
         {shown.map(([key, value]) => (
           <div key={key} className="contents">
             <dt className="truncate text-muted-foreground" title={key}>
-              {titleCase(key)}
+              {sliceLabel(key)}
             </dt>
             <dd className="text-right tabular-nums">
               {isSliceScalar(value) ? sliceScalarText(key, value) : ''}
@@ -1494,7 +1599,7 @@ export function TypedReadout({
           {facts.map(([key, text], index) => (
             <div key={`${key}-${index}`} className="contents">
               <dt className="truncate text-muted-foreground" title={key}>
-                {key}
+                {key.split('.').map(sliceLabel).join(' · ')}
               </dt>
               <dd className="text-right tabular-nums">{text}</dd>
             </div>
@@ -1535,8 +1640,10 @@ export function PositionBook({
           <ul className="mt-0.5 space-y-0.5">
             {marginRisk.map((position) => (
               <li key={position.id}>
-                <span className="font-mono">{position.id}</span> · margin{' '}
-                {money(position.marginCents)} · equity{' '}
+                <span className="font-medium" title={position.id}>
+                  {titleCase(position.cropId)}
+                </span>{' '}
+                · margin {money(position.marginCents)} · equity{' '}
                 {money(
                   position.equityCents ??
                     position.marginCents + position.unrealizedCents,
@@ -1553,7 +1660,7 @@ export function PositionBook({
                   : ` · cure by ${
                       position.marginCallYearIndex === undefined
                         ? ''
-                        : `Y${position.marginCallYearIndex} `
+                        : `year ${position.marginCallYearIndex} `
                     }day ${position.marginCallDeadlineDay}`}
                 {' · add margin or reduce the position before liquidation.'}
               </li>
@@ -1564,10 +1671,13 @@ export function PositionBook({
       {futures.length === 0 ? null : (
         <ul className="space-y-1 text-xs">
           {futures.map((position) => (
-            <li key={position.id} className="rounded border p-1.5">
+            <li
+              key={position.id}
+              className="rounded border p-1.5"
+              title={`Position ${position.id}`}
+            >
               <div className={ROW}>
-                <span className="font-mono">{position.id}</span>
-                <span>{position.cropId}</span>
+                <span className="font-medium">{titleCase(position.cropId)}</span>
                 <Badge variant="outline">{position.side}</Badge>
                 <span className="tabular-nums">{position.quantityBu} bu</span>
                 {position.marginCallRisk ? <RiskBadge level="high" /> : null}
@@ -1580,10 +1690,7 @@ export function PositionBook({
                 </dd>
                 <dt className={MUTED}>Unrealized</dt>
                 <dd className="text-right tabular-nums">
-                  <MoneyValue
-                    cents={position.unrealizedCents}
-                    state={position.marginCallRisk ? 'estimate' : 'settled'}
-                  />
+                  <MoneyValue cents={position.unrealizedCents} state="estimate" />
                 </dd>
                 <dt className={MUTED}>Margin</dt>
                 <dd className="text-right tabular-nums">
@@ -1597,11 +1704,15 @@ export function PositionBook({
                 </dd>
                 <dt className={MUTED}>Expires</dt>
                 <dd className="text-right tabular-nums">
-                  day {position.expiryDay}
+                  year {position.expiryYearIndex} · day {position.expiryDay}
                 </dd>
               </dl>
+              <p className={`mt-0.5 text-[10px] ${MUTED}`}>
+                The mark is the engine&apos;s last nightly settlement price, not
+                a live quote; its exact as-of time is not published.
+              </p>
               <MetricGauge
-                label="Margin cover"
+                label="Margin cover · assets ÷ margin"
                 value={
                   position.marginCents <= 0
                     ? 0
@@ -1618,7 +1729,7 @@ export function PositionBook({
               {position.maintenanceFloorCents === undefined ||
               position.maintenanceFloorCents <= 0 ? null : (
                 <MetricGauge
-                  label="Equity vs maintenance floor"
+                  label="Equity ÷ maintenance floor"
                   value={Math.min(
                     100,
                     Math.round(
@@ -1638,10 +1749,13 @@ export function PositionBook({
       {options.length === 0 ? null : (
         <ul className="space-y-1 text-xs">
           {options.map((option) => (
-            <li key={option.id} className="rounded border p-1.5">
+            <li
+              key={option.id}
+              className="rounded border p-1.5"
+              title={`Option ${option.id}`}
+            >
               <div className={ROW}>
-                <span className="font-mono">{option.id}</span>
-                <span>{option.cropId}</span>
+                <span className="font-medium">{titleCase(option.cropId)}</span>
                 <Badge variant="outline">
                   {option.side} {option.kind}
                 </Badge>
@@ -1661,12 +1775,31 @@ export function PositionBook({
                 </span>
                 <span className={MUTED}>Break-even</span>
                 <span className="tabular-nums">
-                  {money(
-                    option.kind === 'call'
-                      ? option.strikeCentsPerUnit + option.premiumCentsPerUnit
-                      : option.strikeCentsPerUnit - option.premiumCentsPerUnit,
-                  )}
+                  <MoneyValue
+                    cents={
+                      option.kind === 'call'
+                        ? option.strikeCentsPerUnit + option.premiumCentsPerUnit
+                        : option.strikeCentsPerUnit - option.premiumCentsPerUnit
+                    }
+                    state="estimate"
+                  />
                 </span>
+                {option.pnlCents === undefined ? null : (
+                  <>
+                    <span className={MUTED}>Profit / loss</span>
+                    <span className="tabular-nums">
+                      <MoneyValue cents={option.pnlCents} state="estimate" />
+                    </span>
+                  </>
+                )}
+                {option.marginFloorCents === undefined ? null : (
+                  <>
+                    <span className={MUTED}>Margin floor</span>
+                    <span className="tabular-nums">
+                      {money(option.marginFloorCents)}
+                    </span>
+                  </>
+                )}
                 <span className={MUTED}>Mark</span>
                 <span className="tabular-nums">
                   {option.markValueCents === null
@@ -1677,7 +1810,11 @@ export function PositionBook({
                 <span className="tabular-nums">
                   {option.expiresDay === undefined
                     ? 'not published'
-                    : `day ${option.expiresDay}`}
+                    : `day ${option.expiresDay}${
+                        option.expiresYearIndex === undefined
+                          ? ''
+                          : ` · year ${option.expiresYearIndex}`
+                      }`}
                 </span>
               </div>
             </li>
@@ -1710,7 +1847,7 @@ export function MarketEventBoard({
     <div className="space-y-1">
       <div className="flex flex-wrap items-baseline gap-2">
         <h3 className={HEADING}>Market events</h3>
-        {spikeMultiplier === undefined ? null : (
+        {spikeMultiplier === undefined || spikeMultiplier <= 1 ? null : (
           <Badge variant="outline" className="ml-auto tabular-nums">
             price ×{spikeMultiplier}
           </Badge>
@@ -1759,6 +1896,43 @@ export interface FuturesCurveRow {
   }[];
 }
 
+/** Tiny forward shape drawn from the published quotes; nothing is interpolated. */
+function CurveShape({ points }: { points: FuturesCurveRow['points'] }) {
+  const sorted = [...points].sort(
+    (left, right) => left.daysAhead - right.daysAhead,
+  );
+  if (sorted.length < 2) {
+    return <span className="text-muted-foreground">Not enough quotes</span>;
+  }
+  const quotes = sorted.map((point) => point.quoteCents);
+  const min = Math.min(...quotes);
+  const max = Math.max(...quotes);
+  const span = max === min ? 1 : max - min;
+  const coordinates = sorted
+    .map((point, index) => {
+      const x = (index / (sorted.length - 1)) * 80;
+      const y = 18 - ((point.quoteCents - min) / span) * 16;
+      return `${Math.round(x * 10) / 10},${Math.round(y * 10) / 10}`;
+    })
+    .join(' ');
+  return (
+    <svg
+      width={80}
+      height={20}
+      role="img"
+      aria-label={`Forward shape, ${money(min)} to ${money(max)}`}
+      className="inline-block"
+    >
+      <polyline
+        points={coordinates}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      />
+    </svg>
+  );
+}
+
 /** Forward curve per crop: spot plus deferred quotes from the engine. */
 export function FuturesCurveBoard({
   curves,
@@ -1779,6 +1953,7 @@ export function FuturesCurveBoard({
                 <th scope="col" className="text-right">
                   Spot
                 </th>
+                <th scope="col">Shape</th>
                 {[
                   ...new Set(
                     curves.flatMap((curve) =>
@@ -1787,18 +1962,31 @@ export function FuturesCurveBoard({
                   ),
                 ]
                   .sort((left, right) => left - right)
-                  .map((days) => (
-                    <th key={days} scope="col" className="text-right">
-                      +{days}d
-                    </th>
-                  ))}
+                  .map((days) => {
+                    const deliveryDay = curves
+                      .flatMap((curve) => curve.points)
+                      .find((point) => point.daysAhead === days)?.deliveryDay;
+                    return (
+                      <th key={days} scope="col" className="text-right">
+                        +{days}d
+                        {deliveryDay === undefined ? null : (
+                          <span className="block text-[10px] font-normal text-muted-foreground">
+                            day {deliveryDay}
+                          </span>
+                        )}
+                      </th>
+                    );
+                  })}
               </tr>
             </thead>
             <tbody className="tabular-nums">
               {curves.map((curve) => (
                 <tr key={curve.cropId} className="border-t">
-                  <td className="font-mono">{curve.cropId}</td>
+                  <td>{titleCase(curve.cropId)}</td>
                   <td className="text-right">{money(curve.spotCents)}</td>
+                  <td>
+                    <CurveShape points={curve.points} />
+                  </td>
                   {[
                     ...new Set(
                       curves.flatMap((entry) =>

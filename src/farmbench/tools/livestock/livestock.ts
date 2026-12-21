@@ -141,6 +141,7 @@ export const livestockToolEntries: readonly OrderedToolDefinition[] = [
           ),
         },
         {
+          additionalProperties: false,
           description:
             'Purchase fields read by buy_livestock; price and starter feed come from the catalog.',
         },

@@ -24,7 +24,7 @@ import {
   type ToolSession,
 } from './dispatcher.ts';
 import {
-  applyAgentObservability,
+  applyObservability,
   type ObservabilityLevel,
 } from './observability.ts';
 import {
@@ -177,12 +177,10 @@ export function playBriefing(
   const observation: Observation =
     options.observability === undefined
       ? observationSource
-      : (applyAgentObservability(observationSource, {
+      : applyObservability(observationSource, {
           level: options.observability,
           seed: play.session.run.seed,
-          currentDay: state.clock.day,
-          currentYearIndex: state.clock.yearIndex,
-        }) as Observation);
+        });
   const lines = [
     `Day ${observation.day}, ${observation.phase} — cash ${observation.finance.cashCents}c, debt ${observation.finance.debtCents}c.`,
     `Fields: ${observation.fields.length}, herds: ${observation.herds.length}, work orders: ${observation.workOrders.length}.`,

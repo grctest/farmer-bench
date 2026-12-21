@@ -16,13 +16,13 @@ import { createFinanceSystem } from '../../../src/farmbench/engine/finance-syste
 import { LABOUR_FILING_REQUIREMENTS } from '../../../src/farmbench/engine/labour-compliance.ts';
 import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
-import { financeToolEntries } from '../../../src/farmbench/tools/registry/finance.ts';
 import {
   depreciationExpenseCents,
   expensingDeductionCents,
   underpaymentPenalty,
 } from '../../../src/farmbench/engine/tax.ts';
 import { complianceToolEntries } from '../../../src/farmbench/tools/registry/compliance.ts';
+import { financeToolEntries } from '../../../src/farmbench/tools/registry/finance.ts';
 
 /** Runs one finance Night against a crafted clock. */
 function nightTick(state: FarmState, day: number, yearIndex = 0): FarmState {

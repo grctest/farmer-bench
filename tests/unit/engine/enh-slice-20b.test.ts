@@ -6,6 +6,7 @@ import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { recordAidFiling } from '../../../src/farmbench/engine/disaster-aid.ts';
 import type { PowerState } from '../../../src/farmbench/engine/power-system.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import {
   assertAidFilings,
   assertLandEnterpriseState,
@@ -14,7 +15,6 @@ import {
   assertProgramsState,
   assertScheduledItems,
 } from '../../../src/farmbench/engine/state/invariants-extra.ts';
-import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type {
   FarmState,
   ScheduledItemState,
@@ -199,9 +199,7 @@ describe('power export meter', () => {
   });
 
   test('an incomplete or out-of-range export date is rejected', () => {
-    expect(() =>
-      assertLeverageState(settledPower({})),
-    ).toThrow(/power seam/);
+    expect(() => assertLeverageState(settledPower({}))).toThrow(/power seam/);
     expect(() =>
       assertLeverageState(settledPower({ lastExportDay: 366 })),
     ).toThrow(/power seam/);

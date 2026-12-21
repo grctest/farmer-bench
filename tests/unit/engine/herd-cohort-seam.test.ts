@@ -1,12 +1,12 @@
 /** WP-L01 seam: calving keeps the dam clock, bought-bred seeds gestation, days open. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { createLivestockSystem } from '../../../src/farmbench/engine/livestock.ts';
 import {
   advanceHerdGestation,
   BREEDING_WINDOWS,
 } from '../../../src/farmbench/engine/livestock-breeding.ts';
 import { cullClassForHerd } from '../../../src/farmbench/engine/livestock-cohorts.ts';
-import { createLivestockSystem } from '../../../src/farmbench/engine/livestock.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type {
   FarmState,

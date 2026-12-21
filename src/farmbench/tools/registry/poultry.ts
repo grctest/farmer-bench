@@ -173,7 +173,20 @@ export const poultryToolEntries: readonly OrderedToolDefinition[] = [
               ? {
                   state: result.state,
                   code: 'OK' as const,
-                  data: { id: result.data.id, eggs },
+                  data: {
+                    id: result.data.id,
+                    eggs,
+                    costCents: result.data.costCents,
+                    ...(result.data.batchesPlanned === undefined
+                      ? {}
+                      : { batchesPlanned: result.data.batchesPlanned }),
+                    ...(result.data.expectedPlacementDays === undefined
+                      ? {}
+                      : {
+                          expectedPlacementDays:
+                            result.data.expectedPlacementDays,
+                        }),
+                  },
                 }
               : {
                   state: result.state,

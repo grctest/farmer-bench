@@ -672,6 +672,12 @@ function AIScreenInner() {
                 </dd>
                 <dt className="text-muted-foreground">Seeds</dt>
                 <dd className="text-right">{seeds || 'default'}</dd>
+                <dt className="text-muted-foreground">Perturbation</dt>
+                <dd className="text-right">
+                  {perturbation || 'default (baseline)'}
+                </dd>
+                <dt className="text-muted-foreground">Observability</dt>
+                <dd className="text-right">{observability || 'default'}</dd>
                 {provider === 'ollama' ? (
                   <>
                     <dt className="text-muted-foreground">Ollama</dt>

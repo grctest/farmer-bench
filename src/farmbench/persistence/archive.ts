@@ -13,6 +13,7 @@ import {
   rename,
   rm,
   stat,
+  writeFile,
 } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { canonicalHash } from '../core/canonical.ts';
@@ -321,9 +322,11 @@ export async function verifyRunBundle(
     throw new Error('Run bundle contains an invalid archive manifest.');
   }
   assertArchiveWithinLimits(parsed, limits);
-  // Verification still needs each entry's bytes; the size limits above are
-  // enforced before any content is read, preventing decompression bombs.
-  await verifyBundledFiles(await tar.files(), parsed);
+  // Bound the decompressed entries by their actual lazy File metadata before
+  // any content is read or hashed, so a self-consistent bomb cannot materialize.
+  const files = await tar.files();
+  assertBundleFilesWithinLimits(files, limits);
+  await verifyBundledFiles(files, parsed);
   return parsed;
 }
 
@@ -347,9 +350,10 @@ export async function importRunBundle(
   if (!isRunArchive(parsed) || !hasValidRootHash(parsed)) {
     throw new Error('Run bundle contains an invalid archive manifest.');
   }
-  // Enforce declared sizes before extraction; the bytes are already bounded
-  // by the compressed-bundle cap above.
+  // Enforce declared sizes and the real decompressed entry metadata before any
+  // content is materialized; the compressed-bundle cap alone cannot stop a bomb.
   assertArchiveWithinLimits(parsed, limits);
+  assertBundleFilesWithinLimits(files, limits);
   await verifyBundledFiles(files, parsed);
 
   const destination = resolve(destinationDirectory);
@@ -364,11 +368,15 @@ export async function importRunBundle(
 
   const staging = await mkdtemp(join(parent, '.farmbench-import-'));
   try {
-    await tar.extract(staging);
+    // Write the exact verified bytes rather than extracting and re-reading:
+    // a verify-then-re-read window would let the staged files change in between.
+    await writeVerifiedBundledFiles(files, parsed, staging);
+    await writeFile(
+      join(staging, ARCHIVE_FILENAME),
+      JSON.stringify(parsed, null, 2),
+      'utf8',
+    );
     await assertRegularExtractedFiles(staging);
-    if (!(await verifyRunArchiveManifest(staging, parsed.runId))) {
-      throw new Error('Imported run archive checksum verification failed.');
-    }
     await rename(staging, destination);
     return parsed;
   } catch (error) {
@@ -418,6 +426,66 @@ function assertArchiveWithinLimits(
     throw new ArchiveLimitError(
       `archive exceeds ${limits.maxTotalBytes} total bytes`,
     );
+  }
+}
+
+/** Bounds decompressed bundle entries using lazy File metadata before reading content. */
+function assertBundleFilesWithinLimits(
+  files: Map<string, File>,
+  limits: ArchiveLimits,
+): void {
+  if (files.size > limits.maxEntries + 1) {
+    throw new ArchiveLimitError(
+      `run bundle has more than ${limits.maxEntries} entries`,
+    );
+  }
+  let total = 0;
+  for (const [path, file] of files) {
+    if (path === ARCHIVE_FILENAME) continue;
+    if (file.size > limits.maxEntryBytes) {
+      throw new ArchiveLimitError(
+        `run bundle entry ${path} exceeds ${limits.maxEntryBytes} bytes`,
+      );
+    }
+    total += file.size;
+  }
+  if (total > limits.maxTotalBytes) {
+    throw new ArchiveLimitError(
+      `run bundle exceeds ${limits.maxTotalBytes} total bytes`,
+    );
+  }
+}
+
+/** Writes the exact bytes hashed for each entry, eliminating a TOCTOU re-read. */
+async function writeVerifiedBundledFiles(
+  files: Map<string, File>,
+  archive: RunArchive,
+  root: string,
+): Promise<void> {
+  const expected = new Map(archive.entries.map((entry) => [entry.path, entry]));
+  if (files.size !== expected.size + 1) {
+    throw new Error('Run bundle contains unexpected or missing files.');
+  }
+  for (const [path, file] of files) {
+    if (!isSafeArchivePath(path)) {
+      throw new Error(`Run bundle contains an unsafe path: ${path}`);
+    }
+    if (path === ARCHIVE_FILENAME) continue;
+    const entry = expected.get(path);
+    if (entry === undefined) {
+      throw new Error(`Run bundle contains an unexpected file: ${path}`);
+    }
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (bytes.length !== entry.size || hashBytes(bytes) !== entry.hash) {
+      throw new Error(`Run bundle checksum mismatch: ${path}`);
+    }
+    const target = join(root, ...path.split('/'));
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(target, bytes);
+    expected.delete(path);
+  }
+  if (expected.size !== 0) {
+    throw new Error('Run bundle is missing files listed in its manifest.');
   }
 }
 

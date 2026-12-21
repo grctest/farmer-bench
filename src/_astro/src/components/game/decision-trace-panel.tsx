@@ -329,7 +329,7 @@ function CallRow({ call }: { call: TraceCall }) {
       <span className="font-medium">{call.label}</span>
       {call.tool === call.label ? null : (
         <span className="font-mono text-[10px] text-muted-foreground">
-          {call.tool}
+          {humanizeTool(call.tool)}
         </span>
       )}
       {call.rejected ? (
@@ -397,9 +397,9 @@ function DomainCard({ group }: { group: DecisionTraceGroup }) {
               <tr key={tool.name} className="border-b border-border/50">
                 <th
                   scope="row"
-                  className="py-1 text-left font-mono font-normal"
+                  className="py-1 text-left font-normal"
                 >
-                  {tool.name}
+                  {humanizeTool(tool.name)}
                 </th>
                 <td className="py-1 text-right">{tool.count}</td>
                 <td

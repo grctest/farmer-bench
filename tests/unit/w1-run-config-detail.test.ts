@@ -1,10 +1,7 @@
 /** Single mode: 1 m spatial truth, zones/grid on, and individual livestock detail. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
-import {
-  createRun,
-  endPhase,
-} from '../../src/farmbench/engine/facade.ts';
+import { createRun, endPhase } from '../../src/farmbench/engine/facade.ts';
 import {
   resolveLivestockDetail,
   resolveRunConfig,

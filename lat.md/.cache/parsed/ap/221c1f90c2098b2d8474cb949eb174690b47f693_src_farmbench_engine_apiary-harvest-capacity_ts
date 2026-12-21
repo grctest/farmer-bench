@@ -1,0 +1,2 @@
+v6:acbcbd13beeff89a004826f5e86178015ed34ffa
+{"path":"src/farmbench/engine/apiary-harvest-capacity.ts","symbols":[{"name":"HarvestCapacityPreview","kind":"interface","startLine":13,"endLine":18,"signature":"interface HarvestCapacityPreview {"},{"name":"harvestCapacityPreview","kind":"function","startLine":25,"endLine":78,"signature":"function harvestCapacityPreview("}],"timings":{"readMs":13.172886000014842,"hashMs":0.0456500000145752,"cacheReadMs":9.553957000025548,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.6497950000048149}}

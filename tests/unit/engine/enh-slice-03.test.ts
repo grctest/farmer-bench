@@ -2,19 +2,19 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
-  creditRatingFromApplications,
   creditRateSpreadPct,
+  creditRatingFromApplications,
   DEFAULT_PRIME_PCT,
   lenderStandingTermFactor,
 } from '../../../src/farmbench/engine/credit.ts';
 import { applyEffects } from '../../../src/farmbench/engine/effects.ts';
+import { interestAccrualNight } from '../../../src/farmbench/engine/finance/lending-night.ts';
+import type { FinanceNightContext } from '../../../src/farmbench/engine/finance/night-context.ts';
 import {
   accrueInterest,
   borrowOperatingLine,
   repayOperatingLine,
 } from '../../../src/farmbench/engine/finance.ts';
-import { interestAccrualNight } from '../../../src/farmbench/engine/finance/lending-night.ts';
-import type { FinanceNightContext } from '../../../src/farmbench/engine/finance/night-context.ts';
 import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
 import { lenderLineSpreadPts } from '../../../src/farmbench/engine/lender.ts';
 import {
@@ -145,9 +145,7 @@ describe('credit and lender readouts', () => {
     expect(ignoredData['ignoredArgs']).toContain('baseRateBps');
 
     const whatIf = tool.invoke(state, { whatIf: true, debtCents: 1 });
-    expect((whatIf.data as Record<string, unknown>)['ignoredArgs']).toEqual(
-      [],
-    );
+    expect((whatIf.data as Record<string, unknown>)['ignoredArgs']).toEqual([]);
   });
 
   test('get_lender_status what-if keeps the recorded breach unless a covenant input changes', () => {
@@ -190,10 +188,9 @@ describe('finance Night standing factor', () => {
       30,
       'slice-03 standing',
     );
-    const state: FarmState = {
-      ...raised,
-      finance: { ...raised.finance, debtCents: 1_000_000 },
-    };
+    // A real draw keeps debt and the operating-line ledger consistent; a
+    // fabricated debtCents alone fails the debt/ledger invariant.
+    const state: FarmState = borrowOperatingLine(raised, 1_000_000);
     const result = interestAccrualNight(state, nightContext(state));
     const rating = creditRatingFromApplications(
       state.programsState?.applications ?? [],

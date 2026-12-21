@@ -93,6 +93,55 @@ const CHIP =
 const tok = (record: { kind: string; id: string }) =>
   `${record.kind}:${record.id}`;
 const txt = (record: EntityRecordView) => `${record.kind} ${record.id}`;
+/**
+ * An engine id in player words. The raw id is never the leading label; callers
+ * that still need it for support put it after the words, muted.
+ */
+function plainId(id: string): string {
+  return id
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .split(/[_.:/-]+/)
+    .filter((part) => part.length > 0)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
+    .join(' ');
+}
+/** Downloads rows as a tab-separated file; the existing report only copied text. */
+function downloadTable(
+  name: string,
+  rows: readonly (readonly (string | number)[])[],
+): void {
+  if (typeof document === 'undefined' || rows.length === 0) return;
+  const text = rows
+    .map((row) =>
+      row.map((cell) => String(cell).replace(/[\t\n]+/g, ' ')).join('\t'),
+    )
+    .join('\n');
+  const blob = new Blob([text], { type: 'text/tab-separated-values' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = `${name.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}.tsv`;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+function ExportButton({
+  label,
+  rows,
+}: {
+  label: string;
+  rows: readonly (readonly (string | number)[])[];
+}) {
+  return (
+    <Button
+      size="sm"
+      variant="outline"
+      disabled={rows.length <= 1}
+      onClick={() => downloadTable(label, rows)}
+    >
+      Export
+    </Button>
+  );
+}
 function formatValue(key: string, value: Scalar): string {
   if (typeof value === 'boolean') return value ? 'yes' : 'no';
   if (typeof value !== 'number') return value;
@@ -150,7 +199,10 @@ function ChipList({
           onClick={() => onSelect(record)}
           className={CHIP}
         >
-          {record.kind}: {record.id}
+          {record.label ?? plainId(record.kind)}
+          <span className="ml-1 text-[10px] text-muted-foreground">
+            {plainId(record.id)}
+          </span>
         </button>
       ))}
     </div>
@@ -242,7 +294,8 @@ function GuardSummary({ guards }: { guards: DeskProps['context']['guards'] }) {
         <ul className="space-y-1 text-xs">
           {guards.locks.map((lock) => (
             <li key={lock.tool} className="flex flex-wrap items-center gap-1.5">
-              <span className="font-mono">{lock.tool}</span>
+              <span className="font-medium">{plainId(lock.tool)}</span>
+              <span className={`text-[10px] ${MUTED}`}>{lock.tool}</span>
               <span
                 role="img"
                 className="flex items-center gap-0.5"
@@ -279,34 +332,85 @@ function GuardSummary({ guards }: { guards: DeskProps['context']['guards'] }) {
  */
 function BoundaryCard() {
   const rows = [
-    [
-      'Tool commit',
-      'the dispatcher rejects an invalid call but publishes no per-boundary verdict row',
-    ],
-    [
-      'Night tick',
-      'the engine throws on the first invariant violation and publishes no pass list',
-    ],
-    [
-      'Reload',
-      'a snapshot read validates the saved state but records no verdict',
-    ],
+    {
+      label: 'Tool commit',
+      owner: 'Dispatcher',
+      reason:
+        'the dispatcher rejects an invalid call but publishes no per-boundary verdict row',
+    },
+    {
+      label: 'Night tick',
+      owner: 'Night settlement invariants',
+      reason:
+        'the engine throws on the first invariant violation and publishes no pass list',
+    },
+    {
+      label: 'Reload',
+      owner: 'Snapshot loader',
+      reason: 'a snapshot read validates the saved state but records no verdict',
+    },
   ] as const;
   return (
     <Card size="sm">
       <CardContent className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="text-sm font-medium">Boundary verdicts</h3>
-          <Badge variant="outline">not published</Badge>
+          <span className={`text-[10px] uppercase tracking-wide ${MUTED}`}>
+            mutation gate
+          </span>
+          <Badge variant="outline">no verdict published</Badge>
         </div>
-        <ul className="space-y-1 text-xs">
-          {rows.map(([label, reason]) => (
-            <li key={label} className="flex flex-wrap items-baseline gap-1.5">
-              <Badge variant="outline">{label}</Badge>
-              <span className={MUTED}>Not published - {reason}.</span>
-            </li>
-          ))}
-        </ul>
+        <table className="w-full text-xs">
+          <caption className="pb-1 text-left text-[10px] uppercase tracking-wide text-muted-foreground">
+            Three mutation boundaries; each verdict is what the engine publishes,
+            never a borrowed pass
+          </caption>
+          <thead>
+            <tr className="border-b text-left text-muted-foreground">
+              <th scope="col" className="py-1 font-medium">
+                Boundary
+              </th>
+              <th scope="col" className="py-1 font-medium">
+                Verdict
+              </th>
+              <th scope="col" className="py-1 font-medium">
+                Owner
+              </th>
+              <th scope="col" className="py-1 font-medium">
+                Last checked
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.label} className="border-t border-border/50 align-top">
+                <th scope="row" className="py-1 text-left font-normal">
+                  {row.label}
+                </th>
+                <td className="py-1">
+                  <Badge variant="outline">Not published</Badge>
+                </td>
+                <td className="py-1">{row.owner}</td>
+                <td className="py-1 text-muted-foreground">Not published</td>
+              </tr>
+            ))}
+            {rows.map((row) => (
+              <tr key={`${row.label}-why`}>
+                <td colSpan={4} className="pb-1">
+                  <details>
+                    <summary className="cursor-pointer text-[11px] text-muted-foreground">
+                      Why {row.label} has no verdict
+                    </summary>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      {row.reason}. The owner is the {row.owner.toLowerCase()};
+                      it publishes no pass row this tick.
+                    </p>
+                  </details>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
         <p className={`text-xs ${MUTED}`}>
           Advisory boundaries (the link chains above) are presence only and are
           never shown as a pass. The invalid-order probe is not available: no
@@ -421,14 +525,17 @@ function DomainCoverageCard({
                 <li key={entry.id} className="rounded border px-2 py-1">
                   <div className="flex flex-wrap items-baseline gap-1.5">
                     <span className="font-medium">{entry.label}</span>
-                    <Badge variant="outline">{entry.tool}</Badge>
+                    <Badge variant="outline">{plainId(entry.tool)}</Badge>
+                    <span className={`text-[10px] ${MUTED}`}>
+                      {entry.tool}
+                    </span>
                     <span className={`ml-auto ${MUTED}`}>#{entry.rank}</span>
                   </div>
                   <p className={MUTED}>
                     Needs {entry.requires}
                     {entry.enablingTool === undefined
                       ? ''
-                      : ` · try ${entry.enablingTool}`}{' '}
+                      : ` · try ${plainId(entry.enablingTool)}`}{' '}
                     · {entry.available ? 'available now' : 'not available'}
                   </p>
                 </li>
@@ -457,6 +564,44 @@ function LedgerCard({
   nonZero: readonly LedgerDeskView['trialBalance'][number][];
   cashDifference: number | undefined;
 }) {
+  // Debit/credit sides follow the account type; the engine publishes one signed
+  // balance per account, so the split is labelled as derived.
+  const debitTotal = nonZero
+    .filter((row) => row.type === 'asset' || row.type === 'expense')
+    .reduce((sum, row) => sum + row.balanceCents, 0);
+  const creditTotal = nonZero
+    .filter(
+      (row) =>
+        row.type === 'liability' ||
+        row.type === 'equity' ||
+        row.type === 'income',
+    )
+    .reduce((sum, row) => sum + row.balanceCents, 0);
+  const difference = debitTotal - creditTotal;
+  const trialRows = [
+    ['Account', 'Type', 'Balance (USD)'],
+    ...nonZero.map((row) => [
+      plainId(row.accountId),
+      row.type,
+      row.balanceCents / 100,
+    ]),
+    ['Total debits', 'asset + expense', debitTotal / 100],
+    ['Total credits', 'liability + equity + income', creditTotal / 100],
+    ['Difference', 'debits - credits', difference / 100],
+  ];
+  const postingRows = [
+    ['Memo', 'Day', 'Phase', 'Account', 'Direction', 'Amount (USD)'],
+    ...(ledger?.postings.flatMap((posting) =>
+      posting.entries.map((entry) => [
+        posting.memo,
+        posting.day,
+        posting.phase,
+        plainId(entry.accountId),
+        entry.direction,
+        entry.amountCents / 100,
+      ]),
+    ) ?? []),
+  ];
   return (
     <Card size="sm">
       <CardContent className="space-y-2">
@@ -469,6 +614,10 @@ function LedgerCard({
                 : 'open period'}
             </Badge>
           )}
+          <div className="ml-auto flex gap-1">
+            <ExportButton label="Trial balance" rows={trialRows} />
+            <ExportButton label="Ledger postings" rows={postingRows} />
+          </div>
         </div>
         {ledger === undefined ? (
           <p className={`text-sm ${MUTED}`}>
@@ -519,11 +668,11 @@ function LedgerCard({
               <tbody>
                 {nonZero.map((row) => (
                   <tr key={row.accountId} className="border-t border-border/50">
-                    <th
-                      scope="row"
-                      className="py-1 text-left font-mono font-normal"
-                    >
-                      {row.accountId}
+                    <th scope="row" className="py-1 text-left font-normal">
+                      {plainId(row.accountId)}
+                      <span className={`ml-1 text-[10px] ${MUTED}`}>
+                        {row.accountId}
+                      </span>
                     </th>
                     <td className="py-1">{row.type}</td>
                     <td className="py-1 text-right">
@@ -532,35 +681,94 @@ function LedgerCard({
                   </tr>
                 ))}
               </tbody>
+              <tfoot>
+                <tr className="border-t font-medium">
+                  <th scope="row" className="py-1 text-left font-medium">
+                    Total debits
+                  </th>
+                  <td className="py-1 text-muted-foreground">
+                    asset + expense
+                  </td>
+                  <td className="py-1 text-right">{money(debitTotal)}</td>
+                </tr>
+                <tr>
+                  <th scope="row" className="py-1 text-left font-medium">
+                    Total credits
+                  </th>
+                  <td className="py-1 text-muted-foreground">
+                    liability + equity + income
+                  </td>
+                  <td className="py-1 text-right">{money(creditTotal)}</td>
+                </tr>
+                <tr>
+                  <th scope="row" className="py-1 text-left font-medium">
+                    Difference
+                  </th>
+                  <td className="py-1">
+                    <Badge
+                      variant={difference === 0 ? 'secondary' : 'destructive'}
+                    >
+                      {difference === 0
+                        ? 'balanced'
+                        : `out by ${money(Math.abs(difference))}`}
+                    </Badge>
+                  </td>
+                  <td className="py-1 text-right">{money(difference)}</td>
+                </tr>
+              </tfoot>
             </table>
+            <p className={`text-[11px] ${MUTED}`}>
+              The engine publishes one signed balance per account; the
+              debit/credit split is derived from the account type and is shown,
+              never adjusted.
+            </p>
             <div>
               <h4 className={HEADING}>
                 Newest postings ({ledger.postings.length} of{' '}
                 {ledger.postingTotal})
               </h4>
               <ul className="space-y-1">
-                {ledger.postings.map((posting) => (
-                  <li
-                    key={posting.id}
-                    className="rounded border px-2 py-1 text-xs"
-                  >
-                    <div className="flex flex-wrap items-baseline gap-2">
-                      <span className="font-mono">{posting.id}</span>
-                      <span>{posting.memo}</span>
-                      <span className={`ml-auto ${MUTED}`}>
-                        day {posting.day} · {posting.phase}
-                      </span>
-                    </div>
-                    <p className="font-mono text-[10px] text-muted-foreground">
-                      {posting.entries
-                        .map(
-                          (entry) =>
-                            `${entry.accountId} ${entry.direction} ${money(entry.amountCents)}`,
-                        )
-                        .join(' · ')}
-                    </p>
-                  </li>
-                ))}
+                {ledger.postings.map((posting) => {
+                  const debits = posting.entries
+                    .filter((entry) => entry.direction === 'debit')
+                    .reduce((sum, entry) => sum + entry.amountCents, 0);
+                  const credits = posting.entries
+                    .filter((entry) => entry.direction === 'credit')
+                    .reduce((sum, entry) => sum + entry.amountCents, 0);
+                  const balanced = debits === credits;
+                  return (
+                    <li
+                      key={posting.id}
+                      className="rounded border px-2 py-1 text-xs"
+                    >
+                      <div className="flex flex-wrap items-baseline gap-2">
+                        <span className="font-medium">{posting.memo}</span>
+                        <span className={`text-[10px] ${MUTED}`}>
+                          {posting.id}
+                        </span>
+                        <Badge
+                          variant={balanced ? 'secondary' : 'destructive'}
+                          className="ml-auto"
+                        >
+                          {balanced
+                            ? 'balanced'
+                            : `out by ${money(Math.abs(debits - credits))}`}
+                        </Badge>
+                        <span className={`text-[10px] ${MUTED}`}>
+                          day {posting.day} · {posting.phase}
+                        </span>
+                      </div>
+                      <p className="text-[10px] text-muted-foreground">
+                        {posting.entries
+                          .map(
+                            (entry) =>
+                              `${plainId(entry.accountId)} ${entry.direction} ${money(entry.amountCents)}`,
+                          )
+                          .join(' · ')}
+                      </p>
+                    </li>
+                  );
+                })}
               </ul>
             </div>
             <div className="rounded border px-2 py-1 text-xs">
@@ -655,11 +863,19 @@ function LenderCard({ lender }: { lender: LenderDeskView | undefined }) {
                 <tbody>
                   {lender.pledgedLots.map((lot) => (
                     <tr key={lot.lotId} className="border-t border-border/50">
-                      <th
-                        scope="row"
-                        className="py-1 text-left font-mono font-normal"
-                      >
-                        {lot.lotId}
+                      <th scope="row" className="py-1 text-left font-normal">
+                        {plainId(lot.lotId)}
+                        <span className={`ml-1 text-[10px] ${MUTED}`}>
+                          {lot.lotId}
+                        </span>
+                        {lot.productId === undefined ? null : (
+                          <span className={`ml-1 text-[10px] ${MUTED}`}>
+                            {plainId(lot.productId)}
+                            {lot.quantity === undefined
+                              ? ''
+                              : ` · ${lot.quantity}${lot.unit === undefined ? '' : ` ${lot.unit}`}`}
+                          </span>
+                        )}
                       </th>
                       <td className="py-1 text-right">
                         {money(lot.valueCents)}
@@ -684,7 +900,7 @@ function LenderCard({ lender }: { lender: LenderDeskView | undefined }) {
             </p>
             {lender.enablingTool === undefined ? null : (
               <Badge variant="outline">
-                enabling tool {lender.enablingTool}
+                next step {plainId(lender.enablingTool)}
               </Badge>
             )}
           </>
@@ -698,9 +914,11 @@ function LenderCard({ lender }: { lender: LenderDeskView | undefined }) {
 function CarryoverCard({
   carryover,
   orders,
+  published,
 }: {
   carryover: Record<string, unknown>;
   orders: readonly Record<string, unknown>[];
+  published: boolean;
 }) {
   const day =
     typeof carryover['day'] === 'number' ? carryover['day'] : undefined;
@@ -722,9 +940,17 @@ function CarryoverCard({
           . Paused days, overdue days and bump caps are the engine's values.
         </p>
         {orders.length === 0 ? (
-          <p className={`text-sm ${MUTED}`}>
-            No paused or overdue work orders at this clock.
-          </p>
+          published ? (
+            <p className={`text-sm ${MUTED}`}>
+              No paused or overdue work orders at this clock - the engine
+              returned an empty carry-over receipt.
+            </p>
+          ) : (
+            <p className={`text-sm ${MUTED}`}>
+              Not published - this observation carries no year-boundary
+              carry-over slice, so an empty list would be a guess.
+            </p>
+          )
         ) : (
           <table className="w-full text-xs tabular-nums">
             <caption className="pb-1 text-left text-[10px] uppercase tracking-wide text-muted-foreground">
@@ -766,9 +992,9 @@ function CarryoverCard({
                   >
                     <th
                       scope="row"
-                      className="py-1 text-left font-mono font-normal"
+                      className="py-1 text-left font-normal"
                     >
-                      {id}
+                      {plainId(id)}
                     </th>
                     <td className="py-1">
                       {typeof order['status'] === 'string'
@@ -815,9 +1041,20 @@ function RegistryCard({ records }: { records: readonly EntityRecordView[] }) {
     <Card size="sm">
       <CardContent className="space-y-2">
         <h3 className="text-sm font-medium">Identity registry</h3>
-        <div className="flex flex-wrap gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           <Badge variant="outline">{records.length} visible records</Badge>
           <Badge variant="outline">{kinds.size} kinds</Badge>
+          <div className="ml-auto">
+            <ExportButton
+              label="Identity registry"
+              rows={[
+                ['Kind', 'Count'],
+                ...[...kinds.entries()].sort(([left], [right]) =>
+                  left.localeCompare(right),
+                ),
+              ]}
+            />
+          </div>
         </div>
         <p className={`text-sm ${MUTED}`}>
           Active, retired and minted identity counts are not published by the
@@ -828,7 +1065,7 @@ function RegistryCard({ records }: { records: readonly EntityRecordView[] }) {
             .sort(([left], [right]) => left.localeCompare(right))
             .map(([kind, count]) => (
               <li key={kind} className="rounded border px-1.5 py-0.5">
-                {kind} ×{count}
+                {plainId(kind)} ×{count}
               </li>
             ))}
         </ul>
@@ -884,7 +1121,8 @@ export function ProbeFamilyCard({
           ) : (
             <div className="space-y-1 text-xs">
               <p className="flex flex-wrap items-baseline gap-1.5">
-                <span className="font-mono">{lock.tool}</span>
+                <span className="font-medium">{plainId(lock.tool)}</span>
+                <span className={`text-[10px] ${MUTED}`}>{lock.tool}</span>
                 <span className="tabular-nums text-muted-foreground">
                   {lock.failures} identical failure
                   {lock.failures === 1 ? '' : 's'}
@@ -978,8 +1216,10 @@ export function AdvisoryLedgerCard({
                 key={`${row.at}-${row.name}-${index}`}
                 className="flex flex-wrap items-baseline gap-1.5 rounded border px-2 py-1"
               >
-                <span className="font-mono">{row.name}</span>
-                <span className="text-muted-foreground">{row.code}</span>
+                <span className="font-medium">{plainId(row.name)}</span>
+                <span className="text-muted-foreground">
+                  {explainCode(row.code)}
+                </span>
                 <Badge
                   variant={row.state === 'moved' ? 'destructive' : 'outline'}
                 >
@@ -1074,9 +1314,12 @@ export function DivergenceLogCard({
                 className="rounded border px-2 py-1"
               >
                 <div className="flex flex-wrap items-baseline gap-1.5">
-                  <span className="font-mono">{row.code ?? entry.code}</span>
+                  <Badge variant="outline">{row.code ?? entry.code}</Badge>
                   <span className="text-muted-foreground">
-                    day {entry.day} · {entry.phase}
+                    {explainCode(row.code ?? entry.code)}
+                  </span>
+                  <span className="ml-auto text-[10px] text-muted-foreground">
+                    {plainId(entry.id)} · day {entry.day} · {entry.phase}
                   </span>
                   {row.dedupe === 'conflict' ? (
                     <Badge variant="destructive">call id conflict</Badge>
@@ -1173,6 +1416,20 @@ export function FindingsCard({
           <Badge variant="outline">
             {findings.length - open.length} acknowledged
           </Badge>
+          <div className="ml-auto">
+            <ExportButton
+              label="Findings"
+              rows={[
+                ['Finding', 'Probe family', 'Status', 'Detail'],
+                ...findings.map((finding) => [
+                  finding.title,
+                  plainId(finding.family),
+                  records[finding.id] === undefined ? 'open' : 'acknowledged',
+                  finding.detail,
+                ]),
+              ]}
+            />
+          </div>
         </div>
         <ul className="space-y-1">
           {findings.map((finding) => {
@@ -1186,6 +1443,9 @@ export function FindingsCard({
                     {record === undefined ? 'FINDING' : 'acknowledged'}
                   </Badge>
                   <span className="font-medium">{finding.title}</span>
+                  <span className={`text-[10px] ${MUTED}`}>
+                    from the {plainId(finding.family)} probe
+                  </span>
                   {record === undefined ? null : (
                     <span className="ml-auto text-[10px] text-muted-foreground">
                       {record.acknowledgedAt.slice(0, 10)}
@@ -1252,7 +1512,10 @@ export function IntegrityDesk({
   const records = context.records ?? [];
   const ledger = context.desks?.ledger;
   const lender = context.desks?.lender;
-  const carryover = asRecord(context.desks?.carryover);
+  const carryoverRaw = context.desks?.carryover;
+  const carryover = asRecord(carryoverRaw);
+  const carryoverPublished =
+    typeof carryoverRaw === 'object' && carryoverRaw !== null;
   const carryoverOrders = Array.isArray(carryover['orders'])
     ? carryover['orders'].map(asRecord)
     : [];
@@ -1375,6 +1638,7 @@ export function IntegrityDesk({
             </CardContent>
           </Card>
           <GuardSummary guards={context.guards} />
+          <BoundaryCard />
           <DomainCoverageCard
             coverage={context.desks?.domainCoverage}
             opportunities={context.opportunities}
@@ -1393,7 +1657,6 @@ export function IntegrityDesk({
               />
             ))}
           </div>
-          <BoundaryCard />
         </TabsContent>
         <TabsContent value="money" className="space-y-3">
           <LedgerCard
@@ -1489,9 +1752,9 @@ export function IntegrityDesk({
                           >
                             <th
                               scope="row"
-                              className="py-1 text-left font-mono font-normal"
+                              className="py-1 text-left font-normal"
                             >
-                              {row.id}
+                              {plainId(row.id)}
                             </th>
                             <td className="py-1">{row.kind}</td>
                             <td className="py-1 text-right">
@@ -1516,7 +1779,7 @@ export function IntegrityDesk({
                               ) : (
                                 <div className="min-w-32">
                                   <MetricGauge
-                                    label={`${row.id} lien ratio`}
+                                    label={`${plainId(row.id)} lien ratio`}
                                     value={Math.round(row.ratio * 100)}
                                     tone={
                                       row.ratio >= 0.9
@@ -1589,9 +1852,9 @@ export function IntegrityDesk({
                           >
                             <th
                               scope="row"
-                              className="py-1 text-left font-mono font-normal"
+                              className="py-1 text-left font-normal"
                             >
-                              {row.id}
+                              {plainId(row.id)}
                             </th>
                             <td className="py-1 text-right">
                               {row.aph ?? (
@@ -1689,9 +1952,9 @@ export function IntegrityDesk({
                           >
                             <th
                               scope="row"
-                              className="py-1 text-left font-mono font-normal"
+                              className="py-1 text-left font-normal"
                             >
-                              {row.id}
+                              {plainId(row.id)}
                             </th>
                             <td className="py-1 text-right">
                               {row.markCents === undefined ? (
@@ -1732,7 +1995,11 @@ export function IntegrityDesk({
               </CardContent>
             </Card>
             <LenderCard lender={lender} />
-            <CarryoverCard carryover={carryover} orders={carryoverOrders} />
+            <CarryoverCard
+              carryover={carryover}
+              orders={carryoverOrders}
+              published={carryoverPublished}
+            />
           </div>
         </TabsContent>
         <TabsContent value="records" className="space-y-3">
@@ -1747,10 +2014,12 @@ export function IntegrityDesk({
                 ) : (
                   <>
                     <div className="flex flex-wrap items-center gap-2">
-                      <Badge variant="outline">{selected.kind}</Badge>
-                      <span className="font-mono text-sm">{selected.id}</span>
-                      <span className={`text-sm ${MUTED}`}>
-                        {selected.label}
+                      <Badge variant="outline">{plainId(selected.kind)}</Badge>
+                      <span className="text-sm font-medium">
+                        {selected.label ?? plainId(selected.id)}
+                      </span>
+                      <span className={`font-mono text-[10px] ${MUTED}`}>
+                        {selected.id}
                       </span>
                       <Button
                         size="sm"
@@ -1864,7 +2133,7 @@ export function IntegrityDesk({
             title={
               selected === undefined
                 ? 'Record evidence'
-                : `${selected.kind}:${selected.id}`
+                : (selected.label ?? plainId(selected.kind))
             }
             subtitle={selected?.detail}
             provenance="produced by run"
@@ -1930,6 +2199,21 @@ export function IntegrityDesk({
               <div className="grid gap-2">
                 {PROBE_FAMILIES.map((family) => {
                   const attempt = attempts.get(family.id);
+                  if (family.id === 'phase-lock' && locks.length > 1) {
+                    return (
+                      <div key={family.id} className="grid gap-2">
+                        {locks.map((lock) => (
+                          <ProbeFamilyCard
+                            key={`${family.id}:${lock.tool}`}
+                            family={family}
+                            attempt={attempt}
+                            status={probeStatus(family.id, attempt, lock)}
+                            lock={lock}
+                          />
+                        ))}
+                      </div>
+                    );
+                  }
                   return (
                     <ProbeFamilyCard
                       key={family.id}
@@ -1940,7 +2224,7 @@ export function IntegrityDesk({
                         attempt,
                         family.id === 'phase-lock' ? primaryLock : undefined,
                       )}
-                      lock={primaryLock}
+                      lock={family.id === 'phase-lock' ? primaryLock : undefined}
                     />
                   );
                 })}

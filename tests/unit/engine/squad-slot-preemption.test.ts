@@ -294,7 +294,12 @@ describe('squad slot preemption', () => {
     });
     const incoming = order(state, 'WO-LOW', { priority: 0 });
     expect(
-      preemptQueuedOrder([holder], incoming, state.clock.day, state.clock.yearIndex),
+      preemptQueuedOrder(
+        [holder],
+        incoming,
+        state.clock.day,
+        state.clock.yearIndex,
+      ),
     ).toBeNull();
   });
 });

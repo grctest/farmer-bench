@@ -95,7 +95,7 @@ export function assertSeedDisclosure(
     commitmentValid,
     seedAbsent,
     artifactsScanned: input.publicArtifacts.length,
-    pass: commitmentValid && seedAbsent,
+    pass: commitmentValid && seedAbsent && input.publicArtifacts.length > 0,
   };
 }
 
@@ -105,7 +105,7 @@ export interface StrictSeedDisclosureReport {
   readonly pass: true;
 }
 
-export function assertSeedDisclosureStrict(
+function assertSeedDisclosureStrict(
   artifacts: readonly unknown[],
   seed: string,
 ): StrictSeedDisclosureReport {
@@ -190,6 +190,11 @@ export function evaluateDisclosureGate(
   if (adapter !== undefined) {
     assertSameAdapterEntry(adapter.official, adapter.candidate);
     assertSeedDisclosureStrict(input.publicArtifacts, input.seed);
+  }
+  if (input.publicArtifacts.length === 0) {
+    throw new Error(
+      'disclosure gate requires at least one public artifact to scan',
+    );
   }
   const seedDisclosure = assertSeedDisclosure(input);
   const parity = promptParityGate(first, second);

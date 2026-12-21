@@ -20,12 +20,15 @@ describe('invoke guards', () => {
       isTerminatedCallBlocked({ name: 'get_advice', readOnly: false }),
     ).toBe(true);
     expect(
-      isTerminatedCallBlocked({ name: 'get_insolvency_status', readOnly: true }),
+      isTerminatedCallBlocked({
+        name: 'get_insolvency_status',
+        readOnly: true,
+      }),
     ).toBe(false);
     // A mutation registered with readOnly: true is terminal-safe by contract.
-    expect(isTerminatedCallBlocked({ name: 'custom_read', readOnly: true })).toBe(
-      false,
-    );
+    expect(
+      isTerminatedCallBlocked({ name: 'custom_read', readOnly: true }),
+    ).toBe(false);
   });
 });
 

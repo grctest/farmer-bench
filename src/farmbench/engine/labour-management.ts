@@ -4,10 +4,11 @@ import { uniform } from '../core/rng.ts';
 import {
   activeCertifications,
   type CertificationDefinition,
-  certificationAuditFires,
+  certificationAuditDecision,
   certificationExpectedRecords,
   certificationRecordsComplete,
   suspendCertification,
+  withCertificationAuditMarker,
 } from './certifications.ts';
 import type { SimClock } from './clock.ts';
 import type { WorkerState } from './labor.ts';
@@ -440,7 +441,7 @@ export function compileInspectionPacket(
 
 /** Applies the seeded certification draw: incomplete claims caught by the draw are suspended. */
 export function applyCertificationInspection(
-  state: FarmState,
+  initialState: FarmState,
   definitions: readonly CertificationDefinition[],
   clock: SimClock,
   seed: string,
@@ -455,6 +456,7 @@ export function applyCertificationInspection(
   const suspendedApplicationIds: string[] = [];
   const auditDrawFiredApplicationIds: string[] = [];
   const auditDrawMissedApplicationIds: string[] = [];
+  let state = initialState;
   let certifications = state.extendedSystems?.certifications;
   for (const { application, definition } of activeCertifications(
     state.extendedSystems?.certifications,
@@ -465,7 +467,20 @@ export function applyCertificationInspection(
       passedApplicationIds.push(application.id);
       continue;
     }
-    if (!certificationAuditFires(seed, application.id, definition, clock)) {
+    // Resolve the audit once per application-year through the shared
+    // authority, and persist the fired/skipped outcome so a later read or a
+    // second Night draw cannot re-roll the same application.
+    const decision = certificationAuditDecision(
+      state,
+      seed,
+      application,
+      definition,
+      clock,
+    );
+    if (decision.stamp) {
+      state = withCertificationAuditMarker(state, decision.marker);
+    }
+    if (!decision.fired) {
       auditDrawMissedApplicationIds.push(application.id);
       passedApplicationIds.push(application.id);
       continue;

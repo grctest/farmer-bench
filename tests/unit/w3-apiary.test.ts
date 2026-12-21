@@ -335,11 +335,7 @@ describe('W3 specialty deadlines and processed lineage (N-03/F-05/F-10)', () => 
     const deadlines = specialtyContractDeadlines(signed.state);
     expect(deadlines.some((deadline) => deadline.dueDay === 200)).toBe(true);
     expect(
-      namedDeadlines(
-        signed.state,
-        state.clock.yearIndex,
-        state.clock.day,
-      ).some(
+      namedDeadlines(signed.state, state.clock.yearIndex, state.clock.day).some(
         (deadline) =>
           deadline.id === `specialty:delivery:${contract?.id}` &&
           deadline.enablingTool === 'settle_specialty_contract',

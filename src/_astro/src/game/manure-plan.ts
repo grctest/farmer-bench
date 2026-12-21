@@ -282,11 +282,13 @@ export function mmpMeter(input: {
     return {
       band: 'unknown',
       sentence:
-        'Animal units are not published in this desk - get_mmp_status quotes effective AU, fees and classification.',
+        'Animal units are not published in this desk - the MMP status view quotes effective AU, fees and classification.',
     };
   }
   const pct = Math.min(100, round((au / thresholdAu) * 100));
-  const band = au >= thresholdAu ? 'required' : 'exempt';
+  // The engine requires an MMP only above the threshold (mmpApplicable is
+  // `au > threshold`), so exactly at the cap is still exempt.
+  const band = au > thresholdAu ? 'required' : 'exempt';
   return {
     au,
     thresholdAu,
@@ -402,7 +404,13 @@ export interface SetbackRow {
 }
 
 const SETBACKS = [
-  { pattern: /water|stream|ditch|well/i, label: 'Water / well', min: 30 },
+  {
+    pattern: /outstanding|oiw|exceptional/i,
+    label: 'Outstanding water',
+    min: 243.84,
+  },
+  { pattern: /well/i, label: 'Well', min: 30 },
+  { pattern: /water|stream|ditch/i, label: 'Water / stream', min: 60.96 },
   { pattern: /house|residence|neighbour/i, label: 'House', min: 90 },
 ] as const;
 

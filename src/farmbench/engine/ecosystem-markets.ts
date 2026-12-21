@@ -233,6 +233,37 @@ export function ecosystemEnrollmentTermYears(
   return record.termYears ?? record.contractYears ?? 1;
 }
 
+/**
+ * True when one practice action is corroborated by a completed work order on
+ * the inspected field. A typed log sentence with no bound order is a note, not
+ * evidence of the practice, and never earns credits.
+ */
+function corroboratedPracticeAction(
+  state: FarmState,
+  fieldId: string,
+  action: string,
+): boolean {
+  return (state.extendedSystems?.operationsLog ?? []).some((entry) => {
+    if (
+      !entry.filedByAgent ||
+      entry.action !== action ||
+      entry.targetId !== fieldId ||
+      entry.workOrderId === undefined
+    ) {
+      return false;
+    }
+    const order = state.workOrders.find(
+      (candidate) => candidate.id === entry.workOrderId,
+    );
+    return (
+      order !== undefined &&
+      order.status === 'complete' &&
+      order.operation === action &&
+      order.fieldId === fieldId
+    );
+  });
+}
+
 /** Checks that a verifier's evidence binds to the inspected field and practice. */
 export function ecosystemEvidenceValid(
   evidence: EcosystemVerificationEvidence | undefined,
@@ -246,19 +277,19 @@ export function ecosystemEvidenceValid(
     evidence.loggedActions.every((action) => action.trim().length > 0) &&
     evidence.practice === record.practice;
   if (!shaped || evidence === undefined) return false;
+  // Evidence must be for the enrolled field, not merely for some field that
+  // has the same practice logged: a record cannot be verified off another
+  // field's work.
+  if (record.fieldId !== undefined && evidence.fieldId !== record.fieldId) {
+    return false;
+  }
   if (state === undefined) return true;
   const field = state.fields.find(
     (candidate) => candidate.id === evidence.fieldId,
   );
   if (field === undefined || record.acres > field.acres) return false;
-  const filed = state.extendedSystems?.operationsLog ?? [];
   return evidence.loggedActions.every((action) =>
-    filed.some(
-      (entry) =>
-        entry.filedByAgent &&
-        entry.action === action &&
-        entry.targetId === evidence.fieldId,
-    ),
+    corroboratedPracticeAction(state, evidence.fieldId, action),
   );
 }
 
@@ -272,7 +303,10 @@ export function requiredActionsForPractice(
   const token = id.toLowerCase();
   if (token.includes('spray') || token.includes('ipm')) return ['spray'];
   if (token.includes('harvest')) return ['harvest'];
-  return ['plant'];
+  // Fail closed: an unrecognised practice has no evidence requirement that a
+  // filed action could accidentally satisfy. Add it to the catalog map above
+  // (or a keyword rule) before it can be verified.
+  return [];
 }
 
 /** Field-and-practice check for an enrollment or verification claim. */
@@ -297,15 +331,43 @@ export function ecosystemFieldPracticeEligible(
   } else if (input.acres > field.acres) {
     reasons.push('acres_exceed_field');
   }
+  const requiredActions = requiredActionsForPractice(input.practice);
+  // Only entries corroborated by a completed work order count as practice
+  // evidence; free-text notes are deliberately excluded from this seam.
+  const corroborated = requiredActions.flatMap((action) =>
+    (state.extendedSystems?.operationsLog ?? [])
+      .filter(
+        (entry) =>
+          entry.action === action &&
+          entry.targetId === input.fieldId &&
+          entry.workOrderId !== undefined,
+      )
+      .map((entry) => {
+        const order = state.workOrders.find(
+          (candidate) => candidate.id === entry.workOrderId,
+        );
+        return order !== undefined &&
+          order.status === 'complete' &&
+          order.operation === action &&
+          order.fieldId === input.fieldId
+          ? {
+              action: entry.action,
+              ...(entry.targetId === undefined
+                ? {}
+                : { targetId: entry.targetId }),
+              filedByAgent: entry.filedByAgent,
+            }
+          : undefined;
+      })
+      .filter(
+        (record): record is NonNullable<typeof record> => record !== undefined,
+      ),
+  );
   const outcome = evaluatePracticeEvidence({
     fieldId: input.fieldId ?? '',
     practice: input.practice,
-    requiredActions: requiredActionsForPractice(input.practice),
-    filedActions: (state.extendedSystems?.operationsLog ?? []).map((entry) => ({
-      action: entry.action,
-      ...(entry.targetId === undefined ? {} : { targetId: entry.targetId }),
-      filedByAgent: entry.filedByAgent,
-    })),
+    requiredActions,
+    filedActions: corroborated,
   });
   reasons.push(...outcome.reasons);
   return { ok: reasons.length === 0, reasons };
@@ -348,6 +410,48 @@ export function ecosystemEnrollmentDuplicate(
       record.fieldId === fieldId &&
       record.startedYearIndex === yearIndex,
   );
+}
+
+/**
+ * One shared enrollment guard for every public ecosystem enrollment path.
+ * Both the season and annual tools must call this before booking a record;
+ * otherwise two enrollments on one program-field-year can make both records
+ * unverifiable while both registration fees are spent.
+ */
+export function ecosystemEnrollmentGuards(
+  records: readonly EcosystemMarketRecordState[] | undefined,
+  programId: string,
+  fieldId: string,
+  yearIndex: number,
+):
+  | { readonly ok: true }
+  | {
+      readonly ok: false;
+      readonly code: 'ALREADY_ENROLLED' | 'PROGRAM_CONFLICT';
+      readonly existingRecordId: string;
+    } {
+  const duplicate = ecosystemEnrollmentDuplicate(
+    records,
+    programId,
+    fieldId,
+    yearIndex,
+  );
+  if (duplicate !== undefined) {
+    return {
+      ok: false,
+      code: 'ALREADY_ENROLLED',
+      existingRecordId: duplicate.id,
+    };
+  }
+  const conflict = ecosystemStackingConflict(records, fieldId, yearIndex);
+  if (conflict !== undefined) {
+    return {
+      ok: false,
+      code: 'PROGRAM_CONFLICT',
+      existingRecordId: conflict.id,
+    };
+  }
+  return { ok: true };
 }
 
 /** Persisted evidence kinds a program measurement can require. */
@@ -776,12 +880,16 @@ export function cancelEcosystemEnrollmentRecord(input: {
   readonly clawback: EcosystemClawback;
 } {
   const clawback = ecosystemPermanenceClawback(input);
+  // An enrolled-but-not-yet-verified record has no credits to claw back, but
+  // cancelling it must still take it out of the active book. Previously the
+  // tool reported success while leaving the enrollment enrolled.
+  const cancelled =
+    clawback.status === 'cancelled' || input.record.status !== 'verified';
   return {
     record: {
       ...input.record,
-      status:
-        clawback.status === 'cancelled' ? 'cancelled' : input.record.status,
-      ...(clawback.status === 'cancelled' ? { creditsIssued: 0 } : {}),
+      status: cancelled ? 'cancelled' : input.record.status,
+      ...(cancelled ? { creditsIssued: 0 } : {}),
     },
     clawback,
   };
@@ -938,16 +1046,17 @@ export function ecosystemCreditPaymentCents(
   return Math.round(credits * program.credit_price_cents);
 }
 
-/** Net ecosystem value booked into NAV after the registry fee; settled records are cash, not NAV. */
+/**
+ * Ecosystem value booked into NAV; settled records are cash, not NAV. The
+ * registry fee is charged to cash at enrollment, so it is a sunk cost and must
+ * not be subtracted a second time from the credit receivable.
+ */
 export function ecosystemNavCents(
   record: EcosystemMarketRecordState,
   program: EcosystemProgram,
 ): number {
   if (record.status !== 'verified' || ecosystemCreditsSettled(record)) return 0;
-  return (
-    ecosystemCreditPaymentCents(program, record.creditsIssued ?? 0) -
-    (record.registryFeeCents ?? 0)
-  );
+  return ecosystemCreditPaymentCents(program, record.creditsIssued ?? 0);
 }
 
 /** Applies permanence and reversal rules to a verified record. */

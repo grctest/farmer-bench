@@ -26,10 +26,8 @@ import type {
 import type { InventoryLotState } from './state/storage-state.ts';
 import type { FarmState } from './state/types.ts';
 import { consumeInventoryQuantity } from './storage-logistics.ts';
-import {
-  FROST_CROP_HARDINESS_C,
-  FROST_HARDINESS_PROVISIONAL_CROP_IDS,
-} from './water-rights.ts';
+import { FROST_HARDINESS_PROVISIONAL_CROP_IDS } from './water-rights.ts';
+import { frostHardinessForRunDay } from './weather.ts';
 
 declare module './state/field-state.ts' {
   interface PerennialYieldRecord {
@@ -737,8 +735,8 @@ export function blockWinterInjuryPctForCold(
 ): number {
   if (clock.phase !== 'night') return 0;
   if (!FROST_HARDINESS_PROVISIONAL_CROP_IDS.includes(block.cropId)) return 0;
-  const hardinessC = FROST_CROP_HARDINESS_C[block.cropId];
-  if (hardinessC === undefined || !Number.isFinite(observedMinC)) return 0;
+  const hardinessC = frostHardinessForRunDay(block.cropId, clock.day);
+  if (!Number.isFinite(hardinessC) || !Number.isFinite(observedMinC)) return 0;
   // A paid prune clears injury and stamps this year's index; no re-stamp can
   // undo that single posting within the same crop year.
   if (block.lastFrostInjuryYearIndex === clock.yearIndex) return 0;

@@ -4,7 +4,10 @@ import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { recordWildlifeObservation } from '../../../src/farmbench/engine/wildlife.ts';
-import { createSession, invokeTool } from '../../../src/farmbench/runner/dispatcher.ts';
+import {
+  createSession,
+  invokeTool,
+} from '../../../src/farmbench/runner/dispatcher.ts';
 
 // @lat: [[unit-engine#Engine unit tests#wildlife-scout-noop]]
 const catalog = await loadCatalogBundle();

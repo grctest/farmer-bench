@@ -90,7 +90,8 @@ function failAsset(state: FarmState, assetId: string): FarmState {
       infrastructure: {
         ...state.extendedSystems?.infrastructure,
         assets: (state.extendedSystems?.infrastructure?.assets ?? []).map(
-          (asset) => (asset.id === assetId ? { ...asset, failed: true } : asset),
+          (asset) =>
+            asset.id === assetId ? { ...asset, failed: true } : asset,
         ),
       },
     },
@@ -109,9 +110,9 @@ describe('infrastructure registration surfaces', () => {
     expect(result.code).toBe('RECORD_CAP_EXCEEDED');
     expect(result.state).toBe(state);
     expect(result.state.finance.cashCents).toBe(cashBefore);
-    expect(
-      result.state.extendedSystems?.infrastructure?.assets,
-    ).toHaveLength(MAX_INFRASTRUCTURE_ASSETS);
+    expect(result.state.extendedSystems?.infrastructure?.assets).toHaveLength(
+      MAX_INFRASTRUCTURE_ASSETS,
+    );
     expect(dataOf(result)['maxAssets']).toBe(MAX_INFRASTRUCTURE_ASSETS);
     expect(dataOf(result)['enablingTool']).toBe('get_infrastructure_status');
   });
@@ -179,6 +180,23 @@ describe('infrastructure registration surfaces', () => {
     ).toThrow(/unknown field/);
   });
 
+  test('a registered generator supplies power hardware but not the transfer switch', () => {
+    const state = base();
+    const before = state.extendedSystems?.power;
+    const result = invoke('register_infrastructure_asset', state, {
+      kind: 'generator',
+      assetId: 'IF-GEN-TRANSFER',
+    });
+    expect(result.code).toBe('OK');
+    const power = result.state.extendedSystems?.power;
+    expect(power?.generatorKw ?? 0).toBeGreaterThan(before?.generatorKw ?? 0);
+    expect(power?.generatorFuelL ?? 0).toBeGreaterThan(
+      before?.generatorFuelL ?? 0,
+    );
+    // The automation transfer switch stays the only auto-transfer authority.
+    expect(power?.autoTransfer ?? false).toBe(before?.autoTransfer ?? false);
+  });
+
   test('the generator deadline names refuel_generator and clears once fuelled', () => {
     const dry = withPower(base(), {
       gridUp: false,
@@ -222,9 +240,9 @@ describe('infrastructure registration surfaces', () => {
       enablingTool: 'get_power_status',
     });
 
-    const failed = projectAssetWatch(failAsset(state, 'IF-WATCH-GENERATOR')).find(
-      (row) => row.assetId === 'IF-WATCH-GENERATOR',
-    );
+    const failed = projectAssetWatch(
+      failAsset(state, 'IF-WATCH-GENERATOR'),
+    ).find((row) => row.assetId === 'IF-WATCH-GENERATOR');
     expect(failed).toMatchObject({
       serviceState: 'blocked',
       affects: ['power'],

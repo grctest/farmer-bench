@@ -5,8 +5,8 @@ import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { splitGrainLotForUnload } from '../../../src/farmbench/engine/machinery.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { WorkOrderState } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
-import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import type { InventoryLotState } from '../../../src/farmbench/engine/state/storage-state.ts';
+import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { storedQuantityInStructure } from '../../../src/farmbench/engine/storage-logistics.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
@@ -263,9 +263,9 @@ describe('splitGrainLotForUnload preserves value and quality', () => {
     expect(split.remainder?.id).not.toBe('L-SPLIT');
     expect(split.remainder?.quantity).toBe(200);
     expect(split.remainder?.grainTankRemainderOf).toBe('L-SPLIT');
-    expect(
-      split.moved.valueCents + (split.remainder?.valueCents ?? 0),
-    ).toBe(135_000);
+    expect(split.moved.valueCents + (split.remainder?.valueCents ?? 0)).toBe(
+      135_000,
+    );
     expect(split.moved.grade).toBe('No. 1');
     expect(split.remainder?.moisturePct).toBe(13.5);
     expect(split.remainder?.storageQuality?.handlingClass).toBe('grain');

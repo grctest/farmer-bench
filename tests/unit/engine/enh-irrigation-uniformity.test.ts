@@ -148,8 +148,10 @@ function ignoredArgs(state: FarmState): readonly string[] {
   const notice = state.notices.find(
     (entry) => entry.code === 'WATER_CALLER_INPUT_IGNORED',
   );
-  return (notice as { ignoredArgs?: readonly string[] } | undefined)
-    ?.ignoredArgs ?? [];
+  return (
+    (notice as { ignoredArgs?: readonly string[] } | undefined)?.ignoredArgs ??
+    []
+  );
 }
 
 describe('irrigation settlement authority', () => {

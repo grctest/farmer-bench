@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { type KeyboardEvent, useState } from 'react';
 import type { EntityRecordView } from '@/api/types.ts';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -43,6 +43,7 @@ import {
   type LabourDeskView,
   labourDesk,
 } from '@/game/desk-views';
+import { toolCapabilityLabel } from '@/game/entity-label';
 import { asRecord } from '@/game/format.ts';
 import { liveMetricsFor, type RecordMetric } from '@/game/record-context';
 import type { GameActionView } from '@/game/types';
@@ -69,6 +70,121 @@ const text = (value: unknown): string | undefined =>
 const num = (value: unknown, fallback = 0): number =>
   typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 
+// Registered certificate keys get player words; an unknown key is still
+// humanised rather than printed as a snake_case id.
+const CERT_LABELS: Readonly<Record<string, string>> = {
+  sprayer_applicator: 'Sprayer applicator',
+  wps_handler: 'WPS handler',
+  cdl: 'Commercial driver (CDL)',
+  first_aid: 'First aid',
+  food_safety: 'Food safety',
+  pesticide_applicator: 'Pesticide applicator',
+  veterinary_technician: 'Veterinary technician',
+};
+const certLabel = (cert: string): string =>
+  CERT_LABELS[cert] ?? titleCase(cert.replace(/[_-]+/g, ' '));
+
+/**
+ * Pairs a player has to hold together, with the words for what a partial set
+ * blocks. A certificate id never reaches the card raw: it is always a label.
+ */
+const CERT_PAIRS: readonly {
+  readonly label: string;
+  readonly certs: readonly string[];
+  readonly missing: string;
+}[] = [
+  {
+    label: 'Spray hand',
+    certs: ['sprayer_applicator', 'wps_handler'],
+    missing: 'both are needed to spray',
+  },
+  {
+    label: 'Driver',
+    certs: ['cdl'],
+    missing: 'commercial licence needed to drive',
+  },
+];
+
+function certificationBadges(
+  certs: readonly string[],
+): readonly { readonly label: string; readonly gap: boolean }[] {
+  const seen = new Set<string>();
+  const badges: { label: string; gap: boolean }[] = [];
+  for (const pair of CERT_PAIRS) {
+    const held = pair.certs.filter((cert) => certs.includes(cert));
+    if (held.length === 0) continue;
+    for (const cert of held) seen.add(cert);
+    badges.push(
+      held.length === pair.certs.length
+        ? {
+            label: `${pair.label}: ${pair.certs.map(certLabel).join(' + ')}`,
+            gap: false,
+          }
+        : {
+            label: `${pair.label}: ${held.map(certLabel).join(' + ')} · ${pair.missing}`,
+            gap: true,
+          },
+    );
+  }
+  for (const cert of certs) {
+    if (seen.has(cert)) continue;
+    badges.push({ label: certLabel(cert), gap: false });
+  }
+  return badges;
+}
+
+/**
+ * An internal id stays technical detail: it is the button's accessible name
+ * and title, never a visible label on the player surface.
+ */
+function CopyIdButton({
+  id,
+  label = 'Copy id',
+}: {
+  id: string;
+  label?: string;
+}) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      className="text-[10px] text-muted-foreground underline-offset-2 hover:underline"
+      title={id}
+      aria-label={`${label}: ${id}`}
+      onClick={() => {
+        void navigator.clipboard?.writeText(id);
+        setCopied(true);
+      }}
+    >
+      {copied ? 'Copied' : label}
+    </button>
+  );
+}
+
+/** The reason a disabled verb is refused is visible text, not a tooltip. */
+function ActionReason({ action }: { action: GameActionView }) {
+  if (action.available || action.reason === undefined) return null;
+  return <p className="text-[11px] text-muted-foreground">{action.reason}</p>;
+}
+
+const moraleBand = (morale: number): string =>
+  morale >= 70
+    ? 'steady'
+    : morale >= 50
+      ? 'watch'
+      : morale >= 30
+        ? 'low'
+        : 'critical';
+
+/** Human tool words; an engine tool id never becomes a button label. */
+const actionLabel = (action: GameActionView): string =>
+  /^[a-z0-9_]+$/.test(action.label)
+    ? toolCapabilityLabel(action.toolName)
+    : action.label;
+
+/** `Task 3` with the id kept only as technical detail in a title. */
+const taskLabel = (index: number): string => `Task ${index + 1}`;
+
 function crewFrom(raw: unknown, index: number) {
   const worker = asRecord(raw);
   const role = text(worker['role']) ?? 'worker';
@@ -84,7 +200,7 @@ function crewFrom(raw: unknown, index: number) {
     : [];
   return {
     id,
-    name: text(worker['name']) ?? `${titleCase(role)} (${id})`,
+    name: text(worker['name']) ?? titleCase(role),
     role,
     skill: num(worker['skill']),
     wageCents: num(worker['wageCentsPerHour'] ?? worker['hourlyWageCents']),
@@ -95,8 +211,19 @@ function crewFrom(raw: unknown, index: number) {
       typeof worker['timeOffDays'] === 'number'
         ? worker['timeOffDays']
         : undefined,
+    sleepDebt:
+      typeof worker['sleepDebt'] === 'number'
+        ? worker['sleepDebt']
+        : undefined,
+    stress: typeof worker['stress'] === 'number' ? worker['stress'] : undefined,
+    wellbeingBand: text(worker['wellbeingBand']),
+    restDayRecommended: worker['restDayRecommended'] === true,
     injured: worker['injured'] === true || worker['injury'] !== undefined,
     ill: worker['ill'] === true || worker['illness'] !== undefined,
+    injury:
+      worker['injury'] === undefined ? undefined : asRecord(worker['injury']),
+    illness:
+      worker['illness'] === undefined ? undefined : asRecord(worker['illness']),
     readiness: workerReadiness(worker),
     ring: dayRing(worker),
   };
@@ -108,7 +235,12 @@ function formatValue(key: string, value: string | number | boolean): string {
   if (typeof value === 'boolean') return value ? 'yes' : 'no';
   if (typeof value === 'number')
     return /cents/i.test(key) ? money(value) : String(value);
-  return value;
+  return /^[a-z0-9_.:-]+$/i.test(value) ? humanState(value) : value;
+}
+
+/** Engine state words become player words; the raw code stays in the title. */
+function humanState(value: string): string {
+  return titleCase(value.replace(/[_-]+/g, ' '));
 }
 
 function prefillFor(
@@ -303,6 +435,18 @@ function WorkerCard({
       ? worker.timeOffDays
       : undefined;
   const statused = worker.injured || worker.ill || timeOff !== undefined;
+  const injury = worker.injury ?? {};
+  const illness = worker.illness ?? {};
+  const injuryKind = text(injury['kind']);
+  const injurySeverity = text(injury['severity']);
+  const injuryDays =
+    typeof injury['daysRemaining'] === 'number'
+      ? injury['daysRemaining']
+      : undefined;
+  const illnessDays =
+    typeof illness['daysRemaining'] === 'number'
+      ? illness['daysRemaining']
+      : undefined;
   return (
     <article
       aria-label={`${worker.name} crew card`}
@@ -321,7 +465,6 @@ function WorkerCard({
         )}
         {statused ? null : <Badge variant="outline">Active</Badge>}
       </div>
-      <p className="font-mono text-[11px] text-muted-foreground">{worker.id}</p>
       <div className="flex flex-wrap gap-x-3 tabular-nums text-muted-foreground">
         <span>{titleCase(worker.role)}</span>
         {worker.readiness.specialty === undefined ||
@@ -362,14 +505,63 @@ function WorkerCard({
           </Badge>
         )}
         {worker.morale === undefined ? null : (
-          <Badge variant="outline">
-            Morale {Math.round(worker.morale)}/100
+          <Badge variant={worker.morale < 30 ? 'destructive' : 'outline'}>
+            Morale {Math.round(worker.morale)}/100 · {moraleBand(worker.morale)}
           </Badge>
         )}
       </div>
+      {worker.morale === undefined || worker.morale >= 50 ? null : (
+        <p className="text-[11px] text-destructive">
+          Resignation risk {moraleBand(worker.morale)}:{' '}
+          {[
+            'low morale',
+            worker.fatigue >= 70 ? 'high fatigue' : undefined,
+            (worker.readiness.nightExposureCount ?? 0) > 0
+              ? 'night exposure'
+              : undefined,
+            worker.restDayRecommended ? 'a rest day is recommended' : undefined,
+          ]
+            .filter((reason): reason is string => reason !== undefined)
+            .join(' · ')}
+        </p>
+      )}
+      {worker.injured || worker.ill || timeOff !== undefined ? (
+        <p className="text-[11px] text-muted-foreground">
+          Absence:{' '}
+          {[
+            worker.injured
+              ? `injury${injuryKind === undefined ? '' : ` (${humanState(injuryKind)}${injurySeverity === undefined ? '' : `, ${injurySeverity}`})`}${
+                  injuryDays === undefined
+                    ? ''
+                    : ` · ${injuryDays} day${injuryDays === 1 ? '' : 's'} to recover`
+                }`
+              : undefined,
+            worker.ill
+              ? `illness${
+                  illnessDays === undefined
+                    ? ''
+                    : ` · ${illnessDays} day${illnessDays === 1 ? '' : 's'}`
+                }`
+              : undefined,
+            timeOff === undefined ? undefined : `${timeOff} day(s) off`,
+          ]
+            .filter((reason): reason is string => reason !== undefined)
+            .join(' · ')}
+          . Onset, cause, loss and prevention note are not published.
+        </p>
+      ) : null}
+      {(worker.readiness.nightExposureCount ?? 0) === 0 ? null : (
+        <p className="text-[11px] text-muted-foreground">
+          Night work {worker.readiness.nightExposureCount}: rest is recommended
+          before the next assignment; next-day fatigue rises with each night.
+        </p>
+      )}
       {worker.readiness.qualifiedOperations.length === 0 ? null : (
         <p className="text-[11px] text-muted-foreground">
-          Qualified: {worker.readiness.qualifiedOperations.join(', ')}
+          Qualified:{' '}
+          {worker.readiness.qualifiedOperations
+            .map((operation) => humanState(operation))
+            .join(', ')}
         </p>
       )}
       {worker.readiness.certAttempts === undefined &&
@@ -391,7 +583,7 @@ function WorkerCard({
         <p className="text-[11px] text-muted-foreground">
           {worker.readiness.stockChoresQualified.length === 0
             ? ''
-            : `Can bind: ${worker.readiness.stockChoresQualified.join(', ')}`}
+            : `Can bind: ${worker.readiness.stockChoresQualified.map((chore) => humanState(chore)).join(', ')}`}
           {worker.readiness.stockChoresQualified.length > 0 &&
           worker.readiness.parlorQualified === true
             ? ' · '
@@ -405,19 +597,34 @@ function WorkerCard({
         </p>
       )}
       {worker.readiness.blockedCapabilities.length === 0 ? null : (
-        <p className="text-[11px] text-destructive">
-          Blocked: {worker.readiness.blockedCapabilities.join(', ')}
-          {worker.readiness.alternatives.length === 0
-            ? ''
-            : ` · try ${worker.readiness.alternatives.join(', ')}`}
-        </p>
+        <div className="rounded border border-destructive/40 p-1.5 text-[11px]">
+          <p className="font-medium text-destructive">Locked now</p>
+          <ul className="mt-0.5 space-y-0.5">
+            {worker.readiness.blockedCapabilities.map((capability) => (
+              <li key={capability}>
+                {titleCase(capability.replace(/[_-]+/g, ' '))}
+                {/vaccin|deworm|vet|health/i.test(capability)
+                  ? ' - owner review only'
+                  : ''}
+              </li>
+            ))}
+          </ul>
+          {worker.readiness.alternatives.length === 0 ? null : (
+            <p className="mt-0.5 text-muted-foreground">
+              Allowed instead:{' '}
+              {worker.readiness.alternatives
+                .map((entry) => titleCase(entry.replace(/[_-]+/g, ' ')))
+                .join(' · ')}
+            </p>
+          )}
+        </div>
       )}
       {worker.readiness.dutyCount === undefined ? null : (
         <p className="text-[11px] text-muted-foreground">
           Duties {worker.readiness.dutyCount}
           {worker.readiness.overdueDutyIds.length === 0
             ? ''
-            : ` · overdue ${worker.readiness.overdueDutyIds.join(', ')}`}
+            : ` · ${worker.readiness.overdueDutyIds.length} overdue dut${worker.readiness.overdueDutyIds.length === 1 ? 'y' : 'ies'}`}
         </p>
       )}
       {worker.readiness.payrollOverdueDays === undefined &&
@@ -450,14 +657,14 @@ function WorkerCard({
       )}
       {worker.certifications.length === 0 ? null : (
         <div className="flex flex-wrap gap-1">
-          {worker.certifications.slice(0, 3).map((cert) => (
-            <Badge key={cert} variant="outline">
-              {cert}
+          {certificationBadges(worker.certifications).map((entry) => (
+            <Badge
+              key={entry.label}
+              variant={entry.gap ? 'destructive' : 'outline'}
+            >
+              {entry.label}
             </Badge>
           ))}
-          {worker.certifications.length > 3 ? (
-            <Badge variant="outline">+{worker.certifications.length - 3}</Badge>
-          ) : null}
         </div>
       )}
       {actions.length === 0 ? null : (
@@ -479,6 +686,9 @@ function WorkerCard({
           ))}
         </div>
       )}
+      {actions.map((action) => (
+        <ActionReason key={`reason:${action.id}`} action={action} />
+      ))}
     </article>
   );
 }
@@ -560,10 +770,14 @@ function CrewHierarchyCard({
 function DelegationPolicyCard({
   policies,
   actions,
+  members,
+  taskLabelFor,
   onOpenAction,
 }: {
   readonly policies: readonly DelegationPolicyRow[];
   readonly actions: readonly GameActionView[];
+  readonly members: ReadonlyMap<string, CrewMember>;
+  readonly taskLabelFor: (id: string) => string | undefined;
   readonly onOpenAction: DeskProps['onOpenAction'];
 }) {
   const policyAction = actions.find(
@@ -584,21 +798,50 @@ function DelegationPolicyCard({
             how much of their work may pass without your review.
           </p>
         ) : (
-          policies.map((policy) => (
+          policies.map((policy) => {
+            const foreman = members.get(policy.managerId);
+            const thresholdPct =
+              policy.reviewThreshold === undefined
+                ? undefined
+                : Math.round(policy.reviewThreshold * 100);
+            return (
             <section
               key={policy.managerId}
-              aria-label={`Autonomy policy for ${policy.managerId}`}
+              aria-label={`Autonomy policy for ${foreman?.name ?? 'the foreman'}`}
               className="space-y-1 rounded border p-2 text-xs"
             >
               <div className="flex flex-wrap items-baseline gap-1.5">
-                <span className="font-mono">{policy.managerId}</span>
-                {policy.reviewThreshold === undefined ? (
+                <span className="font-medium">
+                  {foreman?.name ?? 'Foreman'}
+                </span>
+                <CopyIdButton
+                  id={policy.managerId}
+                  label="Copy foreman id"
+                />
+                {thresholdPct === undefined ? (
                   <Badge variant="outline">No threshold set</Badge>
                 ) : (
-                  <Badge variant="outline">
-                    threshold {policy.reviewThreshold.toFixed(2)} ·{' '}
-                    {thresholdMeaning(policy.reviewThreshold)}
-                  </Badge>
+                  <>
+                    <Badge variant="outline">
+                      Review floor {thresholdPct}/100 ·{' '}
+                      {thresholdMeaning(policy.reviewThreshold ?? 0)}
+                    </Badge>
+                    <span
+                      className="flex items-center gap-1"
+                      role="img"
+                      aria-label={`Review floor ${thresholdPct} out of 100: 0 reviews everything, 100 verifies everything`}
+                    >
+                      <span className="h-1.5 w-24 overflow-hidden rounded-full bg-muted">
+                        <span
+                          className="block h-full rounded-full bg-primary"
+                          style={{ width: `${thresholdPct}%` }}
+                        />
+                      </span>
+                      <span className="text-[10px] text-muted-foreground">
+                        0 review all · 100 verify all
+                      </span>
+                    </span>
+                  </>
                 )}
                 <Badge variant={policy.autoVerify ? 'secondary' : 'outline'}>
                   {policy.autoVerify ? 'Auto-verify on' : 'Auto-verify off'}
@@ -631,14 +874,15 @@ function DelegationPolicyCard({
                     Auto-verified by policy:
                   </span>
                   {policy.autoVerifiedTaskIds.map((id) => (
-                    <Badge key={id} variant="outline" className="font-mono">
-                      {id}
+                    <Badge key={id} variant="outline" title={id}>
+                      {taskLabelFor(id) ?? 'Delegated task'}
                     </Badge>
                   ))}
                 </div>
               )}
             </section>
-          ))
+            );
+          })
         )}
         <div className="flex flex-wrap gap-1.5">
           {policyAction === undefined ? null : (
@@ -664,11 +908,18 @@ function DelegationPolicyCard({
             </Button>
           )}
         </div>
+        {policyAction === undefined ? null : (
+          <ActionReason action={policyAction} />
+        )}
+        {spendAction === undefined ? null : (
+          <ActionReason action={spendAction} />
+        )}
         <p className="text-[10px] text-muted-foreground">
           The threshold is a review floor, not a quality score: work scoring at
-          or above it may be auto-verified at Night. Auto-verified tasks are
-          still listed above and can be sample-reviewed from the delegation
-          board.
+          or above it may be auto-verified at Night, and only when auto-verify
+          is on. A task that is not scored is never listed as auto-approvable;
+          anything below is waiting for a person. Auto-verified tasks are still
+          listed above and can be sample-reviewed from the delegation board.
         </p>
       </CardContent>
     </Card>
@@ -693,9 +944,6 @@ function CoverageGapList({ gaps }: { gaps: readonly CoverageGap[] }) {
         >
           <Badge variant={gapTone(gap.reason)}>{titleCase(gap.reason)}</Badge>
           <span className="font-medium">{gap.name}</span>
-          <span className="font-mono text-[10px] text-muted-foreground">
-            {gap.workerId}
-          </span>
           <span className="text-muted-foreground">{gap.detail}</span>
           <span className="ml-auto">Suggested: {GAP_RESPONSE[gap.reason]}</span>
         </li>
@@ -707,11 +955,19 @@ function CoverageGapList({ gaps }: { gaps: readonly CoverageGap[] }) {
 function OwnerDayCard({
   owner,
   ownerOrders,
+  guards,
+  restDebt,
+  payableCents,
+  withheldCents,
   actions,
   onOpenAction,
 }: {
   owner: CrewMember | undefined;
-  ownerOrders: readonly string[];
+  ownerOrders: readonly { readonly id: string; readonly text: string }[];
+  guards: DeskProps['context']['guards'];
+  restDebt?: number;
+  payableCents?: number;
+  withheldCents?: number;
   actions: readonly GameActionView[];
   onOpenAction: DeskProps['onOpenAction'];
 }) {
@@ -748,6 +1004,9 @@ function OwnerDayCard({
               Workload {owner.readiness.fatigueBand}
             </Badge>
           )}
+          {restDebt === undefined ? null : (
+            <Badge variant="outline">Rest debt {Math.round(restDebt)}/100</Badge>
+          )}
           {statusAction === undefined ? null : (
             <Button
               size="sm"
@@ -761,6 +1020,9 @@ function OwnerDayCard({
             </Button>
           )}
         </div>
+        {statusAction === undefined ? null : (
+          <ActionReason action={statusAction} />
+        )}
         {ring === undefined ? (
           <p className={MUTED}>
             Owner hours are not published in this view yet.
@@ -776,13 +1038,66 @@ function OwnerDayCard({
             </p>
           </>
         )}
+        {payableCents === undefined && withheldCents === undefined ? null : (
+          <p className={`text-[10px] ${MUTED}`}>
+            Payable wall:{' '}
+            {payableCents === undefined
+              ? 'wages due not published'
+              : `${money(payableCents)} due`}
+            {withheldCents === undefined
+              ? ''
+              : ` · ${money(withheldCents)} withheld`}
+            . Unpaid wages and escrow both wait on this account.
+          </p>
+        )}
+        <div className="space-y-1 rounded border p-1.5">
+          <h4 className={HEADING}>Cap and strike meter</h4>
+          <p className="text-[10px] text-muted-foreground">
+            The owner-hour cap is a spending limit. A strike is a different
+            meter: identical failing calls of one tool, counted per tool, not
+            per hour used.
+          </p>
+          {guards === undefined || guards.locks.length === 0 ? (
+            <p className="text-[11px] text-muted-foreground">
+              No identical-failure lock is on file.
+            </p>
+          ) : (
+            <ul className="space-y-0.5 text-[11px]">
+              {guards.locks.map((lock) => (
+                <li
+                  key={lock.tool}
+                  className="flex flex-wrap items-baseline gap-2"
+                >
+                  <span className="font-medium">
+                    {toolCapabilityLabel(lock.tool)}
+                  </span>
+                  <span className="tabular-nums text-muted-foreground">
+                    {lock.failures} identical failure
+                    {lock.failures === 1 ? '' : 's'}
+                  </span>
+                  <Badge variant={lock.locked ? 'destructive' : 'outline'}>
+                    {lock.locked ? 'locked' : 'counting'}
+                  </Badge>
+                  <span className="text-muted-foreground">
+                    clears in the {lock.clearingPhase} phase
+                  </span>
+                  <CopyIdButton id={lock.tool} label="Copy tool id" />
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
         {ownerOrders.length === 0 ? null : (
           <div>
             <h4 className={HEADING}>Owner-bound orders</h4>
             <ul className="space-y-0.5">
               {ownerOrders.map((order) => (
-                <li key={order} className="font-mono text-[11px]">
-                  {order}
+                <li
+                  key={order.id}
+                  className="flex flex-wrap items-baseline gap-2 text-[11px]"
+                >
+                  <span>{order.text}</span>
+                  <CopyIdButton id={order.id} label="Copy order id" />
                 </li>
               ))}
             </ul>
@@ -803,7 +1118,7 @@ function SideIncomeCard({
   onOpenAction: DeskProps['onOpenAction'];
 }) {
   const customHire = customHireDesk(context);
-  const offers = customHire?.offers ?? [];
+  const offerCount = customHire?.offers.length ?? 0;
   const openTool = (tool: string, prefill: Record<string, unknown> = {}) => {
     const action =
       actions.find((entry) => entry.toolName === tool) ??
@@ -830,36 +1145,22 @@ function SideIncomeCard({
             </>
           )}
         </div>
-        {offers.length === 0 ? (
+        {customHire === undefined ? null : (
+          <p className="text-[10px] text-muted-foreground">
+            The season cap is a limit on ancillary income, not a target. Only
+            the remaining amount is published; the cap itself and the
+            dominance-guard reason are not.
+          </p>
+        )}
+        {offerCount === 0 ? (
           <p className={MUTED}>
             No off-farm hours today. Your owner hours are all in the farm.
           </p>
         ) : (
-          <ul className="space-y-1">
-            {offers.map((offer) => (
-              <li
-                key={offer.offerId}
-                className="flex flex-wrap items-baseline gap-2 rounded border border-border/50 p-1.5"
-              >
-                <span className="font-mono">{offer.offerId}</span>
-                {offer.licenceRequired ? (
-                  <Badge variant="secondary">licence required</Badge>
-                ) : null}
-                <span className="tabular-nums">{money(offer.rateCents)}</span>
-                <span className={MUTED}>{offer.units} units</span>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="ml-auto h-6"
-                  onClick={() =>
-                    openTool(offer.enablingTool, { offerId: offer.offerId })
-                  }
-                >
-                  Record the job
-                </Button>
-              </li>
-            ))}
-          </ul>
+          <p className={MUTED}>
+            {offerCount} custom-work offer{offerCount === 1 ? '' : 's'} waiting
+            on the Market board. Record the job there so the offer is prefilled.
+          </p>
         )}
         <div className="flex flex-wrap gap-1.5">
           <Button
@@ -935,29 +1236,44 @@ function EmployerObligationsCard({
               {labour.lastPenaltyNight.day}
             </span>
           )}
-          {statusAction === undefined ? null : (
+          {statusAction === undefined ? (
+            <span className={`text-[11px] ${MUTED}`}>
+              Labour status tool is not in the action catalog, so no button can
+              open it.
+            </span>
+          ) : (
             <Button
               size="sm"
               variant="outline"
               className="ml-auto"
+              disabled={!statusAction.available}
+              title={statusAction.reason ?? statusAction.description}
               onClick={() => onOpenAction(statusAction.id)}
             >
               {statusAction.label}
             </Button>
           )}
         </div>
+        {statusAction === undefined ? null : (
+          <ActionReason action={statusAction} />
+        )}
         <div className="flex flex-wrap items-baseline gap-2">
           <span className="font-medium">Unfiled markers</span>
           {labour.unfiledMarkers.length === 0 ? (
             <span className={MUTED}>none</span>
           ) : (
             <span className="tabular-nums">
-              {labour.unfiledMarkers
-                .map((marker) => marker.replace(/^labour_filing_unfiled:/, ''))
-                .join(' · ')}
+              {labour.unfiledMarkers.length} unfiled return
+              {labour.unfiledMarkers.length === 1 ? '' : 's'}
             </span>
           )}
         </div>
+        {labour.unfiledMarkers.length === 0 ? null : (
+          <p className="text-[10px] text-muted-foreground">
+            The engine publishes an unfiled marker per return, but not its
+            form, year, due date, countdown or penalty.
+          </p>
+        )}
         <div className="flex flex-wrap items-baseline gap-2">
           <span className="font-medium">Labour reserve</span>
           <span className="tabular-nums">
@@ -972,16 +1288,26 @@ function EmployerObligationsCard({
               {labour.reserveLastDraw.day}
             </span>
           )}
-          {reserveAction === undefined ? null : (
+          {reserveAction === undefined ? (
+            <span className={`text-[11px] ${MUTED}`}>
+              Reserve tool is not in the action catalog, so no button can open
+              it.
+            </span>
+          ) : (
             <Button
               size="sm"
               variant="outline"
+              disabled={!reserveAction.available}
+              title={reserveAction.reason ?? reserveAction.description}
               onClick={() => onOpenAction(reserveAction.id)}
             >
               {reserveAction.label}
             </Button>
           )}
         </div>
+        {reserveAction === undefined ? null : (
+          <ActionReason action={reserveAction} />
+        )}
         <p className={MUTED}>
           Posted penalties and reserve as of day {labour.freshAsOfDay}. The
           engine owns the penalty math; this card only reads it.
@@ -1102,9 +1428,6 @@ function PayrollBoardCard({
                     >
                       <th scope="row" className="py-1 text-left font-normal">
                         <span className="block font-medium">{row.name}</span>
-                        <span className="font-mono text-[10px] text-muted-foreground">
-                          {row.workerId}
-                        </span>
                       </th>
                       <td className="py-1">{titleCase(row.role)}</td>
                       <td className={ROW}>
@@ -1152,6 +1475,12 @@ function PayrollBoardCard({
                 ) : null}
               </table>
             </div>
+            {hold.withheldCents > 0 ? (
+              <p className="text-xs text-muted-foreground">
+                Withheld pay is escrowed, not lost. The reason each line is
+                held and the task it belongs to are not published in this view.
+              </p>
+            ) : null}
             <p className="text-xs text-muted-foreground">
               Roles:{' '}
               {board.roleCounts
@@ -1188,12 +1517,13 @@ function CertificationLedgerCard({
                 className="flex flex-wrap items-baseline gap-1.5 rounded border p-1.5"
               >
                 <span className="font-medium">{row.name}</span>
-                <span className="font-mono text-[10px] text-muted-foreground">
-                  {row.workerId}
-                </span>
-                {row.certifications.map((cert) => (
-                  <Badge key={cert} variant="outline">
-                    {cert}
+                <CopyIdButton id={row.workerId} label="Copy worker id" />
+                {certificationBadges(row.certifications).map((entry) => (
+                  <Badge
+                    key={entry.label}
+                    variant={entry.gap ? 'destructive' : 'outline'}
+                  >
+                    {entry.label}
                   </Badge>
                 ))}
               </li>
@@ -1220,11 +1550,11 @@ function DutyRow({
   return (
     <li className="space-y-1 rounded border p-2 text-xs">
       <div className="flex flex-wrap items-center gap-1.5">
-        <Badge variant="outline">{record.kind}</Badge>
-        <span className="font-mono">{record.id}</span>
-        {record.label === undefined ? null : (
-          <span className="text-muted-foreground">{record.label}</span>
-        )}
+        <Badge variant="outline">{titleCase(record.kind)}</Badge>
+        <span className="font-medium">
+          {record.label ?? titleCase(record.kind)}
+        </span>
+        <CopyIdButton id={record.id} label="Copy record id" />
       </div>
       {statuses.length === 0 ? null : (
         <div className="flex flex-wrap gap-x-3 text-muted-foreground">
@@ -1244,7 +1574,7 @@ function DutyRow({
               variant="outline"
               disabled={!action.available}
               title={action.reason ?? action.description}
-              aria-label={`${action.label} for ${record.id}`}
+              aria-label={`${action.label} for ${record.label ?? titleCase(record.kind)}`}
               onClick={() =>
                 onOpenAction(
                   action.id,
@@ -1257,6 +1587,9 @@ function DutyRow({
           ))}
         </div>
       )}
+      {actions.map((action) => (
+        <ActionReason key={`reason:${action.id}`} action={action} />
+      ))}
     </li>
   );
 }
@@ -1266,6 +1599,7 @@ function DelegationBoard({
   available,
   verify,
   backlog,
+  workerNameFor,
   onOpenAction,
 }: {
   readonly rows: readonly TaskQueueRow[];
@@ -1275,9 +1609,11 @@ function DelegationBoard({
     readonly criticalUnreviewed: number;
     readonly taskIds: readonly string[];
   };
+  readonly workerNameFor: (id: string) => string | undefined;
   readonly onOpenAction: DeskProps['onOpenAction'];
 }) {
   const lanes = delegationLanes(rows);
+  const rowById = new Map(rows.map((row) => [row.id, row] as const));
   const taskKey = verify?.propertyKeys.find((key) => /task/i.test(key));
   const outcomeKey = verify?.propertyKeys.find((key) => /outcome/i.test(key));
   const openVerify = (row: TaskQueueRow, outcome: 'ok' | 'bad'): void => {
@@ -1299,9 +1635,9 @@ function DelegationBoard({
               {backlog.criticalUnreviewed} critical unreviewed
             </Badge>
             {backlog.taskIds.map((id) => (
-              <span key={id} className="font-mono">
-                {id}
-              </span>
+              <Badge key={id} variant="outline" title={id}>
+                {rowById.get(id)?.label ?? 'Critical task'}
+              </Badge>
             ))}
             <span className="text-muted-foreground">
               Review these first; critical work waits for a manager.
@@ -1328,20 +1664,22 @@ function DelegationBoard({
                       className="rounded border border-dashed p-1 text-[11px]"
                     >
                       <div className="flex flex-wrap items-baseline gap-1.5">
-                        <span className="font-mono">{row.id}</span>
+                        <span className="font-medium">
+                          {row.label ?? titleCase(row.kind)}
+                        </span>
                         <Badge variant="outline">{titleCase(row.kind)}</Badge>
                         {row.status === undefined ? null : (
                           <span className="text-muted-foreground">
-                            {row.status}
+                            {humanState(row.status)}
                           </span>
                         )}
                         {row.workerId === undefined ? null : (
-                          <span className="font-mono">{row.workerId}</span>
+                          <span className="text-muted-foreground">
+                            {workerNameFor(row.workerId) ?? 'crew'}
+                          </span>
                         )}
+                        <CopyIdButton id={row.id} label="Copy task id" />
                       </div>
-                      {row.label === undefined ? null : (
-                        <p className="text-muted-foreground">{row.label}</p>
-                      )}
                       <p className="text-muted-foreground">
                         {row.progressHours === undefined
                           ? 'progress not published'
@@ -1352,13 +1690,13 @@ function DelegationBoard({
                             } h`}
                         {row.attendance === undefined
                           ? ''
-                          : ` · attendance ${row.attendance}`}
+                          : ` · attendance ${humanState(row.attendance)}`}
                         {row.workQuality === undefined
                           ? ''
-                          : ` · quality ${row.workQuality}`}
+                          : ` · quality ${humanState(row.workQuality)}`}
                         {row.reviewState === undefined
                           ? ''
-                          : ` · review ${row.reviewState}`}
+                          : ` · review ${humanState(row.reviewState)}`}
                         {row.dueDay === undefined
                           ? ''
                           : ` · due day ${row.dueDay}`}
@@ -1372,16 +1710,16 @@ function DelegationBoard({
                             title={verify.reason ?? verify.description}
                             onClick={() => openVerify(row, 'ok')}
                           >
-                            Approve
+                            Approve · ok
                           </Button>
                           <Button
                             size="xs"
-                            variant="destructive"
+                            variant="outline"
                             disabled={!verify.available}
                             title={verify.reason ?? verify.description}
                             onClick={() => openVerify(row, 'bad')}
                           >
-                            Reject
+                            Reject · bad
                           </Button>
                         </div>
                       ) : null}
@@ -1392,6 +1730,7 @@ function DelegationBoard({
             </section>
           ))}
         </div>
+        {verify === undefined ? null : <ActionReason action={verify} />}
         <div>
           <h3 className={HEADING}>Available hands</h3>
           {available.length === 0 ? (
@@ -1405,7 +1744,10 @@ function DelegationBoard({
                 <li key={member.id} className="rounded border px-2 py-1">
                   <span className="font-medium">{member.name}</span>{' '}
                   <span className="text-muted-foreground">
-                    {member.role ?? member.id} · {member.fatigue} fatigue
+                    {member.role === undefined
+                      ? 'crew'
+                      : titleCase(member.role)}{' '}
+                    · {member.fatigue} fatigue
                   </span>
                 </li>
               ))}
@@ -1414,10 +1756,125 @@ function DelegationBoard({
         </div>
         <p className="text-[10px] text-muted-foreground">
           Approve/reject opens the verify action with this task; the engine
-          still applies the reviewer and autonomy gates.
+          still applies the reviewer and autonomy gates. The verify tool records
+          ok or bad and has no note field, so no review note is collected here.
         </p>
       </CardContent>
     </Card>
+  );
+}
+
+/**
+ * Tasks and duties as a seven-day roster: one column per day, a chip per
+ * record with its hand, sticky day headers and arrow-key movement between
+ * chips. A record the engine gives no due day is listed below, never placed
+ * on an invented day.
+ */
+function DutyWeekGrid({
+  rows,
+  startDay,
+  workerNameFor,
+}: {
+  readonly rows: readonly TaskQueueRow[];
+  readonly startDay: number;
+  readonly workerNameFor: (id: string) => string | undefined;
+}) {
+  const days = Array.from({ length: 7 }, (_, index) => startDay + index);
+  const placed = new Map<number, TaskQueueRow[]>();
+  const unplaced: TaskQueueRow[] = [];
+  for (const row of rows) {
+    if (
+      row.dueDay === undefined ||
+      row.dueDay < startDay ||
+      row.dueDay >= startDay + 7
+    ) {
+      unplaced.push(row);
+      continue;
+    }
+    placed.set(row.dueDay, [...(placed.get(row.dueDay) ?? []), row]);
+  }
+  const moveFocus = (event: KeyboardEvent<HTMLTableElement>): void => {
+    const step =
+      event.key === 'ArrowRight'
+        ? 1
+        : event.key === 'ArrowLeft'
+          ? -1
+          : event.key === 'ArrowDown'
+            ? 7
+            : event.key === 'ArrowUp'
+              ? -7
+              : 0;
+    if (step === 0) return;
+    const chips = [
+      ...event.currentTarget.querySelectorAll<HTMLElement>('[data-duty-chip]'),
+    ];
+    const index = chips.indexOf(document.activeElement as HTMLElement);
+    if (index === -1) return;
+    event.preventDefault();
+    chips[Math.max(0, Math.min(chips.length - 1, index + step))]?.focus();
+  };
+  return (
+    <div className="space-y-1">
+      <h4 className={HEADING}>Week at a glance</h4>
+      <div className="overflow-auto">
+        <table
+          className="w-full min-w-[36rem] text-[11px]"
+          onKeyDown={moveFocus}
+        >
+          <caption className="pb-1 text-left text-[10px] text-muted-foreground">
+            Seven days from day {startDay}. Arrow keys move between chips.
+          </caption>
+          <thead className="sticky top-0 bg-background">
+            <tr className="border-b text-left text-muted-foreground">
+              {days.map((day) => (
+                <th key={day} scope="col" className="py-1 font-medium">
+                  Day {day}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              {days.map((day) => (
+                <td
+                  key={day}
+                  className="w-[14%] border-r border-border/40 p-0.5 align-top last:border-r-0"
+                >
+                  <ul className="space-y-0.5">
+                    {(placed.get(day) ?? []).map((row) => (
+                      <li key={row.id}>
+                        <span
+                          tabIndex={0}
+                          data-duty-chip
+                          title={row.id}
+                          className="block rounded border px-1 py-0.5 focus:outline-none focus-visible:ring-1 focus-visible:ring-primary"
+                        >
+                          <span className="font-medium">
+                            {row.label ?? titleCase(row.kind)}
+                          </span>
+                          {row.workerId === undefined ? null : (
+                            <span className="text-muted-foreground">
+                              {' '}
+                              · {workerNameFor(row.workerId) ?? 'crew'}
+                            </span>
+                          )}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </td>
+              ))}
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      {unplaced.length === 0 ? null : (
+        <p className="text-[10px] text-muted-foreground">
+          {unplaced.length} task{unplaced.length === 1 ? '' : 's'} without a
+          due day in this week, so not placed on the grid.
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -1489,7 +1946,10 @@ export function PeopleDesk({ context, actions, onOpenAction }: DeskProps) {
         ownerMember !== undefined && order.operatorId === ownerMember.id,
     )
     .slice(0, 6)
-    .map((order) => `${order.id} · ${order.operation} · ${order.status}`);
+    .map((order) => ({
+      id: order.id,
+      text: `${order.operation} · ${order.status}`,
+    }));
   const needle = query.trim().toLowerCase();
   const grouped = new Map<string, EntityRecordView[]>();
   for (const record of context.records) {
@@ -1504,6 +1964,17 @@ export function PeopleDesk({ context, actions, onOpenAction }: DeskProps) {
   const quickActions = pickActions(actions, PEOPLE_TOOL, MAX_ACTIONS);
   const liveMetrics =
     selected === undefined ? [] : liveMetricsFor(selected, context);
+  const taskLabelById = new Map(
+    queue.map((row) => [
+      row.id,
+      row.label ??
+        `${titleCase(row.kind)}${
+          row.workerId === undefined
+            ? ''
+            : ` · ${crewById.get(row.workerId)?.name ?? 'crew'}`
+        }`,
+    ]),
+  );
   const copyId = (id: string): void => {
     void navigator.clipboard?.writeText(id);
   };
@@ -1544,6 +2015,8 @@ export function PeopleDesk({ context, actions, onOpenAction }: DeskProps) {
       <DelegationPolicyCard
         policies={delegationPolicyRows}
         actions={actions}
+        members={crewById}
+        taskLabelFor={(id) => taskLabelById.get(id)}
         onOpenAction={onOpenAction}
       />
 
@@ -1551,6 +2024,16 @@ export function PeopleDesk({ context, actions, onOpenAction }: DeskProps) {
         <OwnerDayCard
           owner={ownerMember}
           ownerOrders={ownerOrders}
+          guards={context.guards}
+          {...(ownerMember?.sleepDebt === undefined
+            ? {}
+            : { restDebt: ownerMember.sleepDebt })}
+          {...(payrollDue === undefined || payrollDue.amountCents <= 0
+            ? {}
+            : { payableCents: payrollDue.amountCents })}
+          {...(payrollHeld.withheldCents <= 0
+            ? {}
+            : { withheldCents: payrollHeld.withheldCents })}
           actions={actions}
           onOpenAction={onOpenAction}
         />
@@ -1634,9 +2117,7 @@ export function PeopleDesk({ context, actions, onOpenAction }: DeskProps) {
                     <tr key={member.id} className="border-b border-border/50">
                       <th scope="row" className="py-1 text-left font-normal">
                         <span className="block font-medium">{member.name}</span>
-                        <span className="font-mono text-[10px] text-muted-foreground">
-                          {member.id}
-                        </span>
+                        <CopyIdButton id={member.id} label="Copy worker id" />
                       </th>
                       <td className="py-1">
                         {member.role === undefined
@@ -1713,13 +2194,16 @@ export function PeopleDesk({ context, actions, onOpenAction }: DeskProps) {
                               <button
                                 type="button"
                                 aria-pressed={active}
+                                title={record.id}
                                 onClick={() => setSelected(record)}
                                 className={`flex w-full flex-wrap items-baseline gap-2 rounded px-2 py-1 text-left text-xs hover:bg-muted ${active ? 'bg-muted' : ''}`}
                               >
-                                <span className="font-mono">{record.id}</span>
+                                <span className="font-medium">
+                                  {record.label ?? titleCase(record.kind)}
+                                </span>
                                 {record.label === undefined ? null : (
                                   <span className="text-muted-foreground">
-                                    {record.label}
+                                    {titleCase(record.kind)}
                                   </span>
                                 )}
                               </button>
@@ -1738,7 +2222,12 @@ export function PeopleDesk({ context, actions, onOpenAction }: DeskProps) {
             <CardHeader>
               <CardTitle>Tasks &amp; duties</CardTitle>
             </CardHeader>
-            <CardContent>
+            <CardContent className="space-y-3">
+              <DutyWeekGrid
+                rows={queue}
+                startDay={context.session.day}
+                workerNameFor={(id) => crewById.get(id)?.name}
+              />
               {duties.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
                   No task or duty records yet.
@@ -1773,8 +2262,10 @@ export function PeopleDesk({ context, actions, onOpenAction }: DeskProps) {
               ) : (
                 <>
                   <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant="outline">{selected.kind}</Badge>
-                    <span className="font-mono text-sm">{selected.id}</span>
+                    <Badge variant="outline">{titleCase(selected.kind)}</Badge>
+                    <span className="text-sm font-medium">
+                      {selected.label ?? titleCase(selected.kind)}
+                    </span>
                     <Button
                       size="sm"
                       variant="outline"
@@ -1833,6 +2324,9 @@ export function PeopleDesk({ context, actions, onOpenAction }: DeskProps) {
                   No workforce actions are available right now.
                 </p>
               ) : null}
+              {quickActions.map((action) => (
+                <ActionReason key={`reason:${action.id}`} action={action} />
+              ))}
             </CardContent>
           </Card>
         </div>
@@ -1844,6 +2338,7 @@ export function PeopleDesk({ context, actions, onOpenAction }: DeskProps) {
           available={roster.filter((member) => member.flags.length === 0)}
           verify={actions.find((action) => action.toolName === 'verify_task')}
           backlog={context.reviewBacklog}
+          workerNameFor={(id) => crewById.get(id)?.name}
           onOpenAction={onOpenAction}
         />
 
@@ -1866,7 +2361,7 @@ export function PeopleDesk({ context, actions, onOpenAction }: DeskProps) {
                     <Badge variant="destructive">{hint.reason}</Badge>
                     <span className="font-medium">{hint.workerName}</span>
                     <span className="text-muted-foreground">reassign</span>
-                    <span className="font-mono">{hint.taskId}</span>
+                    <CopyIdButton id={hint.taskId} label="Copy task id" />
                     <span className="text-muted-foreground">
                       {titleCase(hint.kind)}
                     </span>
@@ -1905,7 +2400,7 @@ export function PeopleDesk({ context, actions, onOpenAction }: DeskProps) {
                     <span className="font-medium">{member.name}</span>
                     {progress.certifications.map((cert) => (
                       <Badge key={cert} variant="outline">
-                        {cert}
+                        {certLabel(cert)}
                       </Badge>
                     ))}
                     {progress.certAttempts === undefined ? null : (
@@ -1925,6 +2420,12 @@ export function PeopleDesk({ context, actions, onOpenAction }: DeskProps) {
                       <span className="text-muted-foreground">
                         training days {progress.trainingDays}
                       </span>
+                    )}
+                    {progress.certAttempts === undefined ? null : (
+                      <p className="w-full text-[10px] text-muted-foreground">
+                        The exam fee and the chance of passing are not published
+                        in this view; the engine holds both.
+                      </p>
                     )}
                   </li>
                 ))}

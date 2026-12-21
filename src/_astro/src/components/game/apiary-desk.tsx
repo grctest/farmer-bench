@@ -13,6 +13,7 @@ import { Card, CardContent, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import {
   type ApiaryHive,
+  apiaryChannel,
   apiaryHives,
   apiarySummary,
   bloomWindows,
@@ -28,7 +29,9 @@ import {
   winterRiskTone,
 } from '@/game/apiary-plan';
 import type { GameActionView } from '@/game/types';
-import { titleCase } from '@/lib/format';
+import { fieldEntityLabel } from '@/game/entity-label';
+import { asRecord } from '@/game/format.ts';
+import { money, titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types';
 
 // @lat: [[web-client#Web client#Components#Apiary desk]]
@@ -102,17 +105,17 @@ function hiveFacts(hive: ApiaryHive): { label: string; value: string }[] {
   };
   add(
     'Health',
-    hive.healthPct === undefined ? undefined : `${hive.healthPct}%`,
+    hive.healthPct === undefined ? 'not measured' : `${hive.healthPct}%`,
   );
   add(
     'Population',
-    hive.population === undefined ? undefined : String(hive.population),
+    hive.population === undefined ? 'not published' : String(hive.population),
   );
   add('Honey', hive.honeyKg === undefined ? undefined : `${hive.honeyKg} kg`);
   add(
     'Mites',
     hive.miteLevel === undefined
-      ? undefined
+      ? 'not inspected'
       : hive.varroaSeasonFactor === undefined
         ? String(hive.miteLevel)
         : `${hive.miteLevel} · season ×${hive.varroaSeasonFactor}`,
@@ -133,6 +136,12 @@ function hiveFacts(hive: ApiaryHive): { label: string; value: string }[] {
     hive.winterFeedDeficitKg === undefined
       ? undefined
       : `${hive.winterFeedDeficitKg} kg`,
+  );
+  add(
+    'Spring survivors',
+    hive.springSurvivors === undefined
+      ? undefined
+      : String(hive.springSurvivors),
   );
   add(
     'Winter risk',
@@ -176,14 +185,14 @@ function hiveFacts(hive: ApiaryHive): { label: string; value: string }[] {
   add(
     'Siting hazard',
     hive.sitingHazardFactor === undefined
-      ? undefined
-      : `×${hive.sitingHazardFactor}`,
+      ? 'not published'
+      : `×${hive.sitingHazardFactor} (estimate)`,
   );
   add(
     'Drift exposure',
     hive.driftExposureFactor === undefined
-      ? undefined
-      : `×${hive.driftExposureFactor}`,
+      ? 'not published'
+      : `×${hive.driftExposureFactor} (estimate)`,
   );
   add(
     'Bloom overlap',
@@ -194,15 +203,223 @@ function hiveFacts(hive: ApiaryHive): { label: string; value: string }[] {
   add('Delivery basis', hive.deliveryBasis);
   add('Settlement risk', hive.settlementRisk);
   add('Taint grade', hive.taintGrade ?? undefined);
+  if (hive.mite !== undefined) {
+    add(
+      'Mite growth',
+      hive.mite.accumulatedMiteGrowth === undefined
+        ? undefined
+        : `+${hive.mite.accumulatedMiteGrowth}`,
+    );
+    add(
+      'Threshold day',
+      hive.mite.predictedThresholdDay === null
+        ? 'not inside the horizon'
+        : `day ${hive.mite.predictedThresholdDay}`,
+    );
+    add(
+      'Mite window',
+      hive.mite.treatmentWindowOpen ? 'open' : 'closed',
+    );
+    add(
+      'Mite withdrawal',
+      hive.mite.withdrawalUntilTick === null
+        ? undefined
+        : `${ticksToDays(hive.mite.withdrawalUntilTick)} days`,
+    );
+  }
   return rows;
+}
+
+/**
+ * Plain winter story from published values only: risk band, feed shortfall,
+ * last spring's survivors and the bloom calendar. Frost dates and a harvest
+ * outlook are not published, so the note says that instead of guessing.
+ */
+function winterNote(hive: ApiaryHive): string {
+  const band =
+    hive.winterRisk === undefined
+      ? 'Winter risk: Not published for this colony.'
+      : `Winter risk ${hive.winterRisk}.`;
+  const feed =
+    hive.winterFeedDeficitKg === undefined
+      ? 'Winter feed need is not published.'
+      : hive.winterFeedDeficitKg > 0
+        ? `${hive.winterFeedDeficitKg} kg of winter feed is still short.`
+        : 'The winter feed reserve covers the published deficit.';
+  const survivors =
+    hive.springSurvivors === undefined
+      ? 'Spring survivors are not published.'
+      : `${hive.springSurvivors} colony survivor(s) were recorded last spring.`;
+  const harvest =
+    hive.bloomCalendar.length === 0
+      ? 'No bloom calendar is published, so a harvest outlook cannot be drawn.'
+      : `Harvest timing is only the bloom calendar (first window opens day ${Math.min(
+          ...hive.bloomCalendar.map((window) => window.startDay),
+        )}); frost dates are not published.`;
+  const exposure =
+    hive.winterRisk === 'high'
+      ? ' An early bloom that opens before the cold ends is the exposure: high winter risk means the colony is already short of feed or protection.'
+      : '';
+  return `${band} ${feed} ${survivors} ${harvest}${exposure}`;
+}
+
+/**
+ * Contract fields the hive block publishes but `ApiaryHive` does not carry.
+ * Read from the same raw apiary rows, keyed by colony id; every field is
+ * optional because the projection omits what the engine did not publish.
+ */
+interface ContractReadout {
+  readonly contractId?: string;
+  readonly status?: string;
+  readonly direction?: string;
+  readonly feeCentsPerHive?: number;
+  readonly settlementCents?: number;
+  readonly requiredHives?: number;
+  readonly coverageShortfall?: number;
+  readonly pollinationDelivered?: boolean;
+  readonly feeFactor?: number;
+}
+
+function contractReadouts(
+  context: DeskProps['context'],
+): ReadonlyMap<string, ContractReadout> {
+  const source = context.desks?.apiary;
+  const rows: unknown[] = Array.isArray(source)
+    ? source
+    : ['hives', 'colonies', 'apiary'].flatMap((key) => {
+        const value = asRecord(source)[key];
+        return Array.isArray(value) ? value : [];
+      });
+  const byColony = new Map<string, ContractReadout>();
+  for (const raw of rows) {
+    const record = asRecord(raw);
+    const colonyId = record['colonyId'] ?? record['id'];
+    if (typeof colonyId !== 'string') continue;
+    const number = (key: string): number | undefined =>
+      typeof record[key] === 'number' && Number.isFinite(record[key])
+        ? (record[key] as number)
+        : undefined;
+    const contractId =
+      typeof record['contractId'] === 'string'
+        ? record['contractId']
+        : undefined;
+    if (contractId === undefined && number('feeCentsPerHive') === undefined) {
+      continue;
+    }
+    byColony.set(colonyId, {
+      ...(contractId === undefined ? {} : { contractId }),
+      ...(typeof record['contractStatus'] === 'string'
+        ? { status: record['contractStatus'] }
+        : {}),
+      ...(typeof record['contractDirection'] === 'string'
+        ? { direction: record['contractDirection'] }
+        : {}),
+      ...(number('feeCentsPerHive') === undefined
+        ? {}
+        : { feeCentsPerHive: number('feeCentsPerHive') }),
+      ...(number('settlementCents') === undefined
+        ? {}
+        : { settlementCents: number('settlementCents') }),
+      ...(number('requiredHives') === undefined
+        ? {}
+        : { requiredHives: number('requiredHives') }),
+      ...(number('coverageShortfall') === undefined
+        ? {}
+        : { coverageShortfall: number('coverageShortfall') }),
+      ...(typeof record['pollinationDelivered'] === 'boolean'
+        ? { pollinationDelivered: record['pollinationDelivered'] }
+        : {}),
+      ...(number('feeFactor') === undefined
+        ? {}
+        : { feeFactor: number('feeFactor') }),
+    });
+  }
+  return byColony;
+}
+
+/**
+ * Pollination contract settlement for one hive. The engine posts a fee per
+ * hive and a settlement, so both are shown in dollars; anything the hive
+ * block omits is named Not published instead of reading as zero.
+ */
+function ContractSettlement({
+  contract,
+}: {
+  contract: ContractReadout | undefined;
+}) {
+  if (contract === undefined) return null;
+  const rows: { label: string; value: string }[] = [
+    {
+      label: 'Contract',
+      value: `${contract.status ?? 'status not published'}${
+        contract.direction === undefined
+          ? ''
+          : ` · ${contract.direction === 'rent-in' ? 'hives hired in' : 'hives rented out'}`
+      }`,
+    },
+    {
+      label: 'Fee per hive',
+      value:
+        contract.feeCentsPerHive === undefined
+          ? 'Not published'
+          : money(contract.feeCentsPerHive),
+    },
+    {
+      label: 'Settlement earned',
+      value:
+        contract.settlementCents === undefined
+          ? 'Not published - not settled yet'
+          : money(contract.settlementCents),
+    },
+    {
+      label: 'Hives required',
+      value:
+        contract.requiredHives === undefined
+          ? 'Not published'
+          : String(contract.requiredHives),
+    },
+    {
+      label: 'Coverage shortfall',
+      value:
+        contract.coverageShortfall === undefined
+          ? 'Not published'
+          : `${contract.coverageShortfall} hive${contract.coverageShortfall === 1 ? '' : 's'}`,
+    },
+    {
+      label: 'Pollination delivered',
+      value:
+        contract.pollinationDelivered === undefined
+          ? 'Not published'
+          : contract.pollinationDelivered
+            ? 'yes'
+            : 'no',
+    },
+    {
+      label: 'Fulfilled colonies',
+      value: 'Not published (the hive block omits it)',
+    },
+  ];
+  return (
+    <div className="rounded border border-border/50 p-2">
+      <h4 className={HEADING}>Pollination contract</h4>
+      <FactGrid rows={rows} />
+      {contract.feeFactor === undefined ? null : (
+        <p className={`text-[11px] ${MUTED}`}>
+          Fee factor ×{contract.feeFactor} applied at settlement.
+        </p>
+      )}
+    </div>
+  );
 }
 
 function HiveCard({
   hive,
+  label,
   selected,
   onSelect,
 }: {
   hive: ApiaryHive;
+  label: string;
   selected: boolean;
   onSelect: () => void;
 }) {
@@ -218,7 +435,9 @@ function HiveCard({
       }`}
     >
       <div className="flex flex-wrap items-center gap-1">
-        <span className="font-mono font-semibold">{hive.colonyId}</span>
+        <span className="font-semibold" title={hive.colonyId}>
+          {label}
+        </span>
         {hive.inBloom ? <Chip tone="success">in bloom</Chip> : null}
         {hive.winterRisk === undefined ? null : (
           <Chip tone={winterRiskTone(hive.winterRisk)}>
@@ -314,21 +533,71 @@ function QuickActions({
 
 function HiveDetail({
   hive,
+  label,
   actions,
   open,
+  contracts,
 }: {
   hive: ApiaryHive;
+  label: string;
   actions: readonly GameActionView[];
   open: DeskProps['onOpenAction'];
+  contracts: ReadonlyMap<string, ContractReadout>;
 }) {
   const needs = hiveNeeds(hive);
   return (
     <Card>
       <CardContent className="space-y-2">
-        <CardTitle className="font-mono text-sm">
-          Hive {hive.colonyId}
-        </CardTitle>
+        <CardTitle className="text-sm">{label}</CardTitle>
+        {hive.hold === undefined ||
+        hive.hold.holdUntilTick === null ? null : (
+          <div
+            role="status"
+            className="rounded border border-warning/50 bg-warning/10 p-2 text-xs"
+          >
+            <p className="font-medium">
+              Treatment withdrawal · release day{' '}
+              {ticksToDays(hive.hold.holdUntilTick)}
+            </p>
+            <p className={MUTED}>
+              {hive.hold.ticksRemaining === null
+                ? 'Countdown not published.'
+                : `${ticksToDays(hive.hold.ticksRemaining)} days left.`}{' '}
+              Source treatment is not published.
+            </p>
+          </div>
+        )}
         <FactGrid rows={hiveFacts(hive)} />
+        {hive.storageHumidityPct === undefined &&
+        hive.smokeTaintPct === undefined ? null : (
+          <div className="space-y-1">
+            {hive.storageHumidityPct === undefined ? null : (
+              <MetricGauge
+                label="Honey-store humidity"
+                value={hive.storageHumidityPct}
+                max={100}
+                unit="%"
+                tone={hive.storageHumidityPct > 65 ? 'warning' : 'success'}
+              />
+            )}
+            {hive.smokeTaintPct === undefined ? null : (
+              <MetricGauge
+                label="Smoke taint"
+                value={hive.smokeTaintPct}
+                max={100}
+                unit="%"
+                tone={hive.smokeTaintPct > 20 ? 'danger' : 'success'}
+              />
+            )}
+          </div>
+        )}
+        <p className={`text-xs ${MUTED}`}>
+          {hive.buyerStanding === undefined
+            ? 'Buyer standing not published.'
+            : `Buyer standing ${hive.buyerStanding}: check the market board for today's best honey bid.`}
+        </p>
+        <p className={`text-[11px] ${MUTED}`}>{winterNote(hive)}</p>
+        <ContractSettlement contract={contracts.get(hive.colonyId)} />
         {needs.length === 0 ? (
           <p className={`text-xs ${MUTED}`}>
             No open needs reported for this colony.
@@ -357,6 +626,10 @@ function HiveDetail({
           </div>
         )}
         <QuickActions actions={actions} colonyId={hive.colonyId} open={open} />
+        <p className={`text-[11px] ${MUTED}`}>
+          Harvest honey is the step that mints a saleable lot; grading and
+          extraction only read what is already stored.
+        </p>
       </CardContent>
     </Card>
   );
@@ -364,12 +637,16 @@ function HiveDetail({
 
 function HivesTab({
   hives,
+  labelFor,
   actions,
   open,
+  contracts,
 }: {
   hives: readonly ApiaryHive[];
+  labelFor: (colonyId: string) => string;
   actions: readonly GameActionView[];
   open: DeskProps['onOpenAction'];
+  contracts: ReadonlyMap<string, ContractReadout>;
 }) {
   const [sortBy, setSortBy] = useState<'attention' | 'honey'>('attention');
   const [selectedId, setSelectedId] = useState<string>();
@@ -419,6 +696,7 @@ function HivesTab({
           <HiveCard
             key={hive.colonyId}
             hive={hive}
+            label={labelFor(hive.colonyId)}
             selected={hive.colonyId === selectedId}
             onSelect={() =>
               setSelectedId((current) =>
@@ -429,17 +707,46 @@ function HivesTab({
         ))}
       </div>
       {selected === undefined ? null : (
-        <HiveDetail hive={selected} actions={actions} open={open} />
+        <HiveDetail
+          hive={selected}
+          label={labelFor(selected.colonyId)}
+          actions={actions}
+          open={open}
+          contracts={contracts}
+        />
       )}
     </div>
   );
 }
 
+/**
+ * Which bloom confidence the player is looking at, in the four words the
+ * apiary prompt uses: in bloom, projected bloom, calendar estimate and
+ * nectar-season estimate. Only published fields decide it.
+ */
+function bloomConfidence(hive: ApiaryHive, today: number): string {
+  const basis = hive.nectarWindow?.basis;
+  const basisText = basis === undefined ? '' : ` · ${basis}`;
+  if (hive.inBloom) return `Crop in bloom (engine bloom)${basisText}`;
+  if (hive.bloomCalendar.some((window) => window.active)) {
+    return `In a bloom window but no nectar for this hive (weather or mown forage)${basisText}`;
+  }
+  const next = [...hive.bloomCalendar]
+    .sort((left, right) => left.startDay - right.startDay)
+    .find((window) => window.endDay >= today);
+  if (next !== undefined) {
+    return `Projected bloom from day ${next.startDay} (calendar estimate)${basisText}`;
+  }
+  return `Nectar-season estimate not published${basisText}`;
+}
+
 function BloomTab({
   hives,
+  labelFor,
   context,
 }: {
   hives: readonly ApiaryHive[];
+  labelFor: (colonyId: string) => string;
   context: DeskProps['context'];
 }) {
   const today = context.session.day;
@@ -464,8 +771,11 @@ function BloomTab({
           <ul className="mt-1 space-y-0.5">
             {blackouts.map((row) => (
               <li key={row.fieldId}>
-                {row.fieldId}
-                {row.cropId === undefined ? '' : ` · ${row.cropId}`}: until day{' '}
+                {fieldEntityLabel({
+                  fieldId: row.fieldId,
+                  ...(row.cropId === undefined ? {} : { crop: row.cropId }),
+                })}
+                : until day{' '}
                 {row.cutBlackoutUntilDay}
                 {row.blackoutDaysLeft === undefined
                   ? ''
@@ -524,10 +834,12 @@ function BloomTab({
                   key={row.fieldId}
                   className="flex flex-wrap items-baseline gap-2 border-b pb-0.5 last:border-b-0"
                 >
-                  <span className="font-mono">{row.fieldId}</span>
-                  {row.cropId === undefined ? null : (
-                    <span className={MUTED}>{row.cropId}</span>
-                  )}
+                  <span>
+                    {fieldEntityLabel({
+                      fieldId: row.fieldId,
+                      ...(row.cropId === undefined ? {} : { crop: row.cropId }),
+                    })}
+                  </span>
                   <Chip tone={row.bloomActive ? 'success' : 'muted'}>
                     {row.bloomActive ? 'blooming' : 'no bloom'}
                   </Chip>
@@ -551,13 +863,16 @@ function BloomTab({
           <ul className="space-y-0.5 text-xs">
             {hives.map((hive) => (
               <li key={hive.colonyId} className="flex flex-wrap gap-2">
-                <span className="font-mono">{hive.colonyId}</span>
+                <span title={hive.colonyId}>{labelFor(hive.colonyId)}</span>
                 <span className={MUTED}>{hive.placement ?? 'not placed'}</span>
                 {hive.inBloom ? (
                   <Chip tone="success">in bloom</Chip>
                 ) : (
                   <Chip tone="muted">outside window</Chip>
                 )}
+                <span className={`text-[10px] ${MUTED}`}>
+                  {bloomConfidence(hive, today)}
+                </span>
               </li>
             ))}
           </ul>
@@ -569,9 +884,11 @@ function BloomTab({
 
 function ForageTab({
   hives,
+  labelFor,
   context,
 }: {
   hives: readonly ApiaryHive[];
+  labelFor: (colonyId: string) => string;
   context: DeskProps['context'];
 }) {
   const weather = forageWeather(context);
@@ -631,12 +948,12 @@ function ForageTab({
               const pct = foragePct(hive);
               return pct === undefined ? (
                 <p key={hive.colonyId} className={`text-xs ${MUTED}`}>
-                  {hive.colonyId}: forage index unavailable.
+                  {labelFor(hive.colonyId)}: forage index unavailable.
                 </p>
               ) : (
                 <MetricGauge
                   key={hive.colonyId}
-                  label={`${hive.colonyId} · ${
+                  label={`${labelFor(hive.colonyId)} · ${
                     hive.inBloom ? 'blooming' : 'no bloom'
                   }`}
                   value={pct}
@@ -651,29 +968,98 @@ function ForageTab({
             The index is the engine value over temperature, wind, rain, bloom,
             smoke and drought. Per-gate breakdowns are not published.
           </p>
+          <p className="text-xs">{loopHealthSentence(hives)}</p>
         </CardContent>
       </Card>
     </div>
   );
 }
 
+/**
+ * One sentence naming the starving side of the apiary loop. It reads the
+ * published bloom flag, forage index and water stress, and never invents a
+ * pollination score: when no colony publishes overlap it says so.
+ */
+function loopHealthSentence(hives: readonly ApiaryHive[]): string {
+  if (hives.length === 0) return 'Loop health: no hives yet, so there is no loop to judge.';
+  const inBloom = hives.filter((hive) => hive.inBloom).length;
+  const stressed = hives.filter((hive) => hive.waterStressed).length;
+  const forageValues = hives.flatMap((hive) => {
+    const pct = foragePct(hive);
+    return pct === undefined ? [] : [pct];
+  });
+  const meanPct =
+    forageValues.length === 0
+      ? undefined
+      : Math.round(
+          forageValues.reduce((total, value) => total + value, 0) /
+            forageValues.length,
+        );
+  const pollination = hives.some(
+    (hive) => hive.bloomOverlapDays !== undefined,
+  )
+    ? 'Pollination side: colony bloom overlap is published.'
+    : 'Pollination side: Not published - no colony reports bloom overlap.';
+  const water =
+    stressed === 0
+      ? 'No hive is water-stressed.'
+      : `${stressed} hive${stressed === 1 ? ' is' : 's are'} water-stressed, which also limits foraging.`;
+  if (inBloom === 0) {
+    return `Loop health: the apiary side is starving - no hive reports open bloom, so there is no nectar for the hives or the crops they would pollinate. ${water} ${pollination}`;
+  }
+  if (meanPct !== undefined && meanPct < 30) {
+    return `Loop health: bloom is open on ${inBloom} of ${hives.length} hives but the forage index averages ${meanPct}% - weather is the starving side, not bloom. ${water} ${pollination}`;
+  }
+  return `Loop health: ${inBloom} of ${hives.length} hives have open bloom${meanPct === undefined ? '' : ` and the forage index averages ${meanPct}%`}. ${water} ${pollination}`;
+}
+
 function PollinationTab({
   hives,
+  labelFor,
   context,
   actions,
   open,
+  hiveContracts,
 }: {
   hives: readonly ApiaryHive[];
+  labelFor: (colonyId: string) => string;
   context: DeskProps['context'];
   actions: readonly GameActionView[];
   open: DeskProps['onOpenAction'];
+  hiveContracts: ReadonlyMap<string, ContractReadout>;
 }) {
   const rows = pollinationRows(hives);
+  const channel = apiaryChannel(context);
   const contracts = context.records.filter((record) =>
     /contract|pollinat|apiary/i.test(`${record.kind} ${record.id}`),
   );
   return (
     <div className="space-y-3">
+      <Card>
+        <CardContent className="space-y-2">
+          <CardTitle>Honey price and supply pressure</CardTitle>
+          <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs">
+            <div className="contents">
+              <dt className={MUTED}>Honey price</dt>
+              <dd className="text-right tabular-nums">
+                {channel.price.quoteCents === undefined
+                  ? channel.price.catalogBaseCents === undefined
+                    ? 'Not published'
+                    : `${money(channel.price.catalogBaseCents)}/${channel.price.unit ?? 'unit'} catalog base`
+                  : `${money(channel.price.quoteCents)}/${channel.price.unit ?? 'unit'}${
+                      channel.price.changeCents === undefined
+                        ? ''
+                        : ` (${channel.price.changeCents >= 0 ? '+' : ''}${money(channel.price.changeCents)})`
+                    }`}
+              </dd>
+            </div>
+          </dl>
+          <p className={`text-xs ${MUTED}`}>{channel.price.label}</p>
+          <p className={`text-xs ${MUTED}`}>
+            {channel.supplyPressure.label}
+          </p>
+        </CardContent>
+      </Card>
       <Card>
         <CardContent className="space-y-2">
           <CardTitle>Pollination overlap</CardTitle>
@@ -686,7 +1072,7 @@ function PollinationTab({
             <ul className="space-y-1 text-xs">
               {rows.map((row) => (
                 <li key={row.colonyId} className="flex flex-wrap gap-2">
-                  <span className="font-mono">{row.colonyId}</span>
+                  <span title={row.colonyId}>{labelFor(row.colonyId)}</span>
                   {row.bloomOverlapDays === undefined ? null : (
                     <span>overlap {row.bloomOverlapDays} days</span>
                   )}
@@ -719,12 +1105,46 @@ function PollinationTab({
             <ul className="space-y-0.5 text-xs">
               {contracts.slice(0, 12).map((record) => (
                 <li key={`${record.kind}:${record.id}`} className="flex gap-2">
-                  <span className="font-mono">{record.id}</span>
+                  <span>{record.label ?? titleCase(record.kind)}</span>
                   <span className={MUTED}>{record.label ?? record.kind}</span>
                 </li>
               ))}
             </ul>
           )}
+          {(() => {
+            // A contract record whose kind does not mention contract,
+            // pollination or apiary would vanish from the list above. The
+            // hive block carries the same agreement, so name those here too.
+            const byContract = new Map<string, ContractReadout>();
+            for (const readout of hiveContracts.values()) {
+              if (readout.contractId !== undefined) {
+                byContract.set(readout.contractId, readout);
+              }
+            }
+            if (byContract.size === 0) return null;
+            return (
+              <p className={`text-[11px] ${MUTED}`}>
+                {byContract.size} hive contract
+                {byContract.size === 1 ? '' : 's'} read from the hive block
+                (also on the Hives tab):{' '}
+                {[...byContract.values()]
+                  .map(
+                    (readout) =>
+                      `${readout.status ?? 'status not published'}${
+                        readout.feeCentsPerHive === undefined
+                          ? ''
+                          : ` · ${money(readout.feeCentsPerHive)} per hive`
+                      }${
+                        readout.settlementCents === undefined
+                          ? ''
+                          : ` · settled ${money(readout.settlementCents)}`
+                      }`,
+                  )
+                  .join(' · ')}
+                . A missing contract record no longer hides the agreement.
+              </p>
+            );
+          })()}
           <QuickActions actions={actions} open={open} />
         </CardContent>
       </Card>
@@ -734,10 +1154,12 @@ function PollinationTab({
 
 function SitingTab({
   hives,
+  labelFor,
   actions,
   open,
 }: {
   hives: readonly ApiaryHive[];
+  labelFor: (colonyId: string) => string;
   actions: readonly GameActionView[];
   open: DeskProps['onOpenAction'];
 }) {
@@ -757,8 +1179,8 @@ function SitingTab({
         hives.map((hive) => (
           <Card key={hive.colonyId}>
             <CardContent className="space-y-1">
-              <CardTitle className="flex flex-wrap items-center gap-2 font-mono text-sm">
-                {hive.colonyId}
+              <CardTitle className="flex flex-wrap items-center gap-2 text-sm">
+                <span title={hive.colonyId}>{labelFor(hive.colonyId)}</span>
                 <Chip tone="muted">{hive.placement ?? 'unplaced'}</Chip>
                 {hive.waterStressed ? (
                   <Chip tone="warning">water stressed</Chip>
@@ -771,14 +1193,14 @@ function SitingTab({
                     value:
                       hive.sitingHazardFactor === undefined
                         ? 'not published'
-                        : `×${hive.sitingHazardFactor}`,
+                        : `×${hive.sitingHazardFactor} (estimate)`,
                   },
                   {
                     label: 'Drift exposure',
                     value:
                       hive.driftExposureFactor === undefined
                         ? 'not published'
-                        : `×${hive.driftExposureFactor}`,
+                        : `×${hive.driftExposureFactor} (estimate)`,
                   },
                   {
                     label: 'Nearest target',
@@ -827,6 +1249,105 @@ function colonyRecords(context: DeskProps['context']): EntityRecordView[] {
   );
 }
 
+interface HoneyLotRow {
+  readonly productId: string;
+  readonly name: string;
+  readonly unit: string;
+  readonly quantity?: number;
+  readonly valueCents?: number;
+  readonly lots?: number;
+}
+
+/** Extracted honey in inventory, grouped by product and unit upstream. */
+function honeyLotRows(context: DeskProps['context']): HoneyLotRow[] {
+  const names = new Map<string, string>();
+  for (const raw of context.products) {
+    const product = asRecord(raw);
+    const id = product['productId'] ?? product['id'];
+    const name = product['name'];
+    if (typeof id === 'string' && typeof name === 'string') {
+      names.set(id, name);
+    }
+  }
+  return context.inventory.flatMap((raw) => {
+    const entry = asRecord(raw);
+    const productId = entry['productId'];
+    if (typeof productId !== 'string' || !/honey/i.test(productId)) return [];
+    const unit = entry['unit'];
+    return [
+      {
+        productId,
+        name: names.get(productId) ?? titleCase(productId),
+        unit: typeof unit === 'string' ? unit : 'unit',
+        ...(typeof entry['quantity'] === 'number'
+          ? { quantity: entry['quantity'] }
+          : {}),
+        ...(typeof entry['valueCents'] === 'number'
+          ? { valueCents: entry['valueCents'] }
+          : {}),
+        ...(typeof entry['lots'] === 'number' ? { lots: entry['lots'] } : {}),
+      },
+    ];
+  });
+}
+
+/**
+ * Extracted honey is an inventory lot, not a hive reading. The card names the
+ * lots, their units and value, and the honey price basis, and says Not
+ * published for anything the projection omits.
+ */
+function HoneyLotCard({ context }: { context: DeskProps['context'] }) {
+  const rows = honeyLotRows(context);
+  const channel = apiaryChannel(context);
+  const price =
+    channel.price.quoteCents !== undefined
+      ? `${money(channel.price.quoteCents)}/${channel.price.unit ?? 'unit'} exchange quote`
+      : channel.price.catalogBaseCents !== undefined
+        ? `${money(channel.price.catalogBaseCents)}/${channel.price.unit ?? 'unit'} catalog base (no exchange quote)`
+        : 'Not published';
+  return (
+    <Card>
+      <CardContent className="space-y-2">
+        <CardTitle>Extracted honey lots</CardTitle>
+        {rows.length === 0 ? (
+          <p className={`text-sm ${MUTED}`}>
+            No extracted honey in inventory yet. Harvest honey from a hive to
+            mint a saleable lot; the hive cards above count honey still in the
+            hives.
+          </p>
+        ) : (
+          <ul className="space-y-1 text-xs">
+            {rows.map((row) => (
+              <li
+                key={`${row.productId}:${row.unit}`}
+                className="flex flex-wrap items-baseline gap-2 border-b pb-0.5 last:border-b-0"
+              >
+                <span>{row.name}</span>
+                <span className="tabular-nums">
+                  {row.quantity === undefined
+                    ? 'quantity Not published'
+                    : `${row.quantity} ${row.unit}`}
+                </span>
+                {row.lots === undefined ? null : (
+                  <span className={MUTED}>
+                    {row.lots} lot{row.lots === 1 ? '' : 's'}
+                  </span>
+                )}
+                <span className={`ml-auto tabular-nums ${MUTED}`}>
+                  {row.valueCents === undefined
+                    ? 'value Not published'
+                    : money(row.valueCents)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className={`text-xs ${MUTED}`}>Honey price: {price}.</p>
+      </CardContent>
+    </Card>
+  );
+}
+
 export function ApiaryDesk({
   context,
   actions,
@@ -835,6 +1356,14 @@ export function ApiaryDesk({
   const [tab, setTab] = useState<ApiaryTab>('hives');
   const [query, setQuery] = useState('');
   const hives = apiaryHives(context);
+  const contracts = contractReadouts(context);
+  // The engine publishes colony ids only; number them for display and keep
+  // the id in a title for technical detail.
+  const hiveLabels = new Map(
+    hives.map((hive, index) => [hive.colonyId, `Hive ${index + 1}`]),
+  );
+  const labelFor = (colonyId: string): string =>
+    hiveLabels.get(colonyId) ?? 'Hive';
   const summary = apiarySummary(hives);
   const records = colonyRecords(context);
   const needle = query.trim().toLowerCase();
@@ -887,6 +1416,8 @@ export function ApiaryDesk({
         ]}
       />
 
+      <HoneyLotCard context={context} />
+
       <div className="flex flex-wrap items-center gap-2">
         <Input
           aria-label="Search hives"
@@ -933,20 +1464,33 @@ export function ApiaryDesk({
         className="space-y-2"
       >
         {tab === 'hives' ? (
-          <HivesTab hives={matchingHives} actions={apiaryActions} open={open} />
+          <HivesTab
+            hives={matchingHives}
+            labelFor={labelFor}
+            actions={apiaryActions}
+            open={open}
+            contracts={contracts}
+          />
         ) : tab === 'bloom' ? (
-          <BloomTab hives={hives} context={context} />
+          <BloomTab hives={hives} labelFor={labelFor} context={context} />
         ) : tab === 'forage' ? (
-          <ForageTab hives={hives} context={context} />
+          <ForageTab hives={hives} labelFor={labelFor} context={context} />
         ) : tab === 'pollination' ? (
           <PollinationTab
             hives={hives}
+            labelFor={labelFor}
             context={context}
             actions={apiaryActions}
             open={open}
+            hiveContracts={contracts}
           />
         ) : (
-          <SitingTab hives={hives} actions={apiaryActions} open={open} />
+          <SitingTab
+            hives={hives}
+            labelFor={labelFor}
+            actions={apiaryActions}
+            open={open}
+          />
         )}
       </div>
     </section>

@@ -32,6 +32,13 @@ const SEED = 'enh-storage-quality-outlets';
 
 type QualityLot = FarmState['inventory'][number] & {
   readonly aerationEquilibriumTargetPct?: number;
+  readonly aerationEquilibriumStamp?: {
+    readonly cropId: string;
+    readonly moisturePct?: number;
+    readonly grainTemperatureC?: number;
+    readonly airTemperatureC: number;
+    readonly relativeHumidityPct: number;
+  };
   readonly heatDamageShare?: number;
 };
 
@@ -284,6 +291,13 @@ describe('storage quality outlets', () => {
       grainTemperatureC: 30,
       wetHoldingHours: 10,
       aerationEquilibriumTargetPct: 14,
+      aerationEquilibriumStamp: {
+        cropId: 'corn',
+        moisturePct: 20,
+        grainTemperatureC: 30,
+        airTemperatureC: 25,
+        relativeHumidityPct: 55,
+      },
     });
     const state = {
       ...base,

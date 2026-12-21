@@ -383,9 +383,7 @@ function referenceOutlookMoisture(
   return estimateCalibratedHarvestMoisturePct({
     cropId: field.cropStand?.cropId ?? 'corn',
     baseDrydownRatePctPerDay: profileRate > 0 ? profileRate : 0.6,
-    ...(profileRate > 0
-      ? { drydownRateOverridePctPerDay: profileRate }
-      : {}),
+    ...(profileRate > 0 ? { drydownRateOverridePctPerDay: profileRate } : {}),
     maturityMoisturePct: 30,
     rewetPctPerMm: 0.4,
     baseTemperatureC: 10,

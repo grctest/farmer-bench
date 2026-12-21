@@ -16,8 +16,13 @@ import {
 import { gradeDiscountTableCents } from './elevator.ts';
 import { lotBinTemperatureC } from './food-safety.ts';
 import { fuelDeliveryCostCents } from './fuel-pricing.ts';
+import { STRUCTURE_FAILED_CONDITION_PCT } from './infrastructure-service.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { bushelOnlyLotBlock } from './market-sale-paths.ts';
+import {
+  type AerationEquilibriumStamp,
+  validAerationEquilibriumPct,
+} from './storage-logistics.ts';
 import type { FarmState, InventoryLotState } from './state/types.ts';
 import {
   BIN_PREP_MULTIPLIER_BAITED,
@@ -32,7 +37,9 @@ import {
   isRootWeightUnit,
   storageDecayBu as logisticsStorageDecayBu,
   siloHeatingRisk,
+  storageAirForDay,
 } from './storage-logistics.ts';
+import { weatherForStateRead } from './weather.ts';
 
 export { BIN_PREP_MULTIPLIER_BAITED, BIN_PREP_MULTIPLIER_PREPPED };
 /** Structured dryer state exchanged between drying callers. */
@@ -462,6 +469,7 @@ export function estimateDrying(
   moisturePct: number,
   targetMoisturePct: number,
   rateCentsPerBu: number,
+  capacityBuPerHour: number = PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR,
 ): DryingEstimate {
   if (!Number.isFinite(quantityBu) || quantityBu < 0) {
     throw new RangeError('grain quantity must be finite and non-negative');
@@ -469,6 +477,9 @@ export function estimateDrying(
   assertPercentage(moisturePct, 'initial moisture');
   assertPercentage(targetMoisturePct, 'target moisture');
   assertDryingRate(rateCentsPerBu);
+  if (!Number.isFinite(capacityBuPerHour) || capacityBuPerHour <= 0) {
+    throw new RangeError('dryer capacity must be finite and positive');
+  }
 
   const needsDrying = moisturePct > targetMoisturePct;
   const moisturePointsRemoved = needsDrying
@@ -477,9 +488,7 @@ export function estimateDrying(
   const outputQuantityBu = needsDrying
     ? (quantityBu * (100 - moisturePct)) / (100 - targetMoisturePct)
     : quantityBu;
-  const dryingHours = needsDrying
-    ? quantityBu / PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR
-    : 0;
+  const dryingHours = needsDrying ? quantityBu / capacityBuPerHour : 0;
   const fuelGallons = needsDrying
     ? dryerBatchFuelGallons(
         quantityBu,
@@ -598,6 +607,14 @@ export function openAirExposureLossBu(
 export const AERATION_MAX_AIRFLOW_HOURS_PER_CALL = 24;
 
 /**
+ * Daily fan-hour ceiling, enforced on the persisted lot rather than the clock:
+ * the aeration seam settles fan usage without advancing the day, so repeated
+ * calls in one day would otherwise equilibrate a bin for one flat fan charge.
+ * Owner: drying; Sync: the lot stamp is the single per-day counter.
+ */
+export const AERATION_MAX_FAN_HOURS_PER_DAY = 24;
+
+/**
  * Engine-owned hourly air-exchange rate for aeration. Purpose: how fast a bin
  * approaches equilibrium is a property of the fan and bin, not a caller knob;
  * a request may shorten the airflow window but never raise the exchange rate.
@@ -605,6 +622,14 @@ export const AERATION_MAX_AIRFLOW_HOURS_PER_CALL = 24;
  * `manage_storage` aeration handler.
  */
 export const AERATION_EXCHANGE_RATE_PER_HOUR = 0.1;
+
+/**
+ * Engine-owned fan electricity price. Purpose: a caller cannot buy a cheap fan
+ * run by understating `fanCostCentsPerHour`; the rate belongs to the powered
+ * aeration asset, not to the request. Owner: drying; Sync: the tool handler
+ * echoes a supplied rate as ignored and imports this published constant.
+ */
+export const AERATION_FAN_COST_CENTS_PER_HOUR = 120;
 
 /** Provisional hourly wet-bin spoilage rate used when a lot is aerated out of the wet window. */
 export const WET_BIN_SPOILAGE_RATE_PER_HOUR = 0.001;
@@ -790,6 +815,7 @@ export function dryGrainLot(
   targetMoisturePct: number,
   rateCentsPerBu = 8,
   dryingTempC?: number,
+  capacityBuPerHour?: number,
 ): {
   readonly lot: InventoryLotState;
   readonly estimate: DryingEstimate;
@@ -812,6 +838,7 @@ export function dryGrainLot(
     moisturePct,
     targetMoisturePct,
     rateCentsPerBu,
+    capacityBuPerHour,
   );
   const pricePerBu = lot.quantity > 0 ? lot.valueCents / lot.quantity : 0;
   const quantityBu = Math.round(estimate.outputQuantityBu);
@@ -841,13 +868,21 @@ export function dryGrainLot(
   // target would let a stale lower value under-price later mould risk.
   type LotWithAerationTarget = InventoryLotState & {
     readonly aerationEquilibriumTargetPct?: number;
+    readonly aerationEquilibriumStamp?: AerationEquilibriumStamp;
   };
-  const storedEquilibrium = (lot as LotWithAerationTarget)
-    .aerationEquilibriumTargetPct;
+  const stampedLot = lot as LotWithAerationTarget;
+  const storedEquilibrium = stampedLot.aerationEquilibriumTargetPct;
   let reconditionedLot: InventoryLotState = lot;
-  if (estimate.moisturePointsRemoved > 0 && storedEquilibrium !== undefined) {
-    const { aerationEquilibriumTargetPct: _staleEquilibrium, ...rest } =
-      lot as LotWithAerationTarget;
+  if (
+    estimate.moisturePointsRemoved > 0 &&
+    (storedEquilibrium !== undefined ||
+      stampedLot.aerationEquilibriumStamp !== undefined)
+  ) {
+    const {
+      aerationEquilibriumTargetPct: _staleEquilibrium,
+      aerationEquilibriumStamp: _staleStamp,
+      ...rest
+    } = stampedLot;
     reconditionedLot = rest;
   }
   const updatedLot: InventoryLotState & { dryingFeePaidCents?: number } = {
@@ -1271,20 +1306,25 @@ export interface MycotoxinRiskContext {
  */
 export function mycotoxinRiskContextForLot(lot: {
   readonly productId: string;
+  readonly moisturePct?: number | null;
+  readonly grainTemperatureC?: number;
   readonly donRiskPct?: number | null | undefined;
   readonly aerationEquilibriumTargetPct?: number | null | undefined;
+  readonly aerationEquilibriumStamp?: AerationEquilibriumStamp;
 }): MycotoxinRiskContext {
   const profile = grainHandlingCatalog.profiles.find(
     (candidate) => candidate.crop_id === grainHandlingCropIdFor(lot.productId),
   );
+  // Aeration persists the equilibrium it approached; the risk curve reads it
+  // only while the stamp still matches the lot's crop, moisture and
+  // temperature, so an aerated lot is priced on the air it actually saw
+  // without a stale cap. Equilibrium can only lower the realized moisture.
+  const equilibrium = validAerationEquilibriumPct(lot);
   return {
     profile: profile ?? null,
-    // Aeration persists the equilibrium it approached; the risk curve reads it
-    // so an aerated lot is priced on the air it actually saw, not only on the
-    // moisture snapshot. Equilibrium can only lower the realized moisture.
-    ...(typeof lot.aerationEquilibriumTargetPct === 'number'
-      ? { equilibriumMoisturePct: lot.aerationEquilibriumTargetPct }
-      : {}),
+    ...(equilibrium === undefined
+      ? {}
+      : { equilibriumMoisturePct: equilibrium }),
     ...(typeof lot.donRiskPct === 'number'
       ? { donRiskPct: lot.donRiskPct }
       : {}),
@@ -1577,19 +1617,6 @@ export function ownMycotoxinRiskIndexForCoStorage(
 /** Cap on mate indexes stamped per lot, bounding canonical state size. */
 export const MAX_CO_STORED_MATE_RISK_INDEXES = 16;
 
-declare module './state/storage-state.ts' {
-  interface InventoryLotState {
-    /** Co-stored mates' risk indexes, refreshed by the Night storage pass. */
-    readonly coStoredMateRiskIndexes?: readonly number[];
-  }
-}
-
-declare module './state/types.ts' {
-  interface InventoryLotState {
-    readonly coStoredMateRiskIndexes?: readonly number[];
-  }
-}
-
 /** Bounded two-decimal risk index used in a co-storage stamp. */
 function clampMateRiskIndex(index: number): number {
   const bounded = Number.isFinite(index)
@@ -1766,6 +1793,7 @@ export function grainStorageRiskReadout(
     readonly heatDamageShare?: number;
     readonly donRiskPct?: number | null;
     readonly aerationEquilibriumTargetPct?: number | null;
+    readonly aerationEquilibriumStamp?: AerationEquilibriumStamp;
   },
   grainTemperatureC: number = 25,
   storageSensitive: boolean = false,
@@ -1787,6 +1815,9 @@ export function grainStorageRiskReadout(
     productId: lot.productId ?? lot.storageQuality?.cropId ?? '',
     donRiskPct: lot.donRiskPct,
     aerationEquilibriumTargetPct: lot.aerationEquilibriumTargetPct,
+    ...(lot.aerationEquilibriumStamp === undefined
+      ? {}
+      : { aerationEquilibriumStamp: lot.aerationEquilibriumStamp }),
   });
   const riskIndex =
     moisturePct === null
@@ -1919,12 +1950,77 @@ export function maxDryingAirTempCForCrop(cropId: string): number {
  */
 export function effectiveDryingAirTempC(
   stateDryer: Readonly<Record<string, unknown>> | undefined,
+  cropId?: string,
 ): number {
+  const ceiling =
+    cropId === undefined
+      ? MAX_DRYING_AIR_TEMP_C
+      : maxDryingAirTempCForCrop(cropId);
   const setting = stateDryer?.['airTemperatureC'];
   if (typeof setting !== 'number' || !Number.isFinite(setting)) {
-    return MAX_DRYING_AIR_TEMP_C;
+    // An unset dryer runs at the crop's own ceiling, never the generic one.
+    return ceiling;
   }
+  // A persisted setpoint is state-derived and may exceed the ceiling (that is
+  // what heat damage prices); a caller label cannot.
   return Math.max(0, Math.min(120, setting));
+}
+
+/**
+ * State-authoritative writer for the persisted dryer air-temperature setpoint.
+ *
+ * Purpose: `effectiveDryingAirTempC` above is a reader only, so without a writer
+ * every batch runs at the 60 C fallback. Dry beans then always exceed their 35 C
+ * ceiling and are heat-docked with no in-game remedy. This builder is the single
+ * validated authority a `manage_storage action=set_drying_temp` writer must call:
+ * it refuses a non-finite/out-of-band request, caps the value at the crop ceiling
+ * (`maxDryingAirTempCForCrop`), and persists the provisional dryer profile when
+ * the opening farm has no dryer asset. Owner: engine/drying.ts. Sync: the written value is consumed by
+ * `effectiveDryingAirTempC` and reported as `dryingTempSource:
+ * 'persisted_dryer_state'` by the dry-batch tools.
+ */
+export function setDryingAirTempC(
+  state: FarmState,
+  cropId: string,
+  requestedTempC: number,
+): {
+  readonly state: FarmState;
+  readonly airTemperatureC: number;
+  readonly maxDryingAirTempC: number;
+  readonly capped: boolean;
+  readonly created: boolean;
+} {
+  if (
+    !Number.isFinite(requestedTempC) ||
+    requestedTempC < 0 ||
+    requestedTempC > 120
+  ) {
+    throw new RangeError(
+      'drying air temperature must be finite within 0..120 C',
+    );
+  }
+  const maxDryingAirTempC = maxDryingAirTempCForCrop(cropId);
+  const airTemperatureC = Math.min(maxDryingAirTempC, requestedTempC);
+  const dryer = state.dryer;
+  // An opening farm has no dryer asset; persist the provisional profile rather
+  // than leaving the setpoint unwritable (the exact AHA-01 dead end). Additive:
+  // a farm that already owns a dryer keeps its capacity/fuel/condition.
+  const baseDryer = dryer ?? {
+    id: 'dryer-on-farm',
+    capacityBuPerHour: PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR,
+    fuelLitresPerBu:
+      DRYER_FUEL_GALLONS_PER_BU_PER_POINT * DRYER_LITRES_PER_GALLON,
+  };
+  return {
+    state: {
+      ...state,
+      dryer: { ...baseDryer, airTemperatureC },
+    },
+    airTemperatureC,
+    maxDryingAirTempC,
+    capped: requestedTempC > maxDryingAirTempC,
+    created: dryer === undefined,
+  };
 }
 
 /**
@@ -2128,11 +2224,94 @@ export function storageValueCents(input: StorageValuationInput): {
 
 export interface AerateGrainInput {
   readonly lotId: string;
+  /**
+   * Retained for call compatibility only. Aeration air is resolved from the
+   * persisted weather seed inside this engine seam; a supplied value is never
+   * an authority and is echoed as ignored by the `manage_storage` handler.
+   */
   readonly airTemperatureC: number;
   readonly airflowHours: number;
+  /**
+   * Retained for call compatibility only; the engine rate is authoritative.
+   */
   readonly exchangeRatePerHour: number;
+  /** Retained for call compatibility only; the engine fan price is authoritative. */
   readonly fanCostCentsPerHour: number;
   readonly relativeHumidityPct?: number;
+  /** Retained for call compatibility only; a grain reading is never caller-supplied. */
+  readonly grainTemperatureC?: number;
+}
+
+/**
+ * Serviced-fan gate. A powered, serviceable dryer/aeration asset is the fan;
+ * a farm without a persisted dryer keeps the published provisional fan (the
+ * same convention `infrastructure-assets#dryerServiceAdjustedBatch` uses for
+ * drying), but an out-of-service or worn-out fan can never run aeration.
+ */
+function aerationFanServiced(state: FarmState): boolean {
+  const dryer = state.dryer;
+  if (dryer === undefined) return true;
+  if (dryer.outOfService === true) return false;
+  if (typeof dryer.conditionPct === 'number' && dryer.conditionPct <= 0) {
+    return false;
+  }
+  return (dryer.capacityBuPerHour ?? 0) > 0;
+}
+
+/** In-service bushel storage structure gate for an aerated lot. */
+function aerationStorageServiced(
+  state: FarmState,
+  lot: InventoryLotState,
+): boolean {
+  const linked = lot.storageStructureId;
+  if (linked !== undefined && linked.length > 0) {
+    const structure = state.structures.find(
+      (candidate) => candidate.id === linked,
+    );
+    return (
+      structure !== undefined &&
+      structure.capacityUnit === 'bu' &&
+      structure.condition > STRUCTURE_FAILED_CONDITION_PCT
+    );
+  }
+  return state.structures.some(
+    (candidate) =>
+      candidate.capacityUnit === 'bu' &&
+      candidate.condition > STRUCTURE_FAILED_CONDITION_PCT,
+  );
+}
+
+/**
+ * Bushel-crop handling profile gate. Aeration uses bushel dry-matter math, so
+ * it only applies to grain/oilseed lots with a published bushel test weight;
+ * ornamentals, roots and forages cannot be repriced by this seam.
+ */
+function aerationBushelProfile(
+  lot: InventoryLotState,
+): (typeof grainHandlingCatalog.profiles)[number] | undefined {
+  const bushelUnit = lot.unit === 'bu' || lot.unit === 'lb';
+  if (!bushelUnit) return undefined;
+  return grainHandlingCatalog.profiles.find(
+    (candidate) =>
+      candidate.crop_id === grainHandlingCropIdFor(lot.productId) &&
+      (candidate.handling_class === 'grain' ||
+        candidate.handling_class === 'oilseed') &&
+      candidate.test_weight_lb_per_bu !== null &&
+      candidate.test_weight_lb_per_bu !== undefined,
+  );
+}
+
+/** Fan hours already charged to this lot on the given crop day. */
+function aerationFanHoursUsed(lot: InventoryLotState, clock: SimClock): number {
+  if (
+    lot.aerationFanHoursDay !== clock.day ||
+    lot.aerationFanHoursYearIndex !== clock.yearIndex ||
+    typeof lot.aerationFanHoursOnDay !== 'number' ||
+    !Number.isFinite(lot.aerationFanHoursOnDay)
+  ) {
+    return 0;
+  }
+  return Math.max(0, lot.aerationFanHoursOnDay);
 }
 
 export function aerateGrainLot(
@@ -2145,7 +2324,7 @@ export function aerateGrainLot(
       readonly state: FarmState;
       readonly data: Readonly<Record<string, number | string>>;
     }
-  | { readonly ok: false; readonly code: string } {
+  | { readonly ok: false; readonly code: string; readonly reason?: string } {
   const lot = state.inventory.find((candidate) => candidate.id === input.lotId);
   if (lot === undefined || typeof lot.moisturePct !== 'number') {
     return { ok: false, code: 'VALIDATION_ERROR' };
@@ -2154,35 +2333,98 @@ export function aerateGrainLot(
   if (ornamental !== null) {
     return { ok: false, code: ornamental.code };
   }
-  if (
-    !Number.isFinite(input.airTemperatureC) ||
-    input.airTemperatureC < -40 ||
-    input.airTemperatureC > 60 ||
-    !Number.isFinite(input.airflowHours) ||
-    input.airflowHours <= 0 ||
-    !Number.isFinite(input.exchangeRatePerHour) ||
-    input.exchangeRatePerHour < 0 ||
-    input.exchangeRatePerHour > 1 ||
-    (input.relativeHumidityPct !== undefined &&
-      (!Number.isFinite(input.relativeHumidityPct) ||
-        input.relativeHumidityPct < 0 ||
-        input.relativeHumidityPct > 100))
-  ) {
+  if (!Number.isFinite(input.airflowHours) || input.airflowHours <= 0) {
     return { ok: false, code: 'VALIDATION_ERROR' };
+  }
+  // Grain temperature is a bin sensor reading, never a fan-run input and never
+  // a value this seam writes. A corrupt persisted reading is refused rather
+  // than allowed to drive a risk/grade decision through `lotBinTemperatureC`.
+  if (
+    lot.grainTemperatureC !== undefined &&
+    (!Number.isFinite(lot.grainTemperatureC) ||
+      lot.grainTemperatureC < -40 ||
+      lot.grainTemperatureC > 70)
+  ) {
+    return {
+      ok: false,
+      code: 'PRECONDITION_FAILED',
+      reason: 'grain temperature reading is out of range',
+    };
+  }
+  // A serviced fan and an in-service bushel store are preconditions, not caller
+  // claims; a non-bushel lot cannot be repriced by bushel dry-matter math.
+  if (!aerationFanServiced(state)) {
+    return {
+      ok: false,
+      code: 'PRECONDITION_FAILED',
+      reason: 'aeration fan is out of service',
+    };
+  }
+  if (!aerationStorageServiced(state, lot)) {
+    return {
+      ok: false,
+      code: 'PRECONDITION_FAILED',
+      reason: 'no in-service bushel storage structure for the lot',
+    };
+  }
+  if (aerationBushelProfile(lot) === undefined) {
+    return {
+      ok: false,
+      code: 'PRECONDITION_FAILED',
+      reason: 'lot has no bushel grain/oilseed handling profile',
+    };
+  }
+  // Air is state-derived: resolve the persisted run seed/clock through the one
+  // regime-aware resolver. Never invent neutral air when weather is unresolved,
+  // and never read a caller air/relative-humidity claim at this boundary.
+  const weather = weatherForStateRead({
+    // The facade publishes the run seed on `runConfig`; a state built directly
+    // from `buildStartingState` still has the published opening seed, so there
+    // is always a deterministic weather authority and never a neutral fallback.
+    seed: state.runConfig?.weatherSeed ?? 'farmbench',
+    climate: state.climate,
+    yearIndex: clock.yearIndex,
+    day: clock.day,
+  });
+  if (weather === undefined) {
+    return {
+      ok: false,
+      code: 'PRECONDITION_FAILED',
+      reason: 'weather could not be resolved for the aeration day',
+    };
+  }
+  const air = storageAirForDay({}, weather, clock.phase);
+  if (air.source !== 'weather') {
+    return {
+      ok: false,
+      code: 'PRECONDITION_FAILED',
+      reason: 'aeration air could not be resolved from persisted weather',
+    };
+  }
+  const fanHoursUsed = aerationFanHoursUsed(lot, clock);
+  const fanHoursRemainingToday = Math.max(
+    0,
+    AERATION_MAX_FAN_HOURS_PER_DAY - fanHoursUsed,
+  );
+  if (fanHoursRemainingToday <= 0) {
+    return {
+      ok: false,
+      code: 'PRECONDITION_FAILED',
+      reason: 'daily fan-hour cap reached for this lot',
+    };
   }
   const airflowHours = Math.min(
     AERATION_MAX_AIRFLOW_HOURS_PER_CALL,
+    fanHoursRemainingToday,
     input.airflowHours,
   );
-  // The exchange rate is engine-owned: callers may ask for a slower approach
-  // but can never exceed the published rate to dry a bin in one cheap call.
-  const exchangeRatePerHour = Math.min(
-    input.exchangeRatePerHour,
-    AERATION_EXCHANGE_RATE_PER_HOUR,
-  );
-  const relativeHumidityPct = input.relativeHumidityPct ?? 50;
+  // Exchange rate and fan price are engine-owned properties of the fan/bin; a
+  // caller may ask for a shorter window but cannot buy a faster or cheaper run.
+  const exchangeRatePerHour = AERATION_EXCHANGE_RATE_PER_HOUR;
+  const airTemperatureC = air.airTemperatureC;
+  const relativeHumidityPct = air.relativeHumidityPct;
   const equilibriumMoisturePct = aerationEquilibriumMoisturePct(
-    input.airTemperatureC,
+    airTemperatureC,
     relativeHumidityPct,
   );
   const moisturePct =
@@ -2194,7 +2436,9 @@ export function aerateGrainLot(
         exchangeRatePerHour,
       ) * 10,
     ) / 10;
-  const fanCostCents = Math.round(airflowHours * input.fanCostCentsPerHour);
+  const fanCostCents = Math.round(
+    airflowHours * AERATION_FAN_COST_CENTS_PER_HOUR,
+  );
   if (state.finance.cashCents < fanCostCents) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
@@ -2245,6 +2489,18 @@ export function aerateGrainLot(
               valueCents,
               moisturePct,
               grade: aeratedGrade ?? lot.grade ?? null,
+              // Aeration air is a separate record: a bin-temperature sensor
+              // reading is never overwritten by the day's weather here.
+              lastAerationAir: {
+                airTemperatureC,
+                relativeHumidityPct,
+                day: clock.day,
+                yearIndex: clock.yearIndex,
+                source: 'weather',
+              },
+              aerationFanHoursOnDay: fanHoursUsed + airflowHours,
+              aerationFanHoursDay: clock.day,
+              aerationFanHoursYearIndex: clock.yearIndex,
               // The storage-quality record is a second copy of the lot's
               // moisture (forage holding loss reads it). Aeration changes the
               // physical lot, so the copy must move with it or Night keeps
@@ -2272,13 +2528,21 @@ export function aerateGrainLot(
       moisturePct,
       equilibriumMoisturePct,
       relativeHumidityPct,
-      airTemperatureC: input.airTemperatureC,
+      airTemperatureC,
       airflowHours,
       exchangeRatePerHour,
       fanCostCents,
       quantity,
       valueCents,
       spoilageAvoidedBu,
+      airSource: 'weather',
+      fanHoursUsedToday: fanHoursUsed + airflowHours,
+      fanHoursRemainingToday: Math.max(
+        0,
+        AERATION_MAX_FAN_HOURS_PER_DAY - fanHoursUsed - airflowHours,
+      ),
+      grainTemperatureSource:
+        lot.grainTemperatureC === undefined ? 'unmeasured' : 'lot_reading',
     },
   };
 }

@@ -122,8 +122,15 @@ export async function preflightProvider(
     else warnings.push(message);
   }
 
+  // A listed window of 0 (or negative/NaN) is not a usable advertisement:
+  // fall through to the explicit value instead of poisoning the calculation.
+  const listed = match?.contextTokens;
+  const usableListed =
+    typeof listed === 'number' && Number.isFinite(listed) && listed > 0
+      ? listed
+      : undefined;
   const advertisedContextTokens =
-    match?.contextTokens ?? options.advertisedContextTokens ?? 0;
+    usableListed ?? options.advertisedContextTokens ?? 0;
   const contextTokens =
     Number.isFinite(advertisedContextTokens) && advertisedContextTokens > 0
       ? Math.floor(advertisedContextTokens)
@@ -131,20 +138,24 @@ export async function preflightProvider(
   const contextSource =
     contextTokens === 0
       ? 'unknown'
-      : match !== undefined && match.contextTokens > 0
+      : usableListed !== undefined
         ? 'model-list'
         : 'explicit';
   if (contextTokens === 0) {
     warnings.push(`${adapter.name} did not advertise a context window`);
   }
-  if (
-    options.expectedContextTokens !== undefined &&
-    contextTokens > 0 &&
-    contextTokens < options.expectedContextTokens
-  ) {
-    errors.push(
-      `context window ${contextTokens} is below the required ${options.expectedContextTokens} tokens`,
-    );
+  if (options.expectedContextTokens !== undefined) {
+    if (contextTokens === 0) {
+      // Fail closed: a required window that cannot be determined must not be
+      // silently skipped by the `contextTokens > 0` guard.
+      errors.push(
+        `context window could not be determined; ${options.expectedContextTokens} tokens are required`,
+      );
+    } else if (contextTokens < options.expectedContextTokens) {
+      errors.push(
+        `context window ${contextTokens} is below the required ${options.expectedContextTokens} tokens`,
+      );
+    }
   }
 
   const tools = options.tools ?? options.request?.tools;

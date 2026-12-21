@@ -218,7 +218,10 @@ describe('zone commit raster delta', () => {
     // Consumed once: a second tick must not re-apply the same commit.
     state = applyGridTickToState(state, SEED, clock);
     expect(
-      meanOver(entry.field.layers.nitrogenKgHa, zoneCells(entry, field, 'Z-01')),
+      meanOver(
+        entry.field.layers.nitrogenKgHa,
+        zoneCells(entry, field, 'Z-01'),
+      ),
     ).toBeCloseTo(worked, 0);
 
     state = applyGridTickToState(state, SEED, clockFor(state, 'night'));
@@ -280,7 +283,9 @@ describe('zone commit raster delta', () => {
     expect(eastMean).toBeGreaterThan(0);
     // The wind's east component picks the downwind half (same rule as
     // `cellDelta`); that half keeps less deposit than the upwind half.
-    const eastComponent = Math.sin((localWeather.windDirectionDeg * Math.PI) / 180);
+    const eastComponent = Math.sin(
+      (localWeather.windDirectionDeg * Math.PI) / 180,
+    );
     const downwindMean = eastComponent >= 0 ? eastMean : westMean;
     const upwindMean = eastComponent >= 0 ? westMean : eastMean;
     expect(downwindMean).toBeLessThan(upwindMean);

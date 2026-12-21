@@ -159,8 +159,12 @@ describe('world-scoped tick stats', () => {
     const stateB = baseState('F-STAT-B');
     const worldA = createGridWorld();
     const worldB = createGridWorld();
-    applyGridTickToState(stateA, SEED, clockAt(1, 'morning'), { world: worldA });
-    applyGridTickToState(stateB, SEED, clockAt(1, 'morning'), { world: worldB });
+    applyGridTickToState(stateA, SEED, clockAt(1, 'morning'), {
+      world: worldA,
+    });
+    applyGridTickToState(stateB, SEED, clockAt(1, 'morning'), {
+      world: worldB,
+    });
     expect(lastGridTickStats(worldA).map((stat) => stat.fieldId)).toEqual([
       'F-STAT-A',
     ]);
@@ -168,7 +172,9 @@ describe('world-scoped tick stats', () => {
       'F-STAT-B',
     ]);
     // A later tick in B must not overwrite what A reports.
-    applyGridTickToState(stateB, SEED, clockAt(2, 'morning'), { world: worldB });
+    applyGridTickToState(stateB, SEED, clockAt(2, 'morning'), {
+      world: worldB,
+    });
     expect(lastGridTickStats(worldA)[0]?.fieldId).toBe('F-STAT-A');
     // The no-argument form stays the legacy process-global view.
     expect(lastGridTickStats()[0]?.fieldId).toBe('F-STAT-B');

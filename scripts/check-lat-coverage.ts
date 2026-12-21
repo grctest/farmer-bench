@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join } from 'node:path';
 
 /**
  * Lat coverage gate: every core source file is anchored to the knowledge graph
@@ -20,7 +20,11 @@ const ROOTS = [
 const SOURCE_EXTENSIONS = ['.ts', '.tsx', '.js', '.mjs'] as const;
 
 /** Test tree roots: every test file must cite a spec section with an `@lat`. */
-const TEST_ROOTS = ['tests', 'src/_astro/tests', 'src/_elysia/app/tests'] as const;
+const TEST_ROOTS = [
+  'tests',
+  'src/_astro/tests',
+  'src/_elysia/app/tests',
+] as const;
 
 /**
  * Vendored primitives and generated API types with no benchmark logic, exempt
@@ -140,7 +144,8 @@ for (const path of files) {
   }
 }
 for (const path of testFiles()) {
-  if (!readFileSync(path, 'utf8').includes('@lat:')) missingTestAnchor.push(path);
+  if (!readFileSync(path, 'utf8').includes('@lat:'))
+    missingTestAnchor.push(path);
 }
 const oversharedTarget = [...targetUsers.entries()]
   .filter(

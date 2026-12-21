@@ -1,12 +1,12 @@
 /** Acceptance regressions for the custom-spraying contractor entity-readiness fixes (CS-01..CS-10). */
 import { describe, expect, test } from 'bun:test';
 import { sharedAjv } from '../../../src/farmbench/catalog/validate.ts';
+import { clockAtTick, PHASES } from '../../../src/farmbench/engine/clock.ts';
 import {
   CONTRACTOR_RATE_CEILING_MULTIPLE,
   contractorRate,
 } from '../../../src/farmbench/engine/commercial-helpers.ts';
 import { competitorArenaSummary } from '../../../src/farmbench/engine/competitor-arena.ts';
-import { clockAtTick, PHASES } from '../../../src/farmbench/engine/clock.ts';
 import {
   CONTRACTOR_BOOKING_KIND,
   contractorBookingWorkOrder,

@@ -61,9 +61,7 @@ function stateWithoutDairy(): FarmState {
   const base = buildStartingState(catalog);
   return {
     ...base,
-    livestock: base.livestock.filter(
-      (herd) => herd.speciesId !== 'dairy_cow',
-    ),
+    livestock: base.livestock.filter((herd) => herd.speciesId !== 'dairy_cow'),
   };
 }
 

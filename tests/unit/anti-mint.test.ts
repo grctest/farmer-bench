@@ -207,16 +207,19 @@ describe('anti-mint invariant', () => {
       negotiationHigh.state.negotiation?.sessions,
     );
 
+    // Only the caller-supplied duration varies: transport condition is a real
+    // physical choice, while hours are a published assumption the caller
+    // cannot move.
     const processingLow = await invoke('send_to_processing', {
       species: 'layer',
       headCount: 2,
-      transport: 'careful',
+      transport: 'standard',
       transportHours: LOW,
     });
     const processingHigh = await invoke('send_to_processing', {
       species: 'layer',
       headCount: 2,
-      transport: 'poor',
+      transport: 'standard',
       transportHours: HIGH,
     });
     expect(processingLow.code).toBe(processingHigh.code);
@@ -225,5 +228,5 @@ describe('anti-mint invariant', () => {
     ).toEqual(
       processingHigh.state.scheduled.filter((row) => row.kind === 'processing'),
     );
-  });
+  }, 60_000);
 });

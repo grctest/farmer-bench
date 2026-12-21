@@ -6,6 +6,8 @@ import {
   ORG_OWNER_ID,
   verifyTask,
 } from '../../../src/farmbench/engine/delegation.ts';
+import type { WorkerState } from '../../../src/farmbench/engine/labor.ts';
+import { beeChoreWorkerAvailable } from '../../../src/farmbench/engine/labor-system.ts';
 import {
   advanceLabourComplianceNight,
   buyPPE,
@@ -13,8 +15,6 @@ import {
   type PPEStock,
   ppeHazardFactor,
 } from '../../../src/farmbench/engine/labour-compliance.ts';
-import { beeChoreWorkerAvailable } from '../../../src/farmbench/engine/labor-system.ts';
-import type { WorkerState } from '../../../src/farmbench/engine/labor.ts';
 import { planOperation } from '../../../src/farmbench/engine/physics.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import {
@@ -225,12 +225,7 @@ describe('PPE coverage and stock', () => {
       ppeId: 'respirator',
       quantity: 1,
     }));
-    const merged = buyPPE(
-      withPpe(base(), full),
-      'respirator',
-      1,
-      base().clock,
-    );
+    const merged = buyPPE(withPpe(base(), full), 'respirator', 1, base().clock);
     expect(merged.ok).toBe(true);
 
     const refused = buyPPE(withPpe(base(), full), 'goggles', 1, base().clock);

@@ -20,6 +20,7 @@ import {
   COOP_EQUITY_HAIRCUT_PCT,
   coopEquityValueCents,
 } from '../../engine/coop.ts';
+import { stateHash } from '../../engine/facade.ts';
 import { crpPaymentDay } from '../../engine/finance/transfers-night.ts';
 import { buildFinancialReport } from '../../engine/financial-report.ts';
 import { fsaPaymentReadout } from '../../engine/fsa.ts';
@@ -71,7 +72,10 @@ import {
   heatInjuryFactor,
   workerStrainExposure,
 } from '../../engine/safety-system.ts';
-import { environmentalQualityBreakdown } from '../../engine/scoring.ts';
+import {
+  environmentalQualityBreakdown,
+  isBankrupt,
+} from '../../engine/scoring.ts';
 import {
   limeStaleStatus,
   soilClassYieldMultiplier,
@@ -102,6 +106,10 @@ import {
 } from '../../engine/weather.ts';
 import { ownerStatusPayload } from '../../engine/wellbeing-system.ts';
 import { paginate, pagingError } from '../../engine/zone-observability.ts';
+import { authorityLivenessSummary } from '../../validity/capabilities.ts';
+import { catalogProvenanceRegister } from '../../validity/catalog-provenance.ts';
+import { GATE_IDS, STRICT_RELEASE_GATE_IDS } from '../../validity/gates.ts';
+import { schemaRolloutReport } from '../input-schema-fallbacks.ts';
 import {
   asRecord,
   numberArg,
@@ -344,6 +352,13 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
                 ? {}
                 : { systemNames: context.systemNames }),
             }),
+            // State identity and NAV basis travel with the read so a caller
+            // cannot interpret a snapshot without knowing which family its
+            // hash belongs to or which basis priced it.
+            stateHash: stateHash(state),
+            navBasis: isBankrupt(state)
+              ? ('forced' as const)
+              : ('holding' as const),
             evidenceStatusSummary: evidenceStatusReport(),
             ...(includeProvenanceGapReport
               ? { provenanceGapReport: provenanceGapReport() }
@@ -355,6 +370,44 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
               undefined,
               state.market,
             ),
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 0.5,
+    tool: {
+      name: 'get_validity_status',
+      domain: 'observe',
+      action: 'get_validity_status',
+      phase: '*',
+      description:
+        'Read-only orientation for the validity surface: the V1-V13 gate ids and strict publication profile, schema-rollout counts, authority liveness and catalog-provenance counts.',
+      readOnly: true,
+      invoke: (state) => {
+        const rollout = schemaRolloutReport();
+        const authority = authorityLivenessSummary();
+        const provenance = catalogProvenanceRegister();
+        return {
+          state,
+          code: 'OK',
+          data: {
+            gateIds: GATE_IDS,
+            strictGateIds: STRICT_RELEASE_GATE_IDS,
+            schemaRollout: {
+              total: rollout.total,
+              byStatus: rollout.byStatus,
+            },
+            authority: {
+              summary: authority.summary,
+              total: authority.total,
+              byClass: authority.byClass,
+              unwired: authority.unwired,
+              advisoryNoCaller: authority.advisoryNoCaller,
+            },
+            catalogProvenance: provenance.counts,
+            publicationCommand: 'farmbench validity [--profile strict|default]',
           },
         };
       },
@@ -375,13 +428,11 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
         additionalProperties: false,
         properties: {
           cursor: { type: 'integer', minimum: 0 },
-          limit: { type: 'integer', minimum: 1, maximum: 200 },
+          limit: { type: 'integer', minimum: 1, maximum: 25 },
         },
       },
-      invoke: (state, args) => ({
-        state,
-        code: 'OK',
-        data: optionalPage(
+      invoke: (state, args) => {
+        const paging = optionalPage(
           state,
           asRecord(args),
           state.fields.map((field) => {
@@ -411,8 +462,10 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
                   }),
             };
           }),
-        ).data,
-      }),
+        );
+        // Pagination failures are the tool's result, not a successful page.
+        return { state, code: paging.code, data: paging.data };
+      },
     },
   },
   {
@@ -430,7 +483,7 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
         additionalProperties: false,
         properties: {
           cursor: { type: 'integer', minimum: 0 },
-          limit: { type: 'integer', minimum: 1, maximum: 200 },
+          limit: { type: 'integer', minimum: 1, maximum: 25 },
         },
       },
       invoke: (state, args) => {
@@ -459,7 +512,7 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
         additionalProperties: false,
         properties: {
           cursor: { type: 'integer', minimum: 0 },
-          limit: { type: 'integer', minimum: 1, maximum: 200 },
+          limit: { type: 'integer', minimum: 1, maximum: 25 },
         },
       },
       invoke: (state, args) => {
@@ -484,7 +537,7 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
         additionalProperties: false,
         properties: {
           cursor: { type: 'integer', minimum: 0 },
-          limit: { type: 'integer', minimum: 1, maximum: 200 },
+          limit: { type: 'integer', minimum: 1, maximum: 25 },
         },
       },
       invoke: (state, args) => {
@@ -527,6 +580,20 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const availableDays = Math.min(days, 365 - state.clock.day);
+        if (availableDays < 1) {
+          // Day 365 has no forecast days left; an empty OK page would read as
+          // "no weather is coming" instead of "the window is exhausted".
+          return {
+            state,
+            code: 'INVALID_FORECAST_WINDOW',
+            data: {
+              days,
+              availableDays: 0,
+              reason:
+                'the crop-year forecast window is exhausted on the last day; no forecast crosses the year boundary',
+            },
+          };
+        }
         const info = state.extendedSystems?.infoNetwork as
           | (NonNullable<
               NonNullable<FarmState['extendedSystems']>['infoNetwork']

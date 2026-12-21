@@ -1771,9 +1771,7 @@ export function applyFieldOperationCompletion(
         yearIndex: completedClock.yearIndex,
         phase: completedClock.phase,
         code: 'WEED_PASS_INJURY',
-        enablingTool: timing.lowSkill
-          ? 'train_worker'
-          : 'manage_work_windows',
+        enablingTool: timing.lowSkill ? 'train_worker' : 'manage_work_windows',
         message:
           `Weed pass ${order.id} on ${field.id} injured the stand ` +
           `(spray damage now ${bookedInjury.toFixed(2)}) from ` +
@@ -2319,9 +2317,7 @@ export function applyFieldOperationCompletion(
   // residueKgHa is kg per hectare; acres / ACRES_PER_HECTARE gives the field's
   // hectares, so the product is total kg. 85% is recovered as straw and the
   // remaining 15% stays on the field as residue.
-  const baledKg = Math.floor(
-    (residueKgHa * field.acres) / 2.47105 * 0.85,
-  );
+  const baledKg = Math.floor(((residueKgHa * field.acres) / 2.47105) * 0.85);
   if (baledKg <= 0) return state;
   const valueCents = baledKg * STRAW_BEDDING_CENTS_PER_KG;
   fields[fieldIndex] = {

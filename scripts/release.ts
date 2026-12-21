@@ -1,10 +1,7 @@
 /** Runs the local dry-run release gate without publishing any artifact. */
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import {
-  ERRATA_VERSION_POLICY,
-  requiresRerunForRuleChange,
-} from '../src/farmbench/validity/errata.ts';
+import { evaluateRuleChangeRerun as evaluateErrataRuleChangeRerun } from '../src/farmbench/validity/errata.ts';
 import { assertExploitBotCoverage } from '../src/farmbench/validity/exploits.ts';
 import { assertMetamorphicCoverage } from '../src/farmbench/validity/metamorphic.ts';
 import {
@@ -19,6 +16,38 @@ const VALIDITY_COLLECTION_ARTIFACT = 'dist/validity-evidence-collection.json';
 const VALIDITY_EVIDENCE_ARTIFACT = 'dist/validity-evidence.json';
 const NIGHTLY_REPORT_ARTIFACT = 'dist/nightly-report.json';
 const VALIDITY_EVIDENCE_STEP = 'validity-gates';
+
+/**
+ * Optional season artifacts for the validity steps. Supplied by the operator
+ * through the environment (never invented here): without a board, attempts
+ * manifest and season seed the publish gate cannot approve, so the release
+ * invocation must be able to carry the ones the season produced.
+ */
+function releaseSeasonArgs(
+  includeBoard = false,
+  environment: NodeJS.ProcessEnv = process.env,
+): readonly string[] {
+  const args: string[] = [];
+  if (includeBoard) {
+    const board = environment['FARMBENCH_RELEASE_BOARD'];
+    if (board !== undefined && board.length > 0) args.push('--board', board);
+    const attempts = environment['FARMBENCH_RELEASE_ATTEMPTS'];
+    if (attempts !== undefined && attempts.length > 0) {
+      args.push('--attempts', attempts);
+    }
+  }
+  const seasonSeed = environment['FARMBENCH_SEASON_SEED'];
+  if (seasonSeed !== undefined && seasonSeed.length > 0) {
+    args.push('--season-seed', seasonSeed);
+  }
+  const archiveDirs = environment['FARMBENCH_RELEASE_ARCHIVE_DIR'];
+  if (archiveDirs !== undefined && archiveDirs.length > 0) {
+    for (const entry of archiveDirs.split(',')) {
+      if (entry.length > 0) args.push('--archive-dir', entry);
+    }
+  }
+  return args;
+}
 
 export interface ReleaseCommand {
   readonly name: string;
@@ -78,40 +107,9 @@ export const RULE_CHANGE_RERUN_GATE = 'rule-change-rerun';
 export function evaluateRuleChangeRerun(
   evidence: ReleaseRerunEvidence,
 ): ReleaseRerunDecision {
-  const required =
-    ERRATA_VERSION_POLICY.requiresRerunForRuleChange &&
-    requiresRerunForRuleChange(evidence.changedRules);
-  if (!required) {
-    return {
-      required: false,
-      fresh: evidence.manifests,
-      stale: [],
-      pass: true,
-    };
-  }
-  const isFresh = (manifest: ReleaseRerunManifest): boolean => {
-    const seed = manifest.baseSeed ?? manifest.seed;
-    if (
-      typeof manifest.runId !== 'string' ||
-      manifest.runId.trim().length === 0 ||
-      typeof seed !== 'string' ||
-      seed.trim().length === 0 ||
-      typeof evidence.currentEngineBuildHash !== 'string' ||
-      evidence.currentEngineBuildHash.trim().length === 0 ||
-      manifest.engineBuildHash !== evidence.currentEngineBuildHash
-    ) {
-      return false;
-    }
-    return (
-      evidence.committedRulesHash === undefined ||
-      (typeof evidence.committedRulesHash === 'string' &&
-        evidence.committedRulesHash.trim().length > 0 &&
-        manifest.rulesHash === evidence.committedRulesHash)
-    );
-  };
-  const fresh = evidence.manifests.filter(isFresh);
-  const stale = evidence.manifests.filter((manifest) => !isFresh(manifest));
-  return { required: true, fresh, stale, pass: fresh.length > 0 };
+  // The decision is owned by validity/errata.ts so the publication gate and
+  // the release wrapper cannot diverge; this wrapper preserves the script API.
+  return evaluateErrataRuleChangeRerun(evidence);
 }
 
 /** Ordered pre-release checks: validity/baseline, goldens, integrity, smoke. */
@@ -133,6 +131,10 @@ export const RELEASE_COMMANDS: readonly ReleaseCommand[] = [
       'run',
       'calibration:report',
       '--',
+      // Produce the V8 artifact without terminating the workflow here: the
+      // acceptance decision belongs to V8 / the publication gate, which can
+      // record a red verdict while the remaining release evidence is collected.
+      '--report-only',
       '--evidence-out',
       CALIBRATION_EVIDENCE_ARTIFACT,
     ],
@@ -151,6 +153,7 @@ export const RELEASE_COMMANDS: readonly ReleaseCommand[] = [
       CALIBRATION_EVIDENCE_ARTIFACT,
       '--baseline',
       'committed',
+      ...releaseSeasonArgs(),
       '--out',
       VALIDITY_COLLECTION_ARTIFACT,
     ],
@@ -166,6 +169,7 @@ export const RELEASE_COMMANDS: readonly ReleaseCommand[] = [
       '--evidence',
       VALIDITY_EVIDENCE_ARTIFACT,
       '--collect-harness',
+      ...releaseSeasonArgs(true),
     ],
   },
   {
@@ -399,7 +403,13 @@ async function readRevision(cwd: string): Promise<string> {
     '--untracked-files=normal',
   ]);
   if (status.length > 0) {
-    throw new Error('release provenance requires a clean working tree');
+    const dirtyPaths = status
+      .split(/\r?\n/)
+      .map((line) => line.slice(3).trim())
+      .filter((path) => path.length > 0);
+    throw new Error(
+      `release provenance requires a clean working tree; commit or stash these paths (or run the release from a clean worktree): ${dirtyPaths.join(', ')}`,
+    );
   }
   const revision = await runGit(cwd, ['rev-parse', '--verify', 'HEAD']);
   if (!/^[0-9a-f]{40,64}$/i.test(revision)) {

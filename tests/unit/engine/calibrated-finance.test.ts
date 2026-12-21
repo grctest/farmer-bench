@@ -81,10 +81,10 @@ describe('calibrated finance values (Plan 29 batch 3)', () => {
     expect(RMA_DEADLINES.premiumDueDay).toBe(227);
     expect(RMA_DEADLINES.latePlantingMaxDays).toBe(25);
     expect(RMA_DEADLINES.latePlantingLossPctPerDay).toBe(1);
-    expect(rmaClaimTimeliness({ lossDay: 300, reportedDay: 302 }).timely).toBe(
+    expect(rmaClaimTimeliness({ lossDay: 200, reportedDay: 202 }).timely).toBe(
       true,
     );
-    expect(rmaClaimTimeliness({ lossDay: 300, reportedDay: 304 }).reason).toBe(
+    expect(rmaClaimTimeliness({ lossDay: 200, reportedDay: 204 }).reason).toBe(
       'late_72_hour_notice',
     );
     expect(rmaClaimTimeliness({ lossDay: 345, reportedDay: 346 }).reason).toBe(

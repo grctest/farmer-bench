@@ -49,6 +49,7 @@ function readCursorLimit(input: Record<string, unknown>): {
 function liveGridSummary(
   field: FarmState['fields'][number],
   context: ToolInvocationContext | undefined,
+  liveChecksum: string | null,
 ): unknown {
   if (
     context?.gridWorld === undefined ||
@@ -98,7 +99,7 @@ function liveGridSummary(
   return {
     cellM: entry.cellM,
     checksum: entry.checksum,
-    liveChecksum: gridLiveChecksum(world),
+    liveChecksum,
     moistureMm: gridMoistureMean(context.seed, field.id, world),
     zoneMoistureMm,
     lastNightClosed: entry.lastNightClosed,
@@ -184,6 +185,12 @@ export const gridToolEntries: readonly OrderedToolDefinition[] = [
             }
           }
         }
+        // One whole-world checksum for the call: it does not depend on the
+        // field row, so recomputing it per row was O(fields x grid bytes).
+        const liveChecksum =
+          gridContext?.gridWorld === undefined
+            ? null
+            : gridLiveChecksum(gridContext.gridWorld);
         const rows = fields.map((field) => {
           const gridRef = field.gridRef as
             | {
@@ -214,7 +221,7 @@ export const gridToolEntries: readonly OrderedToolDefinition[] = [
           return {
             fieldId: field.id,
             grid: gridRef ?? null,
-            liveGrid: liveGridSummary(field, context),
+            liveGrid: liveGridSummary(field, context, liveChecksum),
             activeOrders: orders
               .filter(
                 (workOrder) =>

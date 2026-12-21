@@ -6,23 +6,6 @@
  * quote the engine label.
  */
 import { describe, expect, test } from 'bun:test';
-import { PHASES_PER_DAY } from '../../../src/farmbench/core/calendar.ts';
-import {
-  CROP_PROTECTION_LABELS,
-} from '../../../src/farmbench/engine/application-constraints.ts';
-import { PHASES } from '../../../src/farmbench/engine/clock.ts';
-import {
-  armCatalogEvent,
-  isEventActive,
-} from '../../../src/farmbench/engine/events.ts';
-import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
-import {
-  N_BURN_FLOOR,
-  N_BURN_RATIO_TRIGGER,
-  N_BURN_SLOPE,
-  PK_BURN_MIN_SOIL_KGHA,
-  PK_BURN_RATIO_TRIGGER,
-} from '../../../src/farmbench/engine/spatial-nutrients-spray-health.ts';
 import {
   findCropDefinition,
   loadCropCatalog,
@@ -44,6 +27,21 @@ import {
   SOURCE_REGISTER,
   type SourceRecord,
 } from '../../../src/farmbench/catalog/source-register.ts';
+import { PHASES_PER_DAY } from '../../../src/farmbench/core/calendar.ts';
+import { CROP_PROTECTION_LABELS } from '../../../src/farmbench/engine/application-constraints.ts';
+import { PHASES } from '../../../src/farmbench/engine/clock.ts';
+import {
+  armCatalogEvent,
+  isEventActive,
+} from '../../../src/farmbench/engine/events.ts';
+import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import {
+  N_BURN_FLOOR,
+  N_BURN_RATIO_TRIGGER,
+  N_BURN_SLOPE,
+  PK_BURN_MIN_SOIL_KGHA,
+  PK_BURN_RATIO_TRIGGER,
+} from '../../../src/farmbench/engine/spatial-nutrients-spray-health.ts';
 
 // @lat: [[unit-engine#Engine unit tests#enh-slice-21b]]
 interface CalibrationRule {
@@ -106,9 +104,7 @@ describe('price spike duration covers a full phase cycle', () => {
     );
     if (event === undefined) throw new Error('armed spike was not recorded');
     const eveningTick = event.startTick + PHASES.indexOf('evening');
-    expect(isEventActive(armed.events, 'price_spike', eveningTick)).toBe(
-      true,
-    );
+    expect(isEventActive(armed.events, 'price_spike', eveningTick)).toBe(true);
     expect(
       isEventActive(armed.events, 'price_spike', event.expiresAtTick),
     ).toBe(false);

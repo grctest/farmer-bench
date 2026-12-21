@@ -47,7 +47,11 @@ describe('season robustness', () => {
       },
       { maxRoundsPerPhase: 1, maxParallelRuns: 2, daysPerAttempt: 1 },
     );
-    expect(result.manifests).toHaveLength(2);
+    // The crashed attempt plus its one same-seed replacement.
+    expect(result.manifests).toHaveLength(3);
+    expect(
+      result.attempts.filter((attempt) => attempt.modelKey === 'model-crash'),
+    ).toHaveLength(2);
     const crashed = result.manifests.find(
       (manifest) => manifest.modelKey === 'model-crash',
     );

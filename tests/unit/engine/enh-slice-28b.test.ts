@@ -8,11 +8,11 @@ import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { zoneBriefingAlerts } from '../../../src/farmbench/engine/realism/zone-observation.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import {
-  SOIL_QUALITY_CENTS_PER_ACRE,
   computeNav,
   environmentalQualityBreakdown,
   forcedLiquidationBreakdown,
   reconcileNavBreakdown,
+  SOIL_QUALITY_CENTS_PER_ACRE,
 } from '../../../src/farmbench/engine/scoring.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 
@@ -82,9 +82,7 @@ describe('structure write-down consistency', () => {
     readonly fullResaleValueCents?: number;
   };
 
-  function withStructures(
-    structures: readonly NavStructure[],
-  ): FarmState {
+  function withStructures(structures: readonly NavStructure[]): FarmState {
     return {
       ...opening,
       structures,
@@ -220,9 +218,9 @@ describe('water-right residual', () => {
   });
 
   test('negative: live and open-ended rights keep the per-acre residual', () => {
-    expect(
-      computeNav(withWaterRights([waterRight(9)], 5)).waterRights,
-    ).toBe(40_000);
+    expect(computeNav(withWaterRights([waterRight(9)], 5)).waterRights).toBe(
+      40_000,
+    );
     expect(computeNav(withWaterRights([waterRight()], 5)).waterRights).toBe(
       40_000,
     );

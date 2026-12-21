@@ -238,7 +238,9 @@ const publishedProfits = expected.attempts
   .join(' / ');
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const proseSources: readonly (readonly [string, string, string])[] = [
-  ['README.md', 'README.md', `seeds 1–3: ${publishedProfits} cents`],
+  // The README is a product overview and carries no profit figures; requiring
+  // the tuple there made full `reference:check` red regardless of state. The
+  // committed reference prose lives in lat.md, which is the drift authority.
   [
     'lat.md/validity-evidence.md',
     'lat.md/validity-evidence.md',

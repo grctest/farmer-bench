@@ -561,8 +561,8 @@ export interface NitrogenPlannerView {
  * Nitrogen planner rows: the soil-N pool and daily flux the field
  * observation publishes, the nutrient advisory's MRTN band and rotation
  * credits, and the fertilizer quote's price per pound. Split-N staging lives
- * in the fertilize work-order preview and projected grain protein on the
- * barley field read, so neither is reconstructed here.
+ * in the fertilize work-order preview; projected grain protein is not
+ * published to the web client, so neither is reconstructed here.
  */
 export function nitrogenPlannerViews(
   fields: readonly unknown[],

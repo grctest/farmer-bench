@@ -2,8 +2,13 @@
 import {
   apiaryStorageQuality,
   dryStorageSuitability,
+  HONEY_STORAGE_DEFAULTS,
 } from '../../engine/apiary-quality.ts';
-import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+import {
+  accountBalanceCents,
+  hasLedgerOnceKey,
+  postLedgerEntry,
+} from '../../engine/ledger.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import type {
   ToolInvocationContext,
@@ -32,10 +37,13 @@ export function manageBeesStorage(
   _context?: ToolInvocationContext,
 ): ToolInvocationResult {
   const honeyEntry = state.apiary.find((entry) => entry.colony.honeyKg > 0);
-  const moisturePct = honeyEntry?.honeyMoisturePct ?? 17.5;
-  const floralPurityPct = honeyEntry?.honeyFloralPurityPct ?? 92;
-  const tempC = honeyEntry?.storageTempC ?? 15;
-  const humidityPct = honeyEntry?.storageHumidityPct ?? 55;
+  const moisturePct =
+    honeyEntry?.honeyMoisturePct ?? HONEY_STORAGE_DEFAULTS.moisturePct;
+  const floralPurityPct =
+    honeyEntry?.honeyFloralPurityPct ?? HONEY_STORAGE_DEFAULTS.floralPurityPct;
+  const tempC = honeyEntry?.storageTempC ?? HONEY_STORAGE_DEFAULTS.tempC;
+  const humidityPct =
+    honeyEntry?.storageHumidityPct ?? HONEY_STORAGE_DEFAULTS.humidityPct;
   const days = honeyEntry?.storageDays ?? 0;
   const smokeTaintPct = honeyEntry?.smokeTaintPct ?? 0;
   const suitability = dryStorageSuitability({
@@ -54,9 +62,15 @@ export function manageBeesStorage(
   });
   const economics = honeyStorageEconomics(state);
   const storageCostCents = economics.oversupply.storageCostCents;
+  // One carryover charge per week: repeated readout calls in the same week
+  // must not drain cash, and the response says what was already posted.
+  const carryoverWeek = Math.floor((state.clock.day - 1) / 7);
+  const carryoverOnceKey = `honey-carryover:${state.clock.yearIndex}:${carryoverWeek}`;
+  const carryoverAlreadyPosted =
+    storageCostCents > 0 && hasLedgerOnceKey(state.ledger, carryoverOnceKey);
   let ledger = state.ledger;
   let finance = state.finance;
-  if (storageCostCents > 0) {
+  if (storageCostCents > 0 && !carryoverAlreadyPosted) {
     if (state.finance.cashCents < storageCostCents) {
       return {
         state,
@@ -83,6 +97,7 @@ export function manageBeesStorage(
           amountCents: storageCostCents,
         },
       ],
+      carryoverOnceKey,
     );
     finance = {
       ...state.finance,
@@ -105,7 +120,18 @@ export function manageBeesStorage(
       ...economics,
       smokeTaintPct,
       ...(ignoredArgs.length === 0 ? {} : { ignoredArgs }),
-      ...(storageCostCents > 0 ? { storageCostCents } : {}),
+      ...(storageCostCents > 0
+        ? {
+            storageCostCents,
+            storageCostPostedCents: carryoverAlreadyPosted
+              ? 0
+              : storageCostCents,
+            storageCostAlreadyPostedCents: carryoverAlreadyPosted
+              ? storageCostCents
+              : 0,
+            storageCarryoverOnceKey: carryoverOnceKey,
+          }
+        : {}),
     },
   };
 }

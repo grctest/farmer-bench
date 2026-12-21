@@ -92,6 +92,7 @@ import {
   sensitivitiesForCrop,
 } from './phenology.ts';
 import { handHarvestLabourRequirementForCrop } from './scheduler/capacity.ts';
+import { writeCarryOverFieldMarker } from './scheduler/carry-over.ts';
 import type {
   WorkOrderEffectData,
   WorkOrderState,
@@ -1235,23 +1236,27 @@ function applyPlantCompletion(
     effectData.tenderCleanoutVerified === false
       ? Math.min(1, (field.weedSeedbank ?? 0.15) + 0.05)
       : (field.weedSeedbank ?? 0.15);
-  fields[fieldIndex] = {
-    ...fieldAfterBonus,
-    cropStand,
-    soilCeiling: {
-      soilClass: field.soilClass,
-      ceilingMult: Math.round(soilClassMultiplier * 10_000) / 10_000,
+  fields[fieldIndex] = writeCarryOverFieldMarker(
+    {
+      ...fieldAfterBonus,
+      cropStand,
+      soilCeiling: {
+        soilClass: field.soilClass,
+        ceilingMult: Math.round(soilClassMultiplier * 10_000) / 10_000,
+      },
+      // The establishment legs are folded into this stand's yield potential;
+      // the field-level bonus is consumed here so a later crop cannot claim the
+      // same roll/transplant leg again.
+      establishmentBonusPct: 0,
+      weedSeedbank,
+      ...(field.phosphorusStratification === undefined
+        ? { phosphorusStratification: 0.2 }
+        : {}),
+      ...(compacted <= 0 ? {} : { compaction: compacted }),
     },
-    // The establishment legs are folded into this stand's yield potential;
-    // the field-level bonus is consumed here so a later crop cannot claim the
-    // same roll/transplant leg again.
-    establishmentBonusPct: 0,
-    weedSeedbank,
-    ...(field.phosphorusStratification === undefined
-      ? { phosphorusStratification: 0.2 }
-      : {}),
-    ...(compacted <= 0 ? {} : { compaction: compacted }),
-  };
+    crop.id,
+    completedClock.yearIndex,
+  );
   let completed: FarmState = { ...state, fields };
   // A treated seed lot carries a paid seed-applied biological into the stand;
   // consume that state-derived flag at planting without charging twice. The
@@ -1426,7 +1431,7 @@ export function applyFlowerHarvestCompletion(
   );
   const cutsThisYear = cutting.cutsThisYear + 1;
   const finalCut = cutsThisYear >= cutting.expectedCutsPerYear;
-  const gridFactor = gridQualityFactorFor(state, field.id);
+  const gridFactor = gridQualityFactorFor(state, field.id, order.zoneId);
   const stand =
     gridFactor === 1
       ? rawStand
@@ -1924,5 +1929,12 @@ export function advanceFieldCrop(
       potassiumKgHa: priorUptake.potassiumKgHa + uptake.potassiumKgHa,
     },
   };
-  return { ...field, cropStand };
+  // Year-boundary backfill: a marked stand still in the ground at the last
+  // night keeps a no-yield row for the closing year, which becomes the
+  // unharvested carry-over marker read by the next year's planting fitness.
+  const boundaryField =
+    input.day === 365 && input.phase === 'night'
+      ? writeCarryOverFieldMarker(field, stand.cropId, input.yearIndex)
+      : field;
+  return { ...boundaryField, cropStand };
 }

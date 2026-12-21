@@ -60,6 +60,7 @@ export const RNG_STREAMS = [
   'nutrients.spill',
   'weeds.seedbank',
   'machinery.auction',
+  'machinery.spill',
   'health.treatment',
   'labour.reserve',
   'grid.soil',

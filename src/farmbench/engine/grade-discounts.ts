@@ -85,6 +85,41 @@ export const CANONICAL_GRADE_DISCOUNTS: Readonly<Record<string, number>> =
   GRADE_DISCOUNTS;
 
 /**
+ * One resolved grade haircut. Purpose: settlement must be able to say whether
+ * the rate came from the named table or from the unknown-grade default instead
+ * of silently applying 5%.
+ */
+export interface GradeDiscountResolution {
+  readonly grade: string;
+  readonly rate: number;
+  readonly known: boolean;
+}
+
+/** Resolves a grade to its haircut and whether the table named it. */
+export function gradeDiscountResolution(
+  grade: string,
+): GradeDiscountResolution {
+  const rate = GRADE_DISCOUNTS[grade];
+  return rate === undefined
+    ? { grade, rate: DEFAULT_GRADE_DISCOUNT, known: false }
+    : { grade, rate, known: true };
+}
+
+/** The named-grade ladder, worst haircut first, for player-facing readouts. */
+export function gradeDiscountLadder(): readonly {
+  readonly grade: string;
+  readonly rate: number;
+}[] {
+  return Object.entries(GRADE_DISCOUNTS)
+    .map(([grade, rate]) => ({ grade, rate }))
+    .sort(
+      (left, right) =>
+        right.rate - left.rate ||
+        (left.grade < right.grade ? -1 : left.grade > right.grade ? 1 : 0),
+    );
+}
+
+/**
  * Worst (most discounted) grade among the candidates. Purpose: when several
  * quality sources each name a grade, the lot must settle on the lowest one,
  * not the first non-null source. Ties keep the earliest candidate so the

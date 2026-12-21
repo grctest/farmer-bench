@@ -48,7 +48,7 @@ export const apiaryToolEntries: readonly OrderedToolDefinition[] = [
       action: 'manage',
       phase: 'M/A/E',
       description:
-        'Inspect or establish colonies, place, split, feed, treat, requeen, harvest honey, clean_storage (ventilate smoke-tainted supers), grade from state, or list, accept and cancel_contract seasonal pollination offers.',
+        'Manage the apiary. Actions: inspect, establish, place, reposition, split, feed, water, treat, requeen, harvest, extraction (quote), storage, clean_storage, grade, forage_report, standing, plan_move, stand_upkeep, dispose_colony, sell_hive, contracts (offers, accept_contract, cancel_contract, inspect_contracts). Honey sells through sell_product.',
       invoke: invokeApiaryTool,
     },
   },

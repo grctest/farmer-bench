@@ -8,6 +8,10 @@ import { CALIBRATION_BANDS } from '../../../src/farmbench/validity/calibration.t
 import type { FairnessModelEvidence } from '../../../src/farmbench/validity/gates.ts';
 import { validityReleaseReport } from '../../../src/farmbench/validity/gates.ts';
 import {
+  NIGHTLY_DRIVER_SAMPLES,
+  NIGHTLY_EXAMPLE_COUNT,
+} from '../../../src/farmbench/validity/nightly-harness.ts';
+import {
   evaluatePublicationGate,
   fairnessAttemptsFromManifest,
 } from '../../../src/farmbench/validity/publish-gate.ts';
@@ -29,6 +33,19 @@ function model(modelKey: string): FairnessModelEvidence {
     perturbation: 'baseline',
   };
 }
+
+/** One reference-policy read shared by the evidence fixture and its verifier. */
+const referencePolicy = {
+  ticks: 1460,
+  navCents: 21_840_453,
+  viable: true,
+  openingNavCents: 20_000_000,
+  profitCents: 1_840_453,
+  profitable: true,
+  harvestedCropLots: 12,
+  attemptCount: 3,
+  attemptsHash: 'attempts',
+};
 
 /** Full valid evidence for the happy-path release decision. */
 function fullEvidence(rankedAttemptCount: number) {
@@ -67,7 +84,7 @@ function fullEvidence(rankedAttemptCount: number) {
       cropsCrossingDay365: true,
       bankruptcy: true,
     },
-    v5: { ticks: 1460, navCents: 21_840_453, viable: true },
+    v5: referencePolicy,
     v6: { total: 4, passed: 4, confirmedScoreBreaking: 0 },
     v7: { strategies: 4, seeds: 4, obviousRiskFreeDominant: false },
     v8: {
@@ -82,6 +99,15 @@ function fullEvidence(rankedAttemptCount: number) {
       exposedSecrets: [],
     },
     v10: { rankedAttemptCount },
+    stanceSeparability: {
+      schemaVersion: 1 as const,
+      samples: 4,
+      distinctSignatures: 4,
+      separabilityPct: 100,
+      separable: true,
+      featureSpread: {},
+      duplicateGroups: [],
+    },
   };
 }
 
@@ -97,16 +123,23 @@ const verifiers = {
         seedSetHash: 'seeds',
         inspectionProbability: 0.1,
         stance: 'neutral',
+        difficulty: 'standard',
+        observability: 'full',
+        perturbation: 'baseline',
       },
       {
         modelKey: 'b',
         seedSetHash: 'seeds',
         inspectionProbability: 0.1,
         stance: 'neutral',
+        difficulty: 'standard',
+        observability: 'full',
+        perturbation: 'baseline',
       },
     ],
   }),
   verifyArchive: () => ({ checksumValid: true, rootHash: 'root-a' }),
+  verifyReference: () => referencePolicy,
   verifyExploits: () => ({ total: 4, passed: 4, confirmedScoreBreaking: 0 }),
   verifyDominance: () => ({
     strategies: 4,
@@ -139,7 +172,7 @@ describe('release verifiers and rankability', () => {
       without.results
         .filter((result) => !result.pass)
         .map((result) => result.id),
-    ).toEqual(['V1', 'V3', 'V6', 'V7', 'V8', 'V9', 'V13', 'V10']);
+    ).toEqual(['V1', 'V3', 'V5', 'V6', 'V7', 'V8', 'V9', 'V13', 'V10']);
 
     const verified = validityReleaseReport(fullEvidence(5), verifiers);
     // V8 stays red on the three deliberately open acceptance blockers.
@@ -232,7 +265,7 @@ describe('release verifiers and rankability', () => {
         (line) => output.push(line),
         (line) => errors.push(line),
       );
-      expect(code).toBe(2);
+      expect(code).toBe(1);
       expect(errors.join('\n')).toContain('publish refused');
       const decision = JSON.parse(output[0] ?? '{}') as {
         readonly rankedAttemptCount?: number;
@@ -285,8 +318,8 @@ describe('release verifiers and rankability', () => {
         nightly: async () => ({
           blocked: false,
           baselinePass: true,
-          examples: 1,
-          driverSamples: 1,
+          examples: NIGHTLY_EXAMPLE_COUNT,
+          driverSamples: NIGHTLY_DRIVER_SAMPLES,
         }),
       };
       const oneRun = await evaluatePublicationGate(
@@ -311,6 +344,9 @@ describe('release verifiers and rankability', () => {
         boardPath,
         JSON.stringify({ entries: [{ rank: 1, runCount: 5 }] }),
       );
+      // V10 compares the submitted evidence count to the independent board
+      // count: a board alone cannot raise it.
+      writeFileSync(evidencePath, JSON.stringify(fullEvidence(5)));
       const ranked = await evaluatePublicationGate(
         ['--evidence', evidencePath, '--board', boardPath],
         {},

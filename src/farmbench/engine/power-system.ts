@@ -473,13 +473,22 @@ export function reportStormGridOutage(
 }
 
 // @lat: [[scheduler#Work scheduling#Capital automation]]
-/** Adds generator capacity and fuel from an installed automatic-transfer asset. */
+/**
+ * Adds generator capacity and fuel. `grantAutoTransfer: false` installs
+ * hardware only: a transfer switch that already exists is preserved, but the
+ * call never creates one.
+ */
 export function installGenerator(
   state: FarmState,
   kw: number,
   fuelL: number,
+  options: { readonly grantAutoTransfer?: boolean } = {},
 ): FarmState {
   const prior = state.extendedSystems?.power;
+  const autoTransfer =
+    options.grantAutoTransfer === false
+      ? (prior?.autoTransfer ?? false)
+      : true;
   return applyPowerAvailabilityBucket({
     ...state,
     extendedSystems: {
@@ -488,7 +497,7 @@ export function installGenerator(
         gridUp: prior?.gridUp ?? true,
         generatorKw: (prior?.generatorKw ?? 0) + Math.max(0, kw),
         generatorFuelL: (prior?.generatorFuelL ?? 0) + Math.max(0, fuelL),
-        autoTransfer: true,
+        autoTransfer,
         outageDaysRemaining: prior?.outageDaysRemaining ?? 0,
         ...(prior?.cause === undefined ? {} : { cause: prior.cause }),
         ...(prior?.exportMeterKwh === undefined
@@ -527,6 +536,9 @@ export function creditPowerExportMeter(
 ): FarmState {
   const power = state.extendedSystems?.power;
   if (!Number.isFinite(kwh) || kwh <= 0) return state;
+  // No grid, no export: a downed grid cannot accept metered kWh, matching the
+  // standalone surplus gate (`standalonePowerSurplusKwh`).
+  if (power !== undefined && !power.gridUp) return state;
   const metered = Math.round(kwh);
   return applyPowerAvailabilityBucket({
     ...state,

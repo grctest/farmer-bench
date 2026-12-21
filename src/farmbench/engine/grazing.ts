@@ -1157,3 +1157,28 @@ export function consumeHerdIncidentTick(
     history,
   };
 }
+
+/**
+ * Live consumer for the incident grade write-down: derives the share from the
+ * herd's persisted fire/spill severity (never a caller label) so a minted sale
+ * lot can price the damage instead of publishing a share nobody applies.
+ * Owner: grazing; Sync: uses the same incident curve as `consumeHerdIncidentTick`.
+ */
+export function incidentGradeWriteDownShare(herd: {
+  readonly incident?: {
+    readonly kind?: string;
+    readonly severityPoints?: number;
+  } | null;
+}): number {
+  const incident = herd.incident;
+  if (incident === undefined || incident === null) return 0;
+  const points = Number.isFinite(incident.severityPoints)
+    ? Math.max(0, Math.min(100, incident.severityPoints as number))
+    : 0;
+  if (points <= 0) return 0;
+  return consumeHerdIncidentTick(
+    incident.kind === 'fire'
+      ? { fireDamage: points }
+      : { spillContamination: points },
+  ).gradeWriteDownShare;
+}

@@ -153,9 +153,9 @@ export const PROFIT_OPPORTUNITIES: readonly ProfitOpportunity[] = [
   },
   {
     id: 'pollination_contract',
-    label: 'Review pollination offers and lease beekeeper colonies for bloom',
+    label: 'Review pollination offers and rent your colonies out for bloom',
     tool: 'manage_bees',
-    requires: 'a neighbour beekeeper and a pollination-sensitive stand',
+    requires: 'a pollination-sensitive stand and farm colonies',
   },
   {
     id: 'dairy',

@@ -19,10 +19,10 @@ import {
   climateRegimeSequence,
   dailyWeather,
   driftDepositionFactor,
-  hailSwathIntensity,
   HEAT_SPIKE_MAX_UPLIFT_C,
   HEAT_SPIKE_MIN_UPLIFT_C,
   HEAT_SPIKE_PROBABILITY,
+  hailSwathIntensity,
 } from '../../../src/farmbench/engine/weather.ts';
 import {
   createSession,
@@ -263,7 +263,13 @@ describe('climate regime draws and suppression', () => {
         const seed = `slice18-variable-${index}`;
         const draw = uniform(seed, 'weather', yearIndex, 'climate-regime', 0);
         if (draw < bandStart || draw >= bandEnd) continue;
-        const variant = uniform(seed, 'weather', yearIndex, 'climate-variant', 0);
+        const variant = uniform(
+          seed,
+          'weather',
+          yearIndex,
+          'climate-variant',
+          0,
+        );
         const expectedIndex = Math.min(
           concreteKinds.length - 1,
           Math.floor(variant * concreteKinds.length),

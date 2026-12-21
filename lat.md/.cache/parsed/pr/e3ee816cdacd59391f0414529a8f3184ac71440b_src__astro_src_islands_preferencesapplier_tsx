@@ -1,2 +1,2 @@
 v6:022a8a1d58cb2d21a5336169f1129a74664d2fcb
-{"path":"src/_astro/src/islands/PreferencesApplier.tsx","symbols":[{"name":"PreferencesApplier","kind":"function","startLine":11,"endLine":48,"signature":"function PreferencesApplier() {"}],"timings":{"readMs":2.2164499999998952,"hashMs":0.02381999999488471,"cacheReadMs":2.0073820000034175,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.36426899999787565}}
+{"path":"src/_astro/src/islands/PreferencesApplier.tsx","symbols":[{"name":"PreferencesApplier","kind":"function","startLine":11,"endLine":48,"signature":"function PreferencesApplier() {"}],"timings":{"readMs":2.676923999970313,"hashMs":0.034820000000763685,"cacheReadMs":1.998693999950774,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.3878769999719225}}

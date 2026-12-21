@@ -3,7 +3,10 @@ import { describe, expect, test } from 'bun:test';
 import { createRun, endPhase } from '../../../src/farmbench/engine/facade.ts';
 import { assertSummaryInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
-import { runTick, type TickSystem } from '../../../src/farmbench/engine/tick.ts';
+import {
+  runTick,
+  type TickSystem,
+} from '../../../src/farmbench/engine/tick.ts';
 
 // @lat: [[unit-engine#Engine unit tests#every-tick-validation]]
 /** A system that silently inflates cash without a matching ledger posting. */

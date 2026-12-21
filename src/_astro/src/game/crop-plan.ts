@@ -90,11 +90,17 @@ export function fieldStress(field: unknown): StressChip[] {
   }
 
   const crustLossPct = numberIn(record, ['crustLossPct']);
+  const replantRecommended =
+    record['replantRecommended'] === true ||
+    stand['replantRecommended'] === true;
   if (crustLossPct !== undefined && crustLossPct > 0) {
     chips.push({
       label: 'Crust loss',
-      value: `${round(crustLossPct)}% stand`,
-      tone: crustLossPct > 20 ? 'danger' : 'warning',
+      value: `${round(crustLossPct)}% stand${
+        replantRecommended ? ' · replant recommended' : ''
+      }`,
+      // The verdict is the engine's; no client-side percent threshold.
+      tone: replantRecommended ? 'danger' : 'info',
     });
   }
 
@@ -107,6 +113,40 @@ export function fieldStress(field: unknown): StressChip[] {
           ? 'blocked until dry'
           : reason,
       tone: 'danger',
+    });
+  }
+
+  const frostDamagePct = numberIn(record, ['frostDamagePct']);
+  if (frostDamagePct !== undefined && frostDamagePct > 0) {
+    chips.push({
+      label: 'Frost damage',
+      value: `${round(frostDamagePct)}%${
+        record['hailReplantRecommended'] === true ? ' · replant advised' : ''
+      }`,
+      tone: 'danger',
+    });
+  }
+
+  const hailDamagePct = numberIn(record, ['hailDamagePct']);
+  if (hailDamagePct !== undefined && hailDamagePct > 0) {
+    chips.push({
+      label: 'Hail damage',
+      value: `${round(hailDamagePct)}%`,
+      tone: 'danger',
+    });
+  }
+
+  const predictedFloweringDay = numberIn(record, ['predictedFloweringDay']);
+  const floweringHotDays = numberIn(record, ['floweringHotDays']);
+  if (predictedFloweringDay !== undefined) {
+    chips.push({
+      label: 'Flowering',
+      value: `day ${predictedFloweringDay}${
+        floweringHotDays === undefined
+          ? ''
+          : ` · ${Math.round(floweringHotDays)} hot day(s)`
+      }`,
+      tone: (floweringHotDays ?? 0) > 0 ? 'warning' : 'info',
     });
   }
 
@@ -124,11 +164,23 @@ export function fieldStress(field: unknown): StressChip[] {
     'soilTemperatureC',
     'soil_temperature_c',
   ]);
+  const minSoilTempC =
+    numberIn(record, ['minSoilTempC', 'seedbedMinTempC']) ??
+    numberIn(stand, ['minSoilTempC', 'seedbedMinTempC']);
   if (soilTemperatureC !== undefined) {
     chips.push({
       label: 'Soil temp',
-      value: `${round(soilTemperatureC)} °C`,
-      tone: soilTemperatureC < 10 ? 'warning' : 'info',
+      value: `${round(soilTemperatureC)} °C${
+        minSoilTempC === undefined
+          ? ' · seedbed gate not published'
+          : ` · gate ${minSoilTempC} °C`
+      }`,
+      tone:
+        minSoilTempC === undefined
+          ? 'info'
+          : soilTemperatureC < minSoilTempC
+            ? 'warning'
+            : 'success',
     });
   }
 
@@ -145,6 +197,34 @@ export function fieldStress(field: unknown): StressChip[] {
       label: 'Soil water',
       value: `${round(soilWaterMm)} mm${status === undefined ? '' : ` · ${status}`}`,
       tone: status === undefined ? 'info' : 'warning',
+    });
+  }
+
+  const etDeficitMm = numberIn(record, ['etDeficitMm']);
+  const etDemandMm = numberIn(record, ['etDemandMm']);
+  const waterStressKy = numberIn(record, ['waterStressKy']);
+  if (etDeficitMm !== undefined || etDemandMm !== undefined) {
+    const share =
+      etDeficitMm === undefined || etDemandMm === undefined || etDemandMm <= 0
+        ? undefined
+        : etDeficitMm / etDemandMm;
+    chips.push({
+      label: 'ET deficit',
+      value: [
+        etDeficitMm === undefined ? undefined : `${round(etDeficitMm)} mm`,
+        etDemandMm === undefined ? undefined : `of ${round(etDemandMm)} mm demand`,
+        waterStressKy === undefined ? undefined : `Ky ${round(waterStressKy)}`,
+      ]
+        .filter(isDefined)
+        .join(' · '),
+      tone:
+        share === undefined
+          ? 'info'
+          : share >= 0.5
+            ? 'danger'
+            : share >= 0.25
+              ? 'warning'
+              : 'info',
     });
   }
 
@@ -300,7 +380,8 @@ export function fieldRisk(field: unknown): RiskChip[] {
         : (shortfallPct ?? 0) >= 10
           ? 'warning'
           : 'info',
-      authority: 'settled',
+      // Modelled until the lot is harvested; never present it as settled.
+      authority: 'advisory',
       detail: [
         shortfallPct === undefined
           ? undefined
@@ -413,6 +494,21 @@ export function fieldRisk(field: unknown): RiskChip[] {
       ...(wiltingPointMm === undefined
         ? {}
         : { detail: `wilting point ${round(wiltingPointMm)} mm` }),
+    });
+  }
+
+  const infiltrationMmPerHour = numberIn(record, [
+    'infiltrationCapacityMmPerHour',
+    'infiltration_capacity_mm_per_hour',
+  ]);
+  if (infiltrationMmPerHour !== undefined) {
+    chips.push({
+      id: 'infiltration',
+      label: 'Infiltration',
+      value: `${round(infiltrationMmPerHour)} mm/h`,
+      tone: 'info',
+      authority: 'persisted',
+      detail: 'rain soaks in at this rate; a faster storm ponds or runs off',
     });
   }
 

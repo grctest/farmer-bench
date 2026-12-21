@@ -21,6 +21,7 @@ import {
 import {
   activePollinationContractColonyIds,
   effectiveHives,
+  forageWeatherFactor,
   rentedHivesForField,
 } from './bees.ts';
 import {
@@ -76,7 +77,10 @@ import {
   droughtActiveForState,
   isEventActive,
 } from './events.ts';
-import { zonedRotationPenaltyFactor } from './field-history.ts';
+import {
+  rotationPenaltyForFieldZone,
+  zonedRotationPenaltyFactor,
+} from './field-history.ts';
 import { greenhouseSettlementDiseaseFactor } from './greenhouse-climate.ts';
 import { intercropFactor } from './intercropping.ts';
 import {
@@ -94,11 +98,11 @@ import {
   type PestWeatherGrowthInput,
   pestDegreeDayShare,
   pestGuildForProduct,
+  pestProfileIdsForPressure,
   pestQuality,
   pestQualityFloor,
   pestTreatmentChargeCents,
   pestWeatherGrowthFactor,
-  pestProfileIdsForPressure,
   profileForCropState,
   treatmentProfileForGuild,
 } from './pests.ts';
@@ -110,7 +114,7 @@ import {
   type SolarGddInput,
   VERNALIZATION_REQUIRED_CHILLING_HOURS,
 } from './phenology.ts';
-import { frostBufferC, protectedYieldFactor } from './protected-cultivation.ts';
+import { frostBufferC } from './protected-cultivation.ts';
 import {
   highestWorkOrderSequence,
   type WorkOrderState,
@@ -371,12 +375,9 @@ function pollinationForageGrade(input: {
   readonly windMs: number;
   readonly precipMm: number;
 }): number {
-  const clamp01 = (value: number): number => Math.max(0, Math.min(1, value));
-  const meanC = (input.tMinC + input.tMaxC) / 2;
-  const temperature = 0.25 + 0.75 * clamp01((meanC - 5) / 20);
-  const rain = 1 - 0.75 * clamp01(input.precipMm / 20);
-  const wind = 1 - 0.6 * clamp01((input.windMs - 3) / 9);
-  return Math.round(temperature * rain * wind * 1000) / 1000;
+  // One forage curve: the canonical weather factor in bees.ts owns the
+  // temperature/rain/wind shape, so honey and pollination cannot disagree.
+  return forageWeatherFactor(input);
 }
 
 export function resolvePollinationForageWeather(
@@ -802,9 +803,7 @@ export function weedCompletionCharges(
             cropId,
             guild,
             ...(stage === undefined ? {} : { stage }),
-            ...(settledProfileId === undefined
-              ? {}
-              : { settledProfileId }),
+            ...(settledProfileId === undefined ? {} : { settledProfileId }),
           });
     let cents: number;
     if (order.operation === 'weed') {
@@ -1521,12 +1520,15 @@ export function createAgronomySystem(
                 slopePct,
               })
             : 0;
+        // Two different bases: the erosion rate is annual, while the waterway
+        // sediment for this runoff event is already a per-event loss. Persist
+        // the annual rate and debit the event term once, not 1/365 of it.
         const erosionLossKgHa = managedField
-          ? erosionRateKgHa + waterwaySedimentKgHa
+          ? erosionRateKgHa
           : field.erosionLossKgHa;
         const nightlySoilLossKgHa =
           managedField && context.completedClock.phase === 'night'
-            ? (erosionLossKgHa ?? 0) / 365
+            ? erosionRateKgHa / 365 + waterwaySedimentKgHa
             : 0;
         const lossFraction = Math.min(0.002, nightlySoilLossKgHa / 100_000);
         const erodedSoil =
@@ -1844,7 +1846,6 @@ export function createAgronomySystem(
           amendmentUptakeFactor(field, context.completedClock) *
           perennialBlockFactor(stampedField, context.completedClock, seed) *
           intercropFactor(field, context.completedClock) *
-          protectedYieldFactor(field) *
           hailQualityFactor *
           (floodActive ? 0.7 : 1);
         const physicalQuality = Math.max(
@@ -2166,6 +2167,161 @@ export function createAgronomySystem(
               ...(activeDome?.impactBandMidpoint === undefined
                 ? {}
                 : { domeLossPerDay: activeDome.impactBandMidpoint }),
+              // Zoned stands now receive the same stress, rotation, pollination
+              // and nutrient channels as whole-field stands. Each value is
+              // derived from the zone's own stand, soil and history, never from
+              // a field mean, so adjacent zones cannot share a quality verdict.
+              qualityForZone: (zone) => {
+                const zoneStand = zone.cropStand;
+                if (zoneStand === undefined || zoneStand.stage === 'failed') {
+                  return undefined;
+                }
+                const zoneSoil = field.zoneSoils?.[zone.id] ?? field.soil;
+                const plantedDays = daysSincePlanting(
+                  zoneStand.plantingDay,
+                  zoneStand.plantingYear,
+                  context.completedClock.day,
+                  context.completedClock.yearIndex,
+                );
+                const zonePressure = pestPressureComponents(
+                  seed,
+                  context.completedClock.day,
+                  field.id,
+                  zoneStand.cropId,
+                  plantedDays,
+                  undefined,
+                  zoneStand.stage,
+                  { weather: pestWeatherInputFor(localWeather) },
+                );
+                const zoneProfile = profileForCropState(
+                  zoneStand.cropId,
+                  zonePressure,
+                  {
+                    ...(zoneStand.stage === undefined
+                      ? {}
+                      : { stage: zoneStand.stage }),
+                  },
+                );
+                const zonePest = fieldPestQuality(
+                  seed,
+                  context.completedClock.day,
+                  field.id,
+                  zoneStand.cropId,
+                  plantedDays,
+                  zoneProfile === undefined
+                    ? false
+                    : sprayControlRecently(
+                        state.workOrders,
+                        field.id,
+                        context.completedClock.ticks,
+                        zoneProfile.kind,
+                      ),
+                  zoneProfile?.kind === 'weed' &&
+                    weededRecently(
+                      state.workOrders,
+                      field.id,
+                      context.completedClock,
+                    ),
+                  isEventActive(
+                    state.events,
+                    'pest_outbreak',
+                    context.completedClock.ticks,
+                  ),
+                  driftRecently(
+                    state.extendedSystems?.compliance?.violations,
+                    field.id,
+                    context.completedClock.yearIndex,
+                    context.completedClock.day,
+                  ),
+                  Math.min(0.5, fieldMoaResistance(state.workOrders, field.id)),
+                  field.weedSeedbank ?? 0,
+                  fieldPestSuppression(
+                    field,
+                    zoneStand.cropId,
+                    context.completedClock,
+                    zoneProfile === undefined ? [] : [zoneProfile.id],
+                  ),
+                  wildlifeFieldFactor(field, context.completedClock, seed),
+                  1,
+                  sprayEfficacyForField(
+                    state,
+                    field.id,
+                    context.completedClock,
+                  ),
+                  zoneProfile,
+                  zoneStand.stage,
+                  { weather: pestWeatherInputFor(localWeather) },
+                );
+                const zoneBlight =
+                  zoneStand.cropId === 'potato'
+                    ? potatoBlightQuality(
+                        potatoBlightPressure({
+                          tMinC: localWeather.tMinC,
+                          tMaxC: localWeather.tMaxC,
+                          precipMm: drought ? 0 : localWeather.precipMm,
+                          stage: zoneStand.stage,
+                          priorPotatoSeasons: (
+                            zone.priorCropHistory ?? []
+                          ).filter((record) => record.cropId === 'potato')
+                            .length,
+                        }),
+                      )
+                    : 1;
+                const zonePollination =
+                  zoneStand.stage === 'flowering'
+                    ? canonicalPollinationFactor({
+                        cropId: zoneStand.cropId,
+                        effectiveHives:
+                          onFarmHiveCount +
+                          rentedHivesForField(
+                            state,
+                            field.id,
+                            context.completedClock.yearIndex,
+                            context.completedClock.day,
+                          ),
+                        acres: field.acres,
+                        tMinC: localWeather.tMinC,
+                        tMaxC: localWeather.tMaxC,
+                        windMs: localWeather.windMs,
+                        precipMm: drought ? 0 : localWeather.precipMm,
+                      })
+                    : 1;
+                const zoneRotation =
+                  refinedRotationQualityFactor(
+                    zone.priorCropHistory,
+                    zoneStand.cropId,
+                  ) *
+                  rotationPenaltyForFieldZone(
+                    field,
+                    zone.id,
+                    zoneStand.cropId,
+                    context.completedClock.yearIndex,
+                  ).penaltyFactor *
+                  (zoneStand.cropId === 'alfalfa'
+                    ? alfalfaStandAgeFactor(
+                        context.completedClock.yearIndex -
+                          zoneStand.plantingYear +
+                          1,
+                      )
+                    : 1);
+                return {
+                  waterQuality:
+                    zoneWfps === undefined
+                      ? 1
+                      : waterloggingStressFactor(zoneWfps),
+                  nutrientQuality: phQualityFactor(zoneSoil.ph),
+                  thermalQuality: Math.min(
+                    heatStressFactor(
+                      localWeather.tMaxC,
+                      zoneStand.upperTempC ?? 32,
+                    ),
+                    frostStressFactor(localWeather.tMinC, 0),
+                  ),
+                  pestQuality: Math.max(0, Math.min(1, zonePest * zoneBlight)),
+                  managementQuality: zoneRotation,
+                  pollinationFactor: zonePollination,
+                };
+              },
             },
           ).map((zone) => [zone.id, zone]),
         );

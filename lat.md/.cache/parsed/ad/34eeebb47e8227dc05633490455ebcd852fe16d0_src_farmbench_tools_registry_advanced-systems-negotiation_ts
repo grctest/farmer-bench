@@ -1,2 +1,2 @@
-v6:ff3faf933f2df6d861f2516ef67eee6c5671f5c3
-{"path":"src/farmbench/tools/registry/advanced-systems-negotiation.ts","symbols":[{"name":"publicNegotiationSessions","kind":"function","startLine":12,"endLine":52,"signature":"function publicNegotiationSessions("}],"timings":{"readMs":2.2988419999965117,"hashMs":0.031040000001667067,"cacheReadMs":2.5812589999986812,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.4712610000060522}}
+v6:6c87b06fdc6b95e6782923c334a321c3f5aa8555
+{"path":"src/farmbench/tools/registry/advanced-systems-negotiation.ts","symbols":[{"name":"publicNegotiationSessions","kind":"function","startLine":13,"endLine":56,"signature":"function publicNegotiationSessions("}],"timings":{"readMs":3.3613400000031106,"hashMs":0.06579899997450411,"cacheReadMs":2.12936299998546,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.661614999989979}}

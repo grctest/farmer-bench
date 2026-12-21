@@ -433,25 +433,30 @@ function Field({
   }
 
   if (type === 'number' || type === 'integer') {
+    const minimum =
+      typeof schema['minimum'] === 'number' ? schema['minimum'] : undefined;
+    const maximum =
+      typeof schema['maximum'] === 'number' ? schema['maximum'] : undefined;
+    const boundText =
+      minimum !== undefined && maximum !== undefined
+        ? `Range ${minimum}-${maximum}.`
+        : minimum !== undefined
+          ? `At least ${minimum}.`
+          : maximum !== undefined
+            ? `At most ${maximum}.`
+            : undefined;
     return (
       <div>
         {label}
         <input
           type="number"
           aria-label={name}
+          placeholder={value === undefined ? '(not set)' : undefined}
           className="w-full rounded border bg-background px-2 py-1 text-sm"
           value={typeof value === 'number' ? value : ''}
           step={type === 'integer' ? 1 : 'any'}
-          min={
-            typeof schema['minimum'] === 'number'
-              ? schema['minimum']
-              : undefined
-          }
-          max={
-            typeof schema['maximum'] === 'number'
-              ? schema['maximum']
-              : undefined
-          }
+          min={minimum}
+          max={maximum}
           disabled={disabled}
           onChange={(event) =>
             onChange(
@@ -461,6 +466,16 @@ function Field({
             )
           }
         />
+        {type === 'integer' || boundText !== undefined ? (
+          <p className="text-xs text-muted-foreground">
+            {[
+              type === 'integer' ? 'Whole units only.' : undefined,
+              boundText,
+            ]
+              .filter(Boolean)
+              .join(' ')}
+          </p>
+        ) : null}
         {name.toLowerCase().endsWith('cents') && typeof value === 'number' ? (
           <p className="text-xs text-muted-foreground">{money(value)}</p>
         ) : null}

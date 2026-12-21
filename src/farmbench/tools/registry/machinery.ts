@@ -108,6 +108,7 @@ import {
 } from './machinery/hire-contractor.ts';
 import {
   calibrateToolEntry,
+  cleanImplementToolEntry,
   drawMachineFromLayupToolEntry,
   layUpToolEntry,
   refuelToolEntry,
@@ -722,8 +723,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
               repairVendor: machine.repairVendor ?? null,
               // Persisted resume-on-repair list (B489): the browser reads it,
               // never infers it from paused orders.
-              repairResumeWorkOrderIds:
-                machine.repairResumeWorkOrderIds ?? [],
+              repairResumeWorkOrderIds: machine.repairResumeWorkOrderIds ?? [],
               fuelTankL: machine.fuelTankL ?? null,
               fuelCapacityL: machine.fuelCapacityL ?? null,
               winterDiesel: machine.winterDiesel === true,
@@ -1486,18 +1486,33 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const lien = lienSaleGuard(
-          state.programsState?.applications ?? [],
+        // Collateral may have been recorded under either the machine id or
+        // the catalog equipment id: check both so a pledged machine cannot be
+        // sold through the other spelling.
+        const pledgedCollateralId = [
           machineId,
+          machine.equipmentId,
+        ].find(
+          (candidate): candidate is string =>
+            candidate !== undefined &&
+            !lienSaleGuard(
+              state.programsState?.applications ?? [],
+              candidate,
+            ).allowed,
         );
-        if (!lien.allowed) {
+        if (pledgedCollateralId !== undefined) {
+          const lien = lienSaleGuard(
+            state.programsState?.applications ?? [],
+            pledgedCollateralId,
+          );
           return {
             state,
             code: 'SALE_REQUIRES_LIEN_RELEASE',
             data: {
               machineId,
+              collateralId: pledgedCollateralId,
               reason: lien.reason,
-              enablingTool: 'release_lien',
+              enablingTool: lien.enablingTool,
             },
           };
         }
@@ -1942,6 +1957,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
     },
   },
   calibrateToolEntry,
+  cleanImplementToolEntry,
   unloadGrainToolEntry,
   {
     order: 71.9,

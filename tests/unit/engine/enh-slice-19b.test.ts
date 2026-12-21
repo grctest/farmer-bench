@@ -227,10 +227,7 @@ describe('zone composition', () => {
       'Z-2',
       seeded.clock,
     );
-    expect(fieldById(second.state, target.id).residueKgHa).toBeCloseTo(
-      500,
-      9,
-    );
+    expect(fieldById(second.state, target.id).residueKgHa).toBeCloseTo(500, 9);
   });
 });
 

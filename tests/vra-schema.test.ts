@@ -15,6 +15,7 @@ import {
 } from '../src/farmbench/runner/dispatcher.ts';
 import { validateToolArgs } from '../src/farmbench/runner/tool-validation.ts';
 import { fallbackArgKeysFor } from '../src/farmbench/tools/input-schema-fallbacks.ts';
+import { variableRateApply } from '../src/farmbench/tools/registry/observability-variable-rate.ts';
 import {
   exportToolSchemas,
   findTool,
@@ -23,7 +24,6 @@ import {
   createLimeVraWorkOrders,
   LIME_VRA_TARGET_PH,
 } from '../src/farmbench/tools/registry-work-order-lime.ts';
-import { variableRateApply } from '../src/farmbench/tools/registry/observability-variable-rate.ts';
 
 // @lat: [[unit-root#Top-level tests#vra-schema]]
 const GUIDANCE_TOOL = 'get_corn_mrtn_n_rate_band';

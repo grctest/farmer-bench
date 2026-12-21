@@ -30,23 +30,44 @@ export type SettlementDetails = Readonly<
 
 /**
  * Every settlement-shaped detail as a receipt line, even when the engine
- * published no net. A zero stays a value; only absent keys are dropped. The
- * basis is the caller's: a preview is an estimate, a committed receipt is
- * settled, and a key the engine marks as an estimate keeps that label.
+ * published no net. A nonzero value is kept; a zero is dropped unless it is a
+ * net or a named receipt line, and only absent keys never appear. The basis is
+ * the caller's: a preview is an estimate, a committed receipt is settled, and a
+ * key the engine marks as an estimate keeps that label.
  */
 export function receiptLinesFromDetails(
   details: SettlementDetails | undefined,
   basis: 'settled' | 'estimate' = 'settled',
 ): readonly ToolReceiptLine[] {
   if (details === undefined) return [];
-  return flattenDetails(details)
-    .filter(([key]) => SETTLEMENT_KEY.test(key))
+  const lines: ToolReceiptLine[] = flattenDetails(details)
+    .filter(([key, value]) => isReceiptKey(key, value) && keepRow(key, value))
     .map(([key, value]) => ({
       label: LABELS[key] ?? ticketLabel(key),
       value: format(key, value),
       kind: rowKind(key),
       basis: ESTIMATE_KEY.test(key) ? 'estimate' : basis,
     }));
+  // An itemized ticket the engine already split into lines is kept verbatim;
+  // joining it into one blob would lose the line-by-line reconciliation.
+  const ticketLines = details['ticketLines'];
+  if (Array.isArray(ticketLines)) {
+    ticketLines.forEach((line, index) => {
+      if (typeof line !== 'string' || line.trim() === '') return;
+      lines.push({
+        label: `Ticket line ${index + 1}`,
+        value: line,
+        kind: 'base',
+        basis,
+      });
+    });
+  }
+  // Absent is not zero: a gate the engine says it did not publish is named
+  // on the receipt instead of silently reading as a zero or a blank.
+  for (const entry of notPublishedEntries(details)) {
+    lines.push({ label: 'Not published', value: entry, kind: 'memo', basis });
+  }
+  return lines;
 }
 
 export interface SettlementPreview {
@@ -58,15 +79,72 @@ export interface SettlementPreview {
   /** The same rows, without the legacy receipt compatibility intersection. */
   readonly lines: readonly SettlementRow[];
   readonly netCents: number;
+  /** Engine's completeness mark: `complete`, `partial` or absent. */
+  readonly namedReceipt?: string;
+  /** Gates the engine explicitly said it did not publish. */
+  readonly notPublished: readonly string[];
+  /** True when the engine cut the detail payload. */
+  readonly truncated: boolean;
 }
 
+/**
+ * Named receipt fields the session endpoint publishes explicitly. They are
+ * itemized even when their key would not match the legacy money regex, so a
+ * quote can be compared line-for-line with the settlement.
+ */
+const NAMED_RECEIPT_KEYS = new Set([
+  'replantQuote',
+  'bestNet',
+  'capOutcome',
+  'replantRecommendation',
+  'before',
+  'after',
+  'settled',
+  'estimate',
+  'posted',
+  'due',
+]);
+const NAMED_CENTS_KEYS = new Set([
+  'replantQuote',
+  'bestNet',
+  'before',
+  'after',
+  'settled',
+  'estimate',
+  'posted',
+  'due',
+  'capOutcome',
+]);
+const isReceiptKey = (key: string, value: Scalar): boolean => {
+  if (NOISE_KEY.test(key)) return false;
+  if (SETTLEMENT_KEY.test(key) || NAMED_RECEIPT_KEYS.has(key)) return true;
+  // A long, human-readable sentence is a decision line the engine wrote for
+  // the player (residual risk, late application, no-charge confirmation).
+  return typeof value === 'string' && isSentence(value);
+};
+
+function isSentence(value: string): boolean {
+  const text = value.trim();
+  return (
+    text.split(/\s+/).length >= 4 &&
+    /[a-z]/.test(text) &&
+    !/^[A-Z0-9_.:-]+$/.test(text)
+  );
+}
+
+/** Keys that name the envelope, not a line of the deal. */
+const NOISE_KEY =
+  /^(message|code|status|phase|ok|truncated|namedReceipt|notPublished|id|ids|tool|toolName|action|kind|unit)$/i;
+
 const SETTLEMENT_KEY =
-  /cents|price|quantity|qty|bushel|pct|percent|shrink|discount|basis|fee|premium|net|proceed|payable|commission|checkoff|storage|handling|freight|drying|moisture|dock|levy|charge|tax|gross|amount|total|deduct|penalt|adjust|payback/i;
-const ESTIMATE_KEY = /estimat|project|forecast|indicative/i;
-const NET_KEY = /net|proceed|payable/i;
-const PREMIUM_KEY = /premium|bonus|incentive/i;
+  /cents|price|quantity|qty|bushel|pct|percent|shrink|discount|basis|fee|premium|net|proceed|payable|payout|revenue|indemnity|commission|checkoff|storage|handling|freight|drying|moisture|dock|levy|charge|tax|gross|amount|total|deduct|penalt|adjust|payback|kwh|kilowatt|multiplier|gallon|litre|liter|kg|lb|pound|ton|tonne|acre|head|hours?|days?|score|factor|band|delta|gain|loss|yield|rate|protein|fat|credit|deposit|refund|balance|cost|value|weight|grade|withheld|released|escrow/i;
+const ESTIMATE_KEY =
+  /estimat|project|forecast|indicative|advisory|provisional|quot|payback|annualrevenue/i;
+const NET_KEY =
+  /net|proceed|payable|payout|revenue|indemnity|payment|refund/i;
+const PREMIUM_KEY = /premium|bonus|incentive|multiplier/i;
 const FEE_KEY =
-  /fee|handling|freight|commission|checkoff|storage|cost|levy|charge|tax|drying|toll|payoff|capital|reserve|closing/i;
+  /fee|handling|freight|commission|checkoff|storage|cost|levy|charge|tax|drying|toll|payoff|capital|reserve|closing|transport|trucking|hauling|delivery|fuel|diesel|labou?r|packing/i;
 const ADJUSTMENT_KEY =
   /basis|discount|dock|shrink|moisture|grade|damage|foreign|test.?weight|adjust|penalt|deduct/i;
 /**
@@ -74,7 +152,26 @@ const ADJUSTMENT_KEY =
  * shown on the ticket but never counted as money in or out.
  */
 const MEMO_KEY =
-  /costbasis|bookbasis|capitalgain|navdelta|bookvalue|liabilit|equity|apprais/i;
+  /costbasis|bookbasis|capitalgain|navdelta|bookvalue|liabilit|equity|apprais|gain|loss|seedbank|resistance/i;
+
+function keepRow(key: string, value: Scalar): boolean {
+  // A published zero on a fee, premium, adjustment or memo is noise, not a
+  // deal; a zero base price or net still tells the player something.
+  if (value !== 0) return true;
+  const kind = rowKind(key);
+  return kind === 'net' || kind === 'base' || NAMED_RECEIPT_KEYS.has(key);
+}
+
+function notPublishedEntries(details: SettlementDetails): string[] {
+  const omitted = details['notPublished'];
+  if (Array.isArray(omitted)) return omitted.map(String);
+  return typeof omitted === 'string' && omitted.length > 0
+    ? omitted
+        .split(',')
+        .map((part) => part.trim())
+        .filter((part) => part !== '')
+    : [];
+}
 
 const KIND_ORDER: Readonly<Record<SettlementRowKind, number>> = {
   base: 0,
@@ -115,15 +212,73 @@ const LABELS: Readonly<Record<string, string>> = {
   annualRevenueCents: 'Annual revenue',
   navDeltaCents: 'NAV change (memo)',
   paybackYears: 'Payback',
+  transportCents: 'Transport',
+  gainCents: 'Gain (memo)',
+  lossCents: 'Loss (memo)',
+  exportKwh: 'Exported',
+  accumulatedExportKwh: 'Exported this year',
+  eggHousingPremium: 'Egg housing premium',
+  eggShellQualityMultiplier: 'Egg shell quality',
+  honeyGradeMultiplier: 'Honey grade',
+  honeyBuyerPriceMultiplier: 'Honey buyer price',
+  certificationPremiumPct: 'Certification premium',
+  storageLossPct: 'Storage loss',
+  fuelGallons: 'Fuel',
+  payoutCents: 'Payout',
+  basePayoutCents: 'Base payout',
+  revenueCents: 'Revenue',
+  indemnityCents: 'Indemnity',
+  paymentCents: 'Payment',
+  digestateKg: 'Digestate',
+  breakEvenPressure: 'Break-even pressure',
+  buyerStandingPremiumPct: 'Buyer standing premium',
+  replantQuote: 'Replant quote',
+  bestNet: 'Best net',
+  capOutcome: 'Cap outcome',
+  replantRecommendation: 'Replant recommendation',
+  before: 'Before',
+  after: 'After',
+  settled: 'Settled',
+  estimate: 'Estimate',
+  posted: 'Posted',
+  due: 'Due',
+  residualRisk: 'Residual risk',
+  lateApplication: 'Late application',
+  noCharge: 'No charge',
+  seedbankPct: 'Seedbank change',
+  resistance: 'Resistance',
+  feedFallbackCents: 'Feed fallback',
+  failedLotDiscountCents: 'Failed-lot discount',
+  capNote: 'Cap note',
+  withheldPayCents: 'Pay withheld',
+  withheldCents: 'Withheld',
+  releasedPayCents: 'Pay released',
+  releasedCents: 'Released',
+  escrowCents: 'In escrow',
 };
 
 function format(key: string, value: Scalar): string {
   if (typeof value === 'boolean') return value ? 'yes' : 'no';
   if (typeof value !== 'number') return value;
-  if (/cents/i.test(key)) return money(value);
+  if (/cents/i.test(key) || NAMED_CENTS_KEYS.has(key)) return money(value);
   const rounded = Math.round(value * 100) / 100;
+  if (/multiplier|factor/i.test(key)) return `×${rounded}`;
+  if (/kwh|kilowatt/i.test(key)) return `${rounded} kWh`;
+  if (/gallon/i.test(key)) return `${rounded} gal`;
+  if (/litre|liter/i.test(key)) return `${rounded} L`;
+  if (/pct|percent/i.test(key)) return `${rounded}%`;
+  if (/bushel|[a-z]bu$/i.test(key)) return `${rounded} bu`;
+  if (/kg/i.test(key)) return `${rounded} kg`;
+  if (/mm$|millimet/i.test(key)) return `${rounded} mm`;
+  if (/lb|pound/i.test(key)) return `${rounded} lb`;
+  if (/ton|tonne/i.test(key)) return `${rounded} t`;
+  if (/acre/i.test(key)) return `${rounded} ac`;
+  if (/head/i.test(key)) return `${rounded} head`;
+  if (/score/i.test(key)) return `${rounded}/100`;
+  if (/hours?/i.test(key)) return `${rounded} h`;
+  if (/days?/i.test(key)) return `${rounded} d`;
   if (/years/i.test(key)) return `${rounded} years`;
-  return /pct|percent/i.test(key) ? `${rounded}%` : String(rounded);
+  return String(rounded);
 }
 
 function isScalar(value: unknown): value is Scalar {
@@ -164,6 +319,7 @@ function flattenDetails(details: SettlementDetails): [string, Scalar][] {
 }
 
 function rowKind(key: string): SettlementRowKind {
+  if (key === 'replantRecommendation' || key === 'capOutcome') return 'memo';
   if (NET_KEY.test(key)) return 'net';
   if (MEMO_KEY.test(key)) return 'memo';
   if (PREMIUM_KEY.test(key)) return 'premium';
@@ -173,7 +329,9 @@ function rowKind(key: string): SettlementRowKind {
 }
 
 function netRank(key: string): number {
-  return /net.*cents|proceeds|payable/i.test(key) ? 1 : 0;
+  return /net.*cents|proceeds|payable|payout|revenue|payment|indemnity/i.test(key)
+    ? 1
+    : 0;
 }
 
 function netCentsOf(
@@ -189,7 +347,10 @@ function netCentsOf(
   const exact =
     cents.find(([key]) => /^netCents$/i.test(key)) ??
     cents.find(([key]) => /^cashProceedsCents$/i.test(key)) ??
-    cents.find(([key]) => /^netCashCents$/i.test(key));
+    cents.find(([key]) => /^netCashCents$/i.test(key)) ??
+    cents.find(([key]) => /^payoutCents$/i.test(key)) ??
+    cents.find(([key]) => /^revenueCents$/i.test(key)) ??
+    cents.find(([key]) => /^paymentCents$/i.test(key));
   return exact?.[1] ?? cents[0]?.[1];
 }
 
@@ -202,8 +363,8 @@ export function settlementPreview(
   details: SettlementDetails | undefined,
 ): SettlementPreview | undefined {
   if (details === undefined) return undefined;
-  const entries = flattenDetails(details).filter(([key]) =>
-    SETTLEMENT_KEY.test(key),
+  const entries = flattenDetails(details).filter(
+    ([key, value]) => isReceiptKey(key, value) && keepRow(key, value),
   );
   const netCents = netCentsOf(entries);
   if (netCents === undefined) return undefined;
@@ -231,6 +392,8 @@ export function settlementPreview(
     kind,
   }));
   if (lines.length < 2) return undefined;
+  const named = details['namedReceipt'];
+  const notPublished = notPublishedEntries(details);
   return {
     rows: lines.map((line) => ({
       label: line.label,
@@ -239,6 +402,9 @@ export function settlementPreview(
     })),
     lines,
     netCents,
+    ...(typeof named === 'string' ? { namedReceipt: named } : {}),
+    notPublished,
+    truncated: details['truncated'] === true || named === 'partial',
   };
 }
 
@@ -274,7 +440,7 @@ export interface TicketCheck {
 const CENTS_KEY = /cents/i;
 const NOT_A_TOTAL_KEY = /per.?unit|rate|pricePer|pct|percent|multiplier|index/i;
 const DEBIT_KEY =
-  /discount|dock|fee|shrink|drying|basis|freight|handling|commission|levy|cost|penalt|deduct|payoff|capital|reserve|closing/i;
+  /discount|dock|fee|shrink|drying|basis|freight|handling|commission|levy|cost|penalt|deduct|payoff|capital|reserve|closing|transport|trucking|hauling|fuel|diesel|labou?r|packing/i;
 
 function ticketDirection(key: string): TicketDirection {
   if (MEMO_KEY.test(key)) return 'memo';
@@ -288,7 +454,7 @@ function signedCents(key: string, cents: number): number {
     .otherwise(() => cents);
 }
 
-function ticketLabel(key: string): string {
+export function ticketLabel(key: string): string {
   const words = key
     .replace(/Cents$/i, '')
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')

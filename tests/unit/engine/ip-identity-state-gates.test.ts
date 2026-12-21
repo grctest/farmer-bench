@@ -43,6 +43,7 @@ async function stageSession(seed: string, options: StageOptions = {}) {
   const state = run.state;
   const field = state.fields[0];
   if (field === undefined) throw new TypeError('no field in opening state');
+  const machineId = state.machinery.machines[0]?.machineId ?? 'M-001';
   const makeOrder = (
     id: string,
     operation: 'plant' | 'harvest',
@@ -52,7 +53,7 @@ async function stageSession(seed: string, options: StageOptions = {}) {
     operation,
     fieldId: field.id,
     acres: field.acres,
-    machineId: 'M-IP-SPRAY',
+    machineId,
     operatorId: null,
     priority: 0,
     createdTick: 0,
@@ -133,7 +134,12 @@ async function stageSession(seed: string, options: StageOptions = {}) {
   };
   const next: FarmState = {
     ...state,
-    clock: { ...state.clock, phase: 'evening' },
+    clock: {
+      ...state.clock,
+      phase: 'evening',
+      // Ticks are the authority the invariant reconstructs day/phase from.
+      ticks: state.clock.yearIndex * 1460 + (state.clock.day - 1) * 4 + 2,
+    },
     fields: state.fields.map((candidate, index) =>
       index === 0
         ? {
@@ -173,7 +179,7 @@ async function stageSession(seed: string, options: StageOptions = {}) {
       sprayerHygiene: {
         machines: [
           {
-            machineId: 'M-IP-SPRAY',
+            machineId,
             ...(options.cleanout === false
               ? {}
               : {

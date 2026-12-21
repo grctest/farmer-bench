@@ -14,6 +14,7 @@ import {
   type OrderedToolDefinition,
   stringArgAny,
 } from '../registry-types.ts';
+import { schemaWithExtraArgs } from './schema-extras.ts';
 
 // @lat: [[compliance-trade#Compliance and trade integrity#Records and logbooks]]
 /** Tool entries for logging field work and checking audit readiness. */
@@ -26,7 +27,18 @@ export const recordsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'file_log_entry',
       phase: 'M/A/E',
       description:
-        'File one daily operations-log entry (action, optional target and note). Bounded history; the entry is treated as agent-filed evidence at inspection.',
+        'File one daily operations-log entry (action, optional target, work order and note). Bounded history; the entry is treated as agent-filed evidence at inspection.',
+      // The handler reads these keys, so the provider schema must declare
+      // them (both spellings) instead of hiding them in a fallback.
+      inputSchema: schemaWithExtraArgs('file_log_entry', 'documents', {
+        actionId: { type: 'string' },
+        actor: { type: 'string' },
+        note: { type: 'string' },
+        targetId: { type: 'string' },
+        target_id: { type: 'string' },
+        workOrderId: { type: 'string' },
+        work_order_id: { type: 'string' },
+      }),
       invoke: (state, args) => {
         const input = asRecord(args);
         const actor = stringArgAny(input, 'actor');

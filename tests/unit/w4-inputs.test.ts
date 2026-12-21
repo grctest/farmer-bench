@@ -287,8 +287,10 @@ describe('w4 custom-work demand is neighbour-authored', () => {
         (candidate) => candidate.rateCents > 0 && candidate.units > 0,
       ),
     ).toBe(true);
-    const offer = offers[0];
-    if (offer === undefined) throw new Error('no published offer');
+    const offer = offers.find(
+      (candidate) => candidate.service === 'custom_tillage',
+    );
+    if (offer === undefined) throw new Error('no published tillage offer');
     const quote = invoke('quote_custom_job', state, {
       offerId: offer.offerId,
     });
@@ -296,7 +298,15 @@ describe('w4 custom-work demand is neighbour-authored', () => {
     const before = state.finance.cashCents;
     const accepted = acceptCustomJob(state, offer.offerId);
     expect(accepted.code).toBe('OK');
-    expect(accepted.state.finance.cashCents).toBeGreaterThan(before);
+    // The neighbour rate is not re-priced against a scarce-week contractor
+    // quote, so assert the settled ledger shape rather than a profit.
+    const acceptedData = accepted.data as {
+      netCents: number;
+      crewCostCents?: number;
+    };
+    expect(accepted.state.finance.cashCents).toBe(
+      before + acceptedData.netCents - (acceptedData.crewCostCents ?? 0),
+    );
     expect(
       accepted.state.extendedSystems?.customJobMarket?.acceptedOfferIds,
     ).toContain(offer.offerId);

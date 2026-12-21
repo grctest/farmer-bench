@@ -1,6 +1,9 @@
 /** Insurance dates come from the policy record; appeal and force-majeure copy from the engine. */
 import { describe, expect, test } from 'bun:test';
-import { RMA_DEADLINES } from '../../../src/farmbench/engine/calibrated-finance.ts';
+import {
+  RMA_DEADLINES,
+  rmaDeadlineRunDay,
+} from '../../../src/farmbench/engine/calibrated-finance.ts';
 import {
   DISASTER_AID_NOTICE_DAYS,
   FORAGE_DISASTER_EVENTS,
@@ -133,20 +136,26 @@ describe('insurance policy-record date authority', () => {
       premiumRate: 0.078,
       cropId: 'corn',
     });
-    expect(policy.salesClosingDay).toBe(RMA_DEADLINES.salesClosingDay);
-    expect(policy.acreageReportDay).toBe(RMA_DEADLINES.acreageReportDay);
-    expect(policy.premiumDueDay).toBe(RMA_DEADLINES.premiumDueDay);
-    expect(policy.dec10CutoffDay).toBe(RMA_DEADLINES.dec10CutoffDay);
+    expect(policy.salesClosingDay).toBe(
+      RMA_INSURANCE_DEADLINES.salesClosingDay,
+    );
+    expect(policy.acreageReportDay).toBe(
+      RMA_INSURANCE_DEADLINES.acreageReportDay,
+    );
+    expect(policy.premiumDueDay).toBe(RMA_INSURANCE_DEADLINES.premiumDueDay);
+    expect(policy.dec10CutoffDay).toBe(RMA_INSURANCE_DEADLINES.dec10CutoffDay);
     expect([
       policy.salesClosingDay,
       policy.acreageReportDay,
       policy.premiumDueDay,
     ]).not.toEqual([15, 137, 200]);
+    // The policy stores crop-year run days, converted once from the Jan-based
+    // RMA table (the run clock starts March 1).
     expect(RMA_INSURANCE_DEADLINES).toEqual({
-      salesClosingDay: RMA_DEADLINES.salesClosingDay,
-      acreageReportDay: RMA_DEADLINES.acreageReportDay,
-      premiumDueDay: RMA_DEADLINES.premiumDueDay,
-      dec10CutoffDay: RMA_DEADLINES.dec10CutoffDay,
+      salesClosingDay: rmaDeadlineRunDay(RMA_DEADLINES.salesClosingDay),
+      acreageReportDay: rmaDeadlineRunDay(RMA_DEADLINES.acreageReportDay),
+      premiumDueDay: rmaDeadlineRunDay(RMA_DEADLINES.premiumDueDay),
+      dec10CutoffDay: rmaDeadlineRunDay(RMA_DEADLINES.dec10CutoffDay),
     });
   });
 
@@ -200,9 +209,9 @@ describe('insurance policy-record date authority', () => {
       }),
       342,
     );
-    expect(prepared.clock.day).toBeLessThan(
-      RMA_INSURANCE_DEADLINES.dec10CutoffDay,
-    );
+    // The fixture overrides the policy cutoff with run day 340; the filing day
+    // is after it, so the persisted policy date (not the live constant) decides.
+    expect(prepared.clock.day).toBeGreaterThan(340);
     const claimed = invokeInsurance(prepared, 'claim_prevented_planting', {
       policyId,
       eventId: 'flood',

@@ -544,7 +544,9 @@ declare module './state/types.ts' {
 }
 
 /** Returns the retained mixing-pad spill records, or an empty list. */
-export function mixingPadSpillsFor(state: FarmState): readonly MixingPadSpillRecord[] {
+export function mixingPadSpillsFor(
+  state: FarmState,
+): readonly MixingPadSpillRecord[] {
   return state.extendedSystems?.mixingPadSpills ?? [];
 }
 
@@ -636,8 +638,16 @@ export function recordMixingPadSpill(
     clock,
     `Mixing-pad spill cleanup: ${record.id}`,
     [
-      { accountId: 'utilities', direction: 'debit', amountCents: outcome.cleanupCostCents },
-      { accountId: 'cash', direction: 'credit', amountCents: outcome.cleanupCostCents },
+      {
+        accountId: 'utilities',
+        direction: 'debit',
+        amountCents: outcome.cleanupCostCents,
+      },
+      {
+        accountId: 'cash',
+        direction: 'credit',
+        amountCents: outcome.cleanupCostCents,
+      },
     ],
   );
   return {

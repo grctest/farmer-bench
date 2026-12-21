@@ -629,19 +629,30 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
         const penaltyRequirement = COMPLIANCE_FILING_REQUIREMENTS.find(
           (candidate) => candidate.id === reportType,
         );
+        if (penaltyRequirement === undefined) {
+          // An unrecognised report_type filed nothing: refuse instead of
+          // returning OK with an empty receipt.
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              reportType,
+              knownReportTypes: COMPLIANCE_FILING_REQUIREMENTS.map(
+                (candidate) => candidate.id,
+              ),
+            },
+          };
+        }
         const ignoredArgs = [
           'daysLate',
           'dailyPenaltyCents',
           'capCents',
         ].filter((key) => input[key] !== undefined);
-        const penalty =
-          penaltyRequirement === undefined
-            ? 0
-            : filingPenaltyCents(
-                numberArg(input, 'daysLate', 0),
-                penaltyRequirement.dailyPenaltyCents,
-                penaltyRequirement.penaltyCapCents,
-              );
+        const penalty = filingPenaltyCents(
+          numberArg(input, 'daysLate', 0),
+          penaltyRequirement.dailyPenaltyCents,
+          penaltyRequirement.penaltyCapCents,
+        );
         if (penalty === 0) {
           return {
             state,

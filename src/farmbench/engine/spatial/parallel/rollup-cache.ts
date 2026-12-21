@@ -27,6 +27,11 @@ export interface RollupCache {
   bumps: number;
   lastBumpReason: string | null;
   readonly entries: Map<string, RollupCacheEntry>;
+  /**
+   * Entries from the generation just invalidated, kept so a readout can show a
+   * stale roll-up beside its recomputed value. Bounded to one generation.
+   */
+  readonly staleEntries: Map<string, RollupCacheEntry>;
   /** World/seed scope; keeps two sessions from sharing stale means. */
   readonly scope: string;
 }
@@ -50,6 +55,7 @@ export function createRollupCache(scope?: string): RollupCache {
     bumps: 0,
     lastBumpReason: null,
     entries: new Map<string, RollupCacheEntry>(),
+    staleEntries: new Map<string, RollupCacheEntry>(),
     scope: scope ?? `world-${nextCacheScope}`,
   };
   liveCaches.push(new WeakRef(cache));
@@ -59,9 +65,11 @@ export function createRollupCache(scope?: string): RollupCache {
 /** All caches still owned by a live world (plus the global cache). */
 function liveRollupCaches(): readonly RollupCache[] {
   const out: RollupCache[] = [];
-  for (const ref of liveCaches) {
-    const cache = ref.deref();
-    if (cache !== undefined) out.push(cache);
+  // Prune collected caches so the registry does not grow for the process life.
+  for (let index = liveCaches.length - 1; index >= 0; index -= 1) {
+    const cache = liveCaches[index]?.deref();
+    if (cache === undefined) liveCaches.splice(index, 1);
+    else out.push(cache);
   }
   return out;
 }
@@ -72,14 +80,24 @@ export function rollupCacheVersion(cache: RollupCache): number {
 }
 
 /**
- * Invalidates every cached mean by bumping the dirty-version. Old entries
- * are dropped (they belong to a previous raster generation). Pure memo
- * invalidation — engine state and hashes are untouched.
+ * Invalidates every cached mean by bumping the dirty-version. The old
+ * generation moves to `staleEntries` (one generation kept for stale-vs-fresh
+ * readouts) and is never returned as a hit. Pure memo invalidation - engine
+ * state and hashes are untouched.
  */
 export function markRollupDirty(cache: RollupCache, reason = 'tick'): number {
   cache.version += 1;
   cache.bumps += 1;
   cache.lastBumpReason = reason;
+  // Keep exactly the generation being invalidated so a stale value can be
+  // shown beside its recompute; older stale entries are dropped. Consecutive
+  // bumps with no intervening read keep the last readable generation.
+  if (cache.entries.size > 0) {
+    cache.staleEntries.clear();
+    for (const [key, entry] of cache.entries) {
+      cache.staleEntries.set(key, entry);
+    }
+  }
   cache.entries.clear();
   return cache.version;
 }
@@ -92,6 +110,8 @@ export function rollupCacheStats(cache: RollupCache): {
   readonly misses: number;
   readonly bumps: number;
   readonly lastBumpReason: string | null;
+  /** Entries retained from the previous generation (stale-vs-fresh readouts). */
+  readonly staleEntries: number;
 } {
   return {
     version: cache.version,
@@ -100,6 +120,7 @@ export function rollupCacheStats(cache: RollupCache): {
     misses: cache.misses,
     bumps: cache.bumps,
     lastBumpReason: cache.lastBumpReason,
+    staleEntries: cache.staleEntries.size,
   };
 }
 
@@ -167,6 +188,35 @@ export function cachedZoneMean(
   const value = zoneMean(field, layer, strips);
   cache.entries.set(key, { value, version: cache.version });
   return value;
+}
+
+/**
+ * The value one zone mean held in the generation just invalidated, or
+ * undefined when it was never cached. Lets a readout show the stale roll-up
+ * beside its recomputed value instead of losing it on the version bump.
+ */
+export function staleZoneMean(
+  cache: RollupCache,
+  field: FieldGrid,
+  layer: LayerName,
+  zoneId: string,
+  strips: ReadonlyArray<ZoneStrip>,
+): { readonly value: number; readonly version: number } | undefined {
+  if (cache.version <= 0) return undefined;
+  // Match on the version-free identity so a stale value survives more than
+  // one bump; prefer the newest stale generation when several are retained.
+  const prefix = zoneKeyFor(cache, field, zoneId, layer, 0, strips).replace(
+    /\|v0$/,
+    '|',
+  );
+  let best: RollupCacheEntry | undefined;
+  for (const [key, entry] of cache.staleEntries) {
+    if (!key.startsWith(prefix)) continue;
+    if (best === undefined || entry.version > best.version) best = entry;
+  }
+  return best === undefined
+    ? undefined
+    : { value: best.value, version: best.version };
 }
 
 /**

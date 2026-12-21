@@ -1,5 +1,6 @@
 import { sortBy, take, uniqueBy } from 'remeda';
 import type { EntityRecordView } from '@/api/types.ts';
+import { money } from '@/lib/format';
 import { asRecord } from './format';
 
 // @lat: [[web-client#Web client#Game logic#Machine dossier]]
@@ -34,6 +35,13 @@ export interface PartRow {
   readonly label?: string;
   readonly condition?: number;
   readonly valueCents?: number;
+  /** Units on hand, when the part record publishes stock. */
+  readonly onHand?: number;
+  /** Units already ordered and not yet arrived. */
+  readonly incoming?: number;
+  /** Day the incoming order is expected. */
+  readonly etaDay?: number;
+  readonly orderStatus?: string;
 }
 
 export interface BookingRow {
@@ -320,6 +328,10 @@ export function partsTable(
     const facts = factsOf(record);
     const condition = numberField(facts, CONDITION_KEY);
     const valueCents = numberField(facts, PART_VALUE_KEY);
+    const onHand = numberField(facts, /on.?hand|in.?stock|quantity$/i);
+    const incoming = numberField(facts, /incoming|on.?order|back.?order|in.?transit/i);
+    const etaDay = numberField(facts, /eta|available.*day|arrival.*day|delivery.*day/i);
+    const orderStatus = stringField(facts, /order.*status|delivery.*status|parts.*status/i);
     const name = facts['name'];
     const label =
       record.label ??
@@ -330,6 +342,10 @@ export function partsTable(
       ...(label === undefined ? {} : { label }),
       ...(condition === undefined ? {} : { condition }),
       ...(valueCents === undefined ? {} : { valueCents }),
+      ...(onHand === undefined ? {} : { onHand }),
+      ...(incoming === undefined ? {} : { incoming }),
+      ...(etaDay === undefined ? {} : { etaDay }),
+      ...(orderStatus === undefined ? {} : { orderStatus }),
     });
   }
   return sortBy(
@@ -1204,6 +1220,7 @@ export function powerCheck(machine: unknown, implement?: unknown): PowerCheck {
 export function headerLoss(machine: unknown): MachineSettingRow[] {
   const record = asRecord(machine);
   const rows: { readonly key: string; readonly row: MachineSettingRow }[] = [];
+  let lossPct: number | undefined;
   const push = (key: string, value: DossierValue): void => {
     if (HEADER_WIDTH_KEY.test(key)) {
       rows.push({
@@ -1211,6 +1228,9 @@ export function headerLoss(machine: unknown): MachineSettingRow[] {
         row: { label: 'Header width', value: formatWidth(key, value) },
       });
     } else if (LOSS_PCT_KEY.test(key)) {
+      if (typeof value === 'number' && Number.isFinite(value)) {
+        lossPct ??= value;
+      }
       rows.push({
         key,
         row: { label: 'Header loss', value: formatLoss(value) },
@@ -1231,6 +1251,30 @@ export function headerLoss(machine: unknown): MachineSettingRow[] {
         push(key, value);
       }
     }
+  }
+  const facts = factsOf(machine);
+  const yieldBuPerAcre = numberField(
+    facts,
+    /yield.*(bu|bushel).*(acre)?|(bu|bushel).*acre|expected.*yield/i,
+  );
+  const priceCentsPerBu = numberField(
+    facts,
+    /price.*(cents|bu|bushel)|(cents|bu|bushel).*price/i,
+  );
+  if (
+    lossPct !== undefined &&
+    yieldBuPerAcre !== undefined &&
+    priceCentsPerBu !== undefined
+  ) {
+    const lostBu = (lossPct / 100) * yieldBuPerAcre;
+    const lostCents = lostBu * priceCentsPerBu;
+    rows.push({
+      key: 'headerLossValue',
+      row: {
+        label: 'Header loss value',
+        value: `${Math.round(lostBu * 100) / 100} bu/ac · ${money(Math.round(lostCents))}/ac`,
+      },
+    });
   }
   return uniqueBy(rows, (entry) => entry.key).map((entry) => entry.row);
 }
@@ -1322,15 +1366,37 @@ export function fieldConditions(
 
   const weatherRecord = weatherFacts(weather);
   const wind = numberField(weatherRecord, WIND_KEY, WIND_EXCLUDE);
-  if (wind !== undefined) {
-    const limit =
-      numberField(weatherRecord, WIND_LIMIT_KEY) ?? SPRAY_WIND_LIMIT_MS;
-    if (wind > limit) {
-      warnings.push({
-        topic: 'wind',
-        message: `Wind ${round1(wind)} m/s is above the ${round1(limit)} m/s spray guideline.`,
-      });
-    }
+  const sprayStop = asRecord(record['sprayStop']);
+  const limit =
+    numberField(weatherRecord, WIND_LIMIT_KEY) ?? SPRAY_WIND_LIMIT_MS;
+  if (wind !== undefined && wind > limit) {
+    warnings.push({
+      topic: 'wind',
+      message: `Wind ${round1(wind)} m/s is above the ${round1(limit)} m/s spray guideline.`,
+    });
+  }
+  const drift = scalarFields(sprayStop['driftDecision']);
+  const driftRisk = numberField(drift, /^risk$/i);
+  const driftTolerance = numberField(drift, /^tolerance$/i);
+  if (
+    drift['proceed'] === false &&
+    driftRisk !== undefined &&
+    driftTolerance !== undefined
+  ) {
+    warnings.push({
+      topic: 'wind',
+      message: `Spray drift risk ${Math.round(driftRisk * 100)}% is above the ${Math.round(driftTolerance * 100)}% tolerance; spraying is blocked until wind or direction changes.`,
+    });
+  }
+  const windBand = scalarFields(asRecord(sprayStop['forecastBand'])['windMs']);
+  const bandP10 = numberField(windBand, /^p10$/i);
+  const bandP50 = numberField(windBand, /^p50$/i);
+  const bandP90 = numberField(windBand, /^p90$/i);
+  if (bandP90 !== undefined && bandP90 > limit) {
+    warnings.push({
+      topic: 'wind',
+      message: `Tomorrow's wind band is ${round1(bandP10 ?? bandP50 ?? bandP90)}-${round1(bandP90)} m/s (median ${round1(bandP50 ?? bandP90)}); the upper band is above the ${round1(limit)} m/s spray guideline.`,
+    });
   }
   return warnings;
 }

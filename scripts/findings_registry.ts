@@ -56,7 +56,8 @@ export const ROOT_MAP: Readonly<Record<string, string>> = {
     'ROOT-NEGOTIATION-PRICE',
   'agent-sales-readiness-v2/57-custom-hire-farmer#F57-01': 'ROOT-SETTLE-ONCE',
   'agent-sales-readiness-v2/futures-curve-farmer#F10-01': 'ROOT-SETTLE-ONCE',
-  'agent-sales-readiness-v2/futures-curve-farmer#F10-02': 'ROOT-PRICE-AUTHORITY',
+  'agent-sales-readiness-v2/futures-curve-farmer#F10-02':
+    'ROOT-PRICE-AUTHORITY',
   'agent-sales-readiness-v2/futures-curve-farmer#F10-03': 'ROOT-SETTLE-ONCE',
   'agent-sales-readiness-v2/futures-curve-farmer#F10-04': 'ROOT-SETTLE-ONCE',
   'agent-sales-readiness-v2/prevented-planting-indemnity-farmer#F-69-1':

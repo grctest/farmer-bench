@@ -1,5 +1,6 @@
 /** Validates the optional sensing, marketing and water state without implementing mechanics. */
 import { type FlowerQualityState, isFlowerGrade } from '../flower-quality.ts';
+import { MAX_ADVICE_READS } from '../info-state.ts';
 import { FORECAST_SUBMISSION_LIMIT } from '../marketing-plan.ts';
 import type {
   FarmState,
@@ -597,10 +598,17 @@ function assertInfoNetworkExtendedState(state: FarmState): void {
     throw new TypeError('infoNetwork.lastForecast date is invalid');
   }
   const reads = info.adviceReads ?? [];
-  if (!Array.isArray(reads) || reads.length > 16) {
+  if (!Array.isArray(reads) || reads.length > MAX_ADVICE_READS) {
     throw new TypeError('infoNetwork.adviceReads must be a bounded array');
   }
+  const readIds = new Set<string>();
   for (const read of reads) {
+    // The published read id is the only stable seam the Night sweep can key
+    // on; a duplicate must fail closed rather than shadow an earlier read.
+    if (readIds.has(read.id)) {
+      throw new TypeError('infoNetwork.adviceReads repeats a read id');
+    }
+    readIds.add(read.id);
     if (
       !nonEmpty(read.id) ||
       !nonEmpty(read.sourceId) ||

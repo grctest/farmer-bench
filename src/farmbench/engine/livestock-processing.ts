@@ -7,6 +7,7 @@
 
 /** Calibrated default live-auction bid spread around the reference price. */
 import { compareCodeUnits } from '../core/canonical.ts';
+import { kilogramsToPounds } from '../core/units.ts';
 import { defaultCullPriceCentsPerHead } from './livestock-breeding.ts';
 import { cullClassForHerd } from './livestock-cohorts.ts';
 import { SPECIES_GROWTH_CURVES } from './livestock-growth.ts';
@@ -40,6 +41,51 @@ export { WELFARE_MINIMUM_STANDARD };
 // @lat: [[livestock-systems#Livestock systems#Movement, processing, and reportables]]
 // @lat: [[livestock#Livestock and apiary#Dairy and processing]]
 export const AUCTION_BID_SPREAD_FRACTION = 0.16;
+
+/**
+ * Published carcass dressing shares by species. One animal has one carcass
+ * value: the processing-lot mint, the processor payout and the live cull quote
+ * all convert live weight through this table instead of inventing a basis.
+ */
+export const MEAT_DRESSING_SHARE: Readonly<Record<string, number>> = {
+  broiler: 0.72,
+  layer: 0.7,
+  feedlot: 0.62,
+  swine: 0.74,
+  sheep: 0.5,
+  dairy_cow: 0.55,
+  beef_cow_calf: 0.6,
+};
+
+/** Dressed carcass pounds from live kilograms; non-meat species keep live weight. */
+export function carcassWeightLb(
+  speciesId: string | undefined,
+  liveWeightKg: number,
+  dressingShare?: number,
+): number {
+  if (!Number.isFinite(liveWeightKg) || liveWeightKg < 0) {
+    throw new RangeError('live weight must be finite and non-negative');
+  }
+  const share =
+    dressingShare ??
+    (speciesId === undefined ? 1 : (MEAT_DRESSING_SHARE[speciesId] ?? 1));
+  if (!Number.isFinite(share) || share <= 0 || share > 1) {
+    throw new RangeError('dressing share must be within (0, 1]');
+  }
+  return kilogramsToPounds(liveWeightKg) * share;
+}
+
+/** Carcass share for one species, 1 when it is not a published meat species. */
+export function dressingShareFor(speciesId: string): number {
+  return MEAT_DRESSING_SHARE[speciesId] ?? 1;
+}
+
+/**
+ * Published transport duration from the farm to the processor, in hours.
+ * Purpose: a caller cannot improve or worsen transport welfare by attesting
+ * its own duration; the one processor route is a fixed published assumption.
+ */
+export const TRANSPORT_HOURS_TO_PROCESSOR = 4;
 
 /** Base auction commission (basis points) before seller-history discounts. */
 export const AUCTION_BASE_COMMISSION_BPS = 200;
@@ -195,17 +241,16 @@ export function processorBookedHead(
   yearIndex: number,
   day: number,
 ): number {
-  const ledger = (
-    state.extendedSystems as
-      | {
-          readonly processorSlotLedger?: Readonly<Record<string, number>>;
-          readonly processorDeliveryUsage?: Readonly<Record<string, number>>;
-        }
-      | undefined
-  );
-  const keyed = ledger?.processorSlotLedger?.[
-    processorSlotLedgerKey({ processorId, yearIndex, day })
-  ];
+  const ledger = state.extendedSystems as
+    | {
+        readonly processorSlotLedger?: Readonly<Record<string, number>>;
+        readonly processorDeliveryUsage?: Readonly<Record<string, number>>;
+      }
+    | undefined;
+  const keyed =
+    ledger?.processorSlotLedger?.[
+      processorSlotLedgerKey({ processorId, yearIndex, day })
+    ];
   if (typeof keyed === 'number' && Number.isFinite(keyed)) {
     return Math.max(0, Math.floor(keyed));
   }
@@ -232,8 +277,7 @@ export function withProcessorSlotBooking(
   head: number,
 ): Readonly<Record<string, number>> {
   const booked = processorBookedHead(state, processorId, yearIndex, day);
-  const safeHead =
-    Number.isSafeInteger(head) && head > 0 ? head : 0;
+  const safeHead = Number.isSafeInteger(head) && head > 0 ? head : 0;
   return {
     ...((
       state.extendedSystems as
@@ -450,12 +494,8 @@ export function applyLateSaleDiscountCents(
   if (lateSaleFeedWaste !== true) {
     return { netCents: payoutCents, discountCents: 0 };
   }
-  const base = Number.isSafeInteger(payoutCents)
-    ? Math.max(0, payoutCents)
-    : 0;
-  const discountCents = Math.round(
-    base * PROCESSOR_LATE_SALE_DISCOUNT_SHARE,
-  );
+  const base = Number.isSafeInteger(payoutCents) ? Math.max(0, payoutCents) : 0;
+  const discountCents = Math.round(base * PROCESSOR_LATE_SALE_DISCOUNT_SHARE);
   return {
     netCents: Math.max(0, base - discountCents),
     discountCents,

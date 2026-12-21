@@ -37,6 +37,9 @@ export async function runCatalogCommand(
             grainHandlingProfiles: bundle.grainHandling.profiles.length,
           },
           catalogHash: bundle.hash,
+          // Provenance is a separate authority from the content hash; print
+          // both so a register drift is visible from the CLI.
+          catalogProvenance: bundle.provenance,
         },
         null,
         2,

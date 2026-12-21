@@ -235,6 +235,12 @@ const FIELD_OPTIONS: Readonly<Record<string, readonly GameOption[]>> = {
     { value: 'fall', label: 'Fall' },
     { value: 'winter', label: 'Winter' },
   ],
+  trainingSystem: [
+    { value: 'open_center', label: 'Open center' },
+    { value: 'vertical_shoot', label: 'Vertical shoot' },
+    { value: 'pergola', label: 'Pergola' },
+    { value: 'spur_pruned', label: 'Spur pruned' },
+  ],
   workforceAction: [
     { value: 'hire', label: 'Hire a hand' },
     { value: 'roster', label: 'Book a care duty' },
@@ -258,6 +264,7 @@ const FIELD_OPTIONS: Readonly<Record<string, readonly GameOption[]>> = {
     { value: 'clean_storage', label: 'Clean storage' },
     { value: 'grade', label: 'Grade honey' },
     { value: 'offers', label: 'Read pollination offers' },
+    { value: 'inspect_contracts', label: 'Inspect pollination contracts' },
     { value: 'accept_contract', label: 'Accept a contract' },
     { value: 'cancel_contract', label: 'Cancel a contract' },
   ],
@@ -318,13 +325,46 @@ export const EXTRA_FIELDS: Readonly<Record<string, ExtraFields>> = {
     optional: ['deliveryDay', 'refugeAcres', 'refugeTotalAcres'],
   },
   plant: {
-    optional: ['variety', 'seedLotId', 'populationFactor', 'planterDepthIn'],
+    optional: [
+      'variety',
+      'seedLotId',
+      'seedUnits',
+      'targetPopulationPerAcre',
+      'populationFactor',
+      'planterDepthIn',
+      'replant',
+      'savedTraitSeed',
+    ],
   },
-  spray: { optional: ['waterVolumeLPerAc', 'nozzleId'] },
+  spray: {
+    optional: [
+      'waterVolumeLPerAc',
+      'pressurePsi',
+      'boomHeightM',
+      'nozzleId',
+      'tankMixIds',
+      'strictLabelMode',
+      'acres',
+      'bufferM',
+      'stopRule',
+      'mapRef',
+      'readBack',
+    ],
+  },
+  'enroll-crp': {
+    required: ['parcelId'],
+    optional: ['leaseId'],
+  },
+  'establish-perennial-block': {
+    required: ['fieldId', 'cropId', 'trainingSystem'],
+  },
+  'apply-digestate': {
+    required: ['fieldId'],
+  },
   fertilize: {
     optional: ['growthStageAtApplication', 'incorporation_planned'],
   },
-  lime: { optional: ['spreaderId'] },
+  lime: { optional: ['spreaderId', 'acres', 'incorporation_planned'] },
   'mow-forage': { optional: ['cropId', 'acres'] },
   'lease-pasture': {
     optional: [
@@ -379,7 +419,7 @@ export const EXTRA_FIELDS: Readonly<Record<string, ExtraFields>> = {
     optional: ['deliveryDay'],
   },
   'haul-load': { required: ['lotId', 'machineId', 'dest', 'quantity'] },
-  'settle-elevator': { required: ['ticketId'], optional: ['inspect'] },
+  'settle-elevator': { required: ['ticketId'] },
   'store-grain': { required: ['lotId', 'structureId'] },
   'sell-machine': { required: ['machineId'] },
   'market-reports': {
@@ -412,7 +452,10 @@ export const EXTRA_FIELDS: Readonly<Record<string, ExtraFields>> = {
   },
   'herd-work-weigh': { required: ['sessionId'] },
   'herd-work-trim': { required: ['sessionId'] },
-  'manage-bees': { required: ['action'], optional: ['colonyId'] },
+  'manage-bees': {
+    required: ['action'],
+    optional: ['colonyId', 'offerId'],
+  },
   certification: { required: ['certification'], optional: ['acres'] },
   'chain-audit': {
     required: ['chainId', 'dutyId', 'status'],
@@ -443,8 +486,8 @@ export const EXTRA_FIELDS: Readonly<Record<string, ExtraFields>> = {
   },
   'pp-claim': { required: ['policyId', 'eventId', 'acres'] },
   pledge: {
-    required: ['collateral_id', 'loan_id'],
-    optional: ['collateral_value_cents'],
+    required: ['collateral_id'],
+    optional: ['loan_id'],
   },
   repay: { required: ['amountCents'] },
   'tax-election': {
@@ -467,11 +510,14 @@ export const EXTRA_FIELDS: Readonly<Record<string, ExtraFields>> = {
   'negotiation-status': { optional: ['sessionId'] },
   'pay-payroll': { optional: ['amountCents'] },
   'buy-ppe': { required: ['ppeId', 'quantity'] },
-  'file-acreage': { required: ['crop', 'filedAcres'] },
+  'file-acreage': {
+    required: ['crop', 'filedAcres'],
+    optional: ['year'],
+  },
   refuel: { required: ['machineId', 'litres'], optional: ['source'] },
   'quote-inspection': { required: ['lotId'], optional: ['quantityBu'] },
   inventory: { optional: ['limit'] },
-  'futures-curve': { optional: ['cropId', 'deliveryDays'] },
+  'futures-curve': { required: ['cropId'], optional: ['deliveryDays'] },
   welfare: { optional: ['herdId'] },
   nav: { optional: ['section', 'limit'] },
   'rank-buyers': { optional: ['cropId', 'lotId', 'quantityBu'] },
@@ -538,13 +584,33 @@ const HINT_TABLE: Readonly<
     },
   },
   plant_field: {
-    seed_units: { min: 0, step: 1 },
+    // The engine publishes no per-crop seed-unit ceiling. `max` is a defensive
+    // input cap, not a duplicated engine value; the real rate comes from the
+    // catalog's first seed rate on the settled quote.
+    seed_units: {
+      label: 'Seed units',
+      unit: 'seed units',
+      min: 1,
+      max: 1_000_000,
+      step: 1,
+      integer: true,
+      hint: 'Total seed in the first catalog rate unit for this crop.',
+      blankBehavior: 'the catalog seed rate for the selected crop and acres',
+    },
     variety: {
       hint: 'Optional catalog variety. It changes the seed price and availability.',
       blankBehavior: 'the standard base variety for the crop',
     },
     seedLotId: {
       hint: 'Optional seed lot to draw from instead of fresh dealer seed.',
+    },
+    targetPopulationPerAcre: {
+      kind: 'number',
+      label: 'Target population',
+      unit: 'seeds/ac',
+      min: 0,
+      step: 1000,
+      hint: 'Plants per acre. The crop band refuses a rate far outside it, and this overrides the population factor.',
     },
     populationFactor: {
       kind: 'number',
@@ -553,47 +619,238 @@ const HINT_TABLE: Readonly<
       max: 1.5,
       step: 0.05,
       blankBehavior: '1, the plan seeding rate',
-      hint: 'Higher sows thicker; lower sows thinner.',
+      hint: 'A multiplier on the plan rate: below 1 thins a partial stand, above 1 thickens it. Prefer Target population for an agronomic rate.',
     },
     planterDepthIn: {
       label: 'Planter depth (in)',
       min: 0,
       max: 12,
       step: 0.25,
+      hint: 'Inches, not centimetres. Check the crop guide for the recommended depth.',
+    },
+    replant: {
+      kind: 'boolean',
+      label: 'Replant a failed stand',
+      hint: 'Runs the replant decision for a failed stand instead of a fresh planting.',
+    },
+    savedTraitSeed: {
+      kind: 'boolean',
+      label: 'Use saved trait seed',
+      hint: 'Plants from saved trait seed; a trait licence must still be in place.',
     },
   },
   spray_field: {
-    rate_l_ac: { kind: 'number', min: 0, unit: 'L/ac' },
+    rate_l_ac: {
+      kind: 'number',
+      min: 0,
+      step: 0.01,
+      unit: 'L/ac',
+      hint: 'The product label maximum for the chosen crop and product caps this.',
+    },
+    acres: {
+      kind: 'number',
+      min: 0,
+      unit: 'acres',
+      hint: 'Leave blank for the whole field.',
+    },
     waterVolumeLPerAc: {
       kind: 'number',
       label: 'Water volume (L/ac)',
-      min: 0,
+      min: 20,
+      max: 400,
       unit: 'L/ac',
+    },
+    pressurePsi: {
+      kind: 'number',
+      label: 'Pressure',
+      min: 15,
+      max: 120,
+      step: 1,
+      unit: 'psi',
+    },
+    boomHeightM: {
+      kind: 'number',
+      label: 'Boom height',
+      min: 0.3,
+      max: 1.5,
+      step: 0.05,
+      unit: 'm',
+      hint: 'Metres above the canopy; too high drifts, too low streaks.',
+    },
+    tankMixIds: {
+      kind: 'list',
+      label: 'Tank mix',
+      placeholder: 'productId, productId',
+      hint: 'Up to four compatible products in one tank.',
+    },
+    strictLabelMode: {
+      kind: 'boolean',
+      label: 'Strict label mode',
+      hint: 'Hard-blocks pollinator, max-rate, certification, wind, rainfast and inversion reasons before any chemical is used.',
     },
     nozzleId: {
       label: 'Nozzle',
       hint: 'Optional nozzle id from the sprayer setup.',
     },
+    bufferM: {
+      kind: 'number',
+      label: 'Buffer (m)',
+      min: 0,
+      unit: 'm',
+      hint: 'Distance kept from water and sensitive sites.',
+    },
+    stopRule: {
+      label: 'Stop rule',
+      hint: 'Wind and rain limits that will pause the pass.',
+    },
+    mapRef: { label: 'Map reference' },
+    readBack: { label: 'Read-back ticket' },
   },
   fertilise_field: {
-    rate_lb_ac: { kind: 'number', min: 0, unit: 'lb/ac' },
+    rate_lb_ac: {
+      kind: 'number',
+      min: 0,
+      step: 1,
+      unit: 'lb/ac',
+      hint: 'The product analysis says how much N each pound carries; the crop target and the product maximum cap the useful rate.',
+    },
     growthStageAtApplication: { label: 'Growth stage' },
     incorporation_planned: {
       kind: 'boolean',
       label: 'Incorporate after applying',
     },
   },
+  apply_digestate: {
+    fieldId: {
+      label: 'Field',
+      hint: 'Spreads the digester digestate for its nitrogen and organic residue.',
+    },
+  },
   apply_lime: {
-    tonsPerAcre: { min: 0, step: 0.1, unit: 't/ac' },
+    tonsPerAcre: { min: 0, max: 10, step: 0.1, unit: 't/ac' },
     spreaderId: { label: 'Spreader' },
+    acres: { kind: 'number', min: 0, unit: 'acres' },
+    incorporation_planned: {
+      kind: 'boolean',
+      label: 'Incorporate after applying',
+    },
+  },
+  harvest_field: {
+    headerId: {
+      label: 'Header',
+      hint: 'Must match the crop; a mismatch is priced unless acknowledged.',
+    },
+    mismatchOverride: {
+      kind: 'boolean',
+      label: 'Accept the header mismatch loss',
+    },
+    cylinderConcaveMm: {
+      kind: 'number',
+      label: 'Cylinder concave',
+      min: 0,
+      max: 30,
+      step: 1,
+      unit: 'mm',
+    },
+    fanRpm: {
+      kind: 'number',
+      label: 'Fan speed',
+      min: 400,
+      max: 1500,
+      step: 10,
+      unit: 'rpm',
+    },
+    groundSpeedKph: {
+      kind: 'number',
+      label: 'Ground speed',
+      min: 2,
+      max: 12,
+      step: 0.5,
+      unit: 'km/h',
+    },
+    rotorSpeedRpm: {
+      kind: 'number',
+      label: 'Rotor speed',
+      min: 0,
+      step: 10,
+      unit: 'rpm',
+    },
+    sieveOpeningMm: {
+      kind: 'number',
+      label: 'Sieve opening',
+      min: 0,
+      step: 1,
+      unit: 'mm',
+    },
+    frostOverride: {
+      kind: 'boolean',
+      label: 'Harvest despite forecast frost',
+    },
+    trafficOverride: {
+      kind: 'boolean',
+      label: 'Work the field despite wet ground',
+      hint: 'Accepts extra mud wear and fuel.',
+    },
+  },
+  plant_transplants: {
+    batchId: { label: 'Nursery batch' },
+    frostOverride: {
+      kind: 'boolean',
+      label: 'Plant despite forecast frost',
+    },
+  },
+  establish_perennial_block: {
+    cropId: {
+      label: 'Perennial crop',
+      hint: 'Apple, grape, peach, cherry or first-year strawberry.',
+    },
+    trainingSystem: {
+      options: FIELD_OPTIONS['trainingSystem'] ?? [],
+      hint: 'Open center is the baseline. Vertical shoot adds 8% yield at 5% cost, pergola 15% yield at 18% cost, and spur pruning trades 4% yield for 8% lower cost.',
+    },
+  },
+  release_beneficials: {
+    beneficialId: {
+      label: 'Beneficial',
+      hint: 'Pick the beneficial from the field-supplies catalogue.',
+    },
+  },
+  install_wildlife_control: {
+    control_id: { label: 'Control' },
+    controlId: { label: 'Control' },
+    advisoryOnly: {
+      kind: 'boolean',
+      label: 'Record the decision without enforcement',
+      hint: 'For research only; skips the economic payback refusal.',
+    },
   },
   lease_pasture: {
-    acres: { min: 0 },
-    animal_unit_months: { min: 0, label: 'Animal-unit months' },
+    acres: { min: 0, unit: 'acres' },
+    animal_unit_months: {
+      min: 0,
+      label: 'Animal-unit months',
+      hint: 'Acres price a per-acre lease and AUM price a grazing lease. A field-bound lease caps the acres at the field size.',
+    },
     rateCentsPerAcre: { min: 0, unit: 'cents/ac' },
     rate_cents_per_acre: { min: 0, unit: 'cents/ac' },
     rateCentsPerAum: { min: 0, unit: 'cents/AUM' },
     rate_cents_per_aum: { min: 0, unit: 'cents/AUM' },
+  },
+  enroll_crp: {
+    parcelId: {
+      label: 'Parcel',
+      hint: 'Only a program-eligible parcel can enroll.',
+    },
+    leaseId: {
+      label: 'Lease',
+      hint: 'Required when the parcel is leased; an owned parcel needs no lease.',
+    },
+  },
+  respond_to_complaint: {
+    complaintId: {
+      label: 'Complaint',
+      hint: 'Pick the open complaint from the neighbours desk; the kind and neighbour come from it.',
+    },
   },
   buy_livestock: {
     species: { label: 'Species' },
@@ -602,13 +859,14 @@ const HINT_TABLE: Readonly<
       step: 1,
       integer: true,
       defaultValue: 1,
-      hint: 'Animals to buy. Housing capacity caps the sale.',
+      hint: 'Whole animals only. Housing capacity caps the sale.',
     },
     housing: {
       options: [
         { value: 'confined', label: 'Confined (default)' },
         { value: 'range', label: 'Range' },
       ],
+      hint: 'Range grazing can earn a welfare premium; confinement raises crowding risk.',
     },
   },
   create_housing: {
@@ -622,7 +880,13 @@ const HINT_TABLE: Readonly<
     },
     ventilation: {
       label: 'Ventilation',
-      hint: 'e.g. natural, tunnel, fans; leave blank for the default.',
+      options: [
+        { value: 'natural', label: 'Natural' },
+        { value: 'tunnel', label: 'Tunnel' },
+        { value: 'fans', label: 'Fans' },
+      ],
+      allowCustom: true,
+      hint: 'Leave blank for the housing default.',
     },
   },
   buy_machine: {
@@ -661,7 +925,12 @@ const HINT_TABLE: Readonly<
       integer: true,
       label: 'Candidate slot',
     },
-    hourlyWageCents: { kind: 'number', min: 0, unit: 'cents/hour' },
+    hourlyWageCents: {
+      kind: 'number',
+      min: 0,
+      unit: 'cents/hour',
+      hint: 'The engine posts the going band; out-of-band wages are refused or penalized.',
+    },
     seasonPhase: {
       options: FIELD_OPTIONS['seasonPhase'] ?? [],
       allowCustom: true,
@@ -724,7 +993,6 @@ const HINT_TABLE: Readonly<
   },
   settle_elevator: {
     ticketId: { label: 'Ticket' },
-    inspect: { label: 'Inspect the load first' },
   },
   store_grain: {
     lotId: { label: 'Lot' },
@@ -751,15 +1019,16 @@ const HINT_TABLE: Readonly<
   manage_storage: {
     action: { options: FIELD_OPTIONS['storageAction'] ?? [] },
     structureId: { label: 'Structure' },
-    lotId: { label: 'Grain lot' },
+    lotId: { label: 'Lot' },
     targetMoisturePct: {
       kind: 'number',
       label: 'Target moisture',
       min: 8,
       max: 25,
       step: 0.5,
-      defaultValue: 15,
       unit: '%',
+      blankBehavior: 'the engine default for the crop',
+      hint: 'Check the crop band before drying; too dry costs weight.',
     },
   },
   submit_forecast: {
@@ -800,7 +1069,11 @@ const HINT_TABLE: Readonly<
   place_limit_order: {
     productId: { label: 'Product' },
     quantity: { min: 1, step: 1 },
-    priceCents: { min: 1, unit: 'cents' },
+    priceCents: {
+      min: 1,
+      unit: 'cents',
+      hint: 'Your price is a request; the engine quote settles the fill.',
+    },
     expiresDay: { min: 1, max: 365, step: 1, integer: true },
   },
   sample_lot: {
@@ -819,7 +1092,12 @@ const HINT_TABLE: Readonly<
   },
   make_negotiation_offer: {
     sessionId: { label: 'Negotiation' },
-    priceCents: { kind: 'number', min: 0, unit: 'cents' },
+    priceCents: {
+      kind: 'number',
+      min: 0,
+      unit: 'cents',
+      hint: 'Your offer is a request; the engine mark band decides acceptance.',
+    },
     quantity: { kind: 'number', min: 0 },
     unit: {
       options: FIELD_OPTIONS['tradeUnit'] ?? [],
@@ -844,9 +1122,37 @@ const HINT_TABLE: Readonly<
     },
   },
   manage_livestock: {
-    head: { kind: 'number', min: 1, step: 1, integer: true },
-    headCount: { kind: 'number', min: 1, step: 1, integer: true },
-    head_count: { kind: 'number', min: 1, step: 1, integer: true },
+    head: {
+      kind: 'number',
+      min: 1,
+      step: 1,
+      integer: true,
+      hint: 'Whole animals only; the herd head count caps this.',
+    },
+    headCount: {
+      kind: 'number',
+      min: 1,
+      step: 1,
+      integer: true,
+      hint: 'Whole animals only; the herd head count caps this.',
+    },
+    head_count: {
+      kind: 'number',
+      min: 1,
+      step: 1,
+      integer: true,
+      hint: 'Whole animals only; the herd head count caps this.',
+    },
+    inventoryLotId: { label: 'Feed lot' },
+    quantityKg: { kind: 'number', min: 0, unit: 'kg' },
+    method: {
+      options: [
+        { value: 'jack', label: 'Jack (manual)' },
+        { value: 'vet', label: 'Vet (priced)' },
+        { value: 'section', label: 'Caesarean section (priced)' },
+      ],
+      hint: 'Vet and section cost more but resolve a difficult birth.',
+    },
     housing: {
       options: [
         { value: 'confined', label: 'Confined (default)' },
@@ -877,7 +1183,11 @@ const HINT_TABLE: Readonly<
     action: { options: FIELD_OPTIONS['beeAction'] ?? [] },
     colonyId: {
       label: 'Colony',
-      hint: 'Optional colony id from the Apiary desk; blank uses the first colony.',
+      hint: 'Pick the colony from the Apiary desk. Required when splitting or requeening; other actions may leave it blank to use the first colony.',
+    },
+    offerId: {
+      label: 'Pollination offer',
+      hint: 'The offer to accept or cancel, from the Apiary desk. Not used by other actions.',
     },
   },
   apply_certification: {
@@ -890,6 +1200,7 @@ const HINT_TABLE: Readonly<
         { value: 'local_csa', label: 'Local / CSA' },
         { value: 'pollinator_friendly', label: 'Pollinator Friendly' },
       ],
+      hint: 'Organic needs a three-year transition and pays the full premium; Transitional is a one-season claim at a lower premium with stricter records.',
     },
     acres: { kind: 'number', min: 0 },
   },
@@ -932,7 +1243,7 @@ const HINT_TABLE: Readonly<
   },
   settle_ecosystem_credits: {
     field_id: { label: 'Field' },
-    recordId: { label: 'Credit record' },
+    recordId: { label: 'Ecosystem credit record' },
   },
   sell_forage: {
     product: { label: 'Forage product' },
@@ -946,7 +1257,13 @@ const HINT_TABLE: Readonly<
   },
   offer_agritourism: {
     offeringId: { label: 'Offering' },
-    heads: { min: 1, step: 1, integer: true },
+    heads: {
+      min: 1,
+      max: 80,
+      step: 1,
+      integer: true,
+      hint: 'Up to 20 guests needs no extra cover; larger events need a non-crop liability policy. The offering and the day’s booked heads cap it lower.',
+    },
   },
   enroll_land_enterprise: {
     kind: {
@@ -959,21 +1276,35 @@ const HINT_TABLE: Readonly<
     acres: { kind: 'number', min: 1 },
   },
   claim_non_crop_loss: {
-    policyId: { label: 'Policy' },
+    policyId: {
+      label: 'Insured asset',
+      hint: 'A machine, equipment or structure id - not a crop policy.',
+    },
     eventId: { label: 'Event' },
     lossCents: { min: 0, unit: 'cents' },
-    lossDay: { min: 1, max: 365, step: 1, integer: true },
-    reportedDay: { min: 1, max: 365, step: 1, integer: true },
+    lossDay: {
+      min: 1,
+      max: 365,
+      step: 1,
+      integer: true,
+      hint: 'The engine echoes the recorded loss day.',
+    },
+    reportedDay: {
+      min: 1,
+      max: 365,
+      step: 1,
+      integer: true,
+      hint: 'The engine echoes the recorded report day.',
+    },
   },
   claim_prevented_planting: {
     policyId: { label: 'Policy' },
     eventId: { label: 'Event' },
-    acres: { min: 0 },
+    acres: { min: 1, unit: 'acres' },
   },
   pledge_collateral: {
     collateral_id: { label: 'Collateral' },
     loan_id: { label: 'Loan' },
-    collateral_value_cents: { min: 0, unit: 'cents' },
   },
   repay_operating_line: {
     amountCents: { kind: 'number', min: 1, unit: 'cents' },
@@ -1042,7 +1373,12 @@ const HINT_TABLE: Readonly<
   },
   get_futures_curve: {
     cropId: { label: 'Crop' },
-    deliveryDays: { kind: 'number', min: 1, step: 1, integer: true },
+    deliveryDays: {
+      kind: 'list',
+      label: 'Delivery days',
+      placeholder: 'e.g. 30, 60, 90',
+      hint: 'Comma-separated days ahead; blank reads the default horizons.',
+    },
   },
   get_welfare_report: {
     herdId: { label: 'Herd' },
@@ -1065,6 +1401,13 @@ const HINT_TABLE: Readonly<
   file_acreage_report: {
     crop: { label: 'Crop' },
     filedAcres: { min: 0, unit: 'acres' },
+    year: {
+      min: 0,
+      step: 1,
+      integer: true,
+      blankBehavior: 'the current crop year',
+      hint: 'Only the current crop year can be filed; other years are refused.',
+    },
   },
   refuel: {
     machineId: { label: 'Machine' },
@@ -1074,7 +1417,8 @@ const HINT_TABLE: Readonly<
       step: 1,
       integer: true,
       unit: 'L',
-      quickValues: [100, 500, 1000],
+      quickValues: [10, 50, 100],
+      hint: 'Capped to the machine’s free tank capacity.',
     },
     source: { options: FIELD_OPTIONS['fuelSource'] ?? [] },
   },

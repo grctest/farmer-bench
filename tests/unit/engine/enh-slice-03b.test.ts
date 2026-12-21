@@ -67,7 +67,9 @@ describe('operating-line and lender disclosures', () => {
     );
     expect(withoutPledge.code).toBe('LOAN_LIMIT_EXCEEDED');
     expect(
-      (withoutPledge.data as Record<string, unknown>)['collateralHeadroomCents'],
+      (withoutPledge.data as Record<string, unknown>)[
+        'collateralHeadroomCents'
+      ],
     ).toBe(0);
   });
 
@@ -186,7 +188,10 @@ describe('operating-line and lender disclosures', () => {
         funds: {},
       },
     };
-    const priorData = tool.invoke(priorYear, {}).data as Record<string, unknown>;
+    const priorData = tool.invoke(priorYear, {}).data as Record<
+      string,
+      unknown
+    >;
     expect(priorData['cashFlowProjectionFiled']).toBe(false);
     expect(priorData['farmPlanFiled']).toBe(false);
 
@@ -237,18 +242,24 @@ describe('period close and emergency micro disclosure', () => {
       closed: false,
       closedAtTick: null,
       closedPeriods: [],
+      postable: true,
     });
 
     const closed = requireTool('close_period').invoke(opening, {});
     expect(closed.code).toBe('OK');
-    const after = sheet.invoke(closed.state, {}).data as Record<string, unknown>;
+    const after = sheet.invoke(closed.state, {}).data as Record<
+      string,
+      unknown
+    >;
     const status = after['periodStatus'] as Record<string, unknown>;
     expect(status['closedPeriods']).toEqual([opening.clock.yearIndex]);
     expect(status['closedAtTick']).toBe(
       (closed.data as Record<string, unknown>)['closedAtTick'],
     );
-    // The ledger stays postable after a close by design; the flag reports that.
-    expect(status['closed']).toBe(false);
+    // The close is recorded per year; the closed tick itself is sealed, and
+    // postings resume once the clock advances past it.
+    expect(status['closed']).toBe(true);
+    expect(status['postable']).toBe(false);
   });
 
   test('late emergency micro draws disclose a cross-year maturity', () => {

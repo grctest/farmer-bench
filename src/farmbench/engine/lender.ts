@@ -235,12 +235,36 @@ export function collateralOutletLotDecision(
 }
 
 /** Builds the state-derived eligible collateral picture for a farm. */
+/** Collateral ids under a live pledge; a recorded release removes one. */
+export function pledgedCollateralIds(
+  applications: readonly string[],
+): ReadonlySet<string> {
+  const released = new Set(
+    applications
+      .filter((entry) => entry.startsWith(LIEN_RELEASE_PREFIX))
+      .map((entry) => entry.slice(LIEN_RELEASE_PREFIX.length)),
+  );
+  return new Set(
+    applications
+      .filter((entry) => entry.startsWith(COLLATERAL_PLEDGE_PREFIX))
+      .map((entry) => entry.slice(COLLATERAL_PLEDGE_PREFIX.length))
+      .filter((collateralId) => !released.has(collateralId)),
+  );
+}
+
 export function eligibleCollateralFromState(
   state: FarmState,
 ): EligibleCollateral {
   const applications = state.programsState?.applications ?? [];
+  // A pledged asset is priced once, through pledged-collateral headroom at
+  // draw time: counting it here as well would double the same grain in the
+  // draw ceiling.
+  const pledged = pledgedCollateralIds(applications);
   const receiptedGrainCents = state.inventory
-    .filter((lot) => hasWarehouseReceipt(applications, lot.id))
+    .filter(
+      (lot) =>
+        !pledged.has(lot.id) && hasWarehouseReceipt(applications, lot.id),
+    )
     .reduce(
       (total, lot) =>
         total + collateralOutletLotDecision(lot, state).valueCents,
@@ -393,7 +417,14 @@ export function operatingLineLimit(
   if (!Number.isFinite(borrowingBase) || borrowingBase < 0) {
     throw new RangeError('borrowing base must be finite and non-negative');
   }
-  const base = Math.min(tierCapCents, borrowingBase);
+  // A package filed before any collateral exists must not persist a zero
+  // ceiling that survives later collateral acquisition: the review window is
+  // days 1-30 and nothing recomputes the persisted limit afterwards. The tier
+  // cap is a state-derived authority, so when the borrowing base is empty we
+  // floor the ceiling at that cap and still apply the package/band haircut.
+  // A non-empty base keeps the ordinary lesser-of behavior.
+  const base =
+    borrowingBase > 0 ? Math.min(tierCapCents, borrowingBase) : tierCapCents;
   const bandTerms = band === undefined ? undefined : LENDER_BAND_TERMS[band];
   const limitPct =
     (packageStatus.complete ? 1 : INCOMPLETE_PACKAGE_LIMIT_PCT) *
@@ -569,6 +600,13 @@ export const LENDER_FILED_DOC_PREFIX = 'lender_doc:';
 /** Prefix marking a pledged-collateral record in programsState.applications. */
 export const COLLATERAL_PLEDGE_PREFIX = 'collateral_pledge:';
 
+/**
+ * Prefix binding a pledged collateral id to the loan it secures. Purpose: one
+ * payoff must release only the collateral that secured that debt, never every
+ * pledge at once. Sync: `collateral_secured:<collateralId>:<loanId>`.
+ */
+export const COLLATERAL_SECURED_PREFIX = 'collateral_secured:';
+
 /** Prefix marking a pending pledge tied to a scheduled disbursement id. */
 export const COLLATERAL_PLEDGE_PENDING_PREFIX = 'collateral_pledge_pending:';
 
@@ -637,14 +675,39 @@ export function isCollateralPledged(
 export function recordCollateralPledge(
   applications: readonly string[],
   collateralId: string,
+  securedLoanId?: string,
 ): string[] {
   if (collateralId.trim().length === 0) {
     throw new RangeError('collateral id must not be blank');
   }
-  if (isCollateralPledged(applications, collateralId)) {
-    return [...applications];
+  const next = isCollateralPledged(applications, collateralId)
+    ? [...applications]
+    : [...applications, `${COLLATERAL_PLEDGE_PREFIX}${collateralId}`];
+  if (
+    securedLoanId === undefined ||
+    securedLoanId.trim().length === 0 ||
+    collateralSecuredLoanId(next, collateralId) !== null
+  ) {
+    return next;
   }
-  return [...applications, `${COLLATERAL_PLEDGE_PREFIX}${collateralId}`];
+  return [
+    ...next,
+    `${COLLATERAL_SECURED_PREFIX}${collateralId}:${securedLoanId}`,
+  ];
+}
+
+/** Loan id a pledge is bound to, or null for a legacy unsecured pledge. */
+export function collateralSecuredLoanId(
+  applications: readonly string[],
+  collateralId: string,
+): string | null {
+  const prefix = `${COLLATERAL_SECURED_PREFIX}${collateralId}:`;
+  for (const entry of applications) {
+    if (!entry.startsWith(prefix)) continue;
+    const loanId = entry.slice(prefix.length);
+    if (loanId.length > 0) return loanId;
+  }
+  return null;
 }
 
 /** Records a pending pledge for a scheduled disbursement id. */
@@ -1273,17 +1336,53 @@ export function rolloverOperatingLine(
     packageStatus: lenderPackageStatus(filed),
     openBreaches: openCovenantBreaches(applications, clock.yearIndex).length,
   });
-  if (decision.rollsForward) return state;
+  if (decision.rollsForward) {
+    // A freeze is a one-year consequence, not a permanent cap: a later clean
+    // rollover restores the line recorded when it was frozen.
+    const funds = state.programsState?.funds ?? {};
+    const restored = Object.entries(funds)
+      .filter(([key]) => key.startsWith('operating_line_pre_freeze:'))
+      .reduce((max, [, value]) => Math.max(max, value), 0);
+    if (restored <= state.finance.operatingLineCents) return state;
+    return {
+      ...state,
+      finance: { ...state.finance, operatingLineCents: restored },
+      programsState: {
+        applications: state.programsState?.applications ?? [],
+        funds: Object.fromEntries(
+          Object.entries(funds).filter(
+            ([key]) => !key.startsWith('operating_line_pre_freeze:'),
+          ),
+        ),
+      },
+      notices: [
+        ...state.notices,
+        {
+          id: `NOTICE-LINE-RESTORED-${clock.yearIndex}`,
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: 'OPERATING_LINE_RESTORED',
+          message: `Operating line rolled forward and restored to ${restored}c`,
+        },
+      ],
+    };
+  }
   const frozen = Math.min(
     state.finance.operatingLineCents,
     state.finance.debtCents,
   );
   return {
-    ...withApplications(state, [
-      ...applications,
-      `line_frozen:${clock.yearIndex}`,
-    ]),
+    ...state,
     finance: { ...state.finance, operatingLineCents: frozen },
+    programsState: {
+      applications: [...applications, `line_frozen:${clock.yearIndex}`],
+      funds: {
+        ...(state.programsState?.funds ?? {}),
+        [`operating_line_pre_freeze:${clock.yearIndex}`]:
+          state.finance.operatingLineCents,
+      },
+    },
     notices: [
       ...state.notices,
       {

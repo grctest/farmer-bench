@@ -93,6 +93,9 @@ export const WORK_ORDER_OPERATIONS = [
   'bale_forage',
   'cut_flowers',
   'milking',
+  // Manual muster anchor: the herd-work session gates crew hours and settles
+  // the order, so it binds an operator but no field machine.
+  'herd_work',
   // Storage fill/draw vocabulary (GB-08). Reserved for a future queue-backed
   // path; today the synchronous storage tools reject capacity failures with an
   // actionable enabling tool instead of minting a work order they cannot settle.
@@ -365,6 +368,13 @@ export type WorkOrderEffectData =
       readonly attachmentKind?: string;
       /** Loader construct sub-task priced against the bound attachment. */
       readonly subTask?: 'grade' | 'dig' | 'lift' | 'carry';
+      readonly trafficOverride?: boolean;
+    }
+  | {
+      readonly kind: 'herd_work';
+      readonly herdId: string;
+      readonly sessionId: string;
+      readonly herdWorkKind: string;
       readonly trafficOverride?: boolean;
     };
 
@@ -763,6 +773,26 @@ export function activateWorkOrder(
   return {
     ...order,
     status: 'active',
+    startedTick: order.startedTick ?? tick,
+    lastProgressTick: tick,
+    lastProgressHours: 0,
+    pausedReason: null,
+    pausedDay: null,
+    pausedYearIndex: null,
+  };
+}
+
+/** Starts a manual, machine-less order with an operator only. */
+export function activateManualWorkOrder(
+  order: WorkOrderState,
+  operatorId: string,
+  tick: number,
+): WorkOrderState {
+  assertTransition(order, 'active');
+  return {
+    ...order,
+    status: 'active',
+    operatorId,
     startedTick: order.startedTick ?? tick,
     lastProgressTick: tick,
     lastProgressHours: 0,

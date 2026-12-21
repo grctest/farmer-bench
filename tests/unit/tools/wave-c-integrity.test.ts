@@ -86,6 +86,8 @@ describe('honest no-op tools and bounded capacity', () => {
     const session = createSession(await createRun({ seed: 'wave-c-limit' }));
     const before = session.run.state.finance.cashCents;
     const result = await invokeTool(session, 'place_limit_order', {
+      productId: 'corn',
+      quantity: 100,
       priceCents: 500,
       expiresDay: 10,
     });
@@ -99,6 +101,43 @@ describe('honest no-op tools and bounded capacity', () => {
     expect(data.fillSimulated).toBe(false);
     expect(data.cashEffectCents).toBe(0);
     expect(session.run.state.finance.cashCents).toBe(before);
+  });
+
+  test('cancel and amend remove or replace a resting limit order', async () => {
+    const session = createSession(
+      await createRun({ seed: 'wave-c-limit-manage' }),
+    );
+    const placed = await invokeTool(session, 'place_limit_order', {
+      productId: 'corn',
+      quantity: 100,
+      priceCents: 500,
+      expiresDay: 10,
+    });
+    expect(placed.code).toBe('OK');
+    const orderId = (placed.data as { id: string }).id;
+    const amended = await invokeTool(session, 'amend_limit_order', {
+      orderId,
+      priceCents: 550,
+      quantity: 50,
+    });
+    expect(amended.code).toBe('OK');
+    const row = session.run.state.scheduled.find((item) => item.id === orderId);
+    expect(row?.amountCents).toBe(550);
+    expect(row?.quantity).toBe(50);
+    const cancelled = await invokeTool(session, 'cancel_limit_order', {
+      orderId,
+    });
+    expect(cancelled.code).toBe('OK');
+    expect(
+      session.run.state.scheduled.some((item) => item.id === orderId),
+    ).toBe(false);
+    expect(
+      session.run.state.notices.some(
+        (notice) => notice.code === 'LIMIT_ORDER_CANCELLED',
+      ),
+    ).toBe(true);
+    const again = await invokeTool(session, 'cancel_limit_order', { orderId });
+    expect(again.code).toBe('UNKNOWN_ORDER');
   });
 
   test('value-added capacity is shared across batches in one day', async () => {

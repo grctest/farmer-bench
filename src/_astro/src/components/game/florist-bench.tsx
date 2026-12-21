@@ -15,6 +15,7 @@ import {
   FLORIST_GRADE_LADDER,
   gradeLadder,
 } from '@/game/processing-plan';
+import { toolLabel } from '@/game/tool-labels';
 import type { GameActionView } from '@/game/types';
 import { money, titleCase } from '@/lib/format';
 import { SaleGateBanner } from './sale-gate-banner';
@@ -40,10 +41,26 @@ const GRADE_BAR: Readonly<Record<string, string>> = {
   cull: 'bg-destructive',
 };
 
+/**
+ * Plain-language meaning of each ladder rung. These describe the grade's
+ * market position, not a numeric cut-off the engine has not published.
+ */
+const GRADE_MEANING: Readonly<Record<string, string>> = {
+  florist_a: 'premium stems, longest vase life and cleanest heads',
+  florist_b: 'sound stems, shorter vase life or a minor blemish',
+  florist_c: 'saleable but short-lived - design or local use, not premium',
+  cull: 'too damaged or old for a fresh bunch - cull channel only',
+};
+
 const gradeWord = (grade: string | null | undefined): string =>
   grade === null || grade === undefined
     ? 'ungraded'
     : (GRADE_WORD[grade] ?? grade);
+
+const gradeMeaning = (grade: string | null | undefined): string | undefined =>
+  grade === null || grade === undefined ? undefined : GRADE_MEANING[grade];
+
+const productWord = (productId: string): string => titleCase(productId);
 
 /**
  * Florist bench built from the flower facts the turn context actually
@@ -63,15 +80,37 @@ export function FloristBench({
 }) {
   const enterprise = context.desks?.flowerEnterprise;
   const storageAlerts = context.desks?.storage?.alerts ?? [];
-  const lots = (context.desks?.storage?.lots ?? []).filter(
-    (lot) => lot.flowerGrade !== undefined || lot.flowerUnit !== undefined,
+  const storageLots = context.desks?.storage?.lots ?? [];
+  const FLOWER_PRODUCT =
+    /flower|rose|tulip|dahlia|peony|sunflower|bouquet|stem|bunch/i;
+  // A cull lot may carry only the generic grade; keep it when its product or
+  // unit still reads as a flower, so the cull tray can see it.
+  const lots = storageLots.filter(
+    (lot) =>
+      lot.flowerGrade !== undefined ||
+      lot.flowerUnit !== undefined ||
+      (lot.grade === 'cull' &&
+        FLOWER_PRODUCT.test(`${lot.productId} ${lot.unit}`)),
+  );
+  const structures = context.desks?.storage?.structures ?? [];
+  const coolerStructure = structures.find((structure) =>
+    /cooler/i.test(`${structure.id} ${structure.name}`),
   );
   // The flower-enterprise slice is always present, so an empty budget must not
   // put a florist bench on every processing desk. Show it only for a grower
-  // with flower crop rows or flower lots.
+  // with flower crop rows, flower lots or other flower evidence (a cooler, a
+  // flower domain or a flower action).
   const activeEnterprise =
     enterprise !== undefined && enterprise.byCrop.length > 0;
-  if (lots.length === 0 && !activeEnterprise) return null;
+  const flowerEvidence =
+    coolerStructure !== undefined ||
+    (context.domains ?? []).some((domain) => /flower|florist/i.test(domain)) ||
+    actions.some((action) =>
+      /flower|florist|bouquet|cooler/i.test(
+        `${action.toolName} ${action.label} ${action.description}`,
+      ),
+    );
+  if (lots.length === 0 && !activeEnterprise && !flowerEvidence) return null;
   const priceByProduct = new Map(
     context.marketPrices.map((price) => [price.productId, price]),
   );
@@ -89,6 +128,7 @@ export function FloristBench({
   );
   // Cooler readings the storage slice already publishes per held lot.
   const coolerTemps = lots.map((lot) => lot.holdingTempC).filter(isDefined);
+  const holdingDays = lots.map((lot) => lot.elapsedHoldingDays).filter(isDefined);
   const coolerTemperatures =
     coolerTemps.length === 0
       ? undefined
@@ -111,12 +151,27 @@ export function FloristBench({
     /cooler/i.test(`${alert.id} ${alert.message ?? ''}`),
   );
   const hasCooler =
-    coolerTemperatures !== undefined || coolerRecords.length > 0 || coolerAlert;
-  const coolerAction = actions.find((action) =>
-    /cooler/i.test(`${action.toolName} ${action.label} ${action.description}`),
+    coolerTemperatures !== undefined ||
+    coolerRecords.length > 0 ||
+    coolerAlert ||
+    coolerStructure !== undefined;
+  // A dairy bulk-tank service also mentions "cooler"; never bind it here.
+  const coolerAction = actions.find(
+    (action) =>
+      /cooler/i.test(
+        `${action.toolName} ${action.label} ${action.description}`,
+      ) &&
+      !/bulk.?tank|dairy|milk/i.test(
+        `${action.toolName} ${action.label} ${action.description}`,
+      ),
   );
   const sellAction = actions.find(
     (action) => /sell/i.test(action.toolName) && action.available,
+  );
+  const stampAction = actions.find(
+    (action) =>
+      /stamp|grade/i.test(`${action.toolName} ${action.label}`) &&
+      action.available,
   );
   const shelfByGrade = GRADE_ORDER.flatMap((grade) => {
     const remaining = lots
@@ -134,6 +189,18 @@ export function FloristBench({
     flowerDisposalRecords(context.desks?.ledger?.postings ?? []),
   );
   const cullActions = flowerCullActions(actions);
+  const lotById = new Map(lots.map((lot) => [lot.lotId, lot] as const));
+  // The helper sorts by lot id, which is not a displayed field; sort by the
+  // product and bunch count the tray actually shows.
+  const cullRowsSorted = [...cullRows].sort(
+    (left, right) =>
+      productWord(left.productId).localeCompare(
+        productWord(right.productId),
+      ) || right.bunches - left.bunches,
+  );
+  const disposalCostMissing = cullRows.some(
+    (row) => row.disposalCostCents === undefined,
+  );
   return (
     <section
       aria-label="Florist bench"
@@ -141,6 +208,7 @@ export function FloristBench({
     >
       <div className="flex flex-wrap items-baseline gap-2">
         <h3 className="font-medium">Florist bench</h3>
+        <span className={MUTED}>cut flowers - not seed oil</span>
         {enterprise === undefined ? null : (
           <>
             <Badge variant="secondary">
@@ -157,6 +225,13 @@ export function FloristBench({
           </>
         )}
       </div>
+      {lots.length === 0 && !activeEnterprise ? (
+        <p className="rounded border border-dashed p-2 text-[11px] text-muted-foreground">
+          No flower lots yet. The chain is: plant a flower crop, keep hives near
+          it for pollination, cut and cool the stems, then grade and sell them
+          here. A lot appears once a harvest stamps a flower grade or unit.
+        </p>
+      ) : null}
       {mixTotal > 0 ? (
         <div className="space-y-0.5">
           <h4 className={LABEL}>Grade mix</h4>
@@ -192,14 +267,69 @@ export function FloristBench({
             settled {enterprise.settledBunches} of {enterprise.demandCapBunches}{' '}
             bunch cap · {enterprise.headroomBunches} headroom
           </p>
+          <ul className="space-y-0.5 tabular-nums">
+            {[
+              {
+                label: 'Revenue',
+                cents: enterprise.revenueCents,
+                sign: '',
+              },
+              {
+                label: 'Labour',
+                cents: enterprise.labourCents,
+                sign: '−',
+              },
+              {
+                label: 'Cooler',
+                cents: enterprise.coolerCents,
+                sign: '−',
+              },
+              {
+                label: 'Packing',
+                cents: enterprise.packingCents,
+                sign: '−',
+              },
+              {
+                label: 'Cull loss',
+                cents: enterprise.cullLossCents,
+                sign: '−',
+              },
+            ].map((line) => (
+              <li key={line.label} className="flex flex-wrap gap-2">
+                <span className="w-20 text-muted-foreground">{line.label}</span>
+                <span>
+                  {line.sign}
+                  {money(line.cents)}
+                </span>
+                <span className={MUTED}>
+                  {enterprise.revenueCents > 0
+                    ? `${Math.round((line.cents / enterprise.revenueCents) * 100)}% of revenue`
+                    : 'share not published (no revenue yet)'}
+                </span>
+              </li>
+            ))}
+            <li className="flex flex-wrap gap-2 border-t border-border/50 font-medium">
+              <span className="w-20">Margin</span>
+              <span>{money(enterprise.marginCents)}</span>
+              <span className={MUTED}>
+                {enterprise.revenueCents > 0
+                  ? `${Math.round((enterprise.marginCents / enterprise.revenueCents) * 100)}% of revenue`
+                  : 'share not published (no revenue yet)'}
+              </span>
+            </li>
+          </ul>
+          <p className={`text-[11px] ${MUTED}`}>
+            Why: each line is the enterprise budget&apos;s own cost stack. A C
+            grade earns less at the same cost, so its margin shrinks first.
+          </p>
           {enterprise.byCrop.map((row) => (
             <p
               key={`${row.cropId}-${row.yearIndex}`}
               className={`tabular-nums ${MUTED}`}
             >
-              {row.cropId}: {row.cutCount} cuts · {row.bunchesOnHand} on hand ·
-              cull {row.cullSharePct}% · cap {row.demandCapBunches} · headroom{' '}
-              {row.headroomBunches}
+              {productWord(row.cropId)}: {row.cutCount} cuts ·{' '}
+              {row.bunchesOnHand} on hand · cull {row.cullSharePct}% · cap{' '}
+              {row.demandCapBunches} · headroom {row.headroomBunches}
               {row.costStack.length === 0
                 ? ''
                 : ` · ${row.costStack
@@ -209,7 +339,8 @@ export function FloristBench({
           ))}
           {enterprise.enablingTools === undefined ? null : (
             <p className={`text-[11px] ${MUTED}`}>
-              Next: {enterprise.enablingTools.join(' · ')}
+              Next:{' '}
+              {enterprise.enablingTools.map((tool) => toolLabel(tool)).join(' · ')}
             </p>
           )}
         </div>
@@ -235,8 +366,18 @@ export function FloristBench({
             return (
               <li key={lot.lotId} className="rounded border p-1.5">
                 <div className="flex flex-wrap items-baseline gap-2">
-                  <span className="font-mono">{lot.lotId}</span>
+                  <span className="font-medium" title={lot.lotId}>
+                    {productWord(lot.productId)}
+                  </span>
                   <Badge variant="outline">{gradeWord(lot.flowerGrade)}</Badge>
+                  {lot.zoneId === undefined ? null : (
+                    <span className={MUTED}>
+                      Zone {lot.zoneId}
+                      {lot.cutNumber === undefined
+                        ? ''
+                        : ` · cut ${lot.cutNumber}`}
+                    </span>
+                  )}
                   <span className="tabular-nums">
                     {lot.quantity} {lot.unit}
                   </span>
@@ -269,11 +410,14 @@ export function FloristBench({
                   <span className={`ml-auto tabular-nums ${MUTED}`}>
                     {price === undefined
                       ? 'market price not published'
-                      : `${money(price.priceCents)}/${price.unit ?? lot.unit}`}
+                      : `${money(price.priceCents)}/${price.unit ?? lot.unit} market quote - not grade-adjusted`}
                   </span>
                 </div>
                 <p className={`text-[11px] ${MUTED}`}>
                   {gradeWord(lot.flowerGrade)}
+                  {gradeMeaning(lot.flowerGrade) === undefined
+                    ? ''
+                    : ` (${gradeMeaning(lot.flowerGrade)})`}
                   {details.length === 0 ? '' : ` - ${details.join(', ')}`}
                   {lot.stemLengthCm === undefined &&
                   lot.bloomCount === undefined
@@ -299,13 +443,107 @@ export function FloristBench({
                 </p>
                 <details className="mt-1">
                   <summary className="cursor-pointer text-[11px] text-muted-foreground">
-                    Sale gate · {lot.lotId}
+                    Why this grade · {gradeWord(lot.flowerGrade)}
+                  </summary>
+                  <table className="mt-1 w-full text-[11px] tabular-nums">
+                    <tbody>
+                      {[
+                        {
+                          label: 'Stem length',
+                          value:
+                            lot.stemLengthCm === undefined ||
+                            lot.stemLengthCm === null
+                              ? undefined
+                              : `${lot.stemLengthCm} cm`,
+                        },
+                        {
+                          label: 'Blooms',
+                          value:
+                            lot.bloomCount === undefined ||
+                            lot.bloomCount === null
+                              ? undefined
+                              : String(lot.bloomCount),
+                        },
+                        {
+                          label: 'Turgor',
+                          value:
+                            lot.turgorPct === undefined ||
+                            lot.turgorPct === null
+                              ? undefined
+                              : `${lot.turgorPct}%`,
+                        },
+                        {
+                          label: 'Damage',
+                          value:
+                            lot.damagePct === undefined ||
+                            lot.damagePct === null
+                              ? undefined
+                              : `${lot.damagePct}%`,
+                        },
+                        {
+                          label: 'Vase life',
+                          value:
+                            lot.vaseLifeDaysRemaining === undefined ||
+                            lot.vaseLifeDaysRemaining === null
+                              ? undefined
+                              : lot.initialVaseLifeDays === undefined ||
+                                  lot.initialVaseLifeDays === null
+                                ? `${lot.vaseLifeDaysRemaining} day(s) left (initial not published)`
+                                : `${lot.vaseLifeDaysRemaining} of ${lot.initialVaseLifeDays} day(s)`,
+                        },
+                      ].map((metric) => (
+                        <tr key={metric.label}>
+                          <th
+                            scope="row"
+                            className="py-0.5 text-left font-normal text-muted-foreground"
+                          >
+                            {metric.label}
+                          </th>
+                          <td className="py-0.5 text-right">
+                            {metric.value ?? 'not published'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  <p className={`mt-0.5 text-[10px] ${MUTED}`}>
+                    The engine&apos;s exact grade cut-offs are not published;
+                    the ladder above is the rung order and each rung&apos;s
+                    haircut. Grade {gradeWord(lot.flowerGrade)} means{' '}
+                    {gradeMeaning(lot.flowerGrade) ?? 'no published meaning'}.
+                  </p>
+                  {stampAction === undefined ? (
+                    <p className={`text-[10px] ${MUTED}`}>
+                      No grade-stamp action is open for this lot.
+                    </p>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="mt-1"
+                      title={stampAction.description}
+                      onClick={() => onOpenAction?.(stampAction.id)}
+                    >
+                      {stampAction.label}
+                    </Button>
+                  )}
+                </details>
+                <details className="mt-1">
+                  <summary className="cursor-pointer text-[11px] text-muted-foreground">
+                    Sale gate · {gradeWord(lot.flowerGrade)} bunch
                   </summary>
                   <SaleGateBanner
                     gate={flowerSaleGate(lot, storageAlerts)}
                     actions={actions}
                     onOpenAction={onOpenAction}
                   />
+                  {lot.flowerGrade === 'cull' ? (
+                    <p className="mt-1 text-[11px] text-warning">
+                      A cull bunch is refused at the premium florist outlet and
+                      routed to the cull channel or disposal - the warning above
+                      is a refusal, not a discount.
+                    </p>
+                  ) : null}
                 </details>
               </li>
             );
@@ -319,17 +557,27 @@ export function FloristBench({
             Cull - too damaged or old to sell as a fresh bunch.
           </p>
           <ul className="space-y-1">
-            {cullRows.map((row) => (
+            {cullRowsSorted.map((row) => {
+              const sourceLot = lotById.get(row.lotId);
+              return (
               <li key={row.lotId} className="rounded border p-1.5">
                 <div className="flex flex-wrap items-baseline gap-2">
-                  <span>{titleCase(row.productId)}</span>
+                  <span title={row.lotId}>{productWord(row.productId)}</span>
                   <Badge variant="destructive">cull</Badge>
+                  {sourceLot?.zoneId === undefined ? null : (
+                    <span className={MUTED}>
+                      Zone {sourceLot.zoneId}
+                      {sourceLot.cutNumber === undefined
+                        ? ''
+                        : ` · cut ${sourceLot.cutNumber}`}
+                    </span>
+                  )}
                   <span className="tabular-nums">
                     {row.bunches} {row.unit}
                   </span>
                   {row.valueCents === undefined ? null : (
                     <span className="tabular-nums">
-                      value {money(row.valueCents)}
+                      market value {money(row.valueCents)} - not the cull price
                     </span>
                   )}
                   {row.disposalCostCents === undefined ? null : (
@@ -340,33 +588,50 @@ export function FloristBench({
                 </div>
                 {cullActions.length === 0 ? (
                   <p className={`text-[11px] ${MUTED}`}>
-                    No cull, disposal or sale action is open. Next: sell_direct
-                    (cull buyer) or collect_waste.
+                    No cull, disposal or sale action is open. Next:{' '}
+                    {toolLabel('sell_direct')} (cull buyer) or{' '}
+                    {toolLabel('collect_waste')}.
                   </p>
                 ) : (
                   <div className="mt-1 flex flex-wrap gap-1">
                     {cullActions.map((action) => (
-                      <Button
-                        key={action.id}
-                        size="sm"
-                        variant="outline"
-                        disabled={!action.available}
-                        title={action.reason ?? action.description}
-                        onClick={() =>
-                          onOpenAction?.(
-                            action.id,
-                            flowerCullActionPrefill(action, row),
-                          )
-                        }
-                      >
-                        {action.label}
-                      </Button>
+                      <div key={action.id} className="flex flex-col gap-0.5">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={!action.available}
+                          title={action.reason ?? action.description}
+                          onClick={() =>
+                            onOpenAction?.(
+                              action.id,
+                              flowerCullActionPrefill(action, row),
+                            )
+                          }
+                        >
+                          {action.label}
+                        </Button>
+                        {action.available ? null : (
+                          <span className="max-w-48 text-[10px] text-muted-foreground">
+                            {action.reason ??
+                              action.description ??
+                              'Not available now.'}
+                          </span>
+                        )}
+                      </div>
                     ))}
                   </div>
                 )}
               </li>
-            ))}
+              );
+            })}
           </ul>
+          {disposalCostMissing ? (
+            <p className={`text-[11px] ${MUTED}`}>
+              No disposal cost is in the recent posting window for at least one
+              cull lot - an older posting is not projected, so its cost reads
+              absent rather than zero.
+            </p>
+          ) : null}
           <p className={`text-[11px] ${MUTED}`}>
             Compost is not open to flower cull: windrows are fed from manure
             feedstock, so a cull lot can only go to the cull buyer or paid
@@ -412,15 +677,24 @@ export function FloristBench({
             </p>
             <div className="flex flex-wrap gap-1">
               {coolerAction === undefined ? null : (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={!coolerAction.available}
-                  title={coolerAction.reason ?? coolerAction.description}
-                  onClick={() => onOpenAction?.(coolerAction.id)}
-                >
-                  {coolerAction.label}
-                </Button>
+                <div className="flex flex-col gap-0.5">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={!coolerAction.available}
+                    title={coolerAction.reason ?? coolerAction.description}
+                    onClick={() => onOpenAction?.(coolerAction.id)}
+                  >
+                    {coolerAction.label}
+                  </Button>
+                  {coolerAction.available ? null : (
+                    <span className="max-w-48 text-[10px] text-muted-foreground">
+                      {coolerAction.reason ??
+                        coolerAction.description ??
+                        'Not available now.'}
+                    </span>
+                  )}
+                </div>
               )}
               {sellAction === undefined ? null : (
                 <Button
@@ -435,9 +709,50 @@ export function FloristBench({
             </div>
           </div>
         )}
+        {coolerStructure === undefined ? null : (
+          <p className="tabular-nums">
+            Capacity {coolerStructure.used}/{coolerStructure.capacity}{' '}
+            {coolerStructure.capacityUnit} · {coolerStructure.free} free ·
+            condition {coolerStructure.condition}%
+          </p>
+        )}
+        {holdingDays.length === 0 ? null : (
+          <p className={`tabular-nums ${MUTED}`}>
+            Held {Math.min(...holdingDays)}-{Math.max(...holdingDays)} day(s)
+          </p>
+        )}
+        {enterprise === undefined ? null : (
+          <p className={`tabular-nums ${MUTED}`}>
+            Cooler cost this year {money(enterprise.coolerCents)}
+          </p>
+        )}
+        {hasCooler && coolerAction !== undefined ? (
+          <div className="flex flex-wrap gap-1">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!coolerAction.available}
+              title={coolerAction.reason ?? coolerAction.description}
+              onClick={() => onOpenAction?.(coolerAction.id)}
+            >
+              {coolerAction.label}
+            </Button>
+            {coolerAction.available ? null : (
+              <span className="text-[10px] text-muted-foreground">
+                {coolerAction.reason ??
+                  coolerAction.description ??
+                  'Not available now.'}
+              </span>
+            )}
+          </div>
+        ) : null}
         <NotPublished
           field="Decay rate"
           reason="The engine applies cooler decay each night but does not publish a per-day grade-step rate; the vase life left on each lot already carries the decay."
+        />
+        <NotPublished
+          field="Cooler verdict"
+          reason="The engine publishes cooler alerts and per-lot readings, not one sellable/warm/failed status; the sale gate above names each block."
         />
       </div>
       {shelfByGrade.length === 0 ? null : (
@@ -458,7 +773,9 @@ export function FloristBench({
         const rows = compareStrip(100, 'flower', ornamental);
         return (
           <div className="space-y-0.5">
-            <h4 className={LABEL}>Packing lines · 100 kg of flower input</h4>
+            <h4 className={LABEL}>
+              Packing lines · example with 100 kg, not the selected lot
+            </h4>
             {rows.length === 0 ? (
               <p className={MUTED}>
                 No ornamental line profile is published in this context.
@@ -509,6 +826,9 @@ export function FloristBench({
                 <th scope="col" className="text-right font-medium">
                   Haircut
                 </th>
+                <th scope="col" className="text-left font-medium">
+                  Means
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -518,10 +838,18 @@ export function FloristBench({
                     {gradeWord(row.grade)}
                   </th>
                   <td className="py-0.5 text-right">{row.haircutPct}%</td>
+                  <td className="py-0.5 text-left text-muted-foreground">
+                    {gradeMeaning(row.grade) ?? 'description not published'}
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
+          <p className={`mt-1 text-[11px] ${MUTED}`}>
+            The grade is engine-derived from the lot&apos;s measurements, so a
+            bunch cannot be relabelled upward. The cut date and stand health
+            that fixed the grade are not published in this view.
+          </p>
         </div>
       )}
       <p className={`text-[11px] ${MUTED}`}>

@@ -1,5 +1,6 @@
 /** Wave 4 regressions for marketing, community and contractor remediation. */
 import { describe, expect, test } from 'bun:test';
+import { clockAtTick } from '../../src/farmbench/engine/clock.ts';
 import {
   applyCommunityComplaintEvents,
   communityObservationBlock,
@@ -15,7 +16,6 @@ import {
   diversifiedObservationBlock,
   settleDueContractorBookings,
 } from '../../src/farmbench/engine/coop-system.ts';
-import { clockAtTick } from '../../src/farmbench/engine/clock.ts';
 import { ecosystemPendingClawbackCents } from '../../src/farmbench/engine/ecosystem-markets.ts';
 import { createRun } from '../../src/farmbench/engine/facade.ts';
 import { supplyShockReadContext } from '../../src/farmbench/engine/market-rhythm.ts';
@@ -95,13 +95,18 @@ describe('wave 4 force-majeure and cancellation accounting', () => {
       clock: { ...run.state.clock, day: 100, phase: 'morning' },
       market: {
         ...(run.state.market ?? createMarketState()),
-        contracts: [openContract('C-CANCEL')],
+        contracts: [{ ...openContract('C-CANCEL'), priceCentsPerUnit: 1_000 }],
       },
     };
     const result = tool('cancel_forward_contract').invoke(state, {
       contractId: 'C-CANCEL',
     });
     expect(result.code).toBe('OK');
+    // A premium forward cancelled at the current spot can never pay cash: the
+    // buyback is floored at the contract price.
+    expect(result.state.finance.cashCents).toBeLessThanOrEqual(
+      state.finance.cashCents,
+    );
     const contract = (result.state.market?.contracts ?? []).find(
       (candidate) => candidate.id === 'C-CANCEL',
     );

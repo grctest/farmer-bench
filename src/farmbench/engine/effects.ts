@@ -46,6 +46,8 @@ export interface PostEffect {
   readonly type: 'post';
   readonly memo: string;
   readonly entries: readonly LedgerEntry[];
+  /** Optional idempotency key so a replay cannot post the same settlement twice. */
+  readonly onceKey?: string;
 }
 
 /** Field-assignment effect: writes an absolute scalar value onto an engine target. */
@@ -129,6 +131,7 @@ export function applyEffect(
         postingClock,
         effect.memo,
         effect.entries,
+        effect.onceKey,
       );
       return {
         ...state,

@@ -192,14 +192,10 @@ export function drinkableWaterShare(input: {
           Math.min(
             (input.troughSpaces ?? 0) /
               Math.max(1, input.sizing.requiredSpaces),
-            (input.flowLpm ?? 0) /
-              Math.max(0.1, input.sizing.requiredFlowLpm),
+            (input.flowLpm ?? 0) / Math.max(0.1, input.sizing.requiredFlowLpm),
           ),
         );
-  return Math.max(
-    0,
-    Math.min(1, freezeShare * qualityShare * sizingShare),
-  );
+  return Math.max(0, Math.min(1, freezeShare * qualityShare * sizingShare));
 }
 
 /** Computes drinkable-water fraction, sizing and the freeze notice. */

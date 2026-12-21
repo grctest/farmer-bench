@@ -1,4 +1,5 @@
 /** Implements the farmbench command-line interface for running, inspecting, and managing benchmarks. */
+import { writeFileSync } from 'node:fs';
 import { parseReplayOptions } from './cli/args.ts';
 import { runArchiveRun } from './cli/commands/archive-run.ts';
 import { runCatalogCommand } from './cli/commands/catalog.ts';
@@ -278,18 +279,37 @@ export async function runCli(
     const requestedProfile =
       profileIndex >= 0 ? args[profileIndex + 1] : undefined;
     const profile = requestedProfile === 'default' ? 'default' : 'strict';
+    // `--out` persists the whole gate decision beside the artifacts it judged;
+    // it is stripped before the gate parses its own arguments.
+    const outIndex = args.indexOf('--out');
+    const outPath = outIndex >= 0 ? args[outIndex + 1] : undefined;
+    const gateArgs =
+      outIndex >= 0
+        ? args.filter(
+            (_, index) => index !== outIndex && index !== outIndex + 1,
+          )
+        : args;
     try {
       const decision = await evaluatePublicationGate(
-        args.slice(1),
+        gateArgs.slice(1),
         environment,
         profile,
       );
+      if (outPath !== undefined) {
+        writeFileSync(
+          outPath,
+          `${JSON.stringify(decision, null, 2)}\n`,
+          'utf8',
+        );
+      }
       if (!decision.allowed) {
         writeError(
           `${publishing ? 'publish refused' : 'validity blocked'}: ${decision.reason}`,
         );
         writeOutput(JSON.stringify(decision, null, 2));
-        return publishing ? 2 : 1;
+        // A refused publish is a normal refusal, not a usage error: exit 1 so
+        // scripts can distinguish it from a bad invocation (exit 2).
+        return 1;
       }
       writeOutput(
         JSON.stringify(

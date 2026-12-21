@@ -78,19 +78,22 @@ export const delegationToolEntries: readonly OrderedToolDefinition[] = [
         const input = asRecord(args);
         const taskId =
           stringArg(input, 'taskId') || stringArg(input, 'task_id');
-        const outcome = stringArg(input, 'outcome') === 'bad' ? 'bad' : 'ok';
+        const rawOutcome = stringArg(input, 'outcome');
+        if (rawOutcome !== 'ok' && rawOutcome !== 'bad') {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { reason: 'outcome must be "ok" or "bad"' },
+          };
+        }
+        const outcome = rawOutcome;
         const explicitReviewer =
           stringArg(input, 'reviewerId') ||
           stringArg(input, 'reviewer_id') ||
           undefined;
-        const task = (state.taskAssignments ?? []).find(
-          (entry) => entry.id === taskId,
-        );
-        const managerReviewer =
-          task?.managerId !== undefined && task.managerId !== ORG_OWNER_ID
-            ? task.managerId
-            : undefined;
-        const reviewerId = explicitReviewer ?? managerReviewer ?? ORG_OWNER_ID;
+        // A review is the owner's act unless a reviewer is explicitly named;
+        // falling back to the task's manager silently widened authority.
+        const reviewerId = explicitReviewer ?? ORG_OWNER_ID;
         const result = verifyTask(state, taskId, outcome, reviewerId);
         return result.ok
           ? {
@@ -318,7 +321,9 @@ export const delegationToolEntries: readonly OrderedToolDefinition[] = [
                       ? { enablingTool: 'rest_worker' }
                       : result.code === 'OPERATOR_NOT_QUALIFIED'
                         ? { enablingTool: 'manage_workforce' }
-                        : {}),
+                        : result.code === 'APPROVAL_REQUIRED'
+                          ? { enablingTool: 'set_autonomy_policy' }
+                          : {}),
               },
             };
       },

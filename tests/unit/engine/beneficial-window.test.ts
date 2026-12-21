@@ -1,12 +1,12 @@
 /** A beneficial release is active for exactly its persistence window. */
 import { describe, expect, test } from 'bun:test';
+import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   activeBeneficialReleaseView,
   BENEFICIAL_PROFILES,
   isActiveBeneficialRelease,
   releaseBeneficials,
 } from '../../../src/farmbench/engine/beneficials.ts';
-import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { PEST_PROFILES } from '../../../src/farmbench/engine/pests.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 
@@ -22,15 +22,22 @@ describe('beneficial persistence window', () => {
     const withStand = {
       ...state,
       fields: [
-        { ...field, cropStand: { cropId: 'soybean' } } as (typeof state.fields)[number],
+        {
+          ...field,
+          cropStand: { cropId: 'soybean' },
+        } as (typeof state.fields)[number],
         ...state.fields.slice(1),
       ],
     };
-    const result = releaseBeneficials(withStand, field.id, 'lady_beetle', clock);
+    const result = releaseBeneficials(
+      withStand,
+      field.id,
+      'lady_beetle',
+      clock,
+    );
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    const released = result.state.fields
-      .find((item) => item.id === field.id)
+    const released = result.state.fields.find((item) => item.id === field.id)
       ?.beneficials?.[0];
     expect(released).toBeDefined();
     if (released === undefined) return;

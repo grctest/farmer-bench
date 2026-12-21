@@ -9,21 +9,21 @@ import {
   getBuyerStanding,
 } from '../../../src/farmbench/engine/buyer-standing.ts';
 import {
-  elevatorBuyerAlternatives,
   type ElevatorBuyerTerms,
+  elevatorBuyerAlternatives,
 } from '../../../src/farmbench/engine/elevator.ts';
 import {
+  disposeRefusedLot,
   LOT_DISPOSAL_COST_CENTS,
   LOT_DISPOSAL_MAX_CENTS,
-  disposeRefusedLot,
   lotDisposalCostCents,
   refusedLotDisposal,
 } from '../../../src/farmbench/engine/food-safety.ts';
 import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
 import { DELIVERY_MISS_PENALTY_CENTS_PER_BU } from '../../../src/farmbench/engine/market-system.ts';
 import {
-  COUNTERPARTY,
   adjustReputation,
+  COUNTERPARTY,
 } from '../../../src/farmbench/engine/reputation.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type {
@@ -166,9 +166,7 @@ describe('NEW-01: a score-band blacklist is not sent to a dead-end appeal', () =
 
 describe('F-01: refused-lot disposal scales with the lot instead of a flat fee', () => {
   test('the cost is monotonic between the published floor and cap', () => {
-    expect(lotDisposalCostCents({ quantity: 1 })).toBe(
-      LOT_DISPOSAL_COST_CENTS,
-    );
+    expect(lotDisposalCostCents({ quantity: 1 })).toBe(LOT_DISPOSAL_COST_CENTS);
     const small = lotDisposalCostCents({ quantity: 100 });
     const medium = lotDisposalCostCents({ quantity: 1_000 });
     const large = lotDisposalCostCents({ quantity: 10_000_000 });
@@ -178,9 +176,7 @@ describe('F-01: refused-lot disposal scales with the lot instead of a flat fee',
   });
 
   test('a non-positive or non-finite quantity keeps the floor', () => {
-    expect(lotDisposalCostCents({ quantity: 0 })).toBe(
-      LOT_DISPOSAL_COST_CENTS,
-    );
+    expect(lotDisposalCostCents({ quantity: 0 })).toBe(LOT_DISPOSAL_COST_CENTS);
     expect(lotDisposalCostCents({ quantity: -5 })).toBe(
       LOT_DISPOSAL_COST_CENTS,
     );
@@ -240,7 +236,10 @@ describe('F14 NEW-02: ranked buyer net matches settlement on moisture terms', ()
       1_000,
       18,
       [
-        buyerTerms({ buyerId: 'no-discount', moistureDiscountCentsPerPoint: 0 }),
+        buyerTerms({
+          buyerId: 'no-discount',
+          moistureDiscountCentsPerPoint: 0,
+        }),
         buyerTerms({ buyerId: 'discount', moistureDiscountCentsPerPoint: 5 }),
       ],
       0,
@@ -289,8 +288,7 @@ describe('NEW-01 (07): delivery-miss penalty has one published rate', () => {
       },
     };
     expect(
-      getBuyerStanding(missed, COUNTERPARTY.elevator)
-        .deliveryMissPenaltyCents,
+      getBuyerStanding(missed, COUNTERPARTY.elevator).deliveryMissPenaltyCents,
     ).toBe(100 * DELIVERY_MISS_PENALTY_CENTS_PER_BU);
   });
 });

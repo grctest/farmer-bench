@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { Elysia } from 'elysia';
 import { pipe, sort, sortBy, take, unique } from 'remeda';
 import type { UnknownRecord } from 'type-fest';
+import { secretExposureScan } from '../../../../farmbench/validity/capabilities.ts';
 import {
   accountBalanceCents,
   assertLedgerBalanced,
@@ -31,6 +32,7 @@ import {
   listRunIdentities,
   pathExists,
   readJsonFile,
+  repositoryRoot,
   resolveRunDirectory,
 } from '../paths.ts';
 import { promptBudgetView } from '../prompt-budget.ts';
@@ -71,6 +73,7 @@ import { queryInt, queryString } from '../request.ts';
 import {
   buildValidityRelease,
   buildValiditySummary,
+  type ValidityReleaseInput,
 } from '../validity-summary.ts';
 
 // @lat: [[operator-dashboard#Operator dashboard#Read-only evidence routes#Run, season and lens routes]]
@@ -136,6 +139,63 @@ async function openRun(context: ServerContext, runRef: string) {
 }
 
 /**
+ * The release report the validity CLI stores after a release workflow. The
+ * file is repository-level, so the route reads it from the repository root
+ * and never invents gate verdicts when it is absent or malformed.
+ */
+const RELEASE_ARTIFACT_PATH = join(repositoryRoot, 'dist', 'release.json');
+
+async function readReleaseArtifact(): Promise<unknown> {
+  try {
+    return await readJsonFile(RELEASE_ARTIFACT_PATH);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Structurally validates the stored report before any gate reads it. */
+function releaseInputFrom(raw: unknown): ValidityReleaseInput | undefined {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw))
+    return undefined;
+  const validity = (raw as UnknownRecord)['validity'];
+  if (
+    typeof validity !== 'object' ||
+    validity === null ||
+    Array.isArray(validity)
+  )
+    return undefined;
+  const report = (validity as UnknownRecord)['report'];
+  if (typeof report !== 'object' || report === null || Array.isArray(report))
+    return undefined;
+  const record = report as UnknownRecord;
+  const publishable = record['publishable'];
+  const results = record['results'];
+  if (typeof publishable !== 'boolean' || !Array.isArray(results))
+    return undefined;
+  const rows: {
+    id: string;
+    name: string;
+    pass: boolean;
+    evidence: string;
+  }[] = [];
+  for (const entry of results) {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry))
+      continue;
+    const row = entry as UnknownRecord;
+    const id = row['id'];
+    const pass = row['pass'];
+    if (typeof id !== 'string' || typeof pass !== 'boolean') continue;
+    rows.push({
+      id,
+      name: typeof row['name'] === 'string' ? row['name'] : '',
+      pass,
+      evidence: typeof row['evidence'] === 'string' ? row['evidence'] : '',
+    });
+  }
+  return { publishable, results: rows };
+}
+
+/**
  * Run-artifact validity rows shared by the report and release routes. Only
  * what the saved run record proves is reported; the V-gate evidence stays with
  * the release tooling.
@@ -147,6 +207,7 @@ async function validitySummaryFor(
   store: Awaited<ReturnType<typeof openRun>>['store'],
   manifest: Awaited<ReturnType<typeof readManifest>>,
   record: RunResultRecord | undefined,
+  release: ValidityReleaseInput | undefined,
 ): Promise<ValiditySummaryView> {
   const storedScore = store.readRunScore(runId);
   const archivePresent = await pathExists(join(directory, 'archive.json'));
@@ -165,6 +226,16 @@ async function validitySummaryFor(
   const archiveVerified = archivePresent
     ? await verifyRunArchiveManifest(directory, runId)
     : undefined;
+  // The V9 secret scan is the engine's own capability scan over the public
+  // payloads this route can serve, against the configured provider keys.
+  // Matches are counted by position and digest; the credential is never
+  // echoed. A configured key that never appears yields a clean scan, and an
+  // unconfigured key set cannot match anything.
+  const secretHits = secretExposureScan(
+    [release, record],
+    context.providerKeys.secrets(),
+  );
+  const v9 = release?.results.find((result) => result.id === 'V9');
   return buildValiditySummary({
     manifestPresent: manifest !== undefined,
     ...(manifestVerified === undefined ? {} : { manifestVerified }),
@@ -188,10 +259,18 @@ async function validitySummaryFor(
     security: {
       boundary: measureLiveToolBoundary(),
       commitmentRecorded: record?.provenance?.seasonCommitment !== undefined,
-      gateState: 'not-evaluated',
+      secretScan: {
+        state: secretHits.length > 0 ? 'hit' : 'clean',
+        hitCount: secretHits.length,
+      },
+      recordSource: release === undefined ? 'mixed' : 'measured',
+      gateState:
+        v9 === undefined ? 'not-evaluated' : v9.pass ? 'pass' : 'fail',
       gateDetail:
+        v9?.evidence ??
         'The release report that evaluates V9 is not stored with this run, so no gate verdict exists here.',
     },
+    ...(release === undefined ? {} : { release }),
   });
 }
 
@@ -669,6 +748,7 @@ export function createRunRoutes(context: ServerContext) {
           const archivePresent = await pathExists(
             join(directory, 'archive.json'),
           );
+          const release = releaseInputFrom(await readReleaseArtifact());
           const validity = await validitySummaryFor(
             context,
             identity.runId,
@@ -676,6 +756,7 @@ export function createRunRoutes(context: ServerContext) {
             store,
             manifest,
             record,
+            release,
           );
           const report: RunReportView = {
             item: runListItem({
@@ -716,6 +797,7 @@ export function createRunRoutes(context: ServerContext) {
           const record = (await resultRecords(context.dataDir)).get(
             identity.runId,
           );
+          const releaseReport = releaseInputFrom(await readReleaseArtifact());
           const summary = await validitySummaryFor(
             context,
             identity.runId,
@@ -723,8 +805,12 @@ export function createRunRoutes(context: ServerContext) {
             store,
             manifest,
             record,
+            releaseReport,
           );
-          const release: ValidityReleaseView = buildValidityRelease(summary);
+          const release: ValidityReleaseView = buildValidityRelease(
+            summary,
+            releaseReport,
+          );
           return ok(request, release);
         } finally {
           store.close();

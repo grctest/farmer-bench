@@ -22,6 +22,16 @@ function formatDetail(key: string, value: string | number | boolean): string {
   return String(value);
 }
 
+/** Raw engine keys read as player words; the key itself never leads a row. */
+function detailLabel(key: string): string {
+  const spaced = key
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/[_-]+/g, ' ')
+    .trim();
+  if (spaced.length === 0) return key;
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
+
 function readDismissed(storageKey: string): ReadonlySet<string> {
   if (typeof window === 'undefined') return new Set();
   try {
@@ -139,21 +149,13 @@ export function InboxCard({
                 <p className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap">
                   {entry.text}
                 </p>
-                {entry.raw === undefined ? null : (
-                  <details className="mt-1">
-                    <summary className="cursor-pointer text-muted-foreground">
-                      Raw data
-                    </summary>
-                    <pre className="mt-1 max-h-48 overflow-auto rounded bg-muted p-2 text-[11px]">
-                      {entry.raw}
-                    </pre>
-                  </details>
-                )}
                 {entry.details === undefined ? null : (
                   <dl className="mt-1 grid grid-cols-2 gap-x-3">
                     {Object.entries(entry.details).map(([key, value]) => (
                       <div key={key} className="contents">
-                        <dt className="text-muted-foreground">{key}</dt>
+                        <dt className="text-muted-foreground">
+                          {detailLabel(key)}
+                        </dt>
                         <dd className="text-right tabular-nums">
                           {formatDetail(key, value)}
                         </dd>

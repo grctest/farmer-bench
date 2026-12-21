@@ -10,6 +10,10 @@ import { scoreFarmRun } from '../../src/farmbench/engine/scoring.ts';
 import { finishRun } from '../../src/farmbench/persistence/run-manager.ts';
 import { openRunStore } from '../../src/farmbench/persistence/run-store.ts';
 import {
+  createSession,
+  invokeTool,
+} from '../../src/farmbench/runner/dispatcher.ts';
+import {
   createRunResultRecord,
   validateLeaderboard,
   writeRunResultRecord,
@@ -124,6 +128,57 @@ describe('CLI', () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  test('replay --resume regenerates an earlier frame and reports equality', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'farmbench-replay-equal-'));
+    try {
+      const dir = join(root, 'run');
+      mkdirSync(dir);
+      const run = await createRun({ seed: 'replay-equal-test' });
+      const session = createSession(run);
+      const states = [session.run.state];
+      // Five phases reach day 2, so --until-day 2 has a frame to verify and a
+      // distinct earlier frame to replay from.
+      for (let index = 0; index < 5; index += 1) {
+        await invokeTool(session, 'end_phase');
+        states.push(session.run.state);
+      }
+      const store = openRunStore(join(dir, 'run.sqlite'), {
+        snapshotRetention: 8,
+      });
+      store.createRun(
+        {
+          runId: 'run-equal',
+          seed: run.seed,
+          catalogHash: run.catalogHash,
+          createdAt: '2026-01-01T00:00:00.000Z',
+          status: 'running',
+        },
+        states[0] ?? run.state,
+      );
+      for (const state of states.slice(1)) {
+        store.writeSnapshot('run-equal', state);
+      }
+      store.close();
+      const output: string[] = [];
+      const exit = await runCli(
+        ['replay', dir, '--resume', '--until-day', '2', '--strict'],
+        (text) => output.push(text),
+        () => {},
+      );
+      expect(exit).toBe(0);
+      const parsed = JSON.parse(output[0] ?? '{}') as {
+        equal?: boolean;
+        replayPerformed?: boolean;
+        advancedPhases?: number;
+      };
+      expect(parsed.replayPerformed).toBe(true);
+      expect(parsed.advancedPhases ?? 0).toBeGreaterThan(0);
+      expect(parsed.equal).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 60_000);
 
   test('runs a deterministic one-day smoke test', async () => {
     const firstOutput: string[] = [];

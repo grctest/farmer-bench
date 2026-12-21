@@ -104,6 +104,7 @@ import {
   profileForCropState,
   sclerotiniaDiseasePressure,
 } from './pests.ts';
+import { protectedYieldFactor } from './protected-cultivation.ts';
 import {} from './scheduler/capacity.ts';
 import type {
   WorkOrderEffectData,
@@ -136,9 +137,11 @@ import {
   shatterLossFactor,
 } from './timing-curves.ts';
 import {
-  dailyWeather,
   type DailyWeather,
+  dailyWeather,
   fieldWeatherProfileForField,
+  weatherForField,
+  weatherForRunDay,
 } from './weather.ts';
 import {
   birdDamagePctForExposure,
@@ -349,6 +352,71 @@ export function sclerotiniaHarvestSettlement(input: {
     diseaseGrade = timing.grade;
   }
   return { diseaseFactor, diseaseGrade, diseasePressure, sprayedProtectant };
+}
+
+/**
+ * Malting-barley quality settlement shared by whole-field and zoned harvest.
+ * Purpose: the N→protein response, germination debit, moisture spec and feed
+ * fallback must price a barley lot identically regardless of field shape.
+ * Owner: harvest settlement; Sync: both paths pass state-derived protein inputs
+ * and seed germination, never caller-supplied grade or protein.
+ */
+export function maltingBarleyHarvestSettlement(input: {
+  readonly cropId: string;
+  readonly proteinInputs?: NonNullable<
+    FarmState['fields'][number]['proteinInputs']
+  >;
+  readonly harvestMoisturePct: number | null;
+  readonly germinationPct: number;
+  readonly cumulativeQuality: number;
+}): {
+  readonly factor: number;
+  readonly grade: string | null;
+  readonly proteinPct: number | undefined;
+  readonly germinationPct: number | undefined;
+} {
+  if (input.cropId !== 'barley') {
+    return {
+      factor: 1,
+      grade: null,
+      proteinPct: undefined,
+      germinationPct: undefined,
+    };
+  }
+  let factor = 1;
+  let grade: string | null = null;
+  let proteinPct: number | undefined;
+  if (input.proteinInputs !== undefined) {
+    proteinPct =
+      input.proteinInputs.proteinPct ??
+      barleyProteinPctFromNitrogen({
+        nitrogenRateLbAc: input.proteinInputs.nitrogenRateLbAc ?? 0,
+        ...(input.proteinInputs.nitrogenTiming === undefined
+          ? {}
+          : { nitrogenTiming: input.proteinInputs.nitrogenTiming }),
+        ...(input.proteinInputs.soilNSupplyLbAc === undefined
+          ? {}
+          : { soilNSupplyLbAc: input.proteinInputs.soilNSupplyLbAc }),
+      });
+    const malting = maltingBarleyQuality({
+      proteinPct,
+      moisturePct: input.harvestMoisturePct ?? 12,
+      germinationPct: input.germinationPct,
+      cumulativeQuality: input.cumulativeQuality,
+    });
+    factor = malting.valueFactor;
+    grade = malting.grade;
+  } else {
+    // No protein spec on a malting-candidate lot: feed fallback, no premium.
+    factor = 0.7;
+    grade = 'feed';
+  }
+  return {
+    factor,
+    grade,
+    proteinPct,
+    germinationPct: input.germinationPct,
+  };
 }
 
 /**
@@ -655,7 +723,7 @@ export function applyHarvestCompletion(
   // Canonical grid truth enters settlement here: closed q_day is a quality
   // multiplier on both realized yield and the graded value factor. Standard
   // runs have no gridQuality seam, so factor 1 returns the original stand.
-  const gridFactor = gridQualityFactorFor(state, field.id);
+  const gridFactor = gridQualityFactorFor(state, field.id, order.zoneId);
   const stand =
     gridFactor === 1
       ? rawStand
@@ -821,12 +889,13 @@ export function applyHarvestCompletion(
     isProduceHarvest,
   });
   const shatterLossPct = (1 - calibratedShatterFactor) * 100;
-  const harvestedYieldPerAcre = harvestedYield(
-    biologicalYieldPerAcre,
-    (1 - harvestLossPct / 100) * calibratedShatterFactor,
-    1,
-    { fieldHistory: field.fieldHistory, cropId: crop.id },
-  );
+  const harvestedYieldPerAcre =
+    harvestedYield(
+      biologicalYieldPerAcre,
+      (1 - harvestLossPct / 100) * calibratedShatterFactor,
+      1,
+      { fieldHistory: field.fieldHistory, cropId: crop.id },
+    ) * protectedYieldFactor(field);
   const nutrientSettlement = settleCropNutrientsAtHarvest({
     soil: field.soil,
     cropId: crop.id,
@@ -966,46 +1035,28 @@ export function applyHarvestCompletion(
     );
   // malting N→protein wiring. The recorded N program feeds
   // maltingBarleyQuality; over-fed barley fails spec and settles as feed.
-  // missing protein spec rejects the malting claim to feed.
-  let maltingFactor = 1;
-  let maltingGrade: string | null = null;
-  let maltingProteinPct: number | undefined;
+  // missing protein spec rejects the malting claim to feed. The same helper
+  // prices the zoned barley path, so the two can never drift.
   const harvestSeedLot = resolvedSeedLotForHarvest(state, field.id);
   const harvestGerminationPct = resolvedSeedGerminationPct(
     harvestSeedLot,
     completedClock,
   );
-  if (crop.id === 'barley') {
-    if (field.proteinInputs !== undefined) {
-      const proteinPct =
-        field.proteinInputs.proteinPct ??
-        barleyProteinPctFromNitrogen({
-          nitrogenRateLbAc: field.proteinInputs.nitrogenRateLbAc ?? 0,
-          ...(field.proteinInputs.nitrogenTiming === undefined
-            ? {}
-            : { nitrogenTiming: field.proteinInputs.nitrogenTiming }),
-          ...(field.proteinInputs.soilNSupplyLbAc === undefined
-            ? {}
-            : { soilNSupplyLbAc: field.proteinInputs.soilNSupplyLbAc }),
-        });
-      maltingProteinPct = proteinPct;
-      const malting = maltingBarleyQuality({
-        proteinPct,
-        moisturePct: harvestMoisturePct ?? 12,
-        germinationPct: harvestGerminationPct,
-        cumulativeQuality: stand.cumulativeQuality,
-      });
-      // DON/fusarium refusal reaches the lot below: the head-blight disease
-      // block stamps donRiskPct on the lot (sample at every outlet through
-      // effectiveGradeForLot) and forces this malting grade to feed.
-      maltingFactor = malting.valueFactor;
-      maltingGrade = malting.grade;
-    } else {
-      // No protein spec on a malting-candidate lot: feed fallback, no premium.
-      maltingFactor = 0.7;
-      maltingGrade = 'feed';
-    }
-  }
+  const malting = maltingBarleyHarvestSettlement({
+    cropId: crop.id,
+    ...(field.proteinInputs === undefined
+      ? {}
+      : { proteinInputs: field.proteinInputs }),
+    harvestMoisturePct,
+    germinationPct: harvestGerminationPct,
+    cumulativeQuality: stand.cumulativeQuality,
+  });
+  // DON/fusarium refusal reaches the lot below: the head-blight disease
+  // block stamps donRiskPct on the lot (sample at every outlet through
+  // effectiveGradeForLot) and forces this malting grade to feed.
+  let maltingFactor = malting.factor;
+  let maltingGrade = malting.grade;
+  const maltingProteinPct = malting.proteinPct;
   const oilseedLbPerBu = oilseedLbPerBushel(crop.id);
   const harvestMachine = state.machinery.machines.find(
     (machine) => machine.machineId === order.machineId,
@@ -1320,13 +1371,30 @@ export function applyHarvestCompletion(
       : 0;
   const frostFactor = 1 - frostQualityRisk;
   const harvestWeather = dailyWeather(seed ?? 'farmbench', completedClock.day);
+  // Pollination at harvest reads the same field-resolved, regime-aware weather
+  // as the flowering gate; the regional daily weather above still prices
+  // moisture and sprout damage at this harvest.
+  const harvestPollinationWeather = weatherForField({
+    seed: seed ?? 'farmbench',
+    ...(state.climate === undefined ? {} : { climate: state.climate }),
+    yearIndex: completedClock.yearIndex,
+    day: completedClock.day,
+    fieldId: field.id,
+    profile: fieldWeatherProfileForField(field),
+    regional: weatherForRunDay({
+      seed: seed ?? 'farmbench',
+      climate: state.climate,
+      yearIndex: completedClock.yearIndex,
+      day: completedClock.day,
+    }),
+  });
   const harvestPollination = harvestPollinationValueFactor({
     state,
     fieldId: field.id,
     cropId: crop.id,
     acres: field.acres,
     clock: completedClock,
-    weather: harvestWeather,
+    weather: harvestPollinationWeather,
   });
   // Wet wheat germinates in the field: the damage is derived from realized
   // moisture, delay and rain at this harvest, never from a caller claim.
@@ -1480,6 +1548,7 @@ export function applyHarvestCompletion(
           }
         : {}),
       ...(rotorLossPct > 0 ? { rotorLossPct } : {}),
+      ...(stoneLoad === undefined ? {} : { stoneLoad }),
       ...(combineLoss.crackedGrainPct > 0
         ? { crackedGrainPct: combineLoss.crackedGrainPct }
         : {}),

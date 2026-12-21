@@ -39,7 +39,8 @@ export interface ProvenanceGapReport {
   readonly coverage: SourceCoverage;
   readonly retrievalBacked: readonly string[];
   readonly provisionalGaps: readonly string[];
-  readonly total: number;
+  /** Length of `provisionalGaps`; the coverage total is `coverage.required`. */
+  readonly provisionalGapCount: number;
 }
 
 function isDocumentedOperatorRow(record: SourceRecord): boolean {
@@ -110,6 +111,6 @@ export function provenanceGapReport(): ProvenanceGapReport {
     coverage: aggregateCoverage(SOURCE_REGISTER, REQUIRED_SOURCE_CONSTANT_IDS),
     retrievalBacked: status.retrievalBacked,
     provisionalGaps,
-    total: provisionalGaps.length,
+    provisionalGapCount: provisionalGaps.length,
   };
 }

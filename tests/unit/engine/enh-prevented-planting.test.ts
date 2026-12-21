@@ -38,7 +38,11 @@ function invokeInsurance(state: FarmState, name: string, args: unknown) {
 }
 
 /** Enrolls a corn policy so claims have something to draw on. */
-function enroll(state: FarmState, policyId: string, insuredAcres = 100): FarmState {
+function enroll(
+  state: FarmState,
+  policyId: string,
+  insuredAcres = 100,
+): FarmState {
   const enrolled = invokeInsurance(state, 'enroll_insurance', {
     policyId,
     coverageLevel: 0.8,
@@ -142,7 +146,10 @@ function claim(state: FarmState, eventId: string, policyId = 'POL-PP') {
 describe('prevented-planting unplanted-acre gate', () => {
   test('pays exactly one indemnity for unplanted, unharvested acres', async () => {
     const run = await createRun({ seed: 'enh-pp-positive' });
-    const prepared = withEvent(withAcreageReport(enroll(run.state, 'POL-PP')), 'flood');
+    const prepared = withEvent(
+      withAcreageReport(enroll(run.state, 'POL-PP')),
+      'flood',
+    );
     const claimed = claim(prepared, 'flood');
     expect(claimed.code).toBe('OK');
     const items = claimed.state.scheduled.filter(
@@ -157,10 +164,14 @@ describe('prevented-planting unplanted-acre gate', () => {
     const funds = claimed.state.programsState?.funds ?? {};
     expect(funds[preventedPlantingAcresKey(dedupeKey)]).toBe(100);
     expect(
-      funds[preventedPlantingCumulativeKey('corn', claimed.state.clock.yearIndex)],
+      funds[
+        preventedPlantingCumulativeKey('corn', claimed.state.clock.yearIndex)
+      ],
     ).toBe(100);
     expect(
-      funds[preventedPlantingPolicyAcresKey('POL-PP', claimed.state.clock.yearIndex)],
+      funds[
+        preventedPlantingPolicyAcresKey('POL-PP', claimed.state.clock.yearIndex)
+      ],
     ).toBe(100);
     const incomeBefore = accountBalanceCents(
       claimed.state.ledger,
@@ -258,7 +269,10 @@ describe('prevented-planting unplanted-acre gate', () => {
 
   test('drops a scheduled claim whose acres are planted before settlement', async () => {
     const run = await createRun({ seed: 'enh-pp-settle-recheck' });
-    const prepared = withEvent(withAcreageReport(enroll(run.state, 'POL-PP')), 'flood');
+    const prepared = withEvent(
+      withAcreageReport(enroll(run.state, 'POL-PP')),
+      'flood',
+    );
     const claimed = claim(prepared, 'flood');
     expect(claimed.code).toBe('OK');
     const planted = withStand(claimed.state);
@@ -275,9 +289,7 @@ describe('prevented-planting unplanted-acre gate', () => {
       ),
     ).toBe(true);
     expect(
-      settled.scheduled.some(
-        (item) => item.kind === PREVENTED_PLANTING_KIND,
-      ),
+      settled.scheduled.some((item) => item.kind === PREVENTED_PLANTING_KIND),
     ).toBe(false);
   });
 });

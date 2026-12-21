@@ -31,7 +31,10 @@ export function resolveSeasonRunCount(
     'runs' in settings && typeof settings.runs === 'number'
       ? settings.runs
       : undefined;
-  const runCount = options.runs ?? options.runCount ?? configuredRuns ?? 1;
+  // Default to the official pilot N so a default season clears the
+  // publication gate instead of executing fully and then throwing.
+  const runCount =
+    options.runs ?? options.runCount ?? configuredRuns ?? PILOT_OFFICIAL_N;
   const warning =
     runCount < PILOT_OFFICIAL_N
       ? `Season run count ${runCount} is below the official pilot N=${PILOT_OFFICIAL_N}; pass --runs ${PILOT_OFFICIAL_N} for a publishable season.`
@@ -289,8 +292,21 @@ export function replaceHarnessFailedAttempt(
       attempt.status !== 'failed' ||
       attempt.failureClass !== 'harness_error'
     ) {
+      const replaceable = attempts
+        .filter(
+          (candidate) =>
+            candidate.status === 'failed' &&
+            candidate.failureClass === 'harness_error' &&
+            candidate.archivePath !== undefined &&
+            candidate.replacedByRunId === undefined,
+        )
+        .map((candidate) => candidate.runId);
       throw new Error(
-        `Only an archived harness_error attempt can be replaced: ${failedRunId}.`,
+        `Only an archived harness_error attempt can be replaced: ${failedRunId} is ${attempt.status}${attempt.failureClass === undefined ? '' : ` (${attempt.failureClass})`}. ${
+          replaceable.length === 0
+            ? 'No attempt is currently replaceable.'
+            : `Replaceable attempts: ${replaceable.join(', ')}.`
+        }`,
       );
     }
     if (attempt.archivePath === undefined) {
@@ -401,7 +417,13 @@ export function assertSeasonCloseable(
         );
       }
       summary.failed += 1;
-      if (attempt.failureClass === 'harness_error') {
+      // One replacement per harness failure: a replacement's own failure ends
+      // the chain (it stays non-rankable) instead of demanding a replacement
+      // forever.
+      if (
+        attempt.failureClass === 'harness_error' &&
+        attempt.replacementOfRunId === undefined
+      ) {
         const replacementRunId = attempt.replacedByRunId;
         const replacement =
           replacementRunId === undefined

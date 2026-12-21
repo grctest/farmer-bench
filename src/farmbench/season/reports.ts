@@ -673,11 +673,27 @@ export async function writeSeasonReport(
 /**
  * Validates every declared harness replacement: the failed attempt must be an
  * archived harness error, the replacement must link back to it, and both must
- * reuse the original seed (the retention helper only compares season identity).
+ * reuse the original seed (the retention helper compares effective seeds).
  */
 function assertReplacementEvidence(
   attempts: readonly SeasonModelAttempt[],
 ): void {
+  // A harness failure with no same-seed replacement is exactly what the
+  // close-time guard refuses; the report writer must not publish it either.
+  const unreplaced = attempts.filter(
+    (attempt) =>
+      attempt.status === 'failed' &&
+      attempt.failureClass === 'harness_error' &&
+      attempt.replacementOfRunId === undefined &&
+      attempt.replacedByRunId === undefined,
+  );
+  if (unreplaced.length > 0) {
+    throw new Error(
+      `Cannot write a season report with unreplaced harness failures: ${unreplaced
+        .map((attempt) => attempt.runId)
+        .join(',')}`,
+    );
+  }
   const byRunId = new Map(
     attempts.map((attempt) => [attempt.runId, attempt] as const),
   );
@@ -686,6 +702,7 @@ function assertReplacementEvidence(
       runId: attempt.runId,
       seasonId: attempt.seasonId,
       modelKey: attempt.modelKey,
+      seed: attempt.seed,
       ...(attempt.archivePath === undefined
         ? {}
         : { archivePath: attempt.archivePath }),

@@ -211,9 +211,9 @@ describe('perennial block structure sale and removal', () => {
       expect(refused.code).toBe('SALE_REQUIRES_LIEN_RELEASE');
       expect(dataOf(refused)['enablingTool']).toBe('pay_off_lien');
     }
-    expect(
-      pledged.structures.some((item) => item.id === structureId),
-    ).toBe(true);
+    expect(pledged.structures.some((item) => item.id === structureId)).toBe(
+      true,
+    );
     const released: FarmState = {
       ...pledged,
       programsState: {

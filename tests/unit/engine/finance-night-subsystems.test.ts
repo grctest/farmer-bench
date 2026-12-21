@@ -3,12 +3,10 @@ import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import type { SimClock } from '../../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
-import {
-  structuresWearNight,
-} from '../../../src/farmbench/engine/finance/structure-wear-night.ts';
 import { insuranceSettlementNight } from '../../../src/farmbench/engine/finance/insurance-night.ts';
 import type { FinanceNightContext } from '../../../src/farmbench/engine/finance/night-context.ts';
 import { payrollPenaltyNight } from '../../../src/farmbench/engine/finance/payroll-night.ts';
+import { structuresWearNight } from '../../../src/farmbench/engine/finance/structure-wear-night.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 
 /** Night context bound to the given state and day. */

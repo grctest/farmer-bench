@@ -16,11 +16,13 @@ import {
   spotQuoteForLot,
 } from '../../engine/markets.ts';
 import type { FarmState } from '../../engine/state/types.ts';
+import { cullQuoteForHerd } from '../livestock/registry-livestock.ts';
 import {
   asRecord,
   numberArg,
   type OrderedToolDefinition,
   stringArgAny,
+  type ToolInvocationContext,
   type ToolInvocationResult,
 } from '../registry-types.ts';
 
@@ -54,7 +56,7 @@ export const marketRhythmToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (
         state: FarmState,
         args: unknown,
-        context?: { seed?: string },
+        context?: ToolInvocationContext,
       ): ToolInvocationResult => {
         const input = asRecord(args);
         const action = stringArgAny(input, 'action', 'verb');
@@ -247,21 +249,65 @@ export const marketRhythmToolEntries: readonly OrderedToolDefinition[] = [
               };
             }
             const assessment = weightClassAdvice(weightKg ?? 0, species);
+            // Every outlet the advice can name, with the quote helper each
+            // one actually settles through where a shared helper exists.
+            const cullQuote =
+              herd === undefined
+                ? undefined
+                : cullQuoteForHerd(state, herd, context);
             return {
               state,
               code: 'OK' as const,
               data: {
+                marketingClass: species,
                 species,
+                // The raw persisted species id is what the sale tools accept;
+                // a marketing class is not a species argument.
+                ...(herd === undefined
+                  ? {}
+                  : { saleSpeciesId: herd.speciesId }),
                 ...(speciesArg.length > 0 && speciesArg !== species
                   ? { requestedSpecies: speciesArg }
                   : {}),
                 weightKg,
                 ...(herd === undefined
-                  ? {}
+                  ? { weightSource: 'caller-weight' }
                   : { herdId, weightSource: 'herd-state' }),
                 ...assessment,
                 ...(assessment.advice === 'sell'
-                  ? { enablingTool: 'send_to_processing' }
+                  ? {
+                      enablingTool: 'send_to_processing',
+                      ...(herd === undefined
+                        ? {}
+                        : {
+                            enablingArgs: {
+                              herdId,
+                              headCount: herd.head,
+                            },
+                            outlets: [
+                              {
+                                tool: 'send_to_processing',
+                                args: { herdId, headCount: herd.head },
+                              },
+                              ...(cullQuote === undefined
+                                ? []
+                                : [
+                                    {
+                                      tool: 'cull_livestock',
+                                      args: { herdId },
+                                      priceCentsPerHead:
+                                        cullQuote.priceCentsPerHead,
+                                      cullClass: cullQuote.cullClass,
+                                      monthsLate: cullQuote.monthsLate,
+                                    },
+                                  ]),
+                              {
+                                tool: 'manage_livestock',
+                                args: { action: 'sell', herdId },
+                              },
+                            ],
+                          }),
+                    }
                   : {}),
               },
             };

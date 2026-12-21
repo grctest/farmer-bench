@@ -2,6 +2,7 @@
 
 import { uniqueNoticeId } from '../../../core/ids.ts';
 import { contractorRate } from '../../../engine/commercial-helpers.ts';
+import { npcContractorSharePct } from '../../../engine/competitor-arena.ts';
 import {
   BASE_RATE_CENTS,
   bookContractor,
@@ -9,6 +10,7 @@ import {
   type ContractorService,
   cancellationPenaltyFromCostCents,
   contractorAdjustedRemainingPct,
+  contractorAvailableCrewDays,
   contractorServiceEnablingTool,
   contractorWeekQuote,
   nextWeekWithCapacityFor,
@@ -27,6 +29,7 @@ import {
   postLedgerEntry,
 } from '../../../engine/ledger.ts';
 import { headerCoversCrop } from '../../../engine/machinery.ts';
+import { protectedSeasonExtensionDays } from '../../../engine/protected-cultivation.ts';
 import {
   adjustReputation,
   COUNTERPARTY,
@@ -52,8 +55,11 @@ import {
   stringArg,
   stringArgAny,
 } from '../../registry-types.ts';
+import { harvestGateOutcome } from '../../harvest-gates.ts';
+import { workWindowBlock } from '../../work-window-gates.ts';
 import { reservedInventoryQuantity } from '../../registry-work-orders.ts';
 import {
+  applicatorCertifiedFor,
   applySprayLabelChecks,
   checkStandardSprayBlocks,
 } from '../../work-order-label-checks.ts';
@@ -114,13 +120,14 @@ function bookedCrewDaysForWeek(
   state: FarmState,
   service: string,
   weekIndex: number,
+  yearIndex: number = state.clock.yearIndex,
 ): number {
-  return state.scheduled
+  const scheduledDays = state.scheduled
     .filter(
       (item) =>
         item.kind === 'contractor_booking' &&
         item.productId === service &&
-        (item.dueYearIndex ?? state.clock.yearIndex) === state.clock.yearIndex,
+        (item.dueYearIndex ?? state.clock.yearIndex) === yearIndex,
     )
     .reduce((total, item) => {
       const spec = item.contractorSpec as
@@ -137,6 +144,21 @@ function bookedCrewDaysForWeek(
       const remainder = quantity % weekCount;
       return total + perWeek + (weekIndex - firstWeek < remainder ? 1 : 0);
     }, 0);
+  // Immediate hires and accepted custom jobs consume the same physical crew
+  // pool but complete without a scheduled booking row. They persist a crew-day
+  // marker so a second quote in the same week sees the reduced pool.
+  const markerDays = (prefix: string): number => {
+    const value =
+      state.programsState?.funds?.[
+        `${prefix}:${yearIndex}:${weekIndex}:${service}`
+      ] ?? 0;
+    return Number.isFinite(value) && value > 0 ? Math.round(value) : 0;
+  };
+  return (
+    scheduledDays +
+    markerDays('hire_contractor_crew') +
+    markerDays('custom_job_crew')
+  );
 }
 
 // @lat: [[scheduler#Work scheduling#Contractor service contracts]]
@@ -145,10 +167,19 @@ export function contractorContext(
   state: FarmState,
   service: string,
   weekIndex: number,
-): { bookedCrewDays: number; contractorScore: number } {
+  yearIndex: number = state.clock.yearIndex,
+): {
+  bookedCrewDays: number;
+  contractorScore: number;
+  npcBookedSharePct: number;
+} {
   return {
-    bookedCrewDays: bookedCrewDaysForWeek(state, service, weekIndex),
+    bookedCrewDays: bookedCrewDaysForWeek(state, service, weekIndex, yearIndex),
     contractorScore: getCounterpartyReputation(state, 'contractor').score,
+    npcBookedSharePct: npcContractorSharePct(
+      state.competitors,
+      state.contractorCapacityPct ?? 100,
+    ),
   };
 }
 
@@ -543,6 +574,48 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
             : typeof rateRaw === 'number'
               ? rateRaw
               : undefined;
+        // A window spanning several weeks must have capacity in every week it
+        // occupies, not only the first: the scheduled row spreads its
+        // crew-days across the whole window.
+        const endWeek = Math.floor((endDay - 1) / 7);
+        const weekCount = endWeek - startWeek + 1;
+        const perWeekCrewDays = Math.floor(crewDays / weekCount);
+        const remainderCrewDays = crewDays % weekCount;
+        for (let offset = 0; offset < weekCount; offset += 1) {
+          const week = startWeek + offset;
+          const neededCrewDays =
+            perWeekCrewDays + (offset < remainderCrewDays ? 1 : 0);
+          if (neededCrewDays <= 0) continue;
+          const weekQuote = contractorWeekQuote(
+            seed,
+            service as ContractorService,
+            week,
+            bookingYearIndex,
+          );
+          const weekAvailable = contractorAvailableCrewDays(
+            weekQuote,
+            contractorContext(state, service, week, bookingYearIndex),
+          );
+          if (weekAvailable < neededCrewDays) {
+            return {
+              state: withContractorRefusalNotice(
+                state,
+                'CONTRACTOR_UNAVAILABLE',
+                `Contractor ${service} week ${week} has ${weekAvailable} crew-day(s) free but the window needs ${neededCrewDays}; inspect get_contractor_market.`,
+              ),
+              code: 'CONTRACTOR_UNAVAILABLE',
+              data: {
+                service,
+                weekIndex: week,
+                requestedWeek: startWeek,
+                neededCrewDays,
+                availableCrewDays: weekAvailable,
+                reason:
+                  'multi-week booking window exceeds capacity in a later week',
+              },
+            };
+          }
+        }
         const future = bookContractor({
           seed,
           service: service as ContractorService,
@@ -552,8 +625,8 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
           ...(offeredRateCents === undefined ? {} : { offeredRateCents }),
           yearIndex: bookingYearIndex,
           bookedCrewDaysForWeek: (week) =>
-            bookedCrewDaysForWeek(state, service, week),
-          ...contractorContext(state, service, startWeek),
+            bookedCrewDaysForWeek(state, service, week, bookingYearIndex),
+          ...contractorContext(state, service, startWeek, bookingYearIndex),
         });
         if (!future.ok) {
           return {
@@ -612,13 +685,32 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
             : undefined;
         const lockedCostCents = Math.round(ratePerAcre * acres);
         const dueYearIndex = bookingYearIndex;
-        const bookingPrefix = `CONTRACTOR-${service}-${startDay}-`;
-        const usedBookingIds = new Set(existingBookings.map((item) => item.id));
-        let bookingSequence = 1;
-        while (usedBookingIds.has(`${bookingPrefix}${bookingSequence}`)) {
-          bookingSequence += 1;
+        // Bookings are year- and field-scoped: a pruned or settled row from a
+        // previous season (or another field) must never be re-minted by the
+        // same sequence number. The high-water also scans persisted notices and
+        // deferral counters, because a settled row leaves `scheduled` but its
+        // id-keyed guards remain: re-minting that id would make the settlement
+        // notice skip the new booking forever.
+        const bookingPrefix = `CONTRACTOR-${service}-${bookingYearIndex}-${fieldId}-${startDay}-`;
+        let bookingHighWater = 0;
+        const recordBookingSequence = (candidate: string): void => {
+          const at = candidate.indexOf(bookingPrefix);
+          if (at < 0) return;
+          const match = /^(\d+)(?:-|$)/.exec(
+            candidate.slice(at + bookingPrefix.length),
+          );
+          if (match === null) return;
+          const sequence = Number(match[1]);
+          if (Number.isSafeInteger(sequence) && sequence > bookingHighWater) {
+            bookingHighWater = sequence;
+          }
+        };
+        for (const item of state.scheduled) recordBookingSequence(item.id);
+        for (const notice of state.notices) recordBookingSequence(notice.id);
+        for (const key of Object.keys(state.programsState?.funds ?? {})) {
+          recordBookingSequence(key);
         }
-        const bookingId = `${bookingPrefix}${bookingSequence}`;
+        const bookingId = `${bookingPrefix}${bookingHighWater + 1}`;
         const startQuote = contractorWeekQuote(
           seed,
           service as ContractorService,
@@ -712,6 +804,17 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
         };
       }
       const weekIndex = Math.floor((state.clock.day - 1) / 7);
+      if (service === 'combine_harvest') {
+        const windowBlock = workWindowBlock(
+          state,
+          fieldId,
+          'harvest',
+          input['trafficOverride'] === true,
+        );
+        if (windowBlock !== null) {
+          return { state, code: windowBlock.code, data: windowBlock.data };
+        }
+      }
       const crewDays = Math.max(1, Math.ceil(acres / 10));
       const booking = bookContractor({
         seed,
@@ -847,6 +950,31 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
         operation === 'harvest' &&
         (field.cropStand === undefined || field.cropStand.stage !== 'mature')
       ) {
+        const zonedStands = (field.zones ?? []).filter(
+          (zone) => zone.cropStand !== undefined,
+        );
+        // A zone-managed field has no whole-field stand: the contractor path
+        // would settle the wrong authority, so refuse honestly and point at
+        // the tool that owns per-zone harvest commits instead of deferring a
+        // zoned booking until it forfeits.
+        if (field.cropStand === undefined && zonedStands.length > 0) {
+          return {
+            state: withContractorRefusalNotice(
+              state,
+              'ZONED_HARVEST_USE_HARVEST_FIELD',
+              'This field is managed in zones; harvest it with harvest_field so every zone settles through the zone commit path.',
+              'harvest_field',
+            ),
+            code: 'ZONED_HARVEST_USE_HARVEST_FIELD',
+            data: {
+              fieldId: field.id,
+              zoneIds: zonedStands.map((zone) => zone.id),
+              enablingTool: 'harvest_field',
+              reason:
+                'zoned stands are not harvestable through the contractor path',
+            },
+          };
+        }
         return {
           state,
           code: 'CROP_NOT_MATURE',
@@ -861,6 +989,9 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
       // Real field effect for harvest/spray via contractor equipment.
       let next: typeof state = state;
       let effectNote = 'recorded';
+      // Monotonic id sequence consumed by the synthetic immediate-harvest
+      // order, persisted below so a second harvest cannot reuse its id.
+      let harvestSequence: number | undefined;
       let tileInstalled = false;
       let tileRelief = 0;
       if (
@@ -949,6 +1080,40 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
             'sieveOpeningMm',
             'sieve_opening_mm',
           );
+          // The farm's own harvest_field gates apply to a paid contractor pass
+          // too: trafficability, the catalog dated window, frost risk and hand
+          // labour. Same helper, same refusal codes as the owner-operated path.
+          const cropRow = crops.crops.find((row) => row.id === cropId);
+          const gate = harvestGateOutcome({
+            state,
+            field,
+            cropId,
+            ...(cropRow === undefined ? {} : { crop: cropRow }),
+            ...(typeof context?.seed === 'string' ? { seed: context.seed } : {}),
+            args: input,
+            seasonExtensionDays: protectedSeasonExtensionDays(field),
+          });
+          if (gate.kind === 'blocked') {
+            return { state, code: gate.code, data: gate.data };
+          }
+          if (gate.handLabour !== null && !gate.handLabourCovered) {
+            return {
+              state: withContractorRefusalNotice(
+                state,
+                'HAND_HARVEST_CREW_REQUIRED',
+                'This crop needs a hand-harvest crew; book one with manage_harvest before hiring a combine.',
+                'manage_harvest',
+              ),
+              code: 'HAND_HARVEST_CREW_REQUIRED',
+              data: {
+                fieldId,
+                cropId,
+                handHarvestLabour: gate.handLabour,
+                reason: 'HAND_HARVEST_CREW_REQUIRED',
+                enablingTool: 'manage_harvest',
+              },
+            };
+          }
           const effectData: WorkOrderEffectData = {
             kind: 'harvest_crop',
             cropId,
@@ -959,9 +1124,17 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
             ...(groundSpeedKph === undefined ? {} : { groundSpeedKph }),
             ...(rotorSpeedRpm === undefined ? {} : { rotorSpeedRpm }),
             ...(sieveOpeningMm === undefined ? {} : { sieveOpeningMm }),
+            ...(gate.frost.gated
+              ? { frostOverride: true, frostQualityRisk: gate.frost.qualityRisk }
+              : {}),
           };
+          const harvestAllocation = allocateWorkOrderId(
+            state.workOrders,
+            state.workOrderIdSequence,
+          );
+          harvestSequence = harvestAllocation.sequence;
           const syntheticOrder = {
-            id: 'WO-CONTRACTOR-HARVEST',
+            id: `${harvestAllocation.id}-H`,
             operation: 'harvest' as const,
             fieldId: field.id,
             acres: field.acres,
@@ -1091,6 +1264,13 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
         }
         const spraySeed =
           typeof context?.seed === 'string' ? context.seed : 'farmbench';
+        // Contractor-applied spray still needs a real, persisted certified
+        // applicator. A caller cannot attest one; an empty id fails closed for
+        // restricted-use products through the shared label checker.
+        const certifiedContractorOperator =
+          state.labour?.workers.find((worker) =>
+            applicatorCertifiedFor(state, worker.id),
+          )?.id ?? '';
         const legal = sprayLegalContextWithBuffer(
           input,
           state,
@@ -1103,7 +1283,7 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
           productId,
           rateLPerAcre: rateRaw,
           seed: spraySeed,
-          operatorId: '',
+          operatorId: certifiedContractorOperator,
           legal,
         });
         if (standardBlocks.blocks.length > 0) {
@@ -1135,7 +1315,7 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
           productId,
           rateLPerAcre: rateRaw,
           seed: spraySeed,
-          operatorId: '',
+          operatorId: certifiedContractorOperator,
         }).state;
         const syntheticSpray = {
           id: 'WO-CONTRACTOR-SPRAY',
@@ -1143,7 +1323,10 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
           fieldId: field.id,
           acres,
           machineId: 'CONTRACTOR',
-          operatorId: 'CONTRACTOR',
+          operatorId:
+            certifiedContractorOperator === ''
+              ? 'CONTRACTOR'
+              : certifiedContractorOperator,
           priority: 0,
           createdTick: state.clock.ticks,
           dueDay: null,
@@ -1249,7 +1432,7 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
         pausedReason: null,
         pausedDay: null,
         pausedYearIndex: null,
-        ...(operation === 'harvest'
+        ...(operation === 'harvest' && effectNote === 'harvested'
           ? {
               effectData: {
                 kind: 'harvest_crop' as const,
@@ -1258,11 +1441,22 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
             }
           : {}),
       };
+      const consumedCrewKey = `hire_contractor_crew:${state.clock.yearIndex}:${weekIndex}:${service}`;
       return {
         state: adjustReputation(
           {
             ...next,
-            workOrderIdSequence: workOrderAllocation.sequence,
+            workOrderIdSequence:
+              harvestSequence ?? workOrderAllocation.sequence,
+            programsState: {
+              applications: next.programsState?.applications ?? [],
+              funds: {
+                ...(next.programsState?.funds ?? {}),
+                [consumedCrewKey]:
+                  (next.programsState?.funds?.[consumedCrewKey] ?? 0) +
+                  crewDays,
+              },
+            },
             finance: {
               ...next.finance,
               cashCents: accountBalanceCents(chargedLedger, 'cash'),

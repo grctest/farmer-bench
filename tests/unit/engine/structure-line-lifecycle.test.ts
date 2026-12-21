@@ -1,13 +1,13 @@
 /** Structure/line lifecycle: a sold structure must never leave a live line. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
-import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
-import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
   buildPostharvestLine,
   decommissionPostharvestLine,
   processHarvestLot,
 } from '../../../src/farmbench/engine/postharvest.ts';
+import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
   buildProcessingLine,
   decommissionProcessingLine,
@@ -64,9 +64,9 @@ describe('structure and processing-line lifecycle', () => {
     expect(data['enablingTool']).toBe('decommission_processing_line');
     expect(refused.state).toBe(built.state);
     expect(refused.state.finance.cashCents).toBe(cashBefore);
-    expect(
-      refused.state.structures.some((item) => item.id === lineId),
-    ).toBe(true);
+    expect(refused.state.structures.some((item) => item.id === lineId)).toBe(
+      true,
+    );
     expect(
       refused.state.extendedSystems?.valueAdded?.lines.some(
         (line) => line.id === lineId,
@@ -116,10 +116,7 @@ describe('structure and processing-line lifecycle', () => {
       'decommission_postharvest_line',
     );
     expect(refused.state).toBe(built.state);
-    const decommissioned = decommissionPostharvestLine(
-      built.state,
-      lineId,
-    );
+    const decommissioned = decommissionPostharvestLine(built.state, lineId);
     expect(decommissioned.ok).toBe(true);
     if (!decommissioned.ok) throw new TypeError('decommission failed');
     const processed = processHarvestLot(

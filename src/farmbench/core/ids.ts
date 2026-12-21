@@ -405,3 +405,76 @@ export function uniqueEmbryoTransferId(
 ): string {
   return uniquePrefixedId('ET', taken);
 }
+
+/**
+ * Sentinel used when a composite seam has no state-derived subject. Purpose:
+ * legacy rows that predate a subject field stay distinguishable from a real
+ * subject, so a uniqueness sweep never silently merges the two.
+ */
+export const COMPOSITE_ABSENT_SUBJECT = '(no-subject)';
+
+/**
+ * Canonical composite identity for a persisted seam whose caller-visible id is
+ * not unique on its own. The three dimensions are a crop year, a subject (the
+ * second thing the read is about — e.g. a crop or a field), and one instance
+ * inside that year (source, topic and due day). Purpose: same-day reads for two
+ * subjects must keep two identities, and the Night invariant can refuse a real
+ * duplicate without crashing on a legitimate second read that merely shares a
+ * count-based or subject-blind id. Owner: core ids. Sync: writers keep their
+ * published id strings; the hub compares composite keys derived from state.
+ */
+export function compositeIdentityKey(
+  yearIndex: number,
+  subjectId: string | undefined,
+  instance: string,
+): string {
+  if (!Number.isSafeInteger(yearIndex) || yearIndex < 0) {
+    throw new RangeError(
+      'composite key year must be a non-negative safe integer',
+    );
+  }
+  const subject = subjectId ?? COMPOSITE_ABSENT_SUBJECT;
+  if (
+    typeof subject !== 'string' ||
+    subject.length === 0 ||
+    subject.includes('|')
+  ) {
+    throw new TypeError(
+      'composite key subject must be a non-empty delimited-safe string',
+    );
+  }
+  if (
+    typeof instance !== 'string' ||
+    instance.length === 0 ||
+    instance.includes('|')
+  ) {
+    throw new TypeError(
+      'composite key instance must be a non-empty delimited-safe string',
+    );
+  }
+  return `${yearIndex}|${subject}|${instance}`;
+}
+
+/** Parses a composite identity key, returning null when it is malformed. */
+export function parseCompositeIdentityKey(value: string): {
+  readonly yearIndex: number;
+  readonly subjectId: string;
+  readonly instance: string;
+} | null {
+  if (typeof value !== 'string') return null;
+  const parts = value.split('|');
+  if (parts.length !== 3) return null;
+  const [yearPart, subject, instance] = parts as [string, string, string];
+  if (
+    !/^\d+$/.test(yearPart) ||
+    subject.length === 0 ||
+    instance.length === 0
+  ) {
+    return null;
+  }
+  const yearIndex = Number(yearPart);
+  if (!Number.isSafeInteger(yearIndex) || String(yearIndex) !== yearPart) {
+    return null;
+  }
+  return { yearIndex, subjectId: subject, instance };
+}

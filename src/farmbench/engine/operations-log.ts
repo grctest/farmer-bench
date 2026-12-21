@@ -207,6 +207,14 @@ export function fileOperationsLog(
   const clock = state.clock;
   const log = state.extendedSystems?.operationsLog ?? [];
   const workOrderId = input.workOrderId?.trim() ?? '';
+  const recordable = (RECORDABLE_OPERATIONS as readonly string[]).includes(
+    action,
+  );
+  // A recordable operation is a practice claim, not a free-text note: it can
+  // only be filed against a completed work order that corroborates the act.
+  if (recordable && workOrderId.length === 0) {
+    return { ok: false, code: 'NO_WORK_EVIDENCE' };
+  }
   let boundActor = 'owner';
   if (workOrderId.length > 0) {
     const order = state.workOrders.find(
@@ -215,6 +223,16 @@ export function fileOperationsLog(
     if (order === undefined) return { ok: false, code: 'UNKNOWN_WORK_ORDER' };
     if (order.operation !== action) {
       return { ok: false, code: 'WORK_ORDER_ACTION_MISMATCH' };
+    }
+    if (order.status !== 'complete') {
+      return { ok: false, code: 'NO_WORK_EVIDENCE' };
+    }
+    if (
+      input.targetId !== undefined &&
+      order.fieldId.length > 0 &&
+      input.targetId !== order.fieldId
+    ) {
+      return { ok: false, code: 'VALIDATION_ERROR' };
     }
     boundActor = order.operatorId ?? 'owner';
     if (log.some((existing) => existing.workOrderId === workOrderId)) {
@@ -265,12 +283,12 @@ function allDueRecords(state: FarmState): readonly DueRecord[] {
     ) {
       continue;
     }
+    // Only an entry bound to the completed order discharges the record. An
+    // unbound free-text note may be a reminder, but it is never practice
+    // evidence and must not close a due record.
     const recorded = log.some(
       (entry) =>
-        (entry.workOrderId === order.id && entry.action === order.operation) ||
-        (entry.workOrderId === undefined &&
-          entry.action === order.operation &&
-          entry.targetId === order.fieldId),
+        entry.workOrderId === order.id && entry.action === order.operation,
     );
     if (!recorded) {
       due.push({

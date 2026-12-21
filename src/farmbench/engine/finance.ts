@@ -48,6 +48,20 @@ export interface CustomWorkOffer {
   readonly licenceRequired: boolean;
 }
 
+/**
+ * Published cap on custom-work offers a farm may post in one season. Purpose:
+ * the offer seam is agent-writable demand, so an unbounded list would let one
+ * caller author an arbitrary market; eight covers a realistic week of jobs.
+ * Owner: ancillary income. Sync: `post_custom_offer` enforces it against the
+ * per-year counter and `publishedCustomWorkOffers` reads the same rows.
+ */
+export const MAX_CUSTOM_OFFERS_PER_YEAR = 8;
+
+/** Programs funds key counting posted custom-work offers in one crop year. */
+export function customOfferCountKey(yearIndex: number): string {
+  return `custom_offers_posted:${yearIndex}`;
+}
+
 /** Reads the offers published by `post_custom_offer` from farm state. */
 export function publishedCustomWorkOffers(
   state: FarmState,
@@ -145,6 +159,7 @@ export function postCustomWorkLateLiability(
   postingClock: FarmState['clock'],
   liabilityCents: number,
   memo = 'Custom work late liability',
+  onceKey?: string,
 ): FarmState {
   if (!Number.isFinite(liabilityCents) || liabilityCents <= 0) return state;
   const total = Math.round(liabilityCents);
@@ -156,6 +171,7 @@ export function postCustomWorkLateLiability(
       {
         type: 'post',
         memo,
+        ...(onceKey === undefined ? {} : { onceKey }),
         entries: [
           {
             accountId: 'losses',
@@ -288,8 +304,17 @@ export function borrowOperatingLine(
   ) {
     throw new RangeError('borrow amount exceeds the operating line');
   }
-  const posted = applyEffects(
-    state,
+  // `debtCents` is the NAV authority and must move together with the ledger:
+  // pre-book it so the invariant `debt === operating_loan + accrued_interest`
+  // holds in the intermediate state the effect applier validates.
+  return applyEffects(
+    {
+      ...state,
+      finance: {
+        ...state.finance,
+        debtCents: state.finance.debtCents + amountCents,
+      },
+    },
     [
       {
         type: 'post',
@@ -302,13 +327,6 @@ export function borrowOperatingLine(
     ],
     postingClock,
   );
-  return {
-    ...posted,
-    finance: {
-      ...posted.finance,
-      debtCents: state.finance.debtCents + amountCents,
-    },
-  };
 }
 
 /** Synchronizes debt records with the current finance state. */
@@ -503,9 +521,8 @@ export function issueTermLoan(
 function termLoanDefaultSettled(state: FarmState, loanId: string): boolean {
   return (
     state.finance.defaultedLoanId === loanId ||
-    ((state.programsState?.funds ?? {})[
-      `term_loan_default_settled:${loanId}`
-    ] ?? 0) > 0
+    (state.programsState?.funds?.[`term_loan_default_settled:${loanId}`] ?? 0) >
+      0
   );
 }
 
@@ -988,8 +1005,9 @@ export function settleDueCreditDisbursements(
     const maturity = creditYearAndDay(
       creditAbsoluteDay(clock.yearIndex, clock.day) + termDays,
     );
+    const loanId = `${CREDIT_LOAN_PREFIX}${product}-${item.id}`;
     next = issueTermLoan(next, {
-      id: `${CREDIT_LOAN_PREFIX}${product}-${item.id}`,
+      id: loanId,
       balanceCents: amountCents,
       annualInterestBps,
       dueYearIndex: maturity.yearIndex,
@@ -1008,6 +1026,7 @@ export function settleDueCreditDisbursements(
                 `${COLLATERAL_PLEDGE_PENDING_PREFIX}${item.id}:${pledgeId}`,
             ),
             pledgeId,
+            loanId,
           ),
           funds: next.programsState?.funds ?? {},
         },

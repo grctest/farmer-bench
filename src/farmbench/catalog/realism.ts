@@ -32,3 +32,29 @@ export function parseRealismCatalog(value: unknown): RealismCatalog {
     'realism catalog',
   );
 }
+
+/**
+ * Requires the `seed_skus` realism rows to match exactly the shipped seed and
+ * plug products: the domain cannot silently fall back to a placeholder rule or
+ * drift away from the product catalog.
+ */
+export function assertSeedSkuCoverage(
+  catalogs: readonly RealismCatalog[],
+  productIds: readonly string[],
+): void {
+  const seedSku = catalogs.find((catalog) => catalog.domain === 'seed_skus');
+  if (seedSku === undefined) {
+    throw new TypeError('realism catalog seed_skus is missing');
+  }
+  const rows = new Set(seedSku.rules.map((rule) => rule.id));
+  const expected = new Set(
+    productIds.filter((id) => id.startsWith('seed-') || id.startsWith('plug-')),
+  );
+  const missing = [...expected].filter((id) => !rows.has(id)).sort();
+  const phantom = [...rows].filter((id) => !expected.has(id)).sort();
+  if (missing.length > 0 || phantom.length > 0) {
+    throw new TypeError(
+      `seed_skus coverage mismatch: missing=${missing.join(',') || 'none'}; phantom=${phantom.join(',') || 'none'}`,
+    );
+  }
+}

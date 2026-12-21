@@ -177,6 +177,8 @@ export interface AdviceRead {
   readonly id: string;
   readonly sourceId: string;
   readonly topic: string;
+  /** Subject of a crop-scoped read; absent for farm-wide topics. */
+  readonly subjectId?: string;
   /** Engine-derived observed value in the topic's published units. */
   readonly value: number;
   /** Fidelity-scaled published upper bound on plausible error. */
@@ -230,8 +232,11 @@ export function adviceReadId(input: {
   readonly current: InfoDate;
   readonly sourceId: string;
   readonly topic: string;
+  /** Subject of a crop-scoped topic; keeps same-day multi-crop reads distinct. */
+  readonly subjectId?: string | undefined;
 }): string {
-  return `advice:${adviceSeedToken(input.seed)}:${input.current.yearIndex}-${input.current.day}:${input.sourceId}:${input.topic}`;
+  const base = `advice:${adviceSeedToken(input.seed)}:${input.current.yearIndex}-${input.current.day}:${input.sourceId}:${input.topic}`;
+  return input.subjectId === undefined ? base : `${base}:${input.subjectId}`;
 }
 
 /** Retains a read, replacing the same-day read and evicting the oldest first. */

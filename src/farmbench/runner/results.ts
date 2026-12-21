@@ -62,6 +62,7 @@ import {
   isRankable,
   isSmallRankedSample,
   MIN_RANKED_ATTEMPTS,
+  rankabilityConfigurationKey,
 } from './rankability.ts';
 import { STANCES } from './stance.ts';
 import { medianTerminalNavCents } from './stats.ts';
@@ -224,6 +225,7 @@ export const ResultProvenanceSchema = Type.Object(
         Type.Literal('full'),
         Type.Literal('noisy'),
         Type.Literal('delayed'),
+        Type.Literal('missing'),
       ]),
     ),
     perturbation: Type.Optional(
@@ -734,6 +736,16 @@ export function adapterConfigDigest(provenance: ResultProvenance): string {
     horizonDays: config.horizonDays,
     seasonCommitment: config.seasonCommitment,
     bundleHash: config.bundleHash,
+    // Fidelity/resolution affect comparability: runs using a different
+    // ruleset, livestock detail, or grid cell size must not share an entry.
+    // Conditional spreads keep legacy provenance (no such fields) digests stable.
+    ...(config.rulesetId === undefined ? {} : { rulesetId: config.rulesetId }),
+    ...(config.livestockDetail === undefined
+      ? {}
+      : { livestockDetail: config.livestockDetail }),
+    ...(config.spatialCellM === undefined
+      ? {}
+      : { spatialCellM: config.spatialCellM }),
   });
 }
 
@@ -812,8 +824,10 @@ export function stripPrivateArtifactFields(value: unknown): unknown {
 // @lat: [[cli-and-operations#CLI and operations#Replay and reporting]]
 /**
  * Fails closed when a would-be public artifact still contains an operator seed
- * or another private key. Disclosure permits a commitment, never the seed
- * itself.
+ * or another private key. The seed set is manifest-derived by value shape and
+ * scanned against canonical artifact text, so a seed under an unknown key or
+ * inside free text is still caught; private-key name stripping remains the
+ * fallback. Disclosure permits a commitment, never the seed itself.
  */
 export function assertPublicArtifactDisclosesNoSeed(
   value: unknown,
@@ -1148,12 +1162,50 @@ function rankedTerminalNav(
 /** Provenance identity that every record on one board must share. */
 function resultProvenanceIdentityKey(record: RunResultRecord): string {
   const provenance = record.provenance;
-  return canonicalStringify({
-    rulesHash: provenance?.rulesHash ?? null,
-    catalogHash: provenance?.catalogHash ?? null,
-    scoringHash: provenance?.scoringHash ?? null,
-    engineBuildHash: provenance?.engineBuildHash ?? null,
-    seasonCommitment: provenance?.seasonCommitment ?? null,
+  // The board key covers every published behaviour-affecting flag, not just
+  // the three hashes: a different ruleset, cell size, fairness setting or
+  // observability level is a different board even when the outcome matches.
+  return rankabilityConfigurationKey({
+    ...(provenance?.rulesHash === undefined
+      ? {}
+      : { rulesHash: provenance.rulesHash }),
+    ...(provenance?.catalogHash === undefined
+      ? {}
+      : { catalogHash: provenance.catalogHash }),
+    ...(provenance?.scoringHash === undefined
+      ? {}
+      : { scoringHash: provenance.scoringHash }),
+    ...(provenance?.engineBuildHash === undefined
+      ? {}
+      : { engineBuildHash: provenance.engineBuildHash }),
+    ...(provenance?.seasonCommitment === undefined
+      ? {}
+      : { seasonCommitment: provenance.seasonCommitment }),
+    ...(provenance?.rulesetId === undefined
+      ? {}
+      : { rulesetId: provenance.rulesetId }),
+    ...(provenance?.difficulty === undefined
+      ? {}
+      : { difficulty: provenance.difficulty }),
+    ...(provenance?.observability === undefined
+      ? {}
+      : { observability: provenance.observability }),
+    ...(provenance?.perturbation === undefined
+      ? {}
+      : { perturbation: provenance.perturbation }),
+    ...(provenance?.livestockDetail === undefined
+      ? {}
+      : { livestockDetail: provenance.livestockDetail }),
+    ...(provenance?.spatialCellM === undefined
+      ? {}
+      : { spatialCellM: provenance.spatialCellM }),
+    ...(provenance?.horizonDays === undefined
+      ? {}
+      : { horizonDays: provenance.horizonDays }),
+    ...(provenance?.stance === undefined ? {} : { stance: provenance.stance }),
+    ...(provenance?.inspectionProbability === undefined
+      ? {}
+      : { inspectionProbability: provenance.inspectionProbability }),
   });
 }
 
@@ -1424,12 +1476,19 @@ export async function exportLeaderboard(
     throw new RangeError('season ID must not be empty');
   }
   const records = (await loadRunResultRecords(dataDir, seasonId)).filter(
-    (record) => isRankable(record),
+    // Human play reuses the same cards but never joins an AI leaderboard.
+    (record) => isRankable(record) && record.provenance?.provider !== 'human',
   );
   if (records.length === 0) {
     throw new RangeError('no ranked results for this season');
   }
-  const leaderboard = buildLeaderboard(records);
+  // One basis for the exported board (forced, the same mark the season report
+  // uses) and the publication gate before anything is written: a board below
+  // the minimum sample is refused rather than written and merely annotated.
+  const leaderboard = buildLeaderboard(records, {
+    basis: 'forced',
+    publication: true,
+  });
   await writeLeaderboard(dataDir, leaderboard, seasonId);
   return leaderboard;
 }
@@ -1456,10 +1515,55 @@ function isMissingSeasonManifest(error: unknown): boolean {
   return false;
 }
 
+/** Public manifest values that must never be mistaken for a private seed. */
+const PUBLIC_MANIFEST_VALUE_KEYS = new Set([
+  'seasonId',
+  'runId',
+  'generatedAt',
+  'contentHash',
+  'stateHash',
+  'rootHash',
+  'rulesHash',
+  'catalogHash',
+  'scoringHash',
+  'engineBuildHash',
+  'promptTemplateHash',
+  'archiveDigest',
+  'archiveSeal',
+  'archiveContentSeal',
+  'bundleHash',
+  'seasonCommitment',
+  'baseSeed',
+]);
+
+const UUID_SHAPED =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Collects seed-shaped strings from the manifest regardless of their key name. */
+function seedShapedValues(value: unknown, key = ''): string[] {
+  if (typeof value === 'string') {
+    if (
+      !PUBLIC_MANIFEST_VALUE_KEYS.has(key) &&
+      (UUID_SHAPED.test(value) || /:replicate:\d+$/.test(value))
+    ) {
+      return [value];
+    }
+    return [];
+  }
+  if (Array.isArray(value))
+    return value.flatMap((item) => seedShapedValues(item, key));
+  if (value === null || typeof value !== 'object') return [];
+  return Object.entries(value).flatMap(([childKey, child]) =>
+    seedShapedValues(child, childKey),
+  );
+}
+
 /**
  * Effective seeds that must stay private, derived from the season manifest.
- * A base seed is a public commitment, so it is never treated as a secret; a
- * run-1 effective seed equal to its base seed is public for the same reason.
+ * Values are collected by shape (a random UUID seed can live under any key),
+ * not only by the `seed` field name. A base seed is a public commitment, so it
+ * is never a secret; a run-1 effective seed equal to its base seed is public
+ * for the same reason.
  */
 function publicationSecretSeeds(
   manifest: SeasonManifestBundle | undefined,
@@ -1473,29 +1577,32 @@ function publicationSecretSeeds(
     add(baseSeeds, attempt.baseSeed);
     add(effectiveSeeds, attempt.seed);
   }
+  for (const value of seedShapedValues(manifest)) add(effectiveSeeds, value);
   return [...effectiveSeeds].filter((seed) => !baseSeeds.has(seed));
 }
 
 async function committedPublicationSeeds(
   dataDir: string,
-  seasonId: string | undefined,
+  seasonId: string,
   leaderboard: Leaderboard,
 ): Promise<readonly string[]> {
-  let manifest: SeasonManifestBundle | undefined;
-  if (seasonId !== undefined) {
-    try {
-      manifest = await readSeasonManifest(dataDir, seasonId, {
-        allowUnsealed: true,
-        verifyArchives: false,
-      });
-    } catch (error) {
-      if (!isMissingSeasonManifest(error)) throw error;
-    }
-    if (manifest !== undefined && leaderboard.seasonId !== manifest.seasonId) {
-      throw new TypeError(
-        'Leaderboard and season manifest belong to different seasons',
-      );
-    }
+  let manifest: SeasonManifestBundle;
+  try {
+    manifest = await readSeasonManifest(dataDir, seasonId, {
+      allowUnsealed: true,
+      verifyArchives: false,
+    });
+  } catch (error) {
+    if (!isMissingSeasonManifest(error)) throw error;
+    throw new TypeError(
+      'public artifact seed check requires a season manifest to derive seeds',
+      { cause: error },
+    );
+  }
+  if (leaderboard.seasonId !== manifest.seasonId) {
+    throw new TypeError(
+      'Leaderboard and season manifest belong to different seasons',
+    );
   }
   return publicationSecretSeeds(manifest);
 }
@@ -1504,17 +1611,14 @@ async function committedPublicationSeeds(
 export async function writeLeaderboard(
   dataDir: string,
   value: unknown,
-  seasonId?: string,
+  seasonId: string,
 ): Promise<string> {
   const leaderboard = validateLeaderboard(value);
   const seeds = await committedPublicationSeeds(dataDir, seasonId, leaderboard);
   assertPublicArtifactDisclosesNoSeed(leaderboard, seeds);
   const root = resultsDirectoryPath(dataDir);
   await mkdir(root, { recursive: true });
-  const path =
-    seasonId === undefined
-      ? join(root, 'leaderboard.json')
-      : seasonLeaderboardPath(dataDir, seasonId);
+  const path = seasonLeaderboardPath(dataDir, seasonId);
   await mkdir(dirname(path), { recursive: true });
   const temporaryPath = join(dirname(path), `.leaderboard-${randomUUID()}.tmp`);
   try {
@@ -1541,10 +1645,9 @@ export async function writeLeaderboard(
 
 export async function commitPublicationSeedsStrict(
   dataDir: string,
-  seasonId: string | undefined,
+  seasonId: string,
   leaderboard: Leaderboard,
 ): Promise<readonly string[]> {
-  if (seasonId === undefined) return publicationSecretSeeds(undefined);
   const manifest = await readPublicationSeasonManifest(dataDir, seasonId);
   if (leaderboard.seasonId !== manifest.seasonId) {
     throw new TypeError(
@@ -1557,7 +1660,7 @@ export async function commitPublicationSeedsStrict(
 export async function writeLeaderboardStrict(
   dataDir: string,
   value: unknown,
-  seasonId?: string,
+  seasonId: string,
 ): Promise<string> {
   const leaderboard = validateLeaderboard(value);
   const seeds = await commitPublicationSeedsStrict(
@@ -1568,10 +1671,7 @@ export async function writeLeaderboardStrict(
   assertPublicArtifactDisclosesNoSeed(leaderboard, seeds);
   const root = resultsDirectoryPath(dataDir);
   await mkdir(root, { recursive: true });
-  const path =
-    seasonId === undefined
-      ? join(root, 'leaderboard.json')
-      : seasonLeaderboardPath(dataDir, seasonId);
+  const path = seasonLeaderboardPath(dataDir, seasonId);
   await mkdir(dirname(path), { recursive: true });
   const temporaryPath = join(dirname(path), `.leaderboard-${randomUUID()}.tmp`);
   try {

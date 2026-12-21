@@ -336,6 +336,60 @@ describe('beekeeper pollination contract fixes', () => {
     expect(contract?.settlementNote).toBeUndefined();
   });
 
+  test('BP-04b the realized overlap prices the contract, not the offer label', () => {
+    const afterWindow = { startDay: 99, endDay: 100 } as const;
+    const full = settle(
+      contractState({
+        ...afterWindow,
+        bloomOverlapDays: 5,
+        standFloweringDays: 5,
+        settlementRisk: 'projected bloom from vegetative',
+      }),
+    ).apiaryContracts?.[0];
+    expect(full?.settlementRiskFactor).toBe(1);
+    const half = settle(
+      contractState({
+        ...afterWindow,
+        bloomOverlapDays: 2.5,
+        standFloweringDays: 5,
+        settlementRisk: 'crop in bloom',
+      }),
+    ).apiaryContracts?.[0];
+    expect(half?.settlementRiskFactor).toBe(0.5);
+    expect(half?.settlementCents ?? 0).toBeLessThan(full?.settlementCents ?? 0);
+    const unlabelled = settle(
+      contractState({
+        ...afterWindow,
+        bloomOverlapDays: 2.5,
+        standFloweringDays: 5,
+      }),
+    ).apiaryContracts?.[0];
+    const labelled = settle(
+      contractState({
+        ...afterWindow,
+        bloomOverlapDays: 2.5,
+        standFloweringDays: 5,
+        settlementRisk: 'nectar season fallback',
+      }),
+    ).apiaryContracts?.[0];
+    expect(unlabelled?.settlementCents).toBe(labelled?.settlementCents);
+  });
+
+  test('BP-04c no overlap settles booking at the 25% fallback', () => {
+    const settled = settle(
+      contractState({
+        startDay: 99,
+        endDay: 100,
+        bloomOverlapDays: 0,
+        standFloweringDays: 5,
+      }),
+    );
+    const contract = settled.apiaryContracts?.[0];
+    expect(contract?.settlementKind).toBe('booking');
+    expect(contract?.settlementCents).toBe(2_500);
+    assertStateInvariants(settled);
+  });
+
   test('BP-05 positive: cancelling before the window releases colonies with no fee', () => {
     const state = contractState();
     const cancelled = manageApiaryContracts(
@@ -422,7 +476,12 @@ describe('beekeeper pollination contract fixes', () => {
     expect(offer).toMatchObject({ yearIndex: 0, startDay: 60, endDay: 240 });
     const accepted = manageApiaryContracts(
       state,
-      { action: 'accept_contract', offerId: offer.offerId, hiveCount: 1 },
+      {
+        action: 'accept_contract',
+        offerId: offer.offerId,
+        hiveCount: 1,
+        fieldId: state.fields[0]?.id,
+      },
       { catalog, seed: SEED },
     );
     expect(accepted.code).toBe('OK');

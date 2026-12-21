@@ -64,6 +64,7 @@ export function createSessionRoutes(context: ServerContext) {
           session: session.view(),
           ...(turnContext === undefined ? {} : { context: turnContext }),
           ...(inbox.length === 0 ? {} : { inbox }),
+          console: session.consoleView(),
         });
       },
       { params: SessionIdParamsSchema },

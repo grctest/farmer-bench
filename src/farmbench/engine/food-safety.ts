@@ -6,11 +6,11 @@
 import { PHASES_PER_DAY } from '../core/calendar.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
+import { accountBalanceCents, postOnceKeyedLedgerEntry } from './ledger.ts';
 import {
-  accountBalanceCents,
-  postOnceKeyedLedgerEntry,
-} from './ledger.ts';
-import { bushelOnlyLotBlock, type NonBushelLotBlock } from './market-sale-paths.ts';
+  bushelOnlyLotBlock,
+  type NonBushelLotBlock,
+} from './market-sale-paths.ts';
 import type { FarmState, HerdState, InventoryLotState } from './state/types.ts';
 
 /** Products that a buyer may residue-test. */
@@ -531,6 +531,8 @@ export const UNSOUND_LOT_GRADES: ReadonlySet<string> = new Set([
   'unsound',
   'spoiled',
   'rotten',
+  // `crop-quality.ts` emits "rotted"; both labels are unsound at sale gates.
+  'rotted',
   'unsafe',
   'rejected',
   'condemned',
@@ -554,9 +556,11 @@ export const EGG_LOT_CONTAMINATION_REFUSAL_SHARE = 0;
 export function eggLotContaminationShare(lot: InventoryLotState): number {
   if (lot.productId !== 'eggs') return 0;
   const quality = lot.storageQuality;
-  const stamped = quality === undefined ? undefined : (
-    quality as { readonly eggContaminationPct?: unknown }
-  ).eggContaminationPct;
+  const stamped =
+    quality === undefined
+      ? undefined
+      : (quality as { readonly eggContaminationPct?: unknown })
+          .eggContaminationPct;
   const candidates = [
     (lot as { readonly eggContaminationPct?: unknown }).eggContaminationPct,
     stamped,
@@ -591,9 +595,7 @@ export function lotGradeHoldQuarantineBlock(
   lot: InventoryLotState,
   clock: SimClock,
 ): LotConsumptionBlock | null {
-  if (
-    eggLotContaminationShare(lot) > EGG_LOT_CONTAMINATION_REFUSAL_SHARE
-  ) {
+  if (eggLotContaminationShare(lot) > EGG_LOT_CONTAMINATION_REFUSAL_SHARE) {
     return { code: 'UNSOUND_LOT', enablingTool: 'dispose_contaminated_eggs' };
   }
   if (lotHoldActive(lot, clock.ticks)) {
@@ -826,7 +828,10 @@ export function disposeContaminatedEggs(
         readonly posted: boolean;
       };
     }
-  | { readonly ok: false; readonly code: 'NO_SUCH_LOT' | 'LOT_NOT_CONTAMINATED' } {
+  | {
+      readonly ok: false;
+      readonly code: 'NO_SUCH_LOT' | 'LOT_NOT_CONTAMINATED';
+    } {
   const lot = state.inventory.find((candidate) => candidate.id === lotId);
   if (lot === undefined) return { ok: false, code: 'NO_SUCH_LOT' };
   if (lot.productId !== 'eggs' || eggLotContaminationShare(lot) <= 0) {

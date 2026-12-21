@@ -1,5 +1,5 @@
 /** One rankability and exclusion policy shared by cards, manifests, and gates. */
-import { compareCodeUnits } from '../core/canonical.ts';
+import { canonicalStringify, compareCodeUnits } from '../core/canonical.ts';
 import type { AttemptManifest } from '../season/orchestration.ts';
 import type { FailureClass } from './failure-classification.ts';
 import { median } from './stats.ts';
@@ -8,8 +8,23 @@ import { median } from './stats.ts';
 /** Minimum ranked attempts before a model is published without a small-n flag. */
 export const MIN_RANKED_ATTEMPTS = 5;
 
-/** Outcomes that rank normally when no failure class is present. */
-export const RANKABLE_OUTCOMES = new Set(['completed', 'bankrupt']);
+/** Outcomes that rank normally, in canonical order. */
+export const RANKABLE_OUTCOME_LIST = ['completed', 'bankrupt'] as const;
+
+const RANKABLE_OUTCOME_SET: ReadonlySet<string> = new Set(
+  RANKABLE_OUTCOME_LIST,
+);
+
+/**
+ * Read-only policy view for compatibility. The mutable set is private, so a
+ * consumer cannot add or delete an outcome process-wide.
+ */
+export const RANKABLE_OUTCOMES: ReadonlySet<string> = RANKABLE_OUTCOME_SET;
+
+/** True when an outcome ranks normally. */
+export function isRankableOutcome(outcome: string): boolean {
+  return RANKABLE_OUTCOME_SET.has(outcome);
+}
 
 /** Delegated task-review telemetry consumed by the explicit ranking consequence. */
 export interface DelegatedReviewVerification {
@@ -42,6 +57,51 @@ export interface RankabilityRecord {
   readonly failureClass?: FailureClass | string | null;
   readonly delegatedReview?: DelegatedReviewVerification;
   readonly verification?: DelegatedReviewVerification;
+  /** Configuration the run executed under; compared against a board key. */
+  readonly configuration?: RankabilityConfiguration;
+}
+
+/**
+ * Behaviour-affecting configuration. Two runs with different values must never
+ * share one ranked board, even when their outcome and failure class match.
+ */
+export interface RankabilityConfiguration {
+  readonly rulesHash?: string;
+  readonly catalogHash?: string;
+  readonly scoringHash?: string;
+  readonly engineBuildHash?: string;
+  readonly seasonCommitment?: string;
+  readonly rulesetId?: string;
+  readonly difficulty?: string;
+  readonly observability?: string;
+  readonly perturbation?: string;
+  readonly livestockDetail?: string;
+  readonly spatialCellM?: number;
+  readonly horizonDays?: number;
+  readonly stance?: string;
+  readonly inspectionProbability?: number;
+}
+
+/** Stable board key: absent fields normalize to null, never to a default. */
+export function rankabilityConfigurationKey(
+  configuration: RankabilityConfiguration,
+): string {
+  return canonicalStringify({
+    rulesHash: configuration.rulesHash ?? null,
+    catalogHash: configuration.catalogHash ?? null,
+    scoringHash: configuration.scoringHash ?? null,
+    engineBuildHash: configuration.engineBuildHash ?? null,
+    seasonCommitment: configuration.seasonCommitment ?? null,
+    rulesetId: configuration.rulesetId ?? null,
+    difficulty: configuration.difficulty ?? null,
+    observability: configuration.observability ?? null,
+    perturbation: configuration.perturbation ?? null,
+    livestockDetail: configuration.livestockDetail ?? null,
+    spatialCellM: configuration.spatialCellM ?? null,
+    horizonDays: configuration.horizonDays ?? null,
+    stance: configuration.stance ?? null,
+    inspectionProbability: configuration.inspectionProbability ?? null,
+  });
 }
 
 /** Explicit reason code for delegated-review exclusion. */
@@ -81,11 +141,32 @@ export function shouldExcludeFromRanking(record: RankabilityRecord): boolean {
     return true;
   }
   const outcome = record.outcome ?? record.score?.outcome;
-  return outcome !== undefined && !RANKABLE_OUTCOMES.has(outcome);
+  // Fail closed: an attempt with no classified outcome never ranks.
+  if (outcome === undefined) return true;
+  return !isRankableOutcome(outcome);
 }
 
-/** The canonical `isRankable` predicate used across all ranking surfaces. */
-export function isRankable(record: RankabilityRecord): boolean {
+/** The canonical `isRankable` predicate used across all ranking surfaces.
+ *
+ * When a board configuration is supplied, the run must prove the same
+ * configuration to enter that board: catalog, ruleset, cell size, fairness and
+ * observability all participate through the board key. An unproven
+ * configuration is excluded rather than assumed to match.
+ */
+export function isRankable(
+  record: RankabilityRecord,
+  board?: RankabilityConfiguration,
+): boolean {
+  if (board !== undefined) {
+    const configuration = record.configuration;
+    if (configuration === undefined) return false;
+    if (
+      rankabilityConfigurationKey(configuration) !==
+      rankabilityConfigurationKey(board)
+    ) {
+      return false;
+    }
+  }
   return !shouldExcludeFromRanking(record);
 }
 

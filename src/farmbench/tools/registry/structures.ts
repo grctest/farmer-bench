@@ -7,7 +7,10 @@ import {
   FLOWER_COOLER_BUILD_SPEC,
   infrastructureRegistrationCostCents,
   STRUCTURE_BUILD_SPECS,
+  structureRecordedCostBasisCents,
+  structureSaleBasisCents,
 } from '../../engine/infrastructure-assets.ts';
+import { MAX_DAILY_WORKED_HOURS } from '../../engine/labor.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
 import {
@@ -172,14 +175,21 @@ function structureInUse(
     : { inUse: false };
 }
 
-/** Engine-derived gross quote for a structure at its current condition. */
+/**
+ * Engine-derived gross quote for a structure at its current condition. The
+ * condition-scaled resale is capped at the cost basis recorded at build, so a
+ * build→sell flip cannot mint cash above the capital it took to create the asset.
+ */
 function structureSaleGrossCents(
   state: FarmState,
   structureId: string,
 ): number {
   const structure = state.structures.find((item) => item.id === structureId);
   if (structure === undefined) return 0;
-  return structureResaleValueAtCondition(structure);
+  return Math.min(
+    structureResaleValueAtCondition(structure),
+    structureSaleBasisCents(structure),
+  );
 }
 
 // @lat: [[tool-plumbing#Tool plumbing#Structure sale and build tools#build_structure build path]]
@@ -193,7 +203,7 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
       action: 'sell_structure',
       phase: 'M/A/E',
       description:
-        'Sell a farm structure at its engine resale basis scaled by condition, net of the 3% auction commission and flat transport cost. Caller-supplied prices are ignored and reported in ignoredArgs; the structure is removed and a balanced cash/structures/other_income ledger entry reports any gain or loss.',
+        'Sell a farm structure at its recorded build cost basis scaled by condition (never above that basis), net of the 3% auction commission and flat transport cost. Caller-supplied prices are ignored and reported in ignoredArgs; the structure and its linked infrastructure asset or fish pond are retired in one write, and a balanced cash/structures/other_income ledger entry reports any gain or loss.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const structureId =
@@ -247,14 +257,36 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
           ...IGNORED_STRUCTURE_TRANSPORT_ARGS,
         ].filter((key) => input[key] !== undefined);
         const grossCents = structureSaleGrossCents(state, structureId);
+        const bookedCostCents = structureRecordedCostBasisCents(structure);
+        // Fail-closed sale-boundary invariant: no spec may be sold above the
+        // cost basis booked when it was built.
+        if (grossCents > bookedCostCents) {
+          return {
+            state,
+            code: 'PRECONDITION_FAILED',
+            data: {
+              structureId,
+              reason: 'sale basis exceeds the recorded build cost basis',
+              grossCents,
+              bookedCostCents,
+            },
+          };
+        }
         const settlement = auctionSettlement(
           grossCents,
           AUCTION_TRANSPORT_CENTS,
         );
         const proceedsCents = settlement.netCents;
-        // Book value is the same condition-scaled basis the quote uses, so a
-        // stale persisted resale cannot misprice the reported gain or loss.
-        const bookValueCents = Math.max(0, Math.round(grossCents));
+        // Carrying basis is the capital actually booked when the structure was
+        // built, never the pricing basis: an opening or legacy structure booked
+        // no capital, so its proceeds are income instead of a credit against a
+        // zero-balance asset account. Capping at the live account balance keeps
+        // a sale from driving `structures` negative.
+        const bookedBasisCents = structure.costBasisCents ?? 0;
+        const bookValueCents = Math.min(
+          Math.max(0, Math.round(bookedBasisCents)),
+          Math.max(0, accountBalanceCents(state.ledger, 'structures')),
+        );
         const gainCents = Math.max(0, proceedsCents - bookValueCents);
         const lossCents = Math.max(0, bookValueCents - proceedsCents);
         const entries = [
@@ -321,6 +353,42 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
           void _shedId;
           return rest;
         });
+        // Retire the linked infrastructure asset in the same mutation as the
+        // structure: otherwise NAV keeps pricing an asset with no outlet, and
+        // a later rebuild at the same id would collide with the stale asset.
+        const infrastructureAssets =
+          state.extendedSystems?.infrastructure?.assets ?? [];
+        const linkedAssetId = structure.infrastructureAssetId;
+        const retiredInfrastructureAssetIds =
+          linkedAssetId !== undefined &&
+          infrastructureAssets.some((asset) => asset.id === linkedAssetId)
+            ? [linkedAssetId]
+            : [];
+        const ponds = state.extendedSystems?.aquaculture?.ponds ?? [];
+        const retiredPondIds = ponds
+          .filter((pond) => pond.id === structureId)
+          .map((pond) => pond.id);
+        const extendedSystemsUpdate = {
+          ...state.extendedSystems,
+          ...(retiredInfrastructureAssetIds.length > 0
+            ? {
+                infrastructure: {
+                  ...state.extendedSystems?.infrastructure,
+                  assets: infrastructureAssets.filter(
+                    (asset) => asset.id !== linkedAssetId,
+                  ),
+                },
+              }
+            : {}),
+          ...(retiredPondIds.length > 0
+            ? {
+                aquaculture: {
+                  ...state.extendedSystems?.aquaculture,
+                  ponds: ponds.filter((pond) => pond.id !== structureId),
+                },
+              }
+            : {}),
+        };
         return {
           state: clearProtectedStructureSeams(
             {
@@ -328,6 +396,10 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
               structures,
               livestock,
               machinery: { ...state.machinery, machines },
+              ...(retiredInfrastructureAssetIds.length > 0 ||
+              retiredPondIds.length > 0
+                ? { extendedSystems: extendedSystemsUpdate }
+                : {}),
               ledger,
               finance: {
                 ...state.finance,
@@ -348,6 +420,9 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
             bookValueCents,
             gainCents,
             lossCents,
+            bookedCostCents,
+            retiredInfrastructureAssetIds,
+            retiredPondIds,
             ignoredArgs,
           },
         };
@@ -362,7 +437,7 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
       action: 'build_structure',
       phase: 'M/A/E',
       description:
-        'Build a barn, machine shed, hopper grain bin, or flower cooler using the published build options. Debits cash once, charges any required bounded owner hours, and appends a full-condition asset with an explicit resale basis; duplicates are refused.',
+        'Build a barn, machine shed, hopper grain bin, or flower cooler using the published build options. Debits cash once; owner hours are bounded and a named contractor charges a real wage instead. Appends a full-condition asset whose recorded resale basis is never above its booked cost, so a build→sale flip cannot mint cash; duplicates are refused.',
       inputSchema: {
         type: 'object',
         additionalProperties: false,
@@ -535,16 +610,6 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
         const fullResaleValueCents = Math.round(
           spec.fullResaleValueCents * share,
         );
-        if (state.finance.cashCents < costCents) {
-          return {
-            state,
-            code: 'INSUFFICIENT_CASH',
-            data: {
-              enablingTool: 'borrow_operating_line',
-              costCents,
-            },
-          };
-        }
         const contractorId = stringArg(input, 'contractorId');
         const contractor =
           contractorId.length > 0
@@ -558,15 +623,44 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const ownerHours = contractor === undefined ? spec.ownerHours : 0;
+        // A hired crew replaces owner hours with a real wage charge, booked as
+        // part of the same capital cost so the recorded sale basis cannot be
+        // inflated above what the build actually cost the farm.
+        const contractorWageCents =
+          contractor === undefined
+            ? 0
+            : Math.round(spec.ownerHours * contractor.hourlyWageCents);
+        const totalCostCents = costCents + contractorWageCents;
+        if (state.finance.cashCents < totalCostCents) {
+          return {
+            state,
+            code: 'INSUFFICIENT_CASH',
+            data: {
+              enablingTool: 'borrow_operating_line',
+              costCents: totalCostCents,
+              baseCostCents: costCents,
+              contractorWageCents,
+            },
+          };
+        }
         const built = buildFixedStructure(state, {
           id: spec.id,
           name: spec.id === 'barn' ? 'Barn' : 'Machine shed',
           sqFt,
-          costCents,
+          costCents: totalCostCents,
           fullResaleValueCents,
           clock: state.clock,
         });
         const wellbeing = built.extendedSystems?.wellbeing;
+        const workedHoursToday = wellbeing?.workedHoursToday ?? 0;
+        // The daily-hours seam is a physical 24-hour day: apply what still
+        // fits and disclose the rest instead of committing an out-of-range
+        // value the invariant would reject opaquely.
+        const ownerHoursApplied = Math.min(
+          ownerHours,
+          Math.max(0, MAX_DAILY_WORKED_HOURS - workedHoursToday),
+        );
+        const ownerHoursDeferred = ownerHours - ownerHoursApplied;
         const withHours =
           wellbeing === undefined
             ? built
@@ -576,8 +670,7 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
                   ...built.extendedSystems,
                   wellbeing: {
                     ...wellbeing,
-                    workedHoursToday:
-                      (wellbeing.workedHoursToday ?? 0) + ownerHours,
+                    workedHoursToday: workedHoursToday + ownerHoursApplied,
                   },
                 },
               };
@@ -587,7 +680,15 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
           data: {
             structureId: spec.id,
             costCents,
+            contractorWageCents,
+            totalCostCents,
+            recordedSaleBasisCents: Math.min(
+              fullResaleValueCents,
+              totalCostCents,
+            ),
             ownerHours,
+            ownerHoursApplied,
+            ownerHoursDeferred,
             contractorId: contractor?.id ?? null,
             sqFt,
             fullResaleValueCents,

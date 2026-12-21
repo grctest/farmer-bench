@@ -45,43 +45,40 @@ function withCash(state: FarmState, cashCents: number): FarmState {
 // @lat: [[unit-engine#Engine unit tests#finance system lease obligations]]
 describe('finance system lease obligations', () => {
   test('posts each starting lease installment once and renews annually', async () => {
-    let run = await createRun({ seed: 'starting-lease-finance' });
+    const run = await createRun({ seed: 'starting-lease-finance' });
     const lease = run.state.leases?.agreements[0];
     if (lease === undefined) {
       throw new TypeError('canonical starting lease is missing');
     }
-
-    for (let tick = 0; tick < 4; tick += 1) {
-      run = endPhase(run);
-    }
-    expect(accountBalanceCents(run.state.ledger, 'rent')).toBe(
-      lease.installments[0],
-    );
-
-    for (let tick = 0; tick < 4; tick += 1) {
-      run = endPhase(run);
-    }
-    expect(accountBalanceCents(run.state.ledger, 'rent')).toBe(
-      lease.installments[0],
-    );
-
-    for (let tick = 0; tick < 363 * 4; tick += 1) {
-      run = endPhase(run);
-    }
-    expect(run.state.clock).toEqual({
-      yearIndex: 1,
-      day: 1,
-      phase: 'morning',
-      ticks: 1460,
+    const finance = createFinanceSystem();
+    const rentAt = (state: FarmState) =>
+      accountBalanceCents(state.ledger, 'rent');
+    const nightOf = (state: FarmState, yearIndex: number, day: number) => ({
+      ...state,
+      clock: {
+        ...state.clock,
+        yearIndex,
+        day,
+        phase: 'night' as const,
+        ticks: yearIndex * 1460 + (day - 1) * 4 + 3,
+      },
     });
-    expect(accountBalanceCents(run.state.ledger, 'rent')).toBe(
-      lease.installments[0] + lease.installments[1],
-    );
-
-    for (let tick = 0; tick < 4; tick += 1) {
-      run = endPhase(run);
-    }
-    expect(accountBalanceCents(run.state.ledger, 'rent')).toBe(
+    // Day 1 Night posts the first installment exactly once.
+    const day1 = nightOf(run.state, 0, 1);
+    let state = finance.run(day1, { completedClock: day1.clock });
+    expect(rentAt(state)).toBe(lease.installments[0]);
+    const repeat = finance.run(nightOf(state, 0, 1), {
+      completedClock: nightOf(state, 0, 1).clock,
+    });
+    expect(rentAt(repeat)).toBe(lease.installments[0]);
+    // Day 215 posts the second installment.
+    const day215 = nightOf(repeat, 0, 215);
+    state = finance.run(day215, { completedClock: day215.clock });
+    expect(rentAt(state)).toBe(lease.installments[0] + lease.installments[1]);
+    // The next year's first installment renews on day 1.
+    const nextYear = nightOf(state, 1, 1);
+    state = finance.run(nextYear, { completedClock: nextYear.clock });
+    expect(rentAt(state)).toBe(
       lease.installments[0] * 2 + lease.installments[1],
     );
   });
@@ -235,7 +232,8 @@ describe('finance system lease obligations', () => {
 
   test('automatically draws available credit to cover a night-time cash deficit', async () => {
     const run = await createRun({ seed: 'auto-overdraft-available' });
-    const state = withCash(run.state, 5_000);
+    // A deficit is negative cash; a positive balance never triggers a draw.
+    const state = withCash(run.state, -5_000);
     const completedClock = { ...state.clock, day: 2, phase: 'night' as const };
     const next = createFinanceSystem().run(state, { completedClock });
 
@@ -258,7 +256,8 @@ describe('finance system lease obligations', () => {
       run.state,
       run.state.finance.operatingLineCents,
     );
-    const state = withCash(borrowed, 5_000);
+    // The line is exhausted, so a real cash deficit stays negative.
+    const state = withCash(borrowed, -50_000);
     const completedClock = { ...state.clock, day: 2, phase: 'night' as const };
     const next = createFinanceSystem().run(state, { completedClock });
 
@@ -271,14 +270,12 @@ describe('finance system lease obligations', () => {
 
   test('requires five consecutive days below the negative-cash threshold', async () => {
     const run = await createRun({ seed: 'negative-cash-bankruptcy-window' });
-    let state = withCash(run.state, -200_000);
-    state = {
-      ...state,
-      finance: {
-        ...state.finance,
-        debtCents: state.finance.operatingLineCents,
-      },
-    };
+    // A real draw keeps debt and the operating-line ledger consistent.
+    const borrowed = borrowOperatingLine(
+      run.state,
+      run.state.finance.operatingLineCents,
+    );
+    let state = withCash(borrowed, -200_000);
     const financeSystem = createFinanceSystem();
 
     for (let day = 2; day <= 5; day += 1) {
@@ -297,9 +294,31 @@ describe('finance system lease obligations', () => {
 
   test('requires three consecutive insolvent nights', async () => {
     const run = await createRun({ seed: 'insolvency-bankruptcy-window' });
+    // Debt is the NAV authority and must equal the operating-line ledger:
+    // book a matching loss so the farm is genuinely insolvent without minting
+    // spendable cash.
+    const insolventDebtCents = 100_000_000;
+    const ledger = postLedgerEntry(
+      run.state.ledger,
+      run.state.clock,
+      'Insolvency window test debt',
+      [
+        {
+          accountId: 'losses',
+          direction: 'debit',
+          amountCents: insolventDebtCents,
+        },
+        {
+          accountId: 'operating_loan',
+          direction: 'credit',
+          amountCents: insolventDebtCents,
+        },
+      ],
+    );
     let state = {
       ...run.state,
-      finance: { ...run.state.finance, debtCents: 100_000_000 },
+      ledger,
+      finance: { ...run.state.finance, debtCents: insolventDebtCents },
     };
     const financeSystem = createFinanceSystem();
 

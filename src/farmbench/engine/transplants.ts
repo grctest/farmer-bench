@@ -240,7 +240,7 @@ export function raiseTransplants(
     return {
       ok: false,
       code: 'TRANSPLANT_REQUIRES_NURSERY',
-      enablingTool: 'manage_greenhouse action=enable',
+      enablingTool: 'build_protected_structure',
     };
   }
   if (
@@ -276,10 +276,11 @@ export function raiseTransplants(
       return false;
     }
     return (
-      order.status !== 'complete' &&
-      order.status !== 'cancelled' &&
-      order.status !== 'failed'
-    ) || order.settlementFailedReason !== undefined;
+      (order.status !== 'complete' &&
+        order.status !== 'cancelled' &&
+        order.status !== 'failed') ||
+      order.settlementFailedReason !== undefined
+    );
   }).length;
   if (existing.length + reservedBatchCount >= MAX_TRANSPLANT_BATCHES) {
     return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
@@ -445,9 +446,7 @@ export function useTransplantBatch(
   seed = 'farmbench',
 ): TransplantResult {
   const transplants = state.extendedSystems?.transplants;
-  const batch = batches(state).find(
-    (entry) => entry.id === batchId,
-  );
+  const batch = batches(state).find((entry) => entry.id === batchId);
   if (batch === undefined) return { ok: false, code: 'UNKNOWN_ID' };
   const now = absoluteDay(clock.yearIndex, clock.day);
   if (now < absoluteDay(batch.readyYearIndex, batch.readyDay)) {
@@ -478,19 +477,15 @@ export function useTransplantBatch(
     clock.day,
     clock.yearIndex,
   ).effectiveFactor;
-  const { transplantHealthPct: _previousHealth, ...fieldWithoutHealth } =
-    field;
+  const { transplantHealthPct: _previousHealth, ...fieldWithoutHealth } = field;
   void _previousHealth;
   const fields = [...state.fields];
   fields[index] = {
     ...fieldWithoutHealth,
     transplantBonusPct: Math.max(
       field.transplantBonusPct ?? 0,
-      Math.round(
-        profile.establishmentBonusPct *
-          100 *
-          effectiveHealthFactor,
-      ) / 100,
+      Math.round(profile.establishmentBonusPct * 100 * effectiveHealthFactor) /
+        100,
     ),
     ...(effectiveHealthFactor === 1
       ? {}
@@ -525,7 +520,9 @@ export function advanceTransplantNight(
   }
   let changed = false;
   const nextBatches = transplants.batches.map((batch) => {
-    const field = state.fields.find((candidate) => candidate.id === batch.fieldId);
+    const field = state.fields.find(
+      (candidate) => candidate.id === batch.fieldId,
+    );
     const climate = field?.greenhouseClimate;
     const health = batch.healthPct ?? 100;
     if (climate === undefined || health <= 0) return batch;
@@ -568,10 +565,7 @@ export function transplantAlerts(state: FarmState): readonly {
   return batches(state)
     .filter((batch) => {
       const readyDay = absoluteDay(batch.readyYearIndex, batch.readyDay);
-      return (
-        now >= readyDay - 3 ||
-        (batch.healthPct ?? 100) < 90
-      );
+      return now >= readyDay - 3 || (batch.healthPct ?? 100) < 90;
     })
     .map((batch) => {
       const ready = absoluteDay(batch.readyYearIndex, batch.readyDay);
@@ -593,7 +587,8 @@ export function transplantAlerts(state: FarmState): readonly {
             : readyNow
               ? `Transplant batch ${batch.id} (${batch.cropId}) is ready for ${through - now} more day(s); call plant_transplants`
               : `Transplant batch ${batch.id} (${batch.cropId}) will be ready in ${ready - now} day(s); monitor nursery conditions`,
-        severity: expired || healthPct < 60 ? 'high' : healthConcern ? 'medium' : 'low',
+        severity:
+          expired || healthPct < 60 ? 'high' : healthConcern ? 'medium' : 'low',
         requires: expired
           ? 'raise_transplants'
           : healthConcern && !readyNow

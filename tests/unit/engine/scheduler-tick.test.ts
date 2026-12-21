@@ -340,7 +340,6 @@ describe('scheduler wiring: slip, reserve, trucks, skills, handover, overdue', (
             fatigue: 80,
             sleepDebt: 50,
             stress: 80,
-            health: 100,
             consecutiveWorkDays: 0,
             workedHoursToday: 0,
           },

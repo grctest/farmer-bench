@@ -571,7 +571,6 @@ describe('R-07 yard repair always prices skill and crew hours', () => {
           fatigue: 10,
           sleepDebt: 0,
           stress: 0,
-          health: 100,
           consecutiveWorkDays: 0,
         },
       },

@@ -1,3 +1,4 @@
+// @lat: [[unit-engine#Engine unit tests#wave-10 livestock invariants]]
 /** Wave 10 invariants: herd milking/wage ordinals and structural herd stamps. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';

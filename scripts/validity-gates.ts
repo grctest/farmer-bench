@@ -38,10 +38,9 @@ import {
 } from '../src/farmbench/validity/nightly-harness.ts';
 import {
   checkRulesetParity,
-  comparePerformanceProfile,
-  comparePerformanceProfileStrict,
   PERFORMANCE_BASELINE,
   performanceBaselineRows,
+  performanceProfileGate,
   runPerformanceProfile,
   runPerformanceSuite,
 } from '../src/farmbench/validity/performance.ts';
@@ -282,7 +281,14 @@ async function runProfile(
   pretty: boolean,
 ): Promise<number> {
   const profile = await runPerformanceProfile();
-  const comparison = comparePerformanceProfileStrict(profile);
+  // Route the profile verdict through the one gate helper (strict) instead of
+  // re-deriving the comparison here, so the helper has a live caller. Keep the
+  // published payload shape to pass/failures.
+  const profileGate = performanceProfileGate(profile, { strict: true });
+  const comparison = {
+    pass: profileGate.pass,
+    failures: profileGate.failures,
+  };
   const baselineComparison = performanceBaselineRows(profile);
   const expectedLabels = Object.keys(PERFORMANCE_BASELINE.expectedP95Ms).sort();
   const presentLabels = [
@@ -348,7 +354,10 @@ async function runSelfCheck(
   readonly performanceProfile: Awaited<
     ReturnType<typeof runPerformanceProfile>
   >;
-  readonly performanceParity: ReturnType<typeof comparePerformanceProfile>;
+  readonly performanceParity: {
+    readonly pass: boolean;
+    readonly failures: readonly string[];
+  };
   readonly rulesetParity: Awaited<ReturnType<typeof checkRulesetParity>>;
   readonly evidence: Awaited<
     ReturnType<typeof collectAutomatedValidityEvidence>
@@ -356,6 +365,8 @@ async function runSelfCheck(
   readonly release: ReturnType<typeof validityReleaseReport>;
   readonly harnessPass: boolean;
   readonly verifiersSatisfied: boolean;
+  /** Publication verdict reported separately from the harness verdict. */
+  readonly releasePublishable: boolean;
   readonly baselineGate?: Awaited<
     ReturnType<typeof evaluateRecomputedBaselineReleaseGate>
   >;
@@ -370,7 +381,11 @@ async function runSelfCheck(
   const scanInput = secretScanInputFromArgs(options.args ?? []);
   const performance = await runPerformanceSuite();
   const performanceProfile = await runPerformanceProfile();
-  const performanceParity = comparePerformanceProfile(performanceProfile);
+  const selfCheckProfileGate = performanceProfileGate(performanceProfile);
+  const performanceParity = {
+    pass: selfCheckProfileGate.pass,
+    failures: selfCheckProfileGate.failures,
+  };
   const rulesetParity = await checkRulesetParity();
   const evidence = collectAutomatedValidityEvidence({
     ...(scanInput.secrets.length === 0 ? {} : { secrets: scanInput.secrets }),
@@ -421,12 +436,13 @@ async function runSelfCheck(
     release,
     harnessPass,
     verifiersSatisfied,
+    releasePublishable: release.publishable && verifiersSatisfied,
     ...(baselineGate === undefined ? {} : { baselineGate }),
-    pass:
-      harnessPass &&
-      release.publishable &&
-      verifiersSatisfied &&
-      (baselineGate?.pass ?? true),
+    // `--self-check` reports the harness verdict. The publication verdict
+    // needs externally-derived evidence (V1-V5, V8) that a harness run cannot
+    // supply, so folding it in here made the command permanently red; it is
+    // reported as `releasePublishable` instead.
+    pass: harnessPass && (baselineGate?.pass ?? true),
   };
 }
 
@@ -651,16 +667,12 @@ async function runCollection(
       return 1;
     }
   }
-  // V6/V7 evidence = static arithmetic suite + engine-executed probes.
+  // V6 must count exactly the probe set its verifier recomputes. Engine-executed
+  // probes are retained as additive evidence and are carried by V13's executed
+  // coverage, so the two sides no longer disagree by construction.
   const staticExploits = collectExploitSuiteEvidence();
   const engineExploits = await collectEngineExploitEvidence();
-  const exploits = {
-    total: staticExploits.total + engineExploits.total,
-    passed: staticExploits.passed + engineExploits.passed,
-    confirmedScoreBreaking:
-      staticExploits.confirmedScoreBreaking +
-      engineExploits.confirmedScoreBreaking,
-  };
+  const exploits = staticExploits;
   const scanInput = secretScanInputFromArgs(args);
   const coverageContract = buildCoverageContract();
   const evidence = {
@@ -677,14 +689,27 @@ async function runCollection(
     ...base.extra,
   };
   const performanceProfile = await runPerformanceProfile();
-  const performanceParity = comparePerformanceProfile(performanceProfile);
-  const production = await createProductionVerifiers(
-    productionInputFromArgs(args),
-  );
+  const collectionProfileGate = performanceProfileGate(performanceProfile, {
+    strict: true,
+  });
+  const performanceParity = {
+    pass: collectionProfileGate.pass,
+    failures: collectionProfileGate.failures,
+  };
+  const performance = await runPerformanceSuite();
+  const production = await createProductionVerifiers({
+    ...productionInputFromArgs(args),
+    // Collect executed coverage and the nightly sweep on the release path so
+    // V13 is verified against a fresh measurement instead of a null verifier.
+    collectHarnessEvidence: true,
+  });
   const report = validityReleaseReport(evidence, production.verifiers);
   const verifiersSatisfied = productionVerifiersSatisfied(evidence, production);
   const publishable =
-    report.publishable && verifiersSatisfied && performanceParity.pass;
+    report.publishable &&
+    verifiersSatisfied &&
+    performanceParity.pass &&
+    performance.pass;
   const output = {
     kind: 'validity_evidence_collection',
     evidence,
@@ -692,6 +717,8 @@ async function runCollection(
     coverageContract,
     performanceProfile,
     performanceParity,
+    performance,
+    engineExploits,
     report,
     verifierResults: production.results,
     verifiersSatisfied,

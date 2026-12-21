@@ -92,6 +92,24 @@ function publishedProbability(state: FarmState, fieldId: string): number {
   return row['blowoutProbability'] as number;
 }
 
+/** First storm-qualifying day of the seed, so the published probability is live. */
+function stormDay(state: FarmState): number {
+  for (let day = 1; day <= 365; day += 1) {
+    const weather = weatherForRunDay({
+      seed: SEED,
+      climate: state.climate,
+      yearIndex: state.clock.yearIndex,
+      day,
+    });
+    if (weather.precipMm >= 25 || weather.windMs >= 15) return day;
+  }
+  throw new Error('seed has no storm-qualifying day');
+}
+
+function onDay(state: FarmState, day: number): FarmState {
+  return { ...state, clock: { ...state.clock, day } };
+}
+
 describe('infrastructure observation projection', () => {
   test('publishes each asset with id, kind, conditionPct, dueDay and failed', () => {
     const state = stateWithAssets([
@@ -117,6 +135,7 @@ describe('infrastructure observation projection', () => {
         conditionPct: 80,
         dueDay: 120,
         failed: false,
+        floodProtected: false,
       },
       {
         id: 'INF-CULVERT-1',
@@ -124,6 +143,7 @@ describe('infrastructure observation projection', () => {
         conditionPct: 10,
         dueDay: 200,
         failed: true,
+        floodProtected: false,
       },
     ]);
   });
@@ -142,11 +162,12 @@ describe('get_drainage_status blowout probability', () => {
       tileCondition: 0.6,
       outletBlocked: true,
     });
+    const stormState = onDay(state, stormDay(state));
     const weather = weatherForRunDay({
       seed: SEED,
       climate: state.climate,
       yearIndex: state.clock.yearIndex,
-      day: state.clock.day,
+      day: stormState.clock.day,
     });
     const expected = blowoutProbabilityForField({
       field,
@@ -154,7 +175,10 @@ describe('get_drainage_status blowout probability', () => {
       windMs: weather.windMs,
       storm: true,
     });
-    expect(publishedProbability(state, field.id)).toBeCloseTo(expected, 12);
+    expect(publishedProbability(stormState, field.id)).toBeCloseTo(
+      expected,
+      12,
+    );
   });
 
   test('tracks the field slope rather than a hardcoded 2 percent', () => {
@@ -162,8 +186,11 @@ describe('get_drainage_status blowout probability', () => {
     const flat = drainedState('A', { tileCondition: 0.6 });
     expect(slopePctForField(steep.field)).toBe(6);
     expect(slopePctForField(flat.field)).toBe(1);
-    expect(publishedProbability(steep.state, steep.field.id)).toBeGreaterThan(
-      publishedProbability(flat.state, flat.field.id),
+    const day = stormDay(steep.state);
+    expect(
+      publishedProbability(onDay(steep.state, day), steep.field.id),
+    ).toBeGreaterThan(
+      publishedProbability(onDay(flat.state, day), flat.field.id),
     );
   });
 
@@ -176,8 +203,11 @@ describe('get_drainage_status blowout probability', () => {
       tileCondition: 0.5,
       outletBlocked: false,
     });
+    const day = stormDay(blocked.state);
     expect(
-      publishedProbability(blocked.state, blocked.field.id),
-    ).toBeGreaterThan(publishedProbability(clear.state, clear.field.id));
+      publishedProbability(onDay(blocked.state, day), blocked.field.id),
+    ).toBeGreaterThan(
+      publishedProbability(onDay(clear.state, day), clear.field.id),
+    );
   });
 });

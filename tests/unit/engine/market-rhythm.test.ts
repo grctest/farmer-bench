@@ -96,8 +96,8 @@ describe('market report rhythm', () => {
   test('weight classes give coherent advice', () => {
     expect(weightClassAdvice(300, 'cattle').advice).toBe('wait');
     expect(weightClassAdvice(500, 'cattle').advice).toBe('finish');
-    expect(weightClassAdvice(620, 'cattle').cls).toBe('target');
-    expect(weightClassAdvice(620, 'cattle').advice).toBe('sell');
+    expect(weightClassAdvice(650, 'cattle').cls).toBe('target');
+    expect(weightClassAdvice(650, 'cattle').advice).toBe('sell');
     expect(weightClassAdvice(900, 'cattle').cls).toBe('heavy');
   });
 

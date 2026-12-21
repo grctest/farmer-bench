@@ -75,14 +75,19 @@ export const SENSOR_DRIFT_ACCRUAL_PER_DAY = 0.02;
  * the only recovery. Both ends clamp so drift never escapes the unit
  * interval the invariants enforce.
  */
-export function accrueSensorDrift(driftBefore: number, daysElapsed: number): number {
+export function accrueSensorDrift(
+  driftBefore: number,
+  daysElapsed: number,
+): number {
   const drift = Number.isFinite(driftBefore)
     ? Math.max(0, Math.min(1, driftBefore))
     : 0;
   const days =
     Number.isFinite(daysElapsed) && daysElapsed > 0 ? daysElapsed : 0;
   return (
-    Math.round(Math.min(1, drift + days * SENSOR_DRIFT_ACCRUAL_PER_DAY) * 1000) / 1000
+    Math.round(
+      Math.min(1, drift + days * SENSOR_DRIFT_ACCRUAL_PER_DAY) * 1000,
+    ) / 1000
   );
 }
 
@@ -116,10 +121,7 @@ export function advanceSensorDriftNight(
     }
     const baseYear = sensor.lastDriftYearIndex ?? sensor.installedYearIndex;
     const baseDay = sensor.lastDriftDay ?? sensor.installedDay;
-    if (
-      !Number.isSafeInteger(baseYear) ||
-      !Number.isSafeInteger(baseDay)
-    ) {
+    if (!Number.isSafeInteger(baseYear) || !Number.isSafeInteger(baseDay)) {
       continue;
     }
     const elapsed = Math.max(0, today - (baseYear * 365 + baseDay));
@@ -290,8 +292,9 @@ export function sensorRecalibrationEffect(driftBefore: number): {
   const driftAfter =
     Math.round(drift * SENSOR_RECALIBRATION_DRIFT_RETAINED_SHARE * 1000) / 1000;
   const accuracyGain =
-    Math.round((1 - driftAfter) * SENSOR_RECALIBRATION_ACCURACY_RECOVERY_SHARE * 1000) /
-    1000;
+    Math.round(
+      (1 - driftAfter) * SENSOR_RECALIBRATION_ACCURACY_RECOVERY_SHARE * 1000,
+    ) / 1000;
   return { driftAfter, accuracyGain };
 }
 

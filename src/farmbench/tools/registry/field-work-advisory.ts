@@ -157,14 +157,22 @@ export function pestEpidemiologyAdvice(input: {
     input.weather.tMaxC,
   );
   const observedPressure = Math.max(0, 1 - input.quality);
+  // IPM-03: a persisted infection pressure is a disease quantity; insect and
+  // weed profiles must decide from accumulated degree-days instead.
+  const persistedPressure =
+    input.profile.kind === 'disease'
+      ? input.stand.infectionPressure
+      : undefined;
   const pressure = Math.max(
     0,
     Math.min(
       1,
-      input.stand.infectionPressure ??
+      persistedPressure ??
         pestAdvisoryPressure({
           profile: input.profile,
-          degreeDays,
+          // IPM-03: pressure is a function of accumulated degree-days, not the
+          // one-day thermal reading; the daily value stays as `todayDegreeDays`.
+          degreeDays: Math.max(0, input.stand.gddAccrued),
           observedPressure,
           leafWetnessHours: leafWetness,
         }),
@@ -270,9 +278,7 @@ export function pestEpidemiologyAdvice(input: {
     actionThreshold: input.profile.actionThreshold,
     economicThreshold: treatment.economicThreshold,
     pressureSource:
-      input.stand.infectionPressure === undefined
-        ? 'degree_day'
-        : 'persisted_infection',
+      persistedPressure === undefined ? 'degree_day' : 'persisted_infection',
     ...(forecast === undefined
       ? {
           forecastUnavailableReason:

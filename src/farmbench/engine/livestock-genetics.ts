@@ -315,10 +315,12 @@ export function selectMatings(input: {
       if (dam.role !== 'dam' || sire.speciesId !== dam.speciesId) continue;
       const reasons: string[] = [];
       const progeny = expectedProgeny(sire.epds, dam.epds);
+      // The pairwise pedigree coefficient describes this mating; a per-animal
+      // coefficient is only a fallback when no pair calculation exists.
       const inbreeding =
+        input.inbreedingForPair?.(sire.id, dam.id) ??
         sire.inbreedingPct ??
         dam.inbreedingPct ??
-        input.inbreedingForPair?.(sire.id, dam.id) ??
         inbreedingCoefficient(sire.ancestors, dam.ancestors);
       if (epdValue(progeny, 'calving_ease') < minEase) {
         reasons.push('calving ease below goal');

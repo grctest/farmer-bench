@@ -290,7 +290,11 @@ describe('farm-saved seed and trait licence', () => {
     const run = await createRun({ seed: 'chunk-a-germ' });
     const base = run.state.fields[0];
     if (base === undefined) throw new Error('missing field');
-    const clock = clockOn(run.state.clock.yearIndex, 121, run.state.clock.phase);
+    const clock = clockOn(
+      run.state.clock.yearIndex,
+      121,
+      run.state.clock.phase,
+    );
     const binFactor = seedLotEstablishmentFactor(
       {
         lotKey: 'bin-run',

@@ -1,4 +1,5 @@
 /** Projects the catalog source and provisional registers into one evidence view. */
+import { catalogConstantIds } from '../catalog/constant-inventory.ts';
 import {
   evidenceStatusFor,
   provenanceGapReport,
@@ -7,6 +8,7 @@ import { hashCatalogProvenance } from '../catalog/loader.ts';
 import {
   PROVISIONAL_REGISTER,
   type ProvisionalEstimate,
+  provisionalNumericValue,
   untaggedProvisional,
 } from '../catalog/provisional.ts';
 import type {
@@ -51,6 +53,9 @@ export interface CatalogProvenanceConstant {
   readonly domain: string | null;
   readonly unit: string | null;
   readonly value: string | null;
+  /** Validated leading numeric read of `value`, never an ad hoc parse. */
+  readonly numericValue: number | null;
+  readonly numericUnit: string | null;
   readonly registerEntry: string | null;
   readonly testId: string | null;
   readonly decision: 'accept' | 'reject' | null;
@@ -122,6 +127,8 @@ function constantView(constantId: string): CatalogProvenanceConstant {
   const source = SOURCE_BY_ID.get(constantId);
   const provisional = PROVISIONAL_BY_ID.get(constantId);
   const decision = DECISION_BY_ID.get(constantId);
+  const numeric =
+    provisional === undefined ? null : provisionalNumericValue(provisional);
   const entries: string[] = [];
   if (source !== undefined)
     entries.push(`${source.source}: ${source.citation}`);
@@ -135,6 +142,8 @@ function constantView(constantId: string): CatalogProvenanceConstant {
     domain: source?.owner ?? provisional?.owner ?? null,
     unit: source?.unit ?? provisional?.unit ?? null,
     value: provisional?.value ?? null,
+    numericValue: numeric?.number ?? null,
+    numericUnit: numeric?.unit ?? null,
     registerEntry: entries.length === 0 ? null : entries.join('; '),
     testId: source?.testId ?? null,
     decision: decision?.decision ?? null,
@@ -142,14 +151,17 @@ function constantView(constantId: string): CatalogProvenanceConstant {
   };
 }
 
-/** Every constant named by the source register, provisional register or the
- * required set, in code-unit order. */
+/** Every constant named by a register, the required set, or the live constant
+ * inventory, in code-unit order. The inventory is what makes `untagged`
+ * reachable: a live engine constant with no register row is reported instead
+ * of silently omitted. */
 export function catalogProvenanceConstantIds(): readonly string[] {
   return [
     ...new Set([
       ...SOURCE_REGISTER.map((record) => record.constantId),
       ...PROVISIONAL_REGISTER.map((estimate) => estimate.constantId),
       ...REQUIRED_SOURCE_CONSTANT_IDS,
+      ...catalogConstantIds(),
     ]),
   ].sort(compareCodeUnits);
 }
@@ -181,7 +193,7 @@ export function catalogProvenanceRegister(
     provenanceHash: hashCatalogProvenance(),
     counts,
     coverage: gap.coverage,
-    provisionalGapTotal: gap.total,
+    provisionalGapTotal: gap.provisionalGapCount,
     provisionalGaps: gap.provisionalGaps,
     uncoveredLowConfidence: untaggedProvisional(
       PROVISIONAL_REGISTER,

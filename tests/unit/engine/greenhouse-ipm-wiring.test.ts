@@ -40,11 +40,25 @@ describe('greenhouse IPM wiring', () => {
       ...run,
       state: {
         ...run.state,
-        clock: { ...run.state.clock, phase: 'evening' },
+        clock: {
+          ...run.state.clock,
+          phase: 'evening',
+          // Ticks are the authority the invariant reconstructs day/phase from.
+          ticks:
+            run.state.clock.yearIndex * 1460 +
+            (run.state.clock.day - 1) * 4 +
+            2,
+        },
         fields: run.state.fields.map((field) =>
           field.id === fieldId
             ? {
                 ...field,
+                // A climate seam is owned by a protected structure.
+                protectedStructure: {
+                  kind: 'greenhouse' as const,
+                  installedYearIndex: run.state.clock.yearIndex,
+                  installedDay: run.state.clock.day,
+                },
                 greenhouseClimate: {
                   mode: 'closed' as const,
                   setpointC: 18,

@@ -49,6 +49,7 @@ import type { FieldState } from './field-state.ts';
 import type { FinanceState, ObligationState } from './finance-state.ts';
 import type {
   ApiarySeamState,
+  DiseaseControlZoneState,
   HealthEpisodeState,
   HiveMovePlanState,
   InstructionAuditState,
@@ -207,6 +208,11 @@ export type {
 // @lat: [[livestock-systems#Livestock systems#Welfare and husbandry#Disposal compounding and pen recovery actions]]
 /** Optional farm-management systems integrated after the core simulation. */
 export interface ExtendedSystemsState {
+  /**
+   * Farm-level reportable-disease zones (HPAI control radius, ASF standstill).
+   * Kept off the herd record so a depopulation cannot lift the zone.
+   */
+  readonly diseaseControlZones?: readonly DiseaseControlZoneState[];
   readonly wellbeing?: OwnerWellbeingState & {
     /** Owner hours accumulated today before the Night advance. */
     readonly workedHoursToday?: number;

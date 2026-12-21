@@ -44,9 +44,7 @@ function clockOn(
   day: number,
   phase: (typeof PHASES)[number],
 ) {
-  return clockAtTick(
-    (yearIndex * 365 + day - 1) * 4 + PHASES.indexOf(phase),
-  );
+  return clockAtTick((yearIndex * 365 + day - 1) * 4 + PHASES.indexOf(phase));
 }
 
 /** Moves a session state to the evening phase for M/A/E + E tools. */

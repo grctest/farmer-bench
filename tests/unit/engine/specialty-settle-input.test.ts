@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import { postLedgerEntry } from '../../../src/farmbench/engine/ledger.ts';
 import { plantingBlocked } from '../../../src/farmbench/engine/specialty-contracts.ts';
 import {
   createSession,
@@ -9,16 +10,25 @@ import {
 } from '../../../src/farmbench/runner/dispatcher.ts';
 import { SPECIALTY_CONTRACT_DOC_ROWS } from '../../../src/farmbench/tools/registry/observe.ts';
 
-/** Evening-phase session for M/A/E tools. */
+/** Evening-phase session for M/A/E tools, on a clock-consistent tick. */
 function eveningSession(run: Awaited<ReturnType<typeof createRun>>) {
+  const clock = run.state.clock;
+  // Ticks are the authority the invariant reconstructs day/phase from.
+  const eveningTick = clock.yearIndex * 1460 + (clock.day - 1) * 4 + 2;
   return createSession({
     ...run,
-    state: { ...run.state, clock: { ...run.state.clock, phase: 'evening' } },
+    state: {
+      ...run.state,
+      clock: { ...clock, phase: 'evening', ticks: eveningTick },
+    },
   });
 }
 
-/** Stages a corn inventory lot the settle tests consume. */
-function stageLot(session: ReturnType<typeof createSession>): void {
+/** Stages one saleable inventory lot the settle tests consume. */
+function stageLot(
+  session: ReturnType<typeof createSession>,
+  productId = 'corn',
+): void {
   session.run = {
     ...session.run,
     state: {
@@ -26,15 +36,129 @@ function stageLot(session: ReturnType<typeof createSession>): void {
       inventory: [
         {
           id: 'LOT-SPEC',
-          productId: 'corn',
+          productId,
           quantity: 1_000,
           unit: 'bu',
           valueCents: 500_000,
-          storageStructureId: 'bin-1',
         },
       ],
     },
   };
+}
+
+/**
+ * Identity-compliant settle session: one staged lot with a persisted seed
+ * chain, a real machine whose hygiene cleanout is logged, an isolated field
+ * and a signed contract carrying every required document.
+ */
+async function identitySession(options: {
+  readonly seed: string;
+  readonly programmeId: string;
+  readonly lotProductId: string;
+  readonly seedProductId: string;
+  readonly documents: readonly string[];
+  readonly contractId: string;
+}) {
+  const base = eveningSession(await createRun({ seed: options.seed }));
+  stageLot(base, options.lotProductId);
+  const field = base.run.state.fields[0];
+  if (field === undefined) throw new Error('missing field');
+  const machineId = base.run.state.machinery.machines[0]?.machineId ?? 'M-001';
+  const contract = {
+    id: options.contractId,
+    programmeId: options.programmeId,
+    status: 'signed' as const,
+    signedYearIndex: 0,
+    signedDay: 1,
+    deliverySlot: null,
+    priceBasis: null,
+    documents: [...options.documents],
+    settledLotIds: [],
+  };
+  const plantOrder = {
+    id: 'WO-SPEC-PLANT',
+    operation: 'plant' as const,
+    fieldId: field.id,
+    acres: field.acres,
+    machineId,
+    operatorId: null,
+    priority: 0,
+    createdTick: 0,
+    dueDay: null,
+    status: 'complete' as const,
+    progressPct: 100,
+    totalDistanceKm: 0,
+    remainingDistanceKm: 0,
+    areaRateAcH: 0,
+    startedTick: 0,
+    lastProgressTick: 0,
+    pausedReason: null,
+    pausedDay: null,
+    pausedYearIndex: null,
+    effectData: {
+      kind: 'plant_crop' as const,
+      cropId: options.lotProductId,
+      seedUnits: 100,
+      seedUnit: 'lb',
+      populationFactor: 1,
+      seedLotId: 'L-SEED-SPEC',
+    },
+  };
+  return createSession({
+    ...base.run,
+    state: {
+      ...base.run.state,
+      clock: {
+        ...base.run.state.clock,
+        phase: 'evening',
+        // Ticks are the authority the invariant reconstructs day/phase from.
+        ticks:
+          base.run.state.clock.yearIndex * 1460 +
+          (base.run.state.clock.day - 1) * 4 +
+          2,
+      },
+      fields: base.run.state.fields.map((candidate, index) =>
+        index === 0
+          ? { ...candidate, specialtyIdentity: { isolationDistanceM: 100 } }
+          : candidate,
+      ),
+      workOrders: [plantOrder],
+      inventory: [
+        {
+          id: 'L-SEED-SPEC',
+          productId: options.seedProductId,
+          quantity: 10,
+          unit: 'bag',
+          valueCents: 10_000,
+          seedLot: { lotKey: 'SEED-SPEC-1', purity: 0.99 },
+          specialtyIdentity: { approvedSkuId: options.seedProductId },
+        },
+        ...base.run.state.inventory.map((lot) => {
+          if (lot.id !== 'LOT-SPEC') return lot;
+          const { storageStructureId: _storage, ...rest } = lot;
+          void _storage;
+          return { ...rest, seedLotId: 'L-SEED-SPEC' };
+        }),
+      ],
+      extendedSystems: {
+        ...base.run.state.extendedSystems,
+        signedSpecialtyContracts: { contracts: [contract] },
+        sprayerHygiene: {
+          machines: [
+            {
+              machineId,
+              lastCleanoutYearIndex: base.run.state.clock.yearIndex,
+              lastCleanoutDay: base.run.state.clock.day,
+            },
+          ],
+          rinsate: [],
+          notices: [],
+          storage: [],
+          contaminationByField: {},
+        },
+      },
+    },
+  });
 }
 
 // @lat: [[unit-engine#Engine unit tests#specialty settlement wiring]]
@@ -157,105 +281,19 @@ describe('specialty settlement wiring', () => {
   });
 
   test('a filed specialty contract gates and records settlement', async () => {
-    const base = eveningSession(await createRun({ seed: 'specialty-gate' }));
-    stageLot(base);
     const contractId = 'SPEC-0-1-ip_corn-1';
-    const completeContract = {
-      id: contractId,
+    const session = await identitySession({
+      seed: 'specialty-gate',
       programmeId: 'ip_corn',
-      status: 'signed' as const,
-      signedYearIndex: 0,
-      signedDay: 1,
-      deliverySlot: null,
-      priceBasis: null,
+      lotProductId: 'corn',
+      seedProductId: 'seed-corn',
       documents: [
         'approved_seed_sku',
         'isolation_record',
         'cleanout_log',
         'off_type_sample',
       ],
-      settledLotIds: [],
-    };
-    const field = base.run.state.fields[0];
-    if (field === undefined) throw new Error('missing field');
-    const plantOrder = {
-      id: 'WO-SPEC-PLANT',
-      operation: 'plant' as const,
-      fieldId: field.id,
-      acres: field.acres,
-      machineId: 'M-SPEC',
-      operatorId: null,
-      priority: 0,
-      createdTick: 0,
-      dueDay: null,
-      status: 'complete' as const,
-      progressPct: 100,
-      totalDistanceKm: 0,
-      remainingDistanceKm: 0,
-      areaRateAcH: 0,
-      startedTick: 0,
-      lastProgressTick: 0,
-      pausedReason: null,
-      pausedDay: null,
-      pausedYearIndex: null,
-      effectData: {
-        kind: 'plant_crop' as const,
-        cropId: 'corn',
-        seedUnits: 100,
-        seedUnit: 'lb',
-        populationFactor: 1,
-        seedLotId: 'L-SEED-SPEC',
-      },
-    };
-    const session = createSession({
-      ...base.run,
-      state: {
-        ...base.run.state,
-        clock: { ...base.run.state.clock, phase: 'evening' },
-        fields: base.run.state.fields.map((candidate, index) =>
-          index === 0
-            ? {
-                ...candidate,
-                specialtyIdentity: { isolationDistanceM: 100 },
-              }
-            : candidate,
-        ),
-        workOrders: [plantOrder],
-        inventory: [
-          {
-            id: 'L-SEED-SPEC',
-            productId: 'seed-corn',
-            quantity: 10,
-            unit: 'bag',
-            valueCents: 10_000,
-            seedLot: { lotKey: 'SEED-SPEC-1', purity: 0.99 },
-            specialtyIdentity: { approvedSkuId: 'seed-corn' },
-          },
-          ...base.run.state.inventory.map((lot) => {
-            if (lot.id !== 'LOT-SPEC') return lot;
-            const { storageStructureId: _storage, ...rest } = lot;
-            void _storage;
-            return { ...rest, seedLotId: 'L-SEED-SPEC' };
-          }),
-        ],
-        extendedSystems: {
-          ...base.run.state.extendedSystems,
-          signedSpecialtyContracts: { contracts: [completeContract] },
-          sprayerHygiene: {
-            machines: [
-              {
-                machineId: 'M-SPEC',
-                lastCleanoutYearIndex: base.run.state.clock.yearIndex,
-                lastCleanoutDay: base.run.state.clock.day,
-              },
-            ],
-            rinsate: [],
-            notices: [],
-            storage: [],
-            contaminationByField: {},
-          },
-        },
-      },
+      contractId,
     });
     const settled = await invokeTool(session, 'settle_specialty_contract', {
       contractKind: 'ip_corn',
@@ -282,11 +320,32 @@ describe('specialty settlement wiring', () => {
       await createRun({ seed: 'specialty-hints' }),
     );
     stageLot(session);
-    const malting = await invokeTool(session, 'settle_specialty_contract', {
-      contractKind: 'barley',
-      lotId: 'LOT-SPEC',
-      quantity: 100,
+    // A caller contractKind label is ignored; malting terms need a persisted
+    // signed contract and an identity-compliant barley lot.
+    const maltingSession = await identitySession({
+      seed: 'specialty-malting',
+      programmeId: 'malting_barley',
+      lotProductId: 'barley',
+      seedProductId: 'seed-barley',
+      documents: [
+        'approved_seed_sku',
+        'isolation_record',
+        'cleanout_log',
+        'off_type_sample',
+        'malting_spec',
+      ],
+      contractId: 'SPEC-0-1-malting_barley-1',
     });
+    const malting = await invokeTool(
+      maltingSession,
+      'settle_specialty_contract',
+      {
+        contractKind: 'barley',
+        lotId: 'LOT-SPEC',
+        quantity: 100,
+        contractId: 'SPEC-0-1-malting_barley-1',
+      },
+    );
     expect(malting.code).toBe('MALTING_SPEC_REQUIRED');
     const maltingData = malting.data as Record<string, unknown>;
     expect(maltingData['enablingTool']).toBe('get_specialty_terms');
@@ -343,11 +402,29 @@ describe('specialty settlement wiring', () => {
 describe('input COD and ETA revision', () => {
   test('COD-required suppliers return COD_REQUIRED instead of INSUFFICIENT_FUNDS', async () => {
     const base = eveningSession(await createRun({ seed: 'input-cod' }));
-    const broke = (rating: string) => ({
-      ...base.run.state,
-      finance: { ...base.run.state.finance, cashCents: 0 },
-      programsState: { applications: [`credit_rating:${rating}`], funds: {} },
-    });
+    const broke = (rating: string) => {
+      const state = base.run.state;
+      // Cash must ride the ledger; a bare finance override fails the
+      // cash/ledger invariant before the supplier gate runs.
+      const ledger = postLedgerEntry(state.ledger, state.clock, 'test broke', [
+        {
+          accountId: 'utilities',
+          direction: 'debit',
+          amountCents: state.finance.cashCents,
+        },
+        {
+          accountId: 'cash',
+          direction: 'credit',
+          amountCents: state.finance.cashCents,
+        },
+      ]);
+      return {
+        ...state,
+        ledger,
+        finance: { ...state.finance, cashCents: 0 },
+        programsState: { applications: [`credit_rating:${rating}`], funds: {} },
+      };
+    };
     // feed_mill requires cash on delivery below rating C; a C-rated farm
     // with no cash cover gets COD_REQUIRED.
     const codSession = createSession({
@@ -371,7 +448,7 @@ describe('input COD and ETA revision', () => {
       quantity: 100,
       supplier: 'feed_mill',
     });
-    expect(plain.code).toBe('INSUFFICIENT_FUNDS');
+    expect(plain.code).toBe('INSUFFICIENT_CASH');
   });
 
   test('shock-rationed orders carry an ETA-revision notice', async () => {

@@ -250,9 +250,9 @@ describe('a mixed TMR lot is the single debited lot', () => {
       quantityKg: number;
     }>;
     expect(consumed.map((row) => row.productId)).toEqual(['tmr-ration']);
-    expect(fed.state.inventory.find((lot) => lot.id === 'T-HAY')?.quantity).toBe(
-      500,
-    );
+    expect(
+      fed.state.inventory.find((lot) => lot.id === 'T-HAY')?.quantity,
+    ).toBe(500);
     expect(
       fed.state.inventory.find((lot) => lot.id === 'T-TMR-MIX')?.quantity,
     ).toBe(400);

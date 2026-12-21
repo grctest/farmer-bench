@@ -180,6 +180,37 @@ describe('pay, reliability and season discipline', () => {
     expect(contractorSpecPenaltyCents(10000)).toBe(2500);
   });
 
+  test('a weather-paused order pays no standby wages, an active one does', () => {
+    const hired = hireSteady(baseState(), 'W-PAY2', 1.0);
+    const active = withActiveOrder(hired, 'W-PAY2');
+    const labor = createLaborSystem();
+    const accruedAfter = (state: FarmState): number => {
+      const day = {
+        ...state,
+        clock: { ...state.clock, phase: 'morning' as const },
+      };
+      const after = labor.run(day, {
+        completedClock: day.clock,
+        seed: 'weather-pause',
+      });
+      return (
+        after.labour?.workers.find((worker) => worker.id === 'W-PAY2')
+          ?.payAccruedCents ?? 0
+      );
+    };
+    expect(accruedAfter(active)).toBeGreaterThan(0);
+    // A weather pause releases the operator, so no standby wage accrues.
+    const paused: FarmState = {
+      ...active,
+      workOrders: active.workOrders.map((order) => ({
+        ...order,
+        status: 'paused_weather' as const,
+        pausedReason: 'weather',
+      })),
+    };
+    expect(accruedAfter(paused)).toBe(0);
+  });
+
   test('the night tick ages the wage bill without posting; pay_payroll settles it', () => {
     const hired = withActiveOrder(
       hireSteady(baseState(), 'W-PAY', 1.0),

@@ -127,6 +127,12 @@ function toolResultContent(result: ToolEnvelope): string {
       code: result.code,
       roundsLeft: result.roundsLeft,
       navCents: result.navCents,
+      // Canonical state identity reaches the agent here: the envelope carries
+      // the domain-prefixed hash, so the model can capture and compare frames.
+      stateHash: result.stateHash,
+      ...(result.stateHashBefore === undefined
+        ? {}
+        : { stateHashBefore: result.stateHashBefore }),
       data: boundToolResultData(result.data),
       ...(result.advisory === undefined ? {} : { advisory: result.advisory }),
       ...(result.phaseClosed === undefined
@@ -152,30 +158,62 @@ export function appendBatchResults(
   assistantCalls: readonly ProviderToolCall[],
   native: boolean,
 ): void {
-  if (results.length === 0) return;
-  if (native) {
-    results.forEach((toolResult, index) => {
-      const call = calls[index];
-      if (call === undefined) return;
-      const id = assistantCalls[index]?.id;
-      conversation.push({
-        role: 'tool',
-        content: toolResultContent(toolResult),
-        ...(id === undefined ? {} : { toolCallId: id }),
-        toolName: call.name,
-      });
+  if (!native) {
+    if (results.length === 0) return;
+    conversation.push({
+      role: 'user',
+      content: `Tool results:\n${results
+        .map(
+          (toolResult, index) =>
+            `${calls[index]?.name ?? 'tool'}: ${toolResultContent(toolResult)}`,
+        )
+        .join('\n')}`,
     });
     return;
   }
-  conversation.push({
-    role: 'user',
-    content: `Tool results:\n${results
-      .map(
-        (toolResult, index) =>
-          `${calls[index]?.name ?? 'tool'}: ${toolResultContent(toolResult)}`,
-      )
-      .join('\n')}`,
-  });
+  if (assistantCalls.length === 0) return;
+  // Every native tool call must be answered by exactly one tool turn. Record
+  // the ids that actually get a result, then drop any dangling assistant call
+  // (legacy/malformed batches whose result count is short of the call count).
+  const answered = new Set<string>();
+  for (let index = 0; index < results.length; index += 1) {
+    const toolResult = results[index];
+    const call = calls[index];
+    const id = assistantCalls[index]?.id;
+    if (toolResult === undefined || call === undefined || id === undefined) {
+      continue;
+    }
+    answered.add(id);
+    conversation.push({
+      role: 'tool',
+      content: toolResultContent(toolResult),
+      toolCallId: id,
+      toolName: call.name,
+    });
+  }
+  // The assistant turn carrying these calls is the newest assistant message.
+  // Prune tool calls with no matching result so no provider sees an
+  // unanswered native tool_call.
+  for (let index = conversation.length - 1; index >= 0; index -= 1) {
+    const message = conversation[index];
+    if (
+      message === undefined ||
+      message.role !== 'assistant' ||
+      message.toolCalls === undefined
+    ) {
+      continue;
+    }
+    const kept = message.toolCalls.filter(
+      (call) => call.id === undefined || answered.has(call.id),
+    );
+    if (kept.length !== message.toolCalls.length) {
+      conversation[index] = {
+        ...message,
+        ...(kept.length === 0 ? {} : { toolCalls: kept }),
+      };
+    }
+    return;
+  }
 }
 
 /** Ceiling for one collapsed tool result inside the conversation. */
@@ -198,6 +236,10 @@ function conversationChars(messages: readonly ProviderMessage[]): number {
 
 /** Reads the result code from a rendered tool result without trusting it. */
 function toolResultCode(content: string): string {
+  // A previously collapsed result embeds the code it was folded with; keep
+  // re-reading it so repeated trims never lose the audit label.
+  const collapsed = /\[collapsed code=([^\]]*)\]/.exec(content);
+  if (collapsed !== null) return collapsed[1] ?? '';
   try {
     const parsed: unknown = JSON.parse(content);
     if (parsed !== null && typeof parsed === 'object') {
@@ -242,14 +284,20 @@ export function trimConversation(
 ): number {
   if (conversationChars(messages) <= budget) return 0;
   let collapsed = 0;
+  // Rounds already folded into summaries: a summary dropped later must not be
+  // counted as collapsed a second time.
+  let foldedCount = 0;
   const newestStart = roundStarts[roundStarts.length - 1] ?? 0;
   for (let index = 0; index < newestStart; index += 1) {
     const message = messages[index];
     if (message === undefined || message.role !== 'tool') continue;
     if (message.content.length <= COLLAPSED_TOOL_RESULT_CHARS) continue;
+    const code = toolResultCode(message.content);
+    const marker = `…[collapsed code=${code.slice(0, 80)}]`;
+    const prefix = Math.max(0, COLLAPSED_TOOL_RESULT_CHARS - marker.length);
     messages[index] = {
       ...message,
-      content: `${message.content.slice(0, COLLAPSED_TOOL_RESULT_CHARS)}…[collapsed]`,
+      content: `${message.content.slice(0, prefix)}${marker}`,
     };
     if (conversationChars(messages) <= budget) return collapsed;
   }
@@ -263,6 +311,7 @@ export function trimConversation(
         content: `[round collapsed: ${summarizeRound(messages.slice(start, end))}]`,
       });
       collapsed += 1;
+      foldedCount += 1;
     }
     const openerEnd = roundStarts[1] ?? 0;
     messages.splice(
@@ -272,19 +321,25 @@ export function trimConversation(
       ...folded,
       ...messages.slice(newestStart),
     );
+    // Folded summaries begin at the real opener end, not at index 1. Rebuild
+    // every boundary from the post-splice positions so later trims slice on
+    // correct boundaries and never split an assistant tool-call turn from its
+    // tool messages.
     roundStarts.splice(
       0,
       roundStarts.length,
       0,
-      ...folded.map((_, index) => index + 1),
-      folded.length + 1,
+      ...folded.map((_, index) => openerEnd + index),
+      openerEnd + folded.length,
     );
     if (conversationChars(messages) <= budget) return collapsed;
   }
   const openerEnd = roundStarts[1] ?? 0;
   const lastStart = roundStarts[roundStarts.length - 1] ?? 0;
   if (lastStart > openerEnd) {
-    collapsed += roundStarts.length - 2;
+    // Only middle rounds that were not already folded count as newly collapsed.
+    collapsed += Math.max(0, roundStarts.length - 2 - foldedCount);
+    foldedCount = 0;
     messages.splice(
       0,
       messages.length,
@@ -296,7 +351,7 @@ export function trimConversation(
   }
   if (roundStarts.length > 1) {
     const start = roundStarts[roundStarts.length - 1] ?? 0;
-    collapsed += roundStarts.length - 1;
+    collapsed += Math.max(0, roundStarts.length - 1 - foldedCount);
     messages.splice(0, messages.length, ...messages.slice(start));
     roundStarts.splice(0, roundStarts.length, 0);
   }

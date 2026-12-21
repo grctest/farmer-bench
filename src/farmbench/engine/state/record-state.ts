@@ -114,6 +114,10 @@ export interface ScheduledItemState {
   readonly forecastOnly?: true;
   /** True once a liability has been paid or forfeited and must not be counted again. */
   readonly settled?: boolean;
+  /** Herd whose head was written off when a processor pickup was booked. */
+  readonly sourceHerdId?: string;
+  /** Head already removed from `sourceHerdId` at booking time. */
+  readonly headAlreadyRemoved?: number;
   /** named seed lot minted at order time; lands on the inventory lot at delivery. */
   readonly seedLot?: SeedLotState;
 }

@@ -4,6 +4,7 @@
  */
 import { uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
+import { COHORT_MARKET_WEIGHT_KG } from './livestock-health.ts';
 import { marketCrop, recordMarketClose } from './markets.ts';
 import type {
   FarmState,
@@ -35,10 +36,23 @@ export const MARKET_REPORTS = [
   { id: 'livestock_on_feed', day: 210, crops: ['cattle', 'hog'], bandBps: 140 },
 ] as const;
 
-/** One livestock marketing class. */
+/**
+ * One livestock marketing class. The target is the engine's own market weight
+ * for the representative cohort (feedlot cattle, swine), so advice and
+ * settlement cannot disagree; the literal fallbacks are the documented
+ * provisional values used only if a cohort entry is ever removed.
+ */
 export const WEIGHT_CLASSES = {
-  cattle: { lightKg: 450, targetKg: 620, heavyKg: 800 },
-  hog: { lightKg: 90, targetKg: 120, heavyKg: 145 },
+  cattle: {
+    lightKg: 450,
+    targetKg: COHORT_MARKET_WEIGHT_KG['feedlot'] ?? 650,
+    heavyKg: 800,
+  },
+  hog: {
+    lightKg: 90,
+    targetKg: COHORT_MARKET_WEIGHT_KG['swine'] ?? 140,
+    heavyKg: 145,
+  },
 } as const;
 
 /** Target-weight assessment. */

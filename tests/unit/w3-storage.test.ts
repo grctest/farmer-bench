@@ -1,8 +1,12 @@
 /** W3 storage/crop regressions for the deduplicated engine-side findings. */
 import { describe, expect, test } from 'bun:test';
 import {
+  estimateDrying,
   grainNightShrinkLoss,
   grainStorageRiskReadout,
+  OPEN_AIR_UNCOVERED_MULTIPLIER,
+  OPEN_AIR_VERMIN_MULTIPLIER,
+  openAirExposureLossBu,
   preSaleStorageRiskView,
   wetHoldingClockAtHarvest,
   withWetHoldingClockAtHarvest,
@@ -36,6 +40,7 @@ import type {
   InventoryLotState,
   StructureState,
 } from '../../src/farmbench/engine/state/storage-state.ts';
+import { airTemperatureForPhase } from '../../src/farmbench/engine/weather.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 import {
   binMixingSpoilageLoss,
@@ -155,7 +160,35 @@ describe('BS-04: bin mixing share and grade reach the Night shrink', () => {
       moistureSpreadPct: 6,
       stagedOutdoor: true,
     });
-    expect(staged.loss).toBe(10);
+    expect(staged.loss).toBe(
+      openAirExposureLossBu(
+        10_000,
+        1,
+        0.001,
+        1,
+        OPEN_AIR_UNCOVERED_MULTIPLIER,
+        OPEN_AIR_VERMIN_MULTIPLIER,
+      ),
+    );
+  });
+});
+
+describe('aeration phase air', () => {
+  test('night air is the minimum, not the daily mean', () => {
+    const weather = { tMinC: 10, tMaxC: 30 };
+    expect(airTemperatureForPhase(weather, 'night')).toBe(10);
+    expect(airTemperatureForPhase(weather, 'afternoon')).toBe(30);
+    expect(airTemperatureForPhase(weather, 'evening')).toBe(20);
+    expect(airTemperatureForPhase(weather, 'night')).toBeLessThan(
+      (weather.tMinC + weather.tMaxC) / 2,
+    );
+  });
+});
+
+describe('dryer capacity authority', () => {
+  test('a resolved dryer capacity drives the estimated drying hours', () => {
+    expect(estimateDrying(1_000, 20, 15, 8, 250).dryingHours).toBe(4);
+    expect(estimateDrying(1_000, 20, 15, 8).dryingHours).toBe(2);
   });
 });
 

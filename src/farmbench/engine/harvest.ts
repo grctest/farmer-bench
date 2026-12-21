@@ -22,18 +22,18 @@ declare module './state/types.ts' {
     readonly bruisePct?: number | null;
     /** Bounded bird-exposure loss share for sunflower (percent 0..100). */
     readonly birdDamagePct?: number | null;
-  /** Persisted germination energy for malting barley (percent 0..100). */
-  readonly germinationPct?: number | null;
-  /**
-   * Persisted grain-path cleanout verdict stamped at harvest: true when the
-   * combine's cutterbar/auger/elevator/tank path was cleaned within the
-   * validity window before this lot was cut.
-   */
-  readonly grainPathCleanoutMet?: boolean;
-  /** Cleanout hours logged against the grain path for this lot. */
-  readonly grainPathCleanoutHoursLogged?: number;
-  /** Straw-income once-key stamp; set when straw income posts for this lot. */
-  readonly incomePostedStamp?: string | null;
+    /** Persisted germination energy for malting barley (percent 0..100). */
+    readonly germinationPct?: number | null;
+    /**
+     * Persisted grain-path cleanout verdict stamped at harvest: true when the
+     * combine's cutterbar/auger/elevator/tank path was cleaned within the
+     * validity window before this lot was cut.
+     */
+    readonly grainPathCleanoutMet?: boolean;
+    /** Cleanout hours logged against the grain path for this lot. */
+    readonly grainPathCleanoutHoursLogged?: number;
+    /** Straw-income once-key stamp; set when straw income posts for this lot. */
+    readonly incomePostedStamp?: string | null;
   }
 }
 
@@ -151,6 +151,13 @@ export interface CropHarvestReport {
   /** Combine loss wiring (06): rotor loss and cracked grain from settings. */
   readonly rotorLossPct?: number;
   readonly crackedGrainPct?: number;
+  /**
+   * Field stone-load ordinal (0..3) captured at harvest. Purpose: a later lot
+   * readout must report the ground stones the lift actually faced without
+   * trusting a caller label. Owner: harvest settlement; Sync: copied from the
+   * field's stone load, absent for crops that are not stone sensitive.
+   */
+  readonly stoneLoad?: number;
   /** Cracked-grain dockage charged against the graded per-bushel value. */
   readonly dockageCentsPerBu?: number;
   /** Forage maturity wiring (06): feed factor at cut. */
@@ -717,8 +724,7 @@ export function recordGrainPathCleanout(
   const stages = [...new Set(stagesCleaned.filter(isGrainPathStage))];
   if (stages.length === 0) return records;
   const hoursLogged =
-    Math.round(stages.length * GRAIN_PATH_CLEANOUT_HOURS_PER_STAGE * 100) /
-    100;
+    Math.round(stages.length * GRAIN_PATH_CLEANOUT_HOURS_PER_STAGE * 100) / 100;
   const id = grainPathCleanoutRecordId(machineId, clock);
   const existing = records.find((record) => record.id === id);
   const record: GrainPathCleanoutRecord = {
@@ -733,20 +739,15 @@ export function recordGrainPathCleanout(
     return [...records, record].slice(-MAX_GRAIN_PATH_CLEANOUT_RECORDS);
   }
   const fuller =
-    stages.length > existing.stages.length ||
-    hoursLogged > existing.hoursLogged
+    stages.length > existing.stages.length || hoursLogged > existing.hoursLogged
       ? {
           ...existing,
           stages:
-            stages.length >= existing.stages.length
-              ? stages
-              : existing.stages,
+            stages.length >= existing.stages.length ? stages : existing.stages,
           hoursLogged: Math.max(existing.hoursLogged, hoursLogged),
         }
       : existing;
-  return records.map((candidate) =>
-    candidate.id === id ? fuller : candidate,
-  );
+  return records.map((candidate) => (candidate.id === id ? fuller : candidate));
 }
 
 /**
@@ -870,7 +871,8 @@ export function harvestToInventory(input: HarvestLotInput): InventoryLot {
       : input.cropId === 'potato'
         ? 2 +
           clampHarvestLossPct(input.stoneStatePct) * 0.1 +
-          (input.diggerTypeId !== undefined && !input.diggerTypeId.includes('potato')
+          (input.diggerTypeId !== undefined &&
+          !input.diggerTypeId.includes('potato')
             ? 8
             : 0)
         : 0;

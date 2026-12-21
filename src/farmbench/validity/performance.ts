@@ -333,50 +333,6 @@ function sortedMin(values: readonly number[]): number {
   return values.length === 0 ? 0 : Math.min(...values);
 }
 
-export interface LiveGridTickReportInput {
-  readonly cellsProcessed: number;
-  readonly dirtyChunks: number;
-  readonly tick: () => void;
-  readonly samples?: number;
-  readonly warmupSamples?: number;
-}
-
-export interface LiveGridTickReport {
-  readonly cellsProcessed: number;
-  readonly dirtyChunks: number;
-  readonly p50Ms: number;
-  readonly p95Ms: number;
-  readonly samplesMs: readonly number[];
-}
-
-export function liveGridTickReport(
-  input: LiveGridTickReportInput,
-): LiveGridTickReport {
-  if (!Number.isSafeInteger(input.cellsProcessed) || input.cellsProcessed < 0) {
-    throw new RangeError('cellsProcessed must be a non-negative safe integer');
-  }
-  if (!Number.isSafeInteger(input.dirtyChunks) || input.dirtyChunks < 0) {
-    throw new RangeError('dirtyChunks must be a non-negative safe integer');
-  }
-  const warmups = Math.max(0, input.warmupSamples ?? 2);
-  const count = Math.max(1, input.samples ?? 10);
-  for (let index = 0; index < warmups; index += 1) input.tick();
-  const samplesMs: number[] = [];
-  for (let index = 0; index < count; index += 1) {
-    const started = performance.now();
-    input.tick();
-    samplesMs.push(performance.now() - started);
-  }
-  const measured = percentiles(samplesMs);
-  return {
-    cellsProcessed: input.cellsProcessed,
-    dirtyChunks: input.dirtyChunks,
-    p50Ms: measured.p50,
-    p95Ms: measured.p95,
-    samplesMs,
-  };
-}
-
 /** Realism-owned field keys removed by the ruleset-parity projection. */
 const REALISM_OWNED_FIELD_KEYS = [
   'zones',
@@ -756,6 +712,53 @@ function requiredProfileFailures(
   return failures;
 }
 
+/**
+ * Recomputes Night-close parity verdicts from observed values and digests.
+ * Caller-supplied `pass`/`bitIdentical` flags are never authoritative: a profile
+ * with no parity records or a different shard set cannot approve a release.
+ */
+function parityFailuresForSample(
+  sample: PerformanceProfile['samples'][number],
+): string[] {
+  const failures: string[] = [];
+  const parityEntries =
+    sample.parities ?? (sample.parity === undefined ? [] : [sample.parity]);
+  if (sample.label === 'grid_night_close') {
+    if (parityEntries.length === 0) {
+      failures.push(`${sample.label}: parity records are missing`);
+    }
+    const actual = parityEntries
+      .map((parity) => parity.shardCount)
+      .sort((left, right) => left - right)
+      .join(',');
+    const expected = [...NIGHT_CLOSE_PARITY_SHARD_COUNTS]
+      .sort((left, right) => left - right)
+      .join(',');
+    if (parityEntries.length > 0 && actual !== expected) {
+      failures.push(
+        `${sample.label}: parity shard counts ${actual} != ${expected}`,
+      );
+    }
+  }
+  for (const parity of parityEntries) {
+    const bitIdentical = Object.is(parity.syncValue, parity.shardedValue);
+    const digestsMatch =
+      parity.syncDigest.length > 0 &&
+      parity.syncDigest === parity.shardedDigest;
+    const derivedPass = bitIdentical && digestsMatch;
+    if (
+      !derivedPass ||
+      parity.pass !== derivedPass ||
+      parity.bitIdentical !== bitIdentical
+    ) {
+      failures.push(
+        `${sample.label}: parity mismatch at ${parity.shardCount} shard(s) (sync ${parity.syncValue} vs sharded ${parity.shardedValue}, digests ${parity.syncDigest}/${parity.shardedDigest})`,
+      );
+    }
+  }
+  return failures;
+}
+
 /** Compares a measured profile to the committed baseline using p95, not one sample. */
 export function comparePerformanceProfile(
   profile: PerformanceProfile,
@@ -763,15 +766,7 @@ export function comparePerformanceProfile(
 ): { readonly pass: boolean; readonly failures: readonly string[] } {
   const failures: string[] = requiredProfileFailures(profile, baseline);
   for (const sample of profile.samples) {
-    const parityEntries =
-      sample.parities ?? (sample.parity === undefined ? [] : [sample.parity]);
-    for (const parity of parityEntries) {
-      if (parity.pass !== true) {
-        failures.push(
-          `${sample.label}: parity mismatch at ${parity.shardCount} shard(s) (sync ${parity.syncValue} vs sharded ${parity.shardedValue}, digests ${parity.syncDigest}/${parity.shardedDigest})`,
-        );
-      }
-    }
+    failures.push(...parityFailuresForSample(sample));
     const expected =
       baseline.expectedP95Ms[
         sample.label as keyof typeof baseline.expectedP95Ms
@@ -791,15 +786,7 @@ export function comparePerformanceProfileStrict(
 ): { readonly pass: boolean; readonly failures: readonly string[] } {
   const failures: string[] = requiredProfileFailures(profile, baseline);
   for (const sample of profile.samples) {
-    const parityEntries =
-      sample.parities ?? (sample.parity === undefined ? [] : [sample.parity]);
-    for (const parity of parityEntries) {
-      if (parity.pass !== true) {
-        failures.push(
-          `${sample.label}: parity mismatch at ${parity.shardCount} shard(s) (sync ${parity.syncValue} vs sharded ${parity.shardedValue}, digests ${parity.syncDigest}/${parity.shardedDigest})`,
-        );
-      }
-    }
+    failures.push(...parityFailuresForSample(sample));
     const expected = baseline.expectedP95Ms[sample.label];
     if (expected === undefined) {
       failures.push(`${sample.label}: missing from baseline expectedP95Ms`);

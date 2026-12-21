@@ -25,6 +25,7 @@ import {
 } from './contractor-capacity.ts';
 import { workerAvailable, workerWithinDailyShiftCap } from './labor.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { evaluateWorkSafety, SAFETY_CERTIFICATIONS } from './safety.ts';
 import type { FarmState } from './state/types.ts';
 import {
   noShowProbFor,
@@ -260,11 +261,77 @@ export function squadIdForOperator(
   )?.managerId;
   if (managerId !== undefined) {
     const manager = workerById(state, managerId);
-    if (manager !== undefined && manager.employed && manager.role === 'foreman') {
+    if (
+      manager !== undefined &&
+      manager.employed &&
+      manager.role === 'foreman'
+    ) {
       return manager.id;
     }
   }
   return 'W-owner';
+}
+
+/**
+ * Single authority for the equipment-operation safety certificate gate (CD-02).
+ * Purpose: a matching machine-operator specialty alone must not qualify a hand
+ * for till/plant/harvest/roll/construct work; `equipment_training` is earned via
+ * `attemptCertification` and is checked through `evaluateWorkSafety`. Spray,
+ * milking and CDL haul/transport keep their own published gates and are left to
+ * those authorities. State-derived and deterministic: only the worker's stored
+ * certifications decide the verdict. Owner: engine/workforce.ts. Sync: dispatch
+ * (`operatorQualifiedForOperation`) and work-order activation must call this
+ * same helper so both surfaces agree.
+ */
+export function equipmentOperationSafetyGate(
+  state: FarmState,
+  workerId: string,
+  operation: string,
+):
+  | { readonly ok: true }
+  | {
+      readonly ok: false;
+      readonly code:
+        | 'NOT_CERTIFIED'
+        | 'REGULATORY_BLOCK'
+        | 'WORKER_NOT_EMPLOYED';
+      readonly data: Readonly<Record<string, unknown>>;
+    } {
+  const worker = workerById(state, workerId);
+  if (worker === undefined || !worker.employed) {
+    return {
+      ok: false,
+      code: 'WORKER_NOT_EMPLOYED',
+      data: { workerId, operation },
+    };
+  }
+  if (
+    operation === 'spray' ||
+    operation === 'milking' ||
+    operation === 'haul' ||
+    operation === 'transport_machine'
+  ) {
+    return { ok: true };
+  }
+  const gate = evaluateWorkSafety({
+    task: 'equipment_operation',
+    certifications: SAFETY_CERTIFICATIONS.filter((cert) =>
+      (worker.certifications ?? []).includes(cert),
+    ),
+  });
+  if (gate.code === 'OK') return { ok: true };
+  return {
+    ok: false,
+    code:
+      gate.code === 'REGULATORY_BLOCK' ? 'REGULATORY_BLOCK' : 'NOT_CERTIFIED',
+    data: {
+      workerId,
+      operation,
+      required: 'equipment_training',
+      enablingTool: 'manage_workforce',
+      reasons: gate.reasons,
+    },
+  };
 }
 
 /**
@@ -1121,8 +1188,12 @@ export function attemptCertification(
     attempts,
   );
   if (!passed) {
-    const nextAttemptDay = clock.day + CERT_RETRY_COOLDOWN_DAYS;
-    const nextAttemptYearIndex = clock.yearIndex;
+    // Absolute-day arithmetic: a retry near year end must roll into the next
+    // crop year instead of storing an impossible day (>365).
+    const nextAttemptOrdinal =
+      clock.yearIndex * 365 + clock.day + CERT_RETRY_COOLDOWN_DAYS;
+    const nextAttemptYearIndex = Math.floor((nextAttemptOrdinal - 1) / 365);
+    const nextAttemptDay = nextAttemptOrdinal - nextAttemptYearIndex * 365;
     const cooldownState = upsertWorkerSeam(counted, {
       workerId,
       ...(seam ?? {}),

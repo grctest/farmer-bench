@@ -62,7 +62,7 @@
       "severity": 0.7,
       "price_multiplier": 1,
       "rationing_pct": 50,
-      "affected_product_categories": ["utility"],
+      "affected_product_categories": [],
       "substitutes": ["generator"],
       "provenance": {
         "source": "estimate",

@@ -87,8 +87,8 @@ export function parcelClosingCostsCents(priceCents: number): number {
   return Math.round((priceCents * PARCEL_CLOSING_COST_PCT) / 100);
 }
 
-/** Capital gain in cents on a parcel sale against its cost basis. */
-export function parcelCapitalGainCents(
+/** Signed capital gain (positive) or loss (negative) in cents on a parcel sale. */
+export function parcelCapitalGainSignedCents(
   salePriceCents: number,
   costBasisCents: number,
 ): number {
@@ -98,7 +98,18 @@ export function parcelCapitalGainCents(
   if (!Number.isSafeInteger(costBasisCents) || costBasisCents < 0) {
     throw new RangeError('cost basis must be a non-negative safe integer');
   }
-  return Math.max(0, salePriceCents - costBasisCents);
+  return salePriceCents - costBasisCents;
+}
+
+/** Taxable capital gain in cents on a parcel sale against its cost basis. */
+export function parcelCapitalGainCents(
+  salePriceCents: number,
+  costBasisCents: number,
+): number {
+  return Math.max(
+    0,
+    parcelCapitalGainSignedCents(salePriceCents, costBasisCents),
+  );
 }
 
 export interface ParcelSaleBasisInput {

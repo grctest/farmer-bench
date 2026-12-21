@@ -278,7 +278,11 @@ describe('machinery system operating hours', () => {
       },
     };
     const result = createMachinerySystem().run(nightState, {
-      completedClock: clockOn(state.clock.yearIndex, state.clock.day, 'evening'),
+      completedClock: clockOn(
+        state.clock.yearIndex,
+        state.clock.day,
+        'evening',
+      ),
       seed: 'maintenance-test',
     });
     const serviced = result.machinery.machines[0];
@@ -315,7 +319,11 @@ describe('machinery system operating hours', () => {
     };
     const nightState = {
       ...shortCashState,
-      clock: clockOn(shortCashState.clock.yearIndex, shortCashState.clock.day, 'night'),
+      clock: clockOn(
+        shortCashState.clock.yearIndex,
+        shortCashState.clock.day,
+        'night',
+      ),
       machinery: {
         machines: shortCashState.machinery.machines.map((candidate) =>
           candidate.machineId === machine.machineId
@@ -325,7 +333,11 @@ describe('machinery system operating hours', () => {
       },
     };
     const result = createMachinerySystem().run(nightState, {
-      completedClock: clockOn(state.clock.yearIndex, state.clock.day, 'evening'),
+      completedClock: clockOn(
+        state.clock.yearIndex,
+        state.clock.day,
+        'evening',
+      ),
       seed: 'maintenance-cash-test',
     });
 

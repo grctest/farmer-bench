@@ -18,6 +18,7 @@ import {
   creditRateBps,
   supplierHoldOnRecord,
 } from '../../../src/farmbench/engine/credit.ts';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { createFinanceSystem } from '../../../src/farmbench/engine/finance-system.ts';
 import { fileLabourFiling } from '../../../src/farmbench/engine/labour-compliance.ts';
@@ -27,7 +28,9 @@ import {
 } from '../../../src/farmbench/engine/ledger.ts';
 import {
   guaranteePricingCents,
+  INCOMPLETE_PACKAGE_LIMIT_PCT,
   isCollateralPledged,
+  lenderLineLimitFundKey,
   lenderStandingBand,
   lienSaleGuard,
   RETURNED_PAYMENT_FEE_CENTS,
@@ -107,7 +110,11 @@ describe('government product ledgers', () => {
     const loan = (settled.finance.termLoans ?? []).find((candidate) =>
       candidate.id.includes(scheduledId),
     );
-    expect(loan?.balanceCents).toBe(200_000);
+    // Equipment financing takes the published 20% down payment, so the loan
+    // principal is the requested amount net of equity.
+    expect(data['requiredDownPaymentCents']).toBe(40_000);
+    expect(data['financedPrincipalCents']).toBe(160_000);
+    expect(loan?.balanceCents).toBe(160_000);
     expect(loan?.annualInterestBps).toBe(data['rateBps'] as number);
     expect(
       settled.notices.some((notice) => notice.code === 'CREDIT_DISBURSED'),
@@ -176,7 +183,22 @@ describe('government product ledgers', () => {
       ],
     });
     expect(packaged.code).toBe('OK');
-    const approved = invokeFinance(packaged.state, 'request_credit', {
+    // Caller labels alone no longer complete the package: seed the persisted
+    // evidence markers the filing would record when the records exist.
+    const evidenced: FarmState = {
+      ...packaged.state,
+      programsState: {
+        applications: [
+          ...(packaged.state.programsState?.applications ?? []),
+          'lender_doc:0:insurance_proof',
+          'lender_doc:0:lease_copies',
+          'lender_doc:0:crop_plan',
+          'lender_doc:0:prior_year_tax_return',
+        ],
+        funds: packaged.state.programsState?.funds ?? {},
+      },
+    };
+    const approved = invokeFinance(evidenced, 'request_credit', {
       product: 'government_direct',
       amountCents: 100_000,
       rating: 'C',
@@ -185,6 +207,185 @@ describe('government product ledgers', () => {
     });
     expect(approved.code).toBe('OK');
     expect((approved.data as Record<string, unknown>)['lagDays']).toBe(60);
+  });
+
+  test('a review-window filing keeps a usable line limit', async () => {
+    const run = await createRun({ seed: 'lender-review-limit' });
+    const reviewed: FarmState = {
+      ...run.state,
+      clock: clockAtTick((10 - 1) * 4),
+      programsState: {
+        applications: [
+          ...(run.state.programsState?.applications ?? []),
+          `lender_doc:${run.state.clock.yearIndex}:cash_flow_projection:PROJ-TEST`,
+        ],
+        funds: run.state.programsState?.funds ?? {},
+      },
+    };
+    const filed = invokeFinance(reviewed, 'file_lender_package', {
+      documents: [
+        'balance_sheet',
+        'prior_year_tax_return',
+        'insurance_proof',
+        'lease_copies',
+        'crop_plan',
+      ],
+    });
+    expect(filed.code).toBe('OK');
+    const data = filed.data as {
+      inReviewWindow: boolean;
+      packageComplete: boolean;
+      missingEvidence: { document: string; enablingTool: string }[];
+      lineLimit: { limitCents: number };
+    };
+    expect(data.inReviewWindow).toBe(true);
+    // The opening farm holds no insurance policy, lease copies, crop plan or
+    // prior-year return, so caller labels alone cannot complete the package.
+    expect(data.packageComplete).toBe(false);
+    expect(
+      data.missingEvidence.map((entry) => entry.document).sort(),
+    ).toEqual(['crop_plan', 'insurance_proof', 'prior_year_tax_return']);
+    expect(
+      data.missingEvidence.find(
+        (entry) => entry.document === 'prior_year_tax_return',
+      )?.enablingTool,
+    ).toBe('advance_one_day');
+    // The empty opening borrowing base is floored at the tier cap, so a
+    // review-window filing cannot persist a zero ceiling.
+    expect(data.lineLimit.limitCents).toBeGreaterThanOrEqual(100_000);
+    expect(
+      filed.state.programsState?.funds[
+        lenderLineLimitFundKey(reviewed.clock.yearIndex)
+      ],
+    ).toBe(data.lineLimit.limitCents);
+    const drawn = invokeFinance(filed.state, 'borrow_operating_line', {
+      amountCents: 100_000,
+    });
+    expect(drawn.code).toBe('OK');
+  });
+
+  test('an incomplete package records the published haircut, not a zero limit', async () => {
+    const run = await createRun({ seed: 'lender-review-haircut' });
+    const reviewed: FarmState = {
+      ...run.state,
+      clock: clockAtTick((10 - 1) * 4),
+    };
+    const filed = invokeFinance(reviewed, 'file_lender_package', {
+      documents: ['balance_sheet'],
+    });
+    expect(filed.code).toBe('OK');
+    const data = filed.data as { lineLimit: { limitCents: number } };
+    expect(data.lineLimit.limitCents).toBeGreaterThan(0);
+    expect(data.lineLimit.limitCents).toBeLessThanOrEqual(
+      Math.round(
+        reviewed.finance.operatingLineCents * INCOMPLETE_PACKAGE_LIMIT_PCT,
+      ),
+    );
+  });
+
+  test('a fully evidenced package reports complete', async () => {
+    const run = await createRun({ seed: 'lender-complete' });
+    const yearIndex = run.state.clock.yearIndex;
+    const state: FarmState = {
+      ...run.state,
+      programsState: {
+        applications: [
+          ...(run.state.programsState?.applications ?? []),
+          `lender_doc:${yearIndex}:balance_sheet`,
+          `lender_doc:${yearIndex}:cash_flow_projection:PROJ`,
+          `lender_doc:${yearIndex}:prior_year_tax_return`,
+          `lender_doc:${yearIndex}:insurance_proof`,
+          `lender_doc:${yearIndex}:lease_copies`,
+          `lender_doc:${yearIndex}:crop_plan`,
+        ],
+        funds: run.state.programsState?.funds ?? {},
+      },
+    };
+    const filed = invokeFinance(state, 'file_lender_package', {
+      documents: ['balance_sheet'],
+    });
+    expect(filed.code).toBe('OK');
+    const data = filed.data as {
+      packageComplete: boolean;
+      missingEvidence: readonly unknown[];
+    };
+    expect(data.packageComplete).toBe(true);
+    expect(data.missingEvidence).toEqual([]);
+  });
+
+  test('a storage request without the down-payment cash is refused', async () => {
+    const run = await createRun({ seed: 'lender-down-payment' });
+    const poor: FarmState = {
+      ...run.state,
+      finance: { ...run.state.finance, cashCents: 1_000 },
+    };
+    const refused = invokeFinance(poor, 'request_credit', {
+      product: 'storage_facility',
+      amountCents: 1_000_000,
+    });
+    expect(refused.code).toBe('INSUFFICIENT_FUNDS');
+    expect((refused.data as { requiredCents: number }).requiredCents).toBe(
+      150_000,
+    );
+    expect(
+      refused.state.scheduled.some(
+        (item) => item.kind === 'credit_disbursement',
+      ),
+    ).toBe(false);
+  });
+
+  test('a funded request finances the amount net of the down payment', async () => {
+    const run = await createRun({ seed: 'lender-down-payment-funded' });
+    const cashBefore = run.state.finance.cashCents;
+    const approved = invokeFinance(run.state, 'request_credit', {
+      product: 'storage_facility',
+      amountCents: 1_000_000,
+    });
+    expect(approved.code).toBe('OK');
+    const data = approved.data as {
+      amountCents: number;
+      requiredDownPaymentCents: number;
+      downPaymentPostedCents: number;
+      financedPrincipalCents: number;
+    };
+    expect(data.requiredDownPaymentCents).toBe(150_000);
+    expect(data.downPaymentPostedCents).toBe(150_000);
+    expect(data.financedPrincipalCents).toBe(850_000);
+    expect(data.amountCents).toBe(850_000);
+    expect(approved.state.finance.cashCents).toBe(cashBefore - 150_000);
+    expect(
+      approved.state.scheduled.find(
+        (item) => item.kind === 'credit_disbursement',
+      )?.amountCents,
+    ).toBe(850_000);
+    expect(
+      approved.state.ledger.postings.some((posting) =>
+        posting.onceKey?.startsWith('credit_down_payment:'),
+      ),
+    ).toBe(true);
+  });
+
+  test('equipment financing takes its published 20% down payment', async () => {
+    const run = await createRun({ seed: 'lender-equipment-down' });
+    const rated: FarmState = {
+      ...run.state,
+      programsState: {
+        applications: [
+          ...(run.state.programsState?.applications ?? []),
+          'credit_rating:B',
+        ],
+        funds: run.state.programsState?.funds ?? {},
+      },
+    };
+    const approved = invokeFinance(rated, 'request_credit', {
+      product: 'equipment_term',
+      amountCents: 500_000,
+    });
+    expect(approved.code).toBe('OK');
+    expect(
+      (approved.data as { requiredDownPaymentCents: number })
+        .requiredDownPaymentCents,
+    ).toBe(100_000);
   });
 
   test('denied commercial requests go on record as the unlock denial', async () => {
@@ -256,7 +457,12 @@ describe('pledge writer and lien guard', () => {
     const run = await createRun({ seed: 'pledge-guard' });
     const collateralId = run.state.inventory[0]?.id ?? 'L-001';
     expect(lienSaleGuard([], collateralId).allowed).toBe(true);
-    const pledged = invokeFinance(run.state, 'pledge_collateral', {
+    // Stored grain is pledgeable only with a live warehouse receipt.
+    const receipt = invokeFinance(run.state, 'record_warehouse_receipt', {
+      lotId: collateralId,
+    });
+    expect(receipt.code).toBe('OK');
+    const pledged = invokeFinance(receipt.state, 'pledge_collateral', {
       collateralId,
       loanId: 'LOAN-1',
     });
@@ -297,6 +503,87 @@ describe('pledge writer and lien guard', () => {
     expect(
       invokeFinance(run.state, 'release_lien', { collateralId: 'LOT-9' }).code,
     ).toBe('NOT_PLEDGED');
+  });
+
+  test('a payoff releases only the collateral bound to its loan', async () => {
+    const run = await createRun({ seed: 'pledge-loan-binding' });
+    const candidateLots = run.state.inventory.filter(
+      (lot) => lot.valueCents > 0,
+    );
+    const boundLot = candidateLots[0];
+    const otherLot = candidateLots[1];
+    if (boundLot === undefined || otherLot === undefined) {
+      throw new Error('missing two valuable lots');
+    }
+    const loanId = 'credit-secured-test-loan';
+    const ledger = postLedgerEntry(
+      run.state.ledger,
+      run.state.clock,
+      'Secured test loan',
+      [
+        { accountId: 'cash', direction: 'debit', amountCents: 10_000 },
+        { accountId: 'term_loan', direction: 'credit', amountCents: 10_000 },
+      ],
+    );
+    const base: FarmState = {
+      ...run.state,
+      ledger,
+      finance: {
+        ...run.state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+        termLoans: [
+          ...(run.state.finance.termLoans ?? []),
+          {
+            id: loanId,
+            balanceCents: 10_000,
+            annualInterestBps: 800,
+            dueYearIndex: 1,
+            dueDay: 100,
+            principalCents: 10_000,
+          },
+        ],
+      },
+    };
+    const receipted = [boundLot, otherLot].reduce(
+      (state, lot) =>
+        invokeFinance(state, 'record_warehouse_receipt', { lotId: lot.id })
+          .state,
+      base,
+    );
+    const bound = invokeFinance(receipted, 'pledge_collateral', {
+      collateralId: boundLot.id,
+      loanId,
+    });
+    expect(bound.code).toBe('OK');
+    const other = invokeFinance(bound.state, 'pledge_collateral', {
+      collateralId: otherLot.id,
+    });
+    expect(other.code).toBe('OK');
+    // Paying the (empty) operating line stamps only the unbound pledge.
+    const otherPaid = invokeFinance(other.state, 'pay_off_lien', {
+      collateralId: otherLot.id,
+    });
+    expect(otherPaid.code).toBe('OK');
+    // The bound pledge still refuses release until its own loan is paid.
+    expect(
+      invokeFinance(otherPaid.state, 'release_lien', {
+        collateralId: boundLot.id,
+      }).code,
+    ).toBe('PAYOFF_REQUIRED');
+    const boundPaid = invokeFinance(otherPaid.state, 'pay_off_lien', {
+      collateralId: boundLot.id,
+    });
+    expect(boundPaid.code).toBe('OK');
+    expect(
+      (boundPaid.state.finance.termLoans ?? []).some(
+        (loan) => loan.id === loanId,
+      ),
+    ).toBe(false);
+    expect(
+      invokeFinance(boundPaid.state, 'release_lien', {
+        collateralId: boundLot.id,
+      }).code,
+    ).toBe('OK');
   });
 
   test('a disbursement with collateralId pledges the borrowing base', async () => {
@@ -670,7 +957,7 @@ describe('MMP enforcement', () => {
       ),
     ).toBe(true);
     expect(flagged.programsState?.applications).toContain(
-      complianceMissingKey('acreage_report', 0),
+      `${complianceMissingKey('acreage_report', 0)}:${missingPenaltyCents}`,
     );
     const recorded = invokeFinance(flagged, 'record_construction_review', {
       yearIndex: 1,

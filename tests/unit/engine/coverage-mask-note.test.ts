@@ -3,8 +3,8 @@ import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import {
-  workOrderCoverageNote,
   type WorkOrderState,
+  workOrderCoverageNote,
 } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 
 // @lat: [[unit-engine#Engine unit tests#coverage-mask-note]]
@@ -40,9 +40,9 @@ describe('coverage mask note', () => {
 
   test('each cap is named with its value', () => {
     expect(workOrderCoverageNote(orderWith('run-cap'))?.reason).toBe('run-cap');
-    expect(workOrderCoverageNote(orderWith('run-cap'))?.capValue).toBeGreaterThan(
-      0,
-    );
+    expect(
+      workOrderCoverageNote(orderWith('run-cap'))?.capValue,
+    ).toBeGreaterThan(0);
     expect(workOrderCoverageNote(orderWith('cell-cap'))?.mapState).toBe(
       'unavailable',
     );

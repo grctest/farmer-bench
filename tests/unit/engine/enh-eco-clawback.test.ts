@@ -5,12 +5,12 @@
  */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import {
   ecosystemCreditPaymentCents,
   ecosystemEnrollmentRecordForSeason,
   verifyEcosystemCredits,
 } from '../../../src/farmbench/engine/ecosystem-markets.ts';
-import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   advanceLandEnterpriseNight,
@@ -242,8 +242,7 @@ describe('land-enterprise clawback cash discipline', () => {
       state,
       enrollmentId: enrolled.data.enrollment.id,
       clawbackCents: Math.round(
-        enrolled.data.enrollment.annualPaymentCents *
-          EARLY_EXIT_CLAWBACK_SHARE,
+        enrolled.data.enrollment.annualPaymentCents * EARLY_EXIT_CLAWBACK_SHARE,
       ),
     };
   }
@@ -251,10 +250,7 @@ describe('land-enterprise clawback cash discipline', () => {
   test('a small clawback is fully paid from cash', () => {
     const { state, enrollmentId, clawbackCents } = enrolledEasement();
     const before = state.finance.cashCents;
-    const payableBefore = accountBalanceCents(
-      state.ledger,
-      'accounts_payable',
-    );
+    const payableBefore = accountBalanceCents(state.ledger, 'accounts_payable');
     const ended = terminateLandEnterprise(state, enrollmentId, state.clock);
     expect(ended.ok).toBe(true);
     if (!ended.ok) throw new TypeError('terminate failed');
@@ -269,10 +265,7 @@ describe('land-enterprise clawback cash discipline', () => {
     const availableCash = 5_000;
     const { state, enrollmentId, clawbackCents } =
       enrolledEasement(availableCash);
-    const payableBefore = accountBalanceCents(
-      state.ledger,
-      'accounts_payable',
-    );
+    const payableBefore = accountBalanceCents(state.ledger, 'accounts_payable');
     const incomeBefore = accountBalanceCents(state.ledger, 'gov_payments');
     const ended = terminateLandEnterprise(state, enrollmentId, state.clock);
     expect(ended.ok).toBe(true);
@@ -290,10 +283,7 @@ describe('land-enterprise clawback cash discipline', () => {
   test('an unhonoured duty claws back the full amount instead of capping at cash', () => {
     const availableCash = 2_000;
     const { state, clawbackCents } = enrolledEasement(availableCash);
-    const payableBefore = accountBalanceCents(
-      state.ledger,
-      'accounts_payable',
-    );
+    const payableBefore = accountBalanceCents(state.ledger, 'accounts_payable');
     const clock = { ...state.clock, day: 121, phase: 'night' as const };
     const breached = advanceLandEnterpriseNight(state, clock);
     expect(breached.finance.cashCents).toBe(0);

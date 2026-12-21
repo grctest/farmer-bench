@@ -10,12 +10,15 @@ import {
   CHORE_CAP_EXCEEDED_CODE,
 } from '../../engine/apiary-quality.ts';
 import { disposeColony, sellHiveColony } from '../../engine/bees.ts';
+import { droughtActiveForState } from '../../engine/events.ts';
 import {
   accountBalanceCents,
   postLedgerEntry,
   postOnceKeyedLedgerEntry,
 } from '../../engine/ledger.ts';
 import type { FarmState } from '../../engine/state/types.ts';
+import { droughtSeverityForState } from '../../engine/water-rights.ts';
+import { weatherForStateRead } from '../../engine/weather.ts';
 import {
   asRecord,
   stringArg,
@@ -165,6 +168,53 @@ function withApiaryChoreCount(
   };
 }
 
+/**
+ * State-authoritative forage readout for one colony (BEE-01).
+ *
+ * Purpose: the old `manage_bees action=inspect` call passed bare farm state to
+ * `apiaryObservationProjection`, so its second argument had no `tMaxC` and the
+ * projection fell back to a fabricated 10 C / 0 C day while settlement used the
+ * real resolved weather, seam-field bloom, smoke and drought. This helper pins
+ * one shared, state-derived input set so the published index matches the seam
+ * the settlement path reads. Owner: tools/livestock/registry-livestock-bees.ts
+ * (partial — the engine-side `forageReadoutFor` in apiary-quality.ts and the
+ * `observe-views.ts` / `bees.ts` call sites remain a separate handoff).
+ */
+export function forageReadoutFor(
+  state: FarmState,
+  entry: FarmState['apiary'][number],
+  seed: string | undefined,
+): ReturnType<typeof apiaryObservationProjection> {
+  const weather = weatherForStateRead({
+    seed,
+    climate: state.climate,
+    yearIndex: state.clock.yearIndex,
+    day: state.clock.day,
+    ...(state.events === undefined ? {} : { events: state.events }),
+  });
+  const droughtActive = droughtActiveForState(state, state.clock);
+  const droughtSeverity = droughtSeverityForState(state);
+  const smokeIndex = state.extendedSystems?.workWindow?.today?.smokeIndex;
+  const projectionWeather =
+    weather === undefined
+      ? undefined
+      : {
+          tMaxC: weather.tMaxC,
+          tMinC: weather.tMinC,
+          windMs: weather.windMs,
+          precipMm: weather.precipMm,
+          ...(smokeIndex === undefined ? {} : { smokeIndex }),
+        };
+  return apiaryObservationProjection({
+    entry,
+    clock: state.clock,
+    fields: state.fields,
+    apiarySeams: state.apiarySeams,
+    ...(projectionWeather === undefined ? {} : { weather: projectionWeather }),
+    ...(droughtActive ? { droughtActive: true, droughtSeverity } : {}),
+  });
+}
+
 // @lat: [[tool-plumbing#Tool plumbing#Bees and apiary]]
 /** Applies the requested changes to bees and reports the resulting state. */
 function manageBeesCore(
@@ -187,7 +237,7 @@ function manageBeesCore(
         ...entry,
         // Live observation projection (not advisory-only): bloom/water/dearth
         // and the settled honey grade for this colony on this state's seams.
-        projection: apiaryObservationProjection(entry, state),
+        projection: forageReadoutFor(state, entry, context?.seed),
         condition: {
           healthPct: entry.colony.healthPct,
           population: entry.colony.population,
@@ -270,6 +320,19 @@ function manageBeesCore(
     return manageBeesStanding(state, input, context);
 
   if (action === 'harvest') return harvestApiaryHoney(state, context, input);
+  if (action === 'sell_honey' || action === 'sell' || action === 'trade') {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        action,
+        reason:
+          'honey sells through the markets tool; manage_bees does not settle a sale',
+        enablingTool: 'sell_product',
+        productId: 'honey_extracted',
+      },
+    };
+  }
   if (action !== 'establish') {
     return { state, code: 'VALIDATION_ERROR', data: { action } };
   }

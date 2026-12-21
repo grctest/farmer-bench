@@ -13,8 +13,8 @@ import {
   settleBookingForfeiture,
   settleDueContractorBookings,
 } from '../../../src/farmbench/engine/coop-system.ts';
-import { noticeEnablingTool } from '../../../src/farmbench/engine/observe-alerts.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
+import { noticeEnablingTool } from '../../../src/farmbench/engine/observe-alerts.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type {
   FarmState,

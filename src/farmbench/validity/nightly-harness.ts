@@ -76,6 +76,14 @@ export interface NightlyHarnessOptions {
   readonly days?: number;
   readonly includeYearDrivers?: boolean;
   /**
+   * Restricts lifecycle-driver sampling to these ids. Purpose: a unit smoke
+   * keeps the determinism/band checks without paying for every driver; the
+   * release harness leaves it absent and samples the full set. Owner: validity
+   * nightly harness. Sync: unknown ids simply sample nothing, so the caller
+   * sees an empty driver list rather than a silently substituted driver.
+   */
+  readonly driverIds?: readonly string[];
+  /**
    * When true, sample counts below the published nightly minimums block the
    * report. Defaults to false so fast development runs stay usable; the
    * release nightly gate passes true.
@@ -309,7 +317,9 @@ export async function runNightlyHarness(
     }));
   const drivers = LIFECYCLE_DRIVERS.filter(
     (driver) =>
-      options.includeYearDrivers === true || driver.granularity === 'day',
+      (options.includeYearDrivers === true || driver.granularity === 'day') &&
+      (options.driverIds === undefined ||
+        options.driverIds.includes(driver.id)),
   );
   const driverSamplesOut: DriverSample[] = [];
   for (const seed of seeds) {

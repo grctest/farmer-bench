@@ -100,7 +100,6 @@ describe('extended-systems remaining systems', () => {
     );
     expect(calm.extendedSystems?.wellbeing?.distress ?? 0).toBe(0);
   });
-
 });
 
 // Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).

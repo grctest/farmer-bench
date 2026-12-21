@@ -2,12 +2,12 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
-import { clockAtTick, PHASES } from '../../../src/farmbench/engine/clock.ts';
 import {
   rngPhaseCoordinate,
   uniform,
 } from '../../../src/farmbench/core/rng.ts';
 import { recordCareTask } from '../../../src/farmbench/engine/care.ts';
+import { clockAtTick, PHASES } from '../../../src/farmbench/engine/clock.ts';
 import { createFinanceSystem } from '../../../src/farmbench/engine/finance-system.ts';
 import { createLivestockSystem } from '../../../src/farmbench/engine/livestock.ts';
 import {

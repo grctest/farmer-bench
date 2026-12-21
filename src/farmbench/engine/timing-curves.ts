@@ -1209,7 +1209,10 @@ export function mulchCarryStateForField(input: {
       ? 'residue_carry'
       : 'none';
   return {
-    marker: carryState === 'none' ? 'none' : `${lastHarvestCropId || input.cropId}:residue`,
+    marker:
+      carryState === 'none'
+        ? 'none'
+        : `${lastHarvestCropId || input.cropId}:residue`,
     bonusEligible,
     carryState,
     advisory: true,
@@ -1223,12 +1226,15 @@ export function mulchCarryStateForField(input: {
 export function calibratedLateTierNote(cropId: string): string | null {
   const calibrated = calibratedPlantingCropForCrop(cropId);
   if (calibrated === null) return null;
-  const tiers = CALIBRATED_PLANTING_WINDOWS[calibrated].lateTiers.map((tier) => {
-    const start = runDayFromJanDayOfYear(tier.startDay);
-    const end =
-      tier.endDay === null ? '+' : String(runDayFromJanDayOfYear(tier.endDay));
-    return `${start}-${end}:${tier.lossPerDay}/day`;
-  });
+  const tiers = CALIBRATED_PLANTING_WINDOWS[calibrated].lateTiers.map(
+    (tier) => {
+      const start = runDayFromJanDayOfYear(tier.startDay);
+      const end =
+        tier.endDay === null
+          ? '+'
+          : String(runDayFromJanDayOfYear(tier.endDay));
+      return `${start}-${end}:${tier.lossPerDay}/day`;
+    },
+  );
   return tiers.length === 0 ? null : tiers.join(',');
 }
-

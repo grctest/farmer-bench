@@ -14,6 +14,10 @@ import { type ChainsCatalog, loadChainsCatalog } from './chains.ts';
 import { loadClimateCatalog } from './climate.ts';
 import { loadCommunityCatalog } from './community.ts';
 import { loadCompetitorCatalog } from './competitors.ts';
+import {
+  assertCatalogConstantBindings,
+  assertCatalogConstantBindingsResolve,
+} from './constant-inventory.ts';
 import { loadCropCatalog } from './crops.ts';
 import { loadDocumentsCatalog } from './documents.ts';
 import { loadEcosystemMarketCatalog } from './ecosystem-markets.ts';
@@ -38,8 +42,12 @@ import { loadNegotiationCatalog } from './negotiation.ts';
 import { loadOptionsCatalog } from './options.ts';
 import { loadParcelCatalog, type ParcelCatalog } from './parcels.ts';
 import { loadProductCatalog, type ProductCatalog } from './products.ts';
-import { PROVISIONAL_REGISTER } from './provisional.ts';
-import { loadRealismCatalogs } from './realism.ts';
+import {
+  assertProvisionalCoverage,
+  assertProvisionalRegister,
+  PROVISIONAL_REGISTER,
+} from './provisional.ts';
+import { assertSeedSkuCoverage, loadRealismCatalogs } from './realism.ts';
 import { loadRunModesCatalog } from './run-modes.ts';
 import {
   type AnimalCatalog,
@@ -74,6 +82,7 @@ import {
   aggregateCoverage,
   assertSourceProvenanceEvidence,
   assertSourceRegister,
+  assertSourceRegisterCitationsResolve,
   assertSourceRegisterRequired,
   REQUIRED_SOURCE_CONSTANT_IDS,
   SOURCE_REGISTER,
@@ -124,10 +133,17 @@ export interface CatalogBundle {
 
 // @lat: [[catalog#Catalogs and run configuration#Catalog bundle]]
 // @lat: [[catalog-domains#Catalog domains#Products, markets, and finance]]
-/** A validated catalog bundle plus its stable content hash. */
+/** A validated catalog bundle plus its stable content hash.
+ *
+ * `hash` covers catalog tables only; register provenance is published through
+ * the separate additive `catalogProvenanceHash` (and `provenance`) so a
+ * citation edit cannot invalidate a run's catalog hash.
+ */
 export interface LoadedCatalogBundle extends CatalogBundle {
   readonly hash: string;
   readonly provenance: string;
+  /** Additive register hash; absent only on caller-constructed clones. */
+  readonly catalogProvenanceHash?: string;
 }
 
 const ROOT_CROPS = new Set<string>(['potato', 'sugar_beet']);
@@ -217,7 +233,9 @@ export async function loadCatalogBundle(
     fingerprint !== null &&
     catalogCache !== null &&
     catalogCache.fingerprint === fingerprint &&
-    hashCatalogBundle(catalogCache.bundle) === catalogCache.bundle.hash
+    hashCatalogBundle(catalogCache.bundle) === catalogCache.bundle.hash &&
+    (catalogCache.bundle.catalogProvenanceHash === undefined ||
+      hashCatalogProvenance() === catalogCache.bundle.catalogProvenanceHash)
   ) {
     return catalogCache.bundle;
   }
@@ -333,11 +351,55 @@ export async function loadCatalogBundle(
   return bundle;
 }
 
+/** Version of the load-bearing provenance projection below. */
+export const CATALOG_PROVENANCE_HASH_VERSION = 1;
+
+/**
+ * Hashes only the load-bearing register fields (plus the required-id set), not
+ * prose such as citations or editions: editing a citation must not change a
+ * run's catalog hash, while changing a value, confidence, tolerance, unit,
+ * evidence kind or content hash must.
+ */
 export function hashCatalogProvenance(): string {
+  const sourceRows = [...SOURCE_REGISTER]
+    .sort((first, second) =>
+      first.constantId < second.constantId
+        ? -1
+        : first.constantId > second.constantId
+          ? 1
+          : 0,
+    )
+    .map((record) => ({
+      constantId: record.constantId,
+      confidence: record.confidence,
+      tolerancePct: record.tolerancePct,
+      unit: record.unit ?? null,
+      evidenceKind: record.evidenceKind ?? null,
+      contentHash: record.contentHash ?? null,
+    }));
+  const provisionalRows = [...PROVISIONAL_REGISTER]
+    .sort((first, second) =>
+      first.constantId < second.constantId
+        ? -1
+        : first.constantId > second.constantId
+          ? 1
+          : 0,
+    )
+    .map((estimate) => ({
+      constantId: estimate.constantId,
+      value: estimate.value,
+      tolerancePct: estimate.tolerancePct,
+      unit: estimate.unit ?? null,
+      sourceId: estimate.sourceId ?? null,
+    }));
   return canonicalHash({
-    sourceRegister: SOURCE_REGISTER,
-    provisionalRegister: PROVISIONAL_REGISTER,
-    requiredSourceConstantIds: REQUIRED_SOURCE_CONSTANT_IDS,
+    domain: 'farmbench-catalog-provenance',
+    version: CATALOG_PROVENANCE_HASH_VERSION,
+    sourceRegister: sourceRows,
+    provisionalRegister: provisionalRows,
+    requiredSourceConstantIds: [...REQUIRED_SOURCE_CONSTANT_IDS].sort(
+      compareCodeUnits,
+    ),
   });
 }
 
@@ -357,7 +419,31 @@ export function assertOperatorEvidenceRegistered(
 export function buildCatalogBundle(bundle: CatalogBundle): LoadedCatalogBundle {
   assertSourceRegister(SOURCE_REGISTER);
   assertSourceRegisterRequired(SOURCE_REGISTER);
+  assertCatalogConstantBindings([
+    ...SOURCE_REGISTER.map((record) => record.constantId),
+    ...PROVISIONAL_REGISTER.map((estimate) => estimate.constantId),
+  ]);
+  assertCatalogConstantBindingsResolve(
+    fileURLToPath(new URL('../', import.meta.url)),
+  );
+  assertSourceRegisterCitationsResolve(
+    fileURLToPath(new URL('../', import.meta.url)),
+  );
   assertOperatorEvidenceRegistered();
+  assertSeedSkuCoverage(
+    bundle.realism,
+    bundle.products.products.map((product) => product.id),
+  );
+  // The provisional register is part of the load contract, not just a release
+  // script check: a scored run must not load with duplicate ids, empty values
+  // or an uncovered low-confidence source row.
+  assertProvisionalRegister(PROVISIONAL_REGISTER);
+  assertProvisionalCoverage(
+    PROVISIONAL_REGISTER,
+    SOURCE_REGISTER.filter((record) => record.confidence === 'low').map(
+      (record) => record.constantId,
+    ),
+  );
   const coverage = aggregateCoverage(
     SOURCE_REGISTER,
     REQUIRED_SOURCE_CONSTANT_IDS,
@@ -368,6 +454,7 @@ export function buildCatalogBundle(bundle: CatalogBundle): LoadedCatalogBundle {
     );
   }
   validateCrossReferences(bundle);
+  const provenance = hashCatalogProvenance();
   return {
     calendar: bundle.calendar,
     crops: bundle.crops,
@@ -413,7 +500,8 @@ export function buildCatalogBundle(bundle: CatalogBundle): LoadedCatalogBundle {
       ? {}
       : { supplyShocks: bundle.supplyShocks }),
     ...(bundle.chains === undefined ? {} : { chains: bundle.chains }),
-    provenance: hashCatalogProvenance(),
+    provenance,
+    catalogProvenanceHash: provenance,
     hash: hashCatalogBundle(bundle),
   };
 }
@@ -465,7 +553,6 @@ export function hashCatalogBundle(bundle: CatalogBundle): string {
       ? {}
       : { supplyShocks: bundle.supplyShocks }),
     ...(bundle.chains === undefined ? {} : { chains: bundle.chains }),
-    provenance: hashCatalogProvenance(),
   });
 }
 

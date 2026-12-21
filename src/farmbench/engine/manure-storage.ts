@@ -20,12 +20,13 @@ import {
   MMP_PENALTY_PREFIX,
   recordViolation,
 } from './compliance.ts';
-import { freightCostCents, TRUCK_PAYLOAD_LB } from './elevator.ts';
+import { freightCostCents, TRUCK_PAYLOAD_LB } from './freight.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import {
   calculateManureNutrients,
   isWithinProvisionalWinterManureBan,
   MANURE_PROFILES,
+  type ManureVarianceRecordShape,
   manureProfileIdForSpecies,
   manureSetbackCheck,
   manureVarianceActive,
@@ -50,8 +51,6 @@ declare module './state/types.ts' {
   interface ExtendedSystemsState {
     /** Total herd manure seen at the last storage night, for delta billing. */
     readonly manureStorageLastHerdKg?: number;
-    /** State-issued DNR spread variances; never supplied by a sale/spread caller. */
-    readonly manureVariances?: readonly ManureVarianceRecord[];
     readonly manureOverflowMarks?: readonly string[];
   }
 }
@@ -77,13 +76,12 @@ export type DrawnApplicationRecord = ManureApplicationRecord & {
   readonly storageDrawn?: boolean;
 };
 
-/** One regulator-issued variance that lifts a calibrated winter spread ban. */
-export interface ManureVarianceRecord {
-  readonly id: string;
-  readonly issuedYearIndex: number;
-  readonly issuedDay: number;
-  readonly kind: 'emergency_dnr_variance';
-}
+/**
+ * One regulator-issued variance that lifts a calibrated winter spread ban.
+ * Owned by `manure-application.ts`, which is also the single writer
+ * (`issueManureVariance`) and reader (`manureVarianceActive`).
+ */
+export type ManureVarianceRecord = ManureVarianceRecordShape;
 
 /** Published storage kinds with capacity and overflow bands. */
 export const MANURE_STORAGE_KINDS = {
@@ -481,7 +479,9 @@ export function drawManureFromStorage(
   const current = manureStorageFor(state);
   if (current === undefined || current.facilities.length === 0) return state;
   const availableKg = current.facilities
-    .filter((facility) => facilityId === undefined || facility.id === facilityId)
+    .filter(
+      (facility) => facilityId === undefined || facility.id === facilityId,
+    )
     .reduce((sum, facility) => sum + facility.levelKg, 0);
   const requestedKg = Math.min(manureKg, availableKg);
   if (requestedKg <= 0) return state;
@@ -499,10 +499,7 @@ export function drawManureFromStorage(
       : kind === 'hauled'
         ? { hauledKg: drawnKg }
         : { windrowFeedKg: drawnKg };
-  return withStorage(
-    state,
-    withMassDelta({ ...current, facilities }, delta),
-  );
+  return withStorage(state, withMassDelta({ ...current, facilities }, delta));
 }
 
 /**
@@ -583,10 +580,7 @@ export function advanceManureStorageNight(
       capacityHeadroomKg > 0
         ? acceptedKg * (headroomKg / capacityHeadroomKg)
         : 0;
-    const levelKg = Math.min(
-      facility.capacityKg,
-      facility.levelKg + fillKg,
-    );
+    const levelKg = Math.min(facility.capacityKg, facility.levelKg + fillKg);
     if (clampLossKg > 0 && levelKg >= facility.capacityKg - 1e-9) {
       if (!marks.has(facility.id)) {
         marks.add(facility.id);
@@ -1042,8 +1036,7 @@ export function applyFinishedCompost(
     ...(field.incorporatedWithin24hSameDate === undefined
       ? {}
       : {
-          incorporatedWithin24hSameDate:
-            field.incorporatedWithin24hSameDate,
+          incorporatedWithin24hSameDate: field.incorporatedWithin24hSameDate,
         }),
     ...(field.permanentVegetatedBufferFt === undefined
       ? {}

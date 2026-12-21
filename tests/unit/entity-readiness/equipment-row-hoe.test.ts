@@ -2,12 +2,12 @@
 
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
-import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import {
   isRowCrop,
   weedPassTimingOutcome,
   weedToolForOrder,
 } from '../../../src/farmbench/engine/application-constraints.ts';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { applyFieldOperationCompletion } from '../../../src/farmbench/engine/crop-operations.ts';
 import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
 import {
@@ -274,7 +274,7 @@ describe('RH-004 scheduled service charges the published quote', () => {
     };
     const night = {
       ...state,
-      clock: clockAtTick((state.clock.ticks - (state.clock.ticks % 4)) + 3),
+      clock: clockAtTick(state.clock.ticks - (state.clock.ticks % 4) + 3),
       machinery: {
         machines: state.machinery.machines.map((machine) =>
           machine.machineId === HOE ? worn : machine,

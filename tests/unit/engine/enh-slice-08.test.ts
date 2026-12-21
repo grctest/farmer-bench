@@ -168,9 +168,7 @@ describe('insurance slice: covenant and calendar', () => {
       RMA_INSURANCE_DEADLINES.acreageReportDay,
     );
     expect(policy.premiumDueDay).toBe(RMA_INSURANCE_DEADLINES.premiumDueDay);
-    expect(policy.dec10CutoffDay).toBe(
-      RMA_INSURANCE_DEADLINES.dec10CutoffDay,
-    );
+    expect(policy.dec10CutoffDay).toBe(RMA_INSURANCE_DEADLINES.dec10CutoffDay);
     const explicit = createInsurancePolicy({
       policyId: 'POL-SLICE-CAL-2',
       coverageLevel: 0.8,
@@ -263,10 +261,12 @@ describe('insurance slice: crop claim identity', () => {
       insuredAcres: 100,
     });
     expect(enrolled.code).toBe('OK');
-    const finalPlantingDay = (enrolled.data as { finalPlantingDay?: number })
-      .finalPlantingDay;
-    if (finalPlantingDay === undefined) throw new Error('missing final day');
-    const lateDay = finalPlantingDay + 1;
+    const finalPlantingRunDay = (
+      enrolled.data as { finalPlantingRunDay?: number }
+    ).finalPlantingRunDay;
+    if (finalPlantingRunDay === undefined)
+      throw new Error('missing final planting run day');
+    const lateDay = finalPlantingRunDay + 1;
     const state = onDay(withDocuments(enrolled.state), lateDay);
     const withEvent: FarmState = {
       ...state,
@@ -293,8 +293,8 @@ describe('insurance slice: crop claim identity', () => {
     });
     expect(claimed.code).toBe('DEADLINE_PASSED');
     expect(
-      (claimed.data as { finalPlantingDay?: number }).finalPlantingDay,
-    ).toBe(finalPlantingDay);
+      (claimed.data as { finalPlantingRunDay?: number }).finalPlantingRunDay,
+    ).toBe(finalPlantingRunDay);
   });
 });
 

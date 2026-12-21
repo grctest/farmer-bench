@@ -9,9 +9,15 @@ import {
   untaggedProvisional,
 } from '../../../src/farmbench/catalog/provisional.ts';
 import {
+  assertCatalogConstantBindings,
+  assertCatalogConstantBindingsResolve,
+  CATALOG_CONSTANT_BINDINGS,
+} from '../../../src/farmbench/catalog/constant-inventory.ts';
+import {
   aggregateCoverage,
   assertSourceRecord,
   assertSourceRegister,
+  assertSourceRegisterCitationsResolve,
   assertSourceRegisterRequired,
   findSource,
   NON_REQUIRED_SOURCE_CONSTANTS,
@@ -34,6 +40,37 @@ describe('source register', () => {
       expect(row.confidence).toBeDefined();
       expect(row.unit?.length ?? 0).toBeGreaterThan(0);
     }
+  });
+
+  test('every source-path register citation resolves in the shipped source', () => {
+    expect(() =>
+      assertSourceRegisterCitationsResolve(
+        new URL('../../../src/farmbench/', import.meta.url).pathname,
+      ),
+    ).not.toThrow();
+    expect(() =>
+      assertSourceRegisterCitationsResolve('/nonexistent-catalog-root'),
+    ).toThrow(/missing file/);
+  });
+
+  test('binds every inventory constant to a register row that resolves', () => {
+    expect(CATALOG_CONSTANT_BINDINGS.length).toBeGreaterThan(0);
+    expect(() =>
+      assertCatalogConstantBindings(
+        SOURCE_REGISTER.map((row) => row.constantId),
+      ),
+    ).not.toThrow();
+    expect(() =>
+      assertCatalogConstantBindingsResolve(
+        new URL('../../../src/farmbench/', import.meta.url).pathname,
+      ),
+    ).not.toThrow();
+    expect(() =>
+      assertCatalogConstantBindings(['not-an-inventory-constant']),
+    ).toThrow(/no source or provisional register row/);
+    expect(() =>
+      assertCatalogConstantBindingsResolve('/nonexistent-catalog-root'),
+    ).toThrow(/missing file/);
   });
 
   test('covers every required constant with no silent gaps', () => {

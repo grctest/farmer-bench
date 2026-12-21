@@ -24,7 +24,18 @@ export const profitLeversToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       readOnly: true,
       description:
-        'List currently relevant revenue and cost-saving levers with their prerequisite tool names and seasonal caveats. Read-only; never reveals hidden yields, prices or weather.',
+        'List currently relevant revenue and cost-saving levers with their prerequisite tool names and seasonal caveats. Optional focus narrows to one lever id and adds that crop’s advisory economics band. Read-only; never reveals hidden yields, prices or weather.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          focus: {
+            type: 'string',
+            description:
+              'Lever id to narrow the list, or crop id for the advisory band.',
+          },
+        },
+      },
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const focus = stringArg(input, 'focus');

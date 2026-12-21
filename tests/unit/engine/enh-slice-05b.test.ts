@@ -13,8 +13,8 @@ import {
 } from '../../../src/farmbench/engine/drying.ts';
 import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
-import { rootOccupancyCwt } from '../../../src/farmbench/engine/storage-logistics.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import { rootOccupancyCwt } from '../../../src/farmbench/engine/storage-logistics.ts';
 import { storageToolEntries } from '../../../src/farmbench/tools/registry/storage.ts';
 
 // @lat: [[unit-engine#Engine unit tests#enh-slice-05b]]
@@ -300,6 +300,36 @@ describe('aeration exchange rate is engine-owned', () => {
       );
     }
   });
+
+  test('aeration records its own air and never overwrites the bin reading', () => {
+    const state = stateWith({
+      id: 'L-AIR',
+      grainTemperatureC: 18,
+      grainHumidityPct: 62,
+    });
+    const aerated = aerateGrainLot(
+      state,
+      {
+        lotId: 'L-AIR',
+        airTemperatureC: 8,
+        relativeHumidityPct: 55,
+        airflowHours: 12,
+        exchangeRatePerHour: AERATION_EXCHANGE_RATE_PER_HOUR,
+        fanCostCentsPerHour: 100,
+      },
+      state.clock,
+    );
+    expect(aerated.ok).toBe(true);
+    if (!aerated.ok) throw new TypeError('aeration failed');
+    const after = aerated.state.inventory.find(
+      (candidate) => candidate.id === 'L-AIR',
+    );
+    // Ambient air is fan metadata, not a grain sensor: the persisted bin
+    // reading keeps its own authority for risk and sale grade.
+    expect(after?.grainTemperatureC).toBe(18);
+    expect(after?.grainHumidityPct).toBe(62);
+    expect(after?.lastAerationAir?.source).toBe('weather');
+  });
 });
 
 describe('wet-bin spoilage prices the accrued wet hours', () => {
@@ -405,14 +435,9 @@ describe('dryer fuel is consumed and can be refilled', () => {
         id: 'DRYER-R2',
         capacityBuPerHour: 500,
         fuelLitresPerBu: 0.02,
-        ...(fuelGallonsAvailable === undefined
-          ? {}
-          : { fuelGallonsAvailable }),
+        ...(fuelGallonsAvailable === undefined ? {} : { fuelGallonsAvailable }),
       },
-      inventory: [
-        ...base.inventory,
-        lot({ id: 'L-FUEL-R2', moisturePct: 20 }),
-      ],
+      inventory: [...base.inventory, lot({ id: 'L-FUEL-R2', moisturePct: 20 })],
     };
   }
 

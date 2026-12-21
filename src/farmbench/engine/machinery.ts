@@ -29,9 +29,9 @@ import { uniqueId } from '../core/ids.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import {
   CONSTRUCT_SUB_TASKS,
+  type ConstructSubTask,
   constructAttachmentGate,
   loaderOverloadWearUpliftPct,
-  type ConstructSubTask,
 } from './application-constraints.ts';
 import {
   commodityReferenceMovePct,
@@ -122,19 +122,6 @@ declare module './state/land-state.ts' {
       readonly chemicalSegregated: boolean;
       readonly layUpYearIndex: number;
     };
-  }
-}
-
-declare module './state/storage-state.ts' {
-  interface InventoryLotState {
-    /**
-     * Root harvest lot an onboard tank remainder descends from. Purpose: a
-     * partial `unload_grain` splits the lot its work order names, and the
-     * remainder must still resolve back to that order for the next unload.
-     * Owner: machinery grain-tank unload; Sync: always the root `L-<order id>`
-     * (never a chained remainder id), so one lookup reaches every descendant.
-     */
-    readonly grainTankRemainderOf?: string;
   }
 }
 
@@ -542,7 +529,9 @@ export function applyStructureConditionWrite<T extends ValuedAsset>(
   condition: number,
 ): T & { readonly fullResaleValueCents: number } {
   const bounded = Math.max(0, Math.min(100, condition));
-  const basis = assetFullConditionValueCents(structure);
+  // Money is whole cents: round the basis once so the stamped full-condition
+  // value and the condition-adjusted resale cannot carry a fractional cent.
+  const basis = Math.round(assetFullConditionValueCents(structure));
   return {
     ...structure,
     condition: bounded,
@@ -693,6 +682,56 @@ export function dayOrdinal(yearIndex: number, day: number): number {
     throw new RangeError('day must be between 1 and 365');
   }
   return yearIndex * 365 + day;
+}
+
+/** Days after a paid cleanout before implement fouling reaches its full share. */
+export const IMPLEMENT_FOULING_INTERVAL_DAYS = 30;
+
+/**
+ * Persisted fouling/residue share 0..1 for a cleanable tillage/planter
+ * implement. Engine-side authority read by the Night wear settlement so a
+ * paid `clean_implement` stamp persists and a never-cleaned implement is
+ * fouled. Mirrors the `clean_implement` gate's published share; the gate's
+ * tools-side copy should delegate here so there is one formula.
+ */
+export function implementFoulingPct(
+  machine: {
+    readonly lastCleanoutDay?: number;
+    readonly lastCleanoutYearIndex?: number;
+  },
+  nowYearIndex: number,
+  nowDay: number,
+): number {
+  if (
+    machine.lastCleanoutDay === undefined ||
+    machine.lastCleanoutYearIndex === undefined
+  ) {
+    // No cleanout baseline: a new (or legacy) implement is clean, not
+    // permanently fouled. Fouling accrues from the first recorded cleanout.
+    return 0;
+  }
+  const then = machine.lastCleanoutYearIndex * 365 + machine.lastCleanoutDay;
+  const now = nowYearIndex * 365 + nowDay;
+  const age = Math.max(0, now - then);
+  return (
+    Math.round(
+      Math.max(0, Math.min(1, age / IMPLEMENT_FOULING_INTERVAL_DAYS)) * 10_000,
+    ) / 10_000
+  );
+}
+
+/**
+ * Bounded wear uplift share (0..0.1) from persisted implement fouling. The
+ * `clean_implement` gate publishes the same share as `wearUpliftPct`; Night
+ * wear folds it into the multiplier so fouling is consequential beyond the
+ * tool gate. Deterministic: a pure function of the persisted stamp and clock.
+ */
+export function foulingWearUpliftPct(foulingPct: number): number {
+  const fouling = Math.max(
+    0,
+    Math.min(1, Number.isFinite(foulingPct) ? foulingPct : 0),
+  );
+  return Math.round(fouling * 0.1 * 10_000) / 10_000;
 }
 
 /** Delivery ordinal for an ordered machine, or null when yard-immediate. */
@@ -1064,11 +1103,15 @@ export function dealerRepairQuoteCents(
   conditionGainApplied: number,
   express: boolean,
 ): number {
-  return repairQuoteCents(
-    resaleValueAtCondition(machine, machine.condition),
-    conditionGainApplied,
-    express,
-  );
+  // Price the job on the same carrying-value scale `repairValueGainCents`
+  // reports, so a repair cannot look NAV-positive purely because the quote
+  // ignored the used-machine haircut. A leased machine carries no value on the
+  // farm's books, so its dealer quote stays on the condition basis.
+  const basis =
+    machine.leased === true
+      ? resaleValueAtCondition(machine, machine.condition)
+      : realisticResaleValueCents(machine, machine.condition);
+  return repairQuoteCents(basis, conditionGainApplied, express);
 }
 
 /**
@@ -1828,12 +1871,14 @@ export const AUCTION_MARKET_NOISE_PCT = 0.1;
 /** Relist fee for a second day at auction after a reserve failure. */
 export const AUCTION_RELIST_COST_CENTS = 7_500;
 
-/** Engine-hours scale for the hours depreciation curve. */
+/**
+ * Legacy auction hours/age curve constants, retained as published names for
+ * compatibility. F49-02 removed them from the hammer: the auction now prices
+ * from the shared `appraisalResaleCents` authority, so these no longer create a
+ * second, more generous valuation path.
+ */
 export const AUCTION_HOURS_SCALE = 4000;
-
-/** Annual age depreciation and its floor (provisional, pending M9 review). */
 export const AUCTION_AGE_DEPRECIATION_PER_YEAR = 0.04;
-/** Shared auction min age factor constant used across machinery calculations. */
 export const AUCTION_MIN_AGE_FACTOR = 0.4;
 
 /**
@@ -1910,20 +1955,18 @@ export function machineSaleQuoteCents(
 }
 
 /**
- * Carrying value of a machine for disposal gain/loss. In-run purchases keep
- * their recorded cost (capped by the equipment ledger as before); opening
- * fleet machines have no purchase cost or equipment debit, so their basis is
- * derived from the full-condition value rather than a zero ledger balance.
+ * Carrying value of a machine for disposal gain/loss. F49-05: the credit to
+ * `equipment` is capped by the live equipment balance for every machine,
+ * including opening-fleet machines with no recorded purchase cost. An opening
+ * machine that was never debited to equipment cannot credit the account past
+ * zero and leave a negative asset that poisons later book values.
  */
 export function machineBookValueCents(
   machine: MachineState,
   equipmentLedgerBalanceCents?: number,
 ): number {
   const basis = machine.purchaseCostCents ?? fullConditionValueCents(machine);
-  if (
-    machine.purchaseCostCents === undefined ||
-    equipmentLedgerBalanceCents === undefined
-  ) {
+  if (equipmentLedgerBalanceCents === undefined) {
     return Math.max(0, Math.round(basis));
   }
   return Math.max(
@@ -1982,13 +2025,19 @@ export function auctionRealisedGrossCents(input: {
   if (!Number.isSafeInteger(day) || day < 1 || day > 365) {
     throw new RangeError('day must be between 1 and 365');
   }
+  // F49-02: one valuation authority. The hammer starts from the same
+  // `appraisalResaleCents` basis NAV and the direct-sale quote use (condition
+  // once, hours/age wear, single used-sale haircut); the seeded market-noise
+  // band is the only auction-specific adjustment. The former full-condition /
+  // gentler-hours / no-haircut basis let liquidation pump NAV.
   const conditionFactor = Math.max(0, Math.min(100, condition)) / 100;
-  const hoursFactor = 1 / (1 + (engineHours ?? 0) / AUCTION_HOURS_SCALE);
   const ageYears = machineAgeYearsAt(input, { yearIndex, day });
-  const ageFactor = Math.max(
-    AUCTION_MIN_AGE_FACTOR,
-    1 - ageYears * AUCTION_AGE_DEPRECIATION_PER_YEAR,
-  );
+  const valuationCents = appraisalResaleCents({
+    appraisalCents: Math.round(bookCents * conditionFactor),
+    engineHours: Math.max(0, engineHours ?? 0),
+    ageYears,
+    haircutPct: USED_MACHINE_SALE_HAIRCUT_PCT,
+  });
   const draw = uniform(
     seed,
     'machinery.auction',
@@ -1999,12 +2048,7 @@ export function auctionRealisedGrossCents(input: {
   const noisePct =
     Math.round((draw - 0.5) * 2 * AUCTION_MARKET_NOISE_PCT * 10_000) / 10_000;
   return {
-    grossCents: Math.max(
-      0,
-      Math.round(
-        bookCents * conditionFactor * hoursFactor * ageFactor * (1 + noisePct),
-      ),
-    ),
+    grossCents: Math.max(0, Math.round(valuationCents * (1 + noisePct))),
     noisePct,
   };
 }

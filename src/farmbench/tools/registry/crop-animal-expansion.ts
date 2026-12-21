@@ -38,8 +38,11 @@ import {
 } from '../../engine/postharvest.ts';
 import {
   buildProtectedStructure,
+  frostBufferC,
   isProtectedStructure,
   PROTECTED_STRUCTURES,
+  protectedSeasonExtensionDays,
+  protectedYieldFactor,
 } from '../../engine/protected-cultivation.ts';
 import { sensorIrrigationAdvice } from '../../engine/sensor-irrigation.ts';
 import {
@@ -241,7 +244,28 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
           state,
           code: 'OK',
           data: {
-            structures: state.extendedSystems?.protectedStructures ?? [],
+            structures: (state.extendedSystems?.protectedStructures ?? []).map(
+              (structure) => {
+                const asset = state.structures.find(
+                  (candidate) => candidate.id === structure.id,
+                );
+                const field = state.fields.find(
+                  (candidate) => candidate.id === structure.fieldId,
+                );
+                return {
+                  ...structure,
+                  conditionPct: asset?.condition,
+                  resaleValueCents: asset?.resaleValueCents,
+                  protectedYieldFactor:
+                    field === undefined ? 1 : protectedYieldFactor(field),
+                  frostBufferC: field === undefined ? 0 : frostBufferC(field),
+                  seasonExtensionDays:
+                    field === undefined
+                      ? 0
+                      : protectedSeasonExtensionDays(field),
+                };
+              },
+            ),
             profiles: PROTECTED_STRUCTURES,
           },
         }),
@@ -968,13 +992,15 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
           );
           if (created.code === 'QUEUED') {
             return {
-              state,
+              // The queued planting order is real work: persist it instead of
+              // dropping it, and point at the activation tool.
+              state: created.state,
               code: 'PLANTING_NOT_BOUND',
               data: {
                 batchId,
                 workOrderStatus: 'queued',
                 queuedReason: asRecord(created.data)['queuedReason'],
-                enablingTool: 'get_action_capacity',
+                enablingTool: 'activate_work_order',
               },
             };
           }

@@ -56,6 +56,22 @@ function fieldRecord(
   return {};
 }
 
+/** A field's published name, falling back to its position, never its raw id. */
+function fieldName(
+  fields: readonly unknown[],
+  id: string | undefined,
+): string {
+  if (id === undefined) return 'no field selected';
+  const record = fieldRecord(fields, id);
+  const name = record['name'] ?? record['label'];
+  if (typeof name === 'string' && name.length > 0) return name;
+  const index = fields.findIndex((raw) => {
+    const entry = asRecord(raw);
+    return (entry['fieldId'] ?? entry['field_id'] ?? entry['id']) === id;
+  });
+  return index < 0 ? 'field not in view' : `Field ${index + 1}`;
+}
+
 function sumPresent(values: readonly (number | undefined)[]) {
   let total = 0;
   let found = false;
@@ -145,17 +161,32 @@ export function IrrigationPassWizard({
       : undefined;
 
   const sourceRows = waterSources(context.records);
-  const hasWell = sourceRows.some((row) => row.kind === 'well');
-  const hasRiver = sourceRows.some((row) => row.kind === 'river');
+  const wellOption = sourceOptions.find((option) =>
+    /well|ground/i.test(option.sourceType),
+  );
+  const riverOption = sourceOptions.find((option) =>
+    /river|surface|ditch|canal/i.test(option.sourceType),
+  );
+  const hasWell =
+    wellOption !== undefined || sourceRows.some((row) => row.kind === 'well');
+  const hasRiver =
+    riverOption !== undefined || sourceRows.some((row) => row.kind === 'river');
   const activeSource =
     source ?? (hasWell ? 'well' : hasRiver ? 'river' : undefined);
   const sourceRowsFor = sourceRows.filter((row) => row.kind === activeSource);
+  const chosenSourceOption =
+    activeSource === 'well'
+      ? wellOption
+      : activeSource === 'river'
+        ? riverOption
+        : undefined;
   const lpm =
-    activeSource === undefined
+    chosenSourceOption?.reliableFlowLpm ??
+    (activeSource === undefined
       ? undefined
       : (budgetFlowLpm(budget, activeSource) ??
         sumPresent(sourceRowsFor.map((row) => row.lpm)) ??
-        (activeSource === 'well' ? wellLpm : undefined));
+        (activeSource === 'well' ? wellLpm : undefined)));
   const centsPerKwh = sourceRowsFor.find(
     (row) => row.centsPerKwh !== undefined,
   )?.centsPerKwh;
@@ -204,13 +235,44 @@ export function IrrigationPassWizard({
       ? winterView['dueCount']
       : undefined;
 
+  const litresPerMm =
+    field === undefined
+      ? undefined
+      : irrigationEstimate({ mm: 1, acres: field.acres }).litres;
+  const mmFromRight =
+    season.leftMl === undefined || litresPerMm === undefined
+      ? undefined
+      : Math.floor((season.leftMl * 1_000_000) / litresPerMm);
+  const mmFromFlow =
+    lpm === undefined ||
+    stage.windowDays === undefined ||
+    litresPerMm === undefined
+      ? undefined
+      : Math.floor((lpm * 60 * 24 * stage.windowDays) / litresPerMm);
+  const maxMm = Math.min(100, ...[mmFromRight, mmFromFlow].filter(isDefined));
+  const appliedMm = Math.max(0, Math.min(mm, maxMm));
+  const fieldCapacityMm = numberIn(fieldRow, /field.?capacity/i);
+  const deficitMm =
+    fieldCapacityMm === undefined || field?.soilWaterMm === undefined
+      ? undefined
+      : Math.max(0, Math.round(fieldCapacityMm - field.soilWaterMm));
+  const suggestedMm =
+    deficitMm === undefined ? undefined : Math.min(deficitMm, maxMm);
+
   const estimate = irrigationEstimate({
-    mm,
+    mm: appliedMm,
     ...(field === undefined ? {} : { acres: field.acres }),
     ...(lpm === undefined ? {} : { lpm }),
     ...(kwhPerMl === undefined ? {} : { kwhPerMl }),
     ...(centsPerKwh === undefined ? {} : { centsPerKwh }),
   });
+  const waterChargeCents =
+    chosenSourceOption?.costCentsPerMl === undefined ||
+    estimate.litres === undefined
+      ? undefined
+      : Math.round(
+          (estimate.litres / 1_000_000) * chosenSourceOption.costCentsPerMl,
+        );
 
   const irrigationActions = actions.filter((entry) =>
     /irrigat|water/i.test(`${entry.toolName} ${entry.label}`),
@@ -254,8 +316,15 @@ export function IrrigationPassWizard({
     field === undefined
       ? 'unknown · no field selected'
       : trafficable === false
-        ? `unknown · ${field.id} is not trafficable`
-        : `ok · ${field.id}`;
+        ? `unknown · ${fieldName(context.fields, field.id)} is not trafficable`
+        : `ok · ${fieldName(context.fields, field.id)}`;
+  const serviceSourceLabel =
+    service === undefined
+      ? undefined
+      : (sourceRows.find((row) => row.id === service.sourceId)?.kind ??
+        sourceOptions.find((option) => option.id === service.sourceId)
+          ?.sourceType ??
+        'source not named');
 
   const warnings: { text: string; tone: 'danger' | 'warning' }[] = [];
   if (winter.warning !== undefined) {
@@ -280,7 +349,7 @@ export function IrrigationPassWizard({
     const mmKey = bestAction.propertyKeys.find((key) =>
       /mm|amount|depth/i.test(key),
     );
-    if (mmKey !== undefined) prefill[mmKey] = mm;
+    if (mmKey !== undefined) prefill[mmKey] = appliedMm;
     if (activeSource !== undefined) {
       const sourceKey = bestAction.propertyKeys.find((key) =>
         /source/i.test(key),
@@ -294,6 +363,7 @@ export function IrrigationPassWizard({
   const budgetParts = [
     season.limitMl === undefined ? undefined : `Limit ${season.limitMl} ML`,
     season.usedMl === undefined ? undefined : `Used ${season.usedMl} ML`,
+    season.leftMl === undefined ? undefined : `Left ${season.leftMl} ML`,
     lastPassDay === undefined ? undefined : `Last pass day ${lastPassDay}`,
   ].filter(isDefined);
   const budgetStrip =
@@ -320,6 +390,9 @@ export function IrrigationPassWizard({
             {budgetParts.join(' · ')}
           </p>
         )}
+        <p className="text-[10px] text-muted-foreground">
+          Read-only here - the water budget is renewed at the water-right desk.
+        </p>
       </div>
     );
 
@@ -349,7 +422,7 @@ export function IrrigationPassWizard({
               ? 'Not published - no service block for this field'
               : [
                   service.kind,
-                  service.sourceId,
+                  serviceSourceLabel,
                   service.flowPerHour === undefined
                     ? undefined
                     : `${service.flowPerHour.toLocaleString()} L/h`,
@@ -377,7 +450,9 @@ export function IrrigationPassWizard({
           : [
               {
                 label: 'Engine gate',
-                value: `${service.nextRejectionCode} - ${service.nextRejectionReason ?? 'no reason published'}`,
+                value:
+                  service.nextRejectionReason ??
+                  'Refused by the water service; the Water desk carries the registered reason.',
                 tone: 'danger' as const,
               },
             ]),
@@ -391,7 +466,17 @@ export function IrrigationPassWizard({
                 tone: 'warning' as const,
               },
             ]),
-        { label: 'Depth', value: `${mm} mm` },
+        { label: 'Depth', value: `${appliedMm} mm` },
+        {
+          label: 'Max depth',
+          value: [
+            `${maxMm} mm`,
+            mmFromRight === undefined ? undefined : `right allows ${mmFromRight} mm`,
+            mmFromFlow === undefined ? undefined : `flow allows ${mmFromFlow} mm`,
+          ]
+            .filter(isDefined)
+            .join(' · '),
+        },
         {
           label: 'Acres',
           value:
@@ -405,6 +490,17 @@ export function IrrigationPassWizard({
               : `${Math.round(estimate.litres).toLocaleString()} L`,
           state: 'estimate',
         },
+        ...(estimate.hours === undefined
+          ? []
+          : [
+              {
+                label: 'Estimate duration',
+                value: `~${estimate.hours.toFixed(1)} h${
+                  lpm === undefined ? '' : ` at ${lpm.toLocaleString()} L/min`
+                }`,
+                state: 'estimate' as const,
+              },
+            ]),
         {
           label: 'Estimate energy',
           value:
@@ -421,6 +517,15 @@ export function IrrigationPassWizard({
               : money(estimate.costCents),
           state: 'estimate',
         },
+        ...(waterChargeCents === undefined
+          ? []
+          : [
+              {
+                label: 'Estimate water charge',
+                value: money(waterChargeCents),
+                state: 'estimate' as const,
+              },
+            ]),
       ]}
       note="Every figure is an estimate from the values on hand; the engine settles the real pass."
       footer={
@@ -454,9 +559,10 @@ export function IrrigationPassWizard({
             )}
             {zoneRows.length === 0 ? null : (
               <ul className="text-[11px] text-muted-foreground">
-                {zoneRows.map((zone) => (
-                  <li key={zone.id} className="tabular-nums">
-                    <span className="font-mono">{zone.id}</span>: soil water{' '}
+                {zoneRows.map((zone, index) => (
+                  <li key={zone.id} className="tabular-nums" title={zone.id}>
+                    <span className="font-medium">Zone {index + 1}</span>: soil
+                    water{' '}
                     {zone.soilWaterMm === undefined
                       ? 'Not published'
                       : `${zone.soilWaterMm} mm`}
@@ -467,7 +573,15 @@ export function IrrigationPassWizard({
           </div>
           {drought.pctOfNormal === undefined ? null : (
             <MetricGauge
-              label={`Drought · ${drought.source ?? 'reported'}`}
+              label={`Drought · ${
+                drought.tone === 'danger'
+                  ? 'severe'
+                  : drought.tone === 'warning'
+                    ? 'moderate'
+                    : drought.tone === 'success'
+                      ? 'normal'
+                      : 'not published'
+              }`}
               value={drought.pctOfNormal}
               tone={gaugeTone(drought.tone)}
             />
@@ -487,9 +601,7 @@ export function IrrigationPassWizard({
               role="alert"
               className="rounded border border-destructive/40 bg-destructive/10 p-1.5 text-destructive"
             >
-              <p className="font-medium">
-                The engine refuses this pass: {service?.nextRejectionCode}
-              </p>
+              <p className="font-medium">The engine refuses this pass.</p>
               <p>
                 {service?.nextRejectionReason ??
                   'The water gate refused this order; check the water desk.'}
@@ -541,7 +653,7 @@ export function IrrigationPassWizard({
         state.step === 0
           ? field !== undefined
           : state.step === 1
-            ? mm > 0
+            ? appliedMm > 0
             : true
       }
       confirmLabel="Open irrigation form"
@@ -568,7 +680,9 @@ export function IrrigationPassWizard({
                       onClick={() => setFieldId(entry.id)}
                       className="flex w-full flex-wrap items-baseline gap-2 rounded px-2 py-1 text-left text-xs hover:bg-muted aria-pressed:bg-muted"
                     >
-                      <span className="font-mono">{entry.id}</span>
+                      <span className="font-medium">
+                        {fieldName(context.fields, entry.id)}
+                      </span>
                       <span>{entry.crop ?? 'fallow'}</span>
                       {entry.stage === undefined ? null : (
                         <span className="text-muted-foreground">
@@ -612,25 +726,42 @@ export function IrrigationPassWizard({
               id="irrigation-pass-mm"
               type="range"
               min={0}
-              max={100}
+              max={maxMm}
               step={1}
-              value={mm}
+              value={appliedMm}
               onChange={(event) => setMm(Number(event.target.value))}
               className="w-full"
             />
             <Input
               type="number"
               min={0}
-              max={100}
-              value={mm}
+              max={maxMm}
+              value={appliedMm}
               aria-label="Irrigation depth in millimetres"
               onChange={(event) => {
                 const next = Number(event.target.value);
                 setMm(
-                  Number.isFinite(next) ? Math.max(0, Math.min(100, next)) : 0,
+                  Number.isFinite(next)
+                    ? Math.max(0, Math.min(maxMm, next))
+                    : 0,
                 );
               }}
             />
+            <p className="text-[10px] text-muted-foreground">
+              Bounded by the water right and the source flow: 0–{maxMm} mm
+              {mmFromRight === undefined ? '' : ` · right allows ${mmFromRight} mm`}
+              {mmFromFlow === undefined ? '' : ` · flow allows ${mmFromFlow} mm`}
+              .
+            </p>
+            {suggestedMm === undefined ? null : (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setMm(suggestedMm)}
+              >
+                Use suggested {suggestedMm} mm
+              </Button>
+            )}
           </div>
           <div className="space-y-1">
             <p className={LABEL}>Per-zone depth</p>
@@ -654,14 +785,14 @@ export function IrrigationPassWizard({
                         Share
                       </th>
                       <th scope="col" className="py-0.5 text-right font-medium">
-                        At {mm} mm
+                        At {appliedMm} mm
                       </th>
                     </tr>
                   </thead>
                   <tbody>
-                    {zoneRows.map((zone) => {
+                    {zoneRows.map((zone, index) => {
                       const litres = irrigationEstimate({
-                        mm,
+                        mm: appliedMm,
                         acres: zone.acres,
                       }).litres;
                       return (
@@ -669,8 +800,9 @@ export function IrrigationPassWizard({
                           <th
                             scope="row"
                             className="py-0.5 text-left font-normal"
+                            title={zone.id}
                           >
-                            <span className="font-mono">{zone.id}</span>
+                            Zone {index + 1}
                           </th>
                           <td className="py-0.5 text-right">{zone.acres}</td>
                           <td className="py-0.5 text-right">
@@ -723,7 +855,30 @@ export function IrrigationPassWizard({
               </div>
             ) : (
               <p className="text-xs text-muted-foreground">
-                No well or river source is reported in records.
+                No well or river source is reported for this field.
+              </p>
+            )}
+            {chosenSourceOption === undefined ? null : (
+              <p className="text-[11px] text-muted-foreground tabular-nums">
+                {chosenSourceOption.sourceType}: flow{' '}
+                {chosenSourceOption.reliableFlowLpm === undefined
+                  ? 'Not published'
+                  : `${chosenSourceOption.reliableFlowLpm.toLocaleString()} L/min`}
+                {' · tariff '}
+                {chosenSourceOption.costCentsPerMl === undefined
+                  ? 'Not published'
+                  : `${chosenSourceOption.costCentsPerMl}¢/ML`}
+                {' · reliability '}
+                {chosenSourceOption.reliabilityPct === undefined
+                  ? 'Not published'
+                  : `${chosenSourceOption.reliabilityPct}%`}
+              </p>
+            )}
+            {bestAction?.propertyKeys.some((key) => /source/i.test(key)) ===
+            true ? null : (
+              <p className="text-[11px] text-muted-foreground">
+                The irrigation tool takes no source argument: this choice
+                changes the estimate only.
               </p>
             )}
           </div>
@@ -756,6 +911,19 @@ export function IrrigationPassWizard({
                 window length, not its closing day.
               </p>
             )}
+            {stage.weight === undefined && stage.inPeakWindow === undefined ? null : (
+              <p className="text-[11px] text-muted-foreground">
+                {stage.inPeakWindow === undefined
+                  ? ''
+                  : stage.inPeakWindow
+                    ? 'In the peak water window'
+                    : 'Outside the peak water window'}
+                {stage.weight === undefined
+                  ? ''
+                  : `${stage.inPeakWindow === undefined ? '' : ' · '}stage weight ${stage.weight}`}
+                .
+              </p>
+            )}
           </div>
           <div className="space-y-1">
             <p className={LABEL}>Source comparison</p>
@@ -785,10 +953,7 @@ export function IrrigationPassWizard({
                   {sourceOptions.map((option) => (
                     <tr key={option.id} className="border-b border-border/50">
                       <th scope="row" className="py-0.5 text-left font-normal">
-                        <span className="font-mono">{option.id}</span>
-                        <span className="ml-1 text-muted-foreground">
-                          {option.sourceType}
-                        </span>
+                        <span className="font-medium">{option.sourceType}</span>
                         {option.recommended === true ? (
                           <Badge variant="secondary" className="ml-1">
                             Recommended
@@ -820,7 +985,12 @@ export function IrrigationPassWizard({
               is the same source under a deeper drought cut.
             </p>
           </div>
-          {pivotPct === undefined ? null : (
+          {pivotPct === undefined ? (
+            <p className="text-[11px] text-muted-foreground">
+              Pivot uniformity: Not published for this field - no pivot
+              uniformity reading is bound to it.
+            </p>
+          ) : (
             <MetricGauge
               label="Pivot uniformity"
               value={pivotPct}
@@ -838,7 +1008,7 @@ export function IrrigationPassWizard({
             ) : (
               <div className="flex flex-wrap items-center gap-1.5 text-xs">
                 <Badge variant="outline">{service.kind}</Badge>
-                <span className="font-mono">{service.sourceId}</span>
+                <span title={service.sourceId}>{serviceSourceLabel}</span>
                 {service.flowPerHour === undefined ? null : (
                   <span className="tabular-nums text-muted-foreground">
                     {service.flowPerHour.toLocaleString()} L/h
@@ -870,8 +1040,7 @@ export function IrrigationPassWizard({
             )}
             {service?.nextRejectionCode === undefined ? null : (
               <p className="text-xs text-destructive">
-                {service.nextRejectionCode}:{' '}
-                {service.nextRejectionReason ?? 'no reason published'}
+                {service.nextRejectionReason ?? 'No reason published'}
               </p>
             )}
             {service?.basis === undefined ? null : (
