@@ -1726,7 +1726,14 @@ export const BLOCKING_WEED_SPECIES: ReadonlySet<string> = new Set([
   'waterhemp',
 ]);
 
-/** Base seed-return share for a species: blocking weeds bank ~3x cosmetic. */
+/**
+ * Base seed-return share for a species: blocking weeds bank ~3x cosmetic.
+ *
+ * @intentional-unwired advisory model only: the live seedbank control
+ * (`soil.ts#advanceWeedSeedbank`, `crop-operations.ts#mechanicalSeedbankAfter`)
+ * is species-agnostic, which is the intended generic product decision - no
+ * observation publishes this 3x claim as settled truth.
+ */
 export function weedSeedBaseReturn(speciesId: string): number {
   return BLOCKING_WEED_SPECIES.has(speciesId.toLowerCase()) ? 1 : 0.35;
 }

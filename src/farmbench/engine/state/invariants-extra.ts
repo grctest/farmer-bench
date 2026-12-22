@@ -383,7 +383,17 @@ export function assertLeverageState(state: FarmState): void {
         !isAutomationAssetKind(asset.kind) ||
         !Number.isFinite(asset.conditionPct) ||
         asset.conditionPct < 0 ||
-        asset.conditionPct > 100,
+        asset.conditionPct > 100 ||
+        !Number.isSafeInteger(asset.installedYearIndex) ||
+        asset.installedYearIndex < 0 ||
+        asset.installedYearIndex > state.clock.yearIndex ||
+        !Number.isSafeInteger(asset.installedDay) ||
+        asset.installedDay < 1 ||
+        asset.installedDay > 365 ||
+        (asset.lastMaintenanceYearIndex !== undefined &&
+          (!Number.isSafeInteger(asset.lastMaintenanceYearIndex) ||
+            asset.lastMaintenanceYearIndex < 0 ||
+            asset.lastMaintenanceYearIndex > state.clock.yearIndex)),
     )
   ) {
     throw new TypeError('automation asset is invalid');

@@ -1,5 +1,9 @@
 /** Acceptance regressions for the ventilated root cellar findings (RSC-01..13, F24-01). */
 import { describe, expect, test } from 'bun:test';
+// Imported before the registry graph on purpose: `tool-validation` owns the
+// registry-dependent initializer, so this order avoids the known circular
+// TOOL_REGISTRY TDZ in single-file runs.
+import { validateToolArgs } from '../../../src/farmbench/runner/tool-validation.ts';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   advanceStoredCropQuality,
@@ -397,6 +401,24 @@ describe('RSC-07 frost exposure reaches stored roots', () => {
     });
     expect(exposure.lots[0]?.quantity).toBeLessThan(lot.quantity);
     expect(exposure.notices[0]?.code).toBe('ROOT_FROST_EXPOSURE');
+  });
+
+  test('an overflowing lot is refused instead of silently rounded', () => {
+    const clock = base().clock;
+    const lot = rootLot({
+      quantity: Number.POSITIVE_INFINITY,
+      valueCents: Number.POSITIVE_INFINITY,
+      storageQuality: {
+        ...(rootLot().storageQuality as NonNullable<
+          InventoryLotState['storageQuality']
+        >),
+        clampCondition: 'warm',
+      },
+    });
+    void validateToolArgs;
+    expect(() =>
+      applyRootFrostExposure([lot], { tMinC: -5, active: true, clock }),
+    ).toThrow(RangeError);
   });
 
   test('a protected clamp and a warm night are unchanged', () => {

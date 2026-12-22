@@ -223,6 +223,10 @@ export const calibrateToolEntry: OrderedToolDefinition = {
       let labour = state.labour;
       let labourPayCents = 0;
       const labourWorkerId = workerIdRaw.length === 0 ? 'W-owner' : workerIdRaw;
+      // The owner default is not free: it consumes the same published worker
+      // hours against the owner-day budget as a hired hand does against pay.
+      const ownerHoursCharged =
+        labourWorkerId === 'W-owner' ? workerHours : 0;
       if (workerIdRaw.length > 0 && workerIdRaw !== 'W-owner') {
         const found = state.labour?.workers.find(
           (candidate) => candidate.id === workerIdRaw,
@@ -300,6 +304,22 @@ export const calibrateToolEntry: OrderedToolDefinition = {
           ...state,
           machinery: { machines },
           ...(labour === undefined ? {} : { labour }),
+          ...(ownerHoursCharged === 0 ||
+          state.extendedSystems?.wellbeing === undefined
+            ? {}
+            : {
+                extendedSystems: {
+                  ...state.extendedSystems,
+                  wellbeing: {
+                    ...state.extendedSystems.wellbeing,
+                    workedHoursToday: Math.min(
+                      24,
+                      (state.extendedSystems.wellbeing.workedHoursToday ?? 0) +
+                        ownerHoursCharged,
+                    ),
+                  },
+                },
+              }),
         },
         code: 'OK',
         data: {
@@ -310,6 +330,7 @@ export const calibrateToolEntry: OrderedToolDefinition = {
             workerId: labourWorkerId,
             hours: workerHours,
             payCents: labourPayCents,
+            ownerHoursCharged,
           },
           calibratedDay: state.clock.day,
           calibratedYearIndex: state.clock.yearIndex,

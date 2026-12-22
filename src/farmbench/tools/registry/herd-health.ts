@@ -145,16 +145,22 @@ export const herdHealthToolEntries: readonly OrderedToolDefinition[] = [
       prerequisite: 'livestock',
       invoke: (state, args) => {
         const input = asRecord(args);
-        const herdId =
-          stringArgAny(input, 'herdId', 'herd_id') ||
-          state.livestock[0]?.id ||
-          '';
+        const requestedHerdId = stringArgAny(input, 'herdId', 'herd_id');
+        const herdId = requestedHerdId || state.livestock[0]?.id || '';
         const herd = state.livestock.find((item) => item.id === herdId);
         return {
           state,
           code: 'OK',
           data: {
             herdId,
+            // A default must be visible: with several herds, name the choice
+            // and the alternatives instead of silently reading the first.
+            ...(requestedHerdId.length === 0 && state.livestock.length > 1
+              ? {
+                  defaultedToFirstHerd: true,
+                  herdIds: state.livestock.map((item) => item.id),
+                }
+              : {}),
             tasks: herd?.healthProgramme?.tasks ?? [],
             due: dueHealthTasks(state).filter((task) => task.herdId === herdId),
             coveragePct: healthProgrammeCoverage(state),

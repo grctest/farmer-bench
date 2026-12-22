@@ -533,10 +533,22 @@ export function applyRootFrostExposure(
         `${lot.productId} lot ${lot.id} lost ${(lossPct * 100).toFixed(1)}% to ` +
         `${input.tMinC}C frost exposure; re-clamp or sell before further loss`,
     });
+    const shrunkQuantity = Math.max(0, Math.round(lot.quantity * keep));
+    const shrunkValueCents = Math.max(0, Math.round(lot.valueCents * keep));
+    // A loss that overflows the safe-integer range is a corrupt lot, not a
+    // silent rounding: refuse it at the Night boundary.
+    if (
+      !Number.isSafeInteger(shrunkQuantity) ||
+      !Number.isSafeInteger(shrunkValueCents)
+    ) {
+      throw new RangeError(
+        `root frost loss on ${lot.id} exceeds safe lot amounts`,
+      );
+    }
     return {
       ...lot,
-      quantity: Math.max(0, Math.round(lot.quantity * keep)),
-      valueCents: Math.max(0, Math.round(lot.valueCents * keep)),
+      quantity: shrunkQuantity,
+      valueCents: shrunkValueCents,
       ...(lot.grade === undefined
         ? {}
         : {

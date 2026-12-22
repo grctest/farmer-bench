@@ -268,6 +268,10 @@ export function settleFieldWeatherAndSoil(input: {
   const drainageRetentionFactor = controlledDrainageRetention(
     field.drainage,
     context.completedClock.day,
+    {
+      waterMm: field.soil.waterMm + precipitationMm,
+      fieldCapacityMm: field.soil.fieldCapacityMm,
+    },
   );
   const tileDrainageMm =
     drainage === undefined

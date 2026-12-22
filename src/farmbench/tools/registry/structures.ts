@@ -5,6 +5,7 @@ import {
   buildFlowerCoolerStructure,
   buildGrainBinStructure,
   FLOWER_COOLER_BUILD_SPEC,
+  infrastructureFieldGate,
   infrastructureRegistrationCostCents,
   STRUCTURE_BUILD_SPECS,
   structureRecordedCostBasisCents,
@@ -24,7 +25,12 @@ import { clearProtectedStructureSeams } from '../../engine/protected-cultivation
 import type { FarmState } from '../../engine/state/types.ts';
 import { valueAddedLineForStructure } from '../../engine/value-added-processing.ts';
 import type { OrderedToolDefinition } from '../registry-types.ts';
-import { asRecord, numberArg, stringArg } from '../registry-types.ts';
+import {
+  asRecord,
+  numberArg,
+  stringArg,
+  stringArgAny,
+} from '../registry-types.ts';
 
 // @lat: [[tool-plumbing#Tool plumbing#Structure sale and build tools#Structure tool entries]]
 /** Price-like caller arguments a structure sale never honours. */
@@ -449,6 +455,8 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
           sqFt: { type: 'number' },
           capacityBu: { type: 'number' },
           contractorId: { type: 'string' },
+          fieldId: { type: 'string' },
+          field_id: { type: 'string' },
         },
         required: ['structureKind'],
       },
@@ -456,6 +464,20 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
         const input = asRecord(args);
         const kind = stringArg(input, 'structureKind');
         if (kind === 'flower_cooler') {
+          const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+          if (fieldId.length > 0) {
+            if (!state.fields.some((field) => field.id === fieldId)) {
+              return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+            }
+            const gate = infrastructureFieldGate(state, fieldId);
+            if (gate.blocked) {
+              return {
+                state,
+                code: gate.code,
+                data: gate.data,
+              };
+            }
+          }
           const ignoredArgs = [
             ...(input['sqFt'] !== undefined ? ['sqFt'] : []),
             ...(input['capacityBu'] !== undefined ? ['capacityBu'] : []),
@@ -483,6 +505,7 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
           const built = buildFlowerCoolerStructure(state, {
             id: structureId,
             clock: state.clock,
+            ...(fieldId.length === 0 ? {} : { fieldId }),
           });
           const wellbeing = built.extendedSystems?.wellbeing;
           const withHours =

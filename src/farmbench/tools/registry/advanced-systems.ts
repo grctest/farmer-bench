@@ -2116,6 +2116,30 @@ const enrollEcosystemTool: OrderedToolDefinition = {
       }
       const practice = stringArg(input, 'practice');
       const acres = numberArg(input, 'acres', 0);
+      // Name the missing term up front instead of failing later with a bare
+      // validation error and a silent zero default.
+      if (!(acres > 0)) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            field: 'acres',
+            reason: 'acres must be a positive enrolled acreage',
+            enablingTool: 'get_field_status',
+          },
+        };
+      }
+      if (practice.length === 0) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            field: 'practice',
+            reason: 'practice is required for enrollment',
+            enablingTool: 'get_ecosystem_markets',
+          },
+        };
+      }
       const loggedActions = Array.isArray(input['loggedActions'])
         ? (input['loggedActions'] as unknown[]).filter(
             (action): action is string => typeof action === 'string',
@@ -2251,9 +2275,16 @@ const enrollEcosystemTool: OrderedToolDefinition = {
           record,
           feeCents,
           ...(eligibility.ok ? {} : { pendingEvidence: eligibility.reasons }),
-          ...(requestedRecordId === ''
+          ...(requestedRecordId === '' && loggedActions.length === 0
             ? {}
-            : { ignoredArgs: ['recordId'] as const }),
+            : {
+                ignoredArgs: [
+                  ...(requestedRecordId === '' ? [] : ['recordId']),
+                  // Caller-declared actions never substitute for a completed
+                  // work order in the evidence seam; echo the discard.
+                  ...(loggedActions.length === 0 ? [] : ['loggedActions']),
+                ] as const,
+              }),
         },
       };
     },

@@ -38,7 +38,9 @@ import {
 } from './scheduler/work-orders.ts';
 import { runoffForField, waterStress } from './soil.ts';
 import type { FarmState } from './state/types.ts';
-import { drainageNightEffects } from './tile-drainage.ts';
+import {
+  TILE_CONDITION_DECAY_PER_YEAR,
+ drainageNightEffects } from './tile-drainage.ts';
 import {
   collectionMissed,
   SPILL_REPORT_THRESHOLD_QUANTITY,
@@ -371,10 +373,23 @@ function advanceDrainageNight(
     changed = true;
     annualMaintenanceCents += effects.annualMaintenanceCents;
     if (effects.yardRunoff.routedToDitch) routedFieldIds.push(field.id);
+    // The day-1 charge is upkeep, not a pure tax: it offsets the year's wear
+    // on the tile and the waterway through the same persisted condition seam.
+    const upkeepDay = clock.day === 1;
+    const upkeep = (condition: number | undefined): number | undefined =>
+      upkeepDay
+        ? Math.min(1, (condition ?? 1) + TILE_CONDITION_DECAY_PER_YEAR)
+        : condition;
+    const upkeptTile = upkeep(effects.decayed.tileCondition);
+    const upkeptWaterway = upkeep(effects.decayed.waterwayCondition);
     return {
       ...field,
       drainage: {
         ...effects.decayed,
+        ...(upkeptTile === undefined ? {} : { tileCondition: upkeptTile }),
+        ...(upkeptWaterway === undefined
+          ? {}
+          : { waterwayCondition: upkeptWaterway }),
         pondDepthMm: effects.pondDepthMm,
       },
     };

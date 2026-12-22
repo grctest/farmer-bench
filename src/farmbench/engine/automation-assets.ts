@@ -56,6 +56,9 @@ export interface AutomationAssetStateCollection {
   readonly assets: readonly AutomationAssetState[];
 }
 
+/** Published cap on standing automation rules; the state invariant bounds the same list. */
+export const MAX_AUTOMATION_RULES = 400;
+
 /** Upper bound on installed automation assets. */
 export const MAX_AUTOMATION_ASSETS = 20;
 
@@ -438,10 +441,16 @@ export function chargeAutomationAnnualMaintenance(
   state: FarmState,
   clock: SimClock,
 ): FarmState {
-  if (clock.day !== 1) return state;
   const assets = state.extendedSystems?.automationAssets?.assets ?? [];
+  // The per-asset year stamp is the idempotency, not a day-1 gate: a run that
+  // starts mid-year (or restores past the boundary) still charges the annual
+  // upkeep at its first Night, and an asset pays only after its install year.
   const due = assets.filter(
-    (asset) => asset.lastMaintenanceYearIndex !== clock.yearIndex,
+    (asset) =>
+      asset.lastMaintenanceYearIndex !== clock.yearIndex &&
+      (asset.installedYearIndex < clock.yearIndex ||
+        (asset.installedYearIndex === clock.yearIndex &&
+          asset.installedDay <= clock.day)),
   );
   if (due.length === 0) return state;
   const totalCents = due.reduce(

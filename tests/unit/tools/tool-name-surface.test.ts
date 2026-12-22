@@ -146,6 +146,12 @@ describe('one tool-name surface', () => {
     }
   });
 
+  test('land disposition survives the 200-name prompt slice', async () => {
+    const session = await baseSession();
+    const { prompt } = buildDayPrompt(session, 0);
+    expect(promptToolNames(prompt)).toContain('sell_land');
+  });
+
   test('unknown event ids still reach the handler UNKNOWN_ID', async () => {
     const session = await baseSession();
     const result = await invokeTool(session, 'attend_event', {

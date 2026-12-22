@@ -395,6 +395,35 @@ describe('poultry lifecycle and hatchery', () => {
       batchId: 'NO-BATCH',
     });
     expect(bad.code).toBe('NOT_FOUND');
+    // Light and molt are layer programs: a broiler flock is refused with a
+    // named reason instead of silently taking the layer path.
+    const existingHerd = session.run.state.livestock[0];
+    const broilerHerd = {
+      ...(existingHerd ?? {}),
+      id: 'H-BROILER-PROGRAM',
+      speciesId: 'broiler',
+      head: 10,
+      valueCents: 1_000,
+    } as NonNullable<typeof existingHerd>;
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        livestock: [broilerHerd],
+      },
+    };
+    for (const action of ['light', 'molt'] as const) {
+      const refused = await invokeTool(session, 'manage_poultry', {
+        action,
+        herdId: broilerHerd.id,
+        hours: 16,
+      });
+      expect(refused.code).toBe('VALIDATION_ERROR');
+      expect(refused.data).toMatchObject({
+        speciesId: 'broiler',
+        enablingTool: 'manage_poultry action=status',
+      });
+    }
   });
 });
 

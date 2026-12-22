@@ -799,8 +799,21 @@ export function controlledDrainageRetention(
       }
     | undefined,
   currentDay: number,
+  wetness?: {
+    readonly waterMm: number;
+    readonly fieldCapacityMm: number;
+  },
 ): number {
   if (drainage?.outletControl !== 'controlled') return 0;
+  // A wet period overrides the controlled hold: water at or above field
+  // capacity is released rather than retained.
+  if (
+    wetness !== undefined &&
+    wetness.fieldCapacityMm > 0 &&
+    wetness.waterMm >= wetness.fieldCapacityMm
+  ) {
+    return 0;
+  }
   const setDay = drainage.outletSetDay ?? currentDay;
   const age = Math.max(0, currentDay - setDay);
   return Math.min(0.6, 0.35 + Math.min(age, 30) / 100);

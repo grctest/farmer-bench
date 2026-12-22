@@ -811,7 +811,12 @@ describe('calibration debits propagate and consume worker hours', () => {
     expect(owner.code).toBe('OK');
     expect(owner.data).toMatchObject({
       machineId: 'planter_8row',
-      labour: { workerId: 'W-owner', hours: 1, payCents: 0 },
+      labour: {
+        workerId: 'W-owner',
+        hours: 1,
+        payCents: 0,
+        ownerHoursCharged: 1,
+      },
     });
   });
 });

@@ -125,6 +125,39 @@ describe('BR-10 one meat-chicken carcass basis', () => {
     );
   });
 
+  test('a processor pickup from an immature broiler flock is refused', () => {
+    const immature = broilerState(
+      broilerHerd({ daysSinceBirth: 10, avgWeightKg: 0.4 }),
+    );
+    const withLot: FarmState = {
+      ...immature,
+      inventory: [
+        ...immature.inventory,
+        {
+          id: 'L-MEAT-PICKUP',
+          productId: 'meat-chicken',
+          quantity: 10,
+          unit: 'lb',
+          valueCents: 5_000,
+        },
+      ],
+    };
+    const args = {
+      product: 'meat-chicken',
+      quantity: 10,
+      head: 1,
+      channel: 'processor',
+      schedulePickup: true,
+      pickupDay: withLot.clock.day + 2,
+    };
+    // A booked pickup removes live head, so the maturity gate applies.
+    expect(invoke('sell_product', withLot, args).code).toBe('IMMATURE_BATCH');
+    expect(
+      invoke('sell_product', { ...withLot, livestock: [broilerHerd()] }, args)
+        .code,
+    ).not.toBe('IMMATURE_BATCH');
+  });
+
   test('the probe keeps tool arg validation on this import graph', () => {
     const tool = findTool('send_to_processing');
     if (tool === undefined) throw new Error('missing send_to_processing');

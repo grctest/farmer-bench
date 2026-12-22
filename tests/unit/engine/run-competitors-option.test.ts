@@ -28,3 +28,12 @@ describe('NO-12 competitors run option', () => {
     );
   });
 });
+
+test('an unknown observability level is refused', async () => {
+  await expect(
+    createRun({
+      seed: 'bad-observability',
+      observability: 'missing' as never,
+    }),
+  ).rejects.toThrow(/unknown observability level/);
+});

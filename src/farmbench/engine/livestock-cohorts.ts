@@ -807,13 +807,28 @@ export function paginate<T>(
   readonly rows: readonly T[];
   readonly nextCursor: number | null;
   readonly total: number;
+  /** Cursor actually applied after normalisation. */
+  readonly cursor: number;
+  /** Page size actually applied after normalisation. */
+  readonly limit: number;
+  /** True when the caller's cursor/limit were out of range and clamped. */
+  readonly normalized: boolean;
 } {
-  const safeCursor = Math.max(0, Math.floor(cursor));
-  const safeLimit = Math.max(1, Math.min(500, Math.floor(limit)));
+  const safeCursor = Number.isFinite(cursor) ? Math.max(0, Math.floor(cursor)) : 0;
+  const safeLimit = Number.isFinite(limit)
+    ? Math.max(1, Math.min(500, Math.floor(limit)))
+    : 1;
   const pagedRows = rows.slice(safeCursor, safeCursor + safeLimit);
   const next =
     safeCursor + safeLimit < rows.length ? safeCursor + safeLimit : null;
-  return { rows: pagedRows, nextCursor: next, total: rows.length };
+  return {
+    rows: pagedRows,
+    nextCursor: next,
+    total: rows.length,
+    cursor: safeCursor,
+    limit: safeLimit,
+    normalized: safeCursor !== cursor || safeLimit !== limit,
+  };
 }
 
 // @lat: [[tool-plumbing#Tool plumbing#Livestock action tables]]

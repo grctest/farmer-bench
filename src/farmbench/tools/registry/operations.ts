@@ -1,6 +1,8 @@
 /** Defines agent tools for non-field operations and recurring farm services. */
 import { DAYS_PER_CROP_YEAR } from '../../core/calendar.ts';
 import {
+  MAX_AUTOMATION_RULES,
+
   AUTOMATION_ASSET_EFFECTS,
   AUTOMATION_ASSET_PROFILES,
   AUTOMATION_EXCHANGE_CAPABILITIES,
@@ -541,8 +543,23 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
           createdYearIndex: state.clock.yearIndex,
           createdDay: state.clock.day,
         };
-        if (existing >= 0) rules[existing] = rule;
-        else rules.push(rule);
+        if (existing >= 0) {
+          rules[existing] = rule;
+        } else if (rules.length >= MAX_AUTOMATION_RULES) {
+          return {
+            state,
+            code: 'RECORD_CAP_EXCEEDED',
+            data: {
+              rules: rules.length,
+              max: MAX_AUTOMATION_RULES,
+              reason:
+                'the standing rule list is at its cap; overwrite an existing ruleId or cancel one',
+              enablingTool: 'set_automation',
+            },
+          };
+        } else {
+          rules.push(rule);
+        }
         return {
           state: {
             ...state,
@@ -750,9 +767,15 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
                 minScale: profile.minScale,
                 scaleBasis: profile.scaleBasis,
                 currentScale: scaleForAsset(state, kind, linkedId),
-                ...(result.code === 'ALREADY_INSTALLED'
-                  ? { enablingTool: 'get_automation_status' }
-                  : {}),
+                // Every refusal names its recovery: the status read shows a
+                // scale gate, cash needs the operating line, and a full asset
+                // list is freed by selling one.
+                enablingTool:
+                  result.code === 'INSUFFICIENT_FUNDS'
+                    ? 'borrow_operating_line'
+                    : result.code === 'RECORD_CAP_EXCEEDED'
+                      ? 'sell_automation'
+                      : 'get_automation_status',
               },
             };
       },

@@ -195,7 +195,9 @@ export function tankLeakLossLitres(condition: number): number {
   }
   const clamped = Math.max(0, Math.min(100, condition));
   if (clamped >= 40) return 0;
-  return Math.round((40 - clamped) * 2);
+  // A leaking tank always loses at least one litre: a sub-litre weep must not
+  // round to zero and vanish from the priced settlement.
+  return Math.max(1, Math.round((40 - clamped) * 2));
 }
 
 /** Priced containment for a tank leak (integer cents, 850c per litre). */

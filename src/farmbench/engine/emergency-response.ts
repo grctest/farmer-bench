@@ -346,6 +346,8 @@ export interface IncidentState {
   readonly lastLossAbsoluteDay?: number;
   readonly lossCount?: number;
   readonly lossDeadlineKeys?: readonly string[];
+  /** Older loss keys dropped by the bounded list, so the cap is not silent. */
+  readonly lossKeysDropped?: number;
   readonly eventId?: string;
   readonly severity?: 'low' | 'medium' | 'high';
   readonly deadlineTick?: number;
@@ -736,6 +738,9 @@ export function advanceIncidentsNight(
     );
     ledger = settlement.ledger;
     if (!settlement.posted) return incident;
+    const allLossKeys = [...(incident.lossDeadlineKeys ?? []), deadlineKey];
+    const keptLossKeys = allLossKeys.slice(-MAX_UNMITIGATED_LOSSES);
+    const droppedLossKeys = allLossKeys.length - keptLossKeys.length;
     return {
       ...incident,
       status: 'escalated' as const,
@@ -743,10 +748,15 @@ export function advanceIncidentsNight(
       lastLossDay: clock.day,
       lastLossAbsoluteDay: now,
       lossCount: lossCount + 1,
-      lossDeadlineKeys: [
-        ...(incident.lossDeadlineKeys ?? []),
-        deadlineKey,
-      ].slice(-MAX_UNMITIGATED_LOSSES),
+      lossDeadlineKeys: keptLossKeys,
+      // The bounded list drops the oldest keys; count them so the cap is
+      // disclosed rather than silently weakening later consequences.
+      ...(droppedLossKeys === 0
+        ? {}
+        : {
+            lossKeysDropped:
+              (incident.lossKeysDropped ?? 0) + droppedLossKeys,
+          }),
     } as IncidentState;
   });
   if (!changed) return cleaned;
@@ -771,6 +781,8 @@ export function incidentAlerts(state: FarmState): readonly {
   readonly remainingActions: readonly string[];
   readonly deadlineDay: number;
   readonly deadlineYearIndex: number;
+  /** Older loss keys dropped by the bounded incident list, if any. */
+  readonly lossKeysDropped: number;
 }[] {
   return (state.extendedSystems?.incidents ?? [])
     .filter(
@@ -797,6 +809,7 @@ export function incidentAlerts(state: FarmState): readonly {
         remainingActions: remainingPlaybookActions(incident, incident.kind),
         deadlineDay,
         deadlineYearIndex,
+        lossKeysDropped: incident.lossKeysDropped ?? 0,
       };
     });
 }

@@ -195,6 +195,7 @@ describe('preventive herd health', () => {
   test('health tools are reachable through the dispatcher', async () => {
     const run = await createRun({ seed: 'herd-health-tools' });
     const session = createSession(run);
+
     const status = await invokeTool(session, 'get_herd_health_status', {
       herdId: HERD,
     });
@@ -215,6 +216,33 @@ describe('preventive herd health', () => {
       kind: 'dragon',
     });
     expect(bad.code).toBe('UNKNOWN_TASK');
+  });
+
+  test('an unnamed herd read discloses the default when several exist', async () => {
+    const run = await createRun({ seed: 'herd-health-default' });
+    const session = createSession(run);
+    const first = session.run.state.livestock[0];
+    if (first === undefined) throw new Error('missing herd');
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        livestock: [first, { ...first, id: 'H-SECOND' }],
+      },
+    };
+    const status = await invokeTool(session, 'get_herd_health_status', {});
+    expect(status.code).toBe('OK');
+    expect(status.data).toMatchObject({
+      herdId: first.id,
+      defaultedToFirstHerd: true,
+      herdIds: [first.id, 'H-SECOND'],
+    });
+    const named = await invokeTool(session, 'get_herd_health_status', {
+      herdId: 'H-SECOND',
+    });
+    expect(
+      (named.data as { defaultedToFirstHerd?: boolean }).defaultedToFirstHerd,
+    ).toBeUndefined();
   });
 });
 

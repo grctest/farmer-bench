@@ -1,5 +1,6 @@
 /** Publicly visible profit levers shared by observations and the discovery tool. */
 
+import { ecosystemCreditsSettled } from './ecosystem-markets.ts';
 import type { UnknownRecord } from 'type-fest';
 import { pollinationSensitivity } from './bees.ts';
 import { certificationStatusFromState } from './certifications.ts';
@@ -346,9 +347,9 @@ export const PROFIT_OPPORTUNITIES: readonly ProfitOpportunity[] = [
   },
   {
     id: 'sell_structure',
-    label: 'Sell owned land or a fixed asset at the engine basis quote',
+    label: 'Sell a fixed asset (structure) at the engine basis quote',
     tool: 'sell_structure',
-    requires: 'an owned parcel or structure with a recorded cost basis',
+    requires: 'an owned structure with a recorded cost basis',
   },
   {
     id: 'sell_power_export',
@@ -646,7 +647,10 @@ function opportunityAvailable(
     case 'sell_ecosystem_credits':
       return (state.ecosystemMarkets?.records ?? []).some(
         (record) =>
-          record.status === 'verified' && (record.creditsIssued ?? 0) > 0,
+          record.status === 'verified' &&
+          (record.creditsIssued ?? 0) > 0 &&
+          // A settled record must not keep occupying the opportunity slot.
+          !ecosystemCreditsSettled(record),
       );
     case 'sell_forage_byproduct':
       return (
@@ -923,7 +927,8 @@ function opportunityRelevance(
       return (state.extendedSystems?.power?.exportMeterKwh ?? 0) > 0 ? 30 : 24;
     case 'sell_ecosystem_credits':
       return (state.ecosystemMarkets?.records ?? []).some(
-        (record) => record.status === 'verified',
+        (record) =>
+          record.status === 'verified' && !ecosystemCreditsSettled(record),
       )
         ? 29
         : 20;

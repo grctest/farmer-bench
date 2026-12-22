@@ -34,6 +34,7 @@ import {
   perturbedToolName,
   translatePerturbedCall,
 } from '../../../src/farmbench/runner/perturbation.ts';
+import { buildSalesObservationSlices } from '../../../src/farmbench/engine/observe-views.ts';
 
 const FORBIDDEN_KEYS = [
   'rngState',
@@ -218,6 +219,40 @@ describe('partial-observability levels', () => {
     ).toBe(reportKey);
   });
 
+  test('a grid outage points the energy slice at the power status', async () => {
+    const run = await createRun({ seed: 'power-outage-view' });
+    const base = run.state;
+    const power = base.extendedSystems?.power ?? {
+      outageDaysRemaining: 0,
+      generatorKw: 0,
+      generatorFuelL: 0,
+    };
+    const withExport = {
+      ...base,
+      extendedSystems: {
+        ...(base.extendedSystems ?? {}),
+        power: { ...power, exportMeterKwh: 10, outageDaysRemaining: 0 },
+      },
+    } as unknown as typeof base;
+    const up = buildSalesObservationSlices(withExport, false) as unknown as {
+      energyExport?: { enablingTool?: string };
+    };
+    expect(up.energyExport?.enablingTool).toBe('settle_power_export');
+    const down = buildSalesObservationSlices(
+      {
+        ...withExport,
+        extendedSystems: {
+          ...(withExport.extendedSystems ?? {}),
+          power: { ...power, exportMeterKwh: 10, outageDaysRemaining: 2 },
+        },
+      } as unknown as typeof base,
+      false,
+    ) as unknown as {
+      energyExport?: { enablingTool?: string };
+    };
+    expect(down.energyExport?.enablingTool).toBe('get_power_status');
+  });
+
   test('a scheduled pickup prices herd risk in the observation', async () => {
     const run = await createRun({ seed: 'pickup-risk-view' });
     const herd = run.state.livestock[0];
@@ -286,7 +321,11 @@ describe('partial-observability levels', () => {
       ],
     }) as unknown as {
       infrastructure?: {
-        dryer?: { airTemperatureC: number | null };
+        dryer?: {
+          airTemperatureC: number | null;
+          maxAirTemperatureC: number;
+          dryBeanMaxAirTemperatureC: number;
+        };
         dryingBatches?: readonly {
           position: number;
           batchId: string;
@@ -301,6 +340,10 @@ describe('partial-observability levels', () => {
       };
     };
     expect(observation.infrastructure?.dryer?.airTemperatureC).toBe(52);
+    expect(observation.infrastructure?.dryer?.maxAirTemperatureC).toBe(60);
+    expect(
+      observation.infrastructure?.dryer?.dryBeanMaxAirTemperatureC,
+    ).toBe(35);
     expect(observation.infrastructure?.dryingBatches?.[0]).toMatchObject({
       position: 1,
       batchId: 'BATCH-1',
@@ -327,10 +370,16 @@ describe('partial-observability levels', () => {
       seed: 'delayed-root-array',
       currentDay: 1,
       currentYearIndex: 0,
-    }) as { items: readonly { id: string }[] };
+    }) as {
+      items: readonly { id: string }[];
+      observability?: { level?: string; reportKey?: string };
+    };
     // A bare root array is wrapped, and the date predicate applies at the root
     // exactly as it does under a named key.
     expect(projected.items.map((entry) => entry.id)).toEqual(['N-PRIOR']);
+    // The wrapper carries the same metadata block as a nested payload.
+    expect(projected.observability?.level).toBe('delayed');
+    expect(projected.observability?.reportKey).toMatch(/^[0-9a-f]{64}$/);
   });
 
   test('missing thins a root array and reconciles paged totals', () => {

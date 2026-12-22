@@ -988,14 +988,24 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
         ) {
           return { state, code: 'NOT_FOUND', data: { fieldId } };
         }
+        const drainageFields = state.fields.filter(
+          (field) => fieldId.length === 0 || field.id === fieldId,
+        );
+        // A named field that does not exist is a refusal, not an empty OK list.
+        if (fieldId.length > 0 && drainageFields.length === 0) {
+          return {
+            state,
+            code: 'UNKNOWN_ID',
+            data: { fieldId, enablingTool: 'get_fields' },
+          };
+        }
         return {
           state,
           code: 'OK',
           data: {
             rainMm,
             windMs,
-            fields: state.fields
-              .filter((field) => fieldId.length === 0 || field.id === fieldId)
+            fields: drainageFields
               .map((field) => {
                 const drainage = field.drainage;
                 if (drainage === undefined) {

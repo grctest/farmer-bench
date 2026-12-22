@@ -1,5 +1,9 @@
 /** Automation maintenance: pro-rated repairs, the 100% guard and the annual charge. */
 import { describe, expect, test } from 'bun:test';
+// Imported before the registry graph on purpose: `tool-validation` owns the
+// registry-dependent initializer, so this order avoids the known circular
+// TOOL_REGISTRY TDZ in single-file runs.
+import { validateToolArgs } from '../../../src/farmbench/runner/tool-validation.ts';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   type AutomationAssetState,
@@ -13,6 +17,7 @@ import {
 import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
 // @lat: [[unit-engine#Engine unit tests#automation-maintenance]]
@@ -80,6 +85,7 @@ describe('automation maintenance', () => {
   });
 
   test('two repairs in one year cost less than 2x the annual fee and the annual charge posts once', () => {
+    void validateToolArgs;
     const clock = { ...baseState().clock, day: 1, phase: 'night' as const };
     const first = withAsset(baseState(), 50);
     const repairedOnce = serviceAutomationAsset(first, ASSET_ID, clock);
@@ -142,5 +148,37 @@ describe('automation maintenance', () => {
     const data = serviced.data as { costCents?: number };
     expect(data.costCents).toBe(Math.round(ANNUAL_CENTS * 0.75));
     expect(conditionOf(serviced.state)).toBe(100);
+  });
+});
+
+describe('GAT-13 annual maintenance timing and stamp', () => {
+  test('a missed day-1 boundary still charges once at the first Night', () => {
+    const clock = { ...baseState().clock, day: 2, phase: 'night' as const };
+    const state = withAsset(baseState(), 100);
+    const charged = chargeAutomationAnnualMaintenance(state, clock);
+    expect(
+      charged.extendedSystems?.automationAssets?.assets[0]
+        ?.lastMaintenanceYearIndex,
+    ).toBe(clock.yearIndex);
+    expect(chargeAutomationAnnualMaintenance(charged, clock)).toBe(charged);
+  });
+
+  test('a future maintenance stamp is rejected by the invariant hub', () => {
+    const base = withAsset(baseState(), 100);
+    const asset = base.extendedSystems?.automationAssets?.assets[0];
+    if (asset === undefined) throw new Error('missing asset');
+    const forged: FarmState = {
+      ...base,
+      extendedSystems: {
+        ...base.extendedSystems,
+        automationAssets: {
+          assets: [
+            { ...asset, lastMaintenanceYearIndex: base.clock.yearIndex + 1 },
+          ],
+        },
+      },
+    };
+    expect(() => assertStateInvariants(forged)).toThrow(/automation asset/);
+    expect(() => assertStateInvariants(base)).not.toThrow();
   });
 });

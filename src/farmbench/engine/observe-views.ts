@@ -230,6 +230,8 @@ import { disasterRecoveryView } from './disaster-recovery-view.ts';
 import { energyWeatherSeedForState } from './diversified-enterprises.ts';
 import {
   AERATION_MAX_FAN_HOURS_PER_DAY,
+  DRY_BEAN_MAX_DRYING_AIR_TEMP_C,
+  MAX_DRYING_AIR_TEMP_C,
   mycotoxinRiskIndex,
   SAMPLE_GRADE_MYCOTOXIN_THRESHOLD,
 } from './drying.ts';
@@ -2002,9 +2004,13 @@ export function buildSalesObservationSlices(
         enablingTool: 'settle_biogas_revenue',
       })),
       enablingTool:
-        exportQuote.exportableKwh > 0
-          ? 'settle_power_export'
-          : 'settle_biogas_revenue',
+        (state.extendedSystems?.power?.outageDaysRemaining ?? 0) > 0
+          ? // An export cannot settle while the grid is down; show the read
+            // that explains the outage and generator instead.
+            'get_power_status'
+          : exportQuote.exportableKwh > 0
+            ? 'settle_power_export'
+            : 'settle_biogas_revenue',
     };
   }
 
@@ -3201,6 +3207,9 @@ function projectInfrastructureView(
           dryer: {
             id: state.dryer.id,
             airTemperatureC: state.dryer.airTemperatureC ?? null,
+            // The published safe band is not hidden in tool details only.
+            maxAirTemperatureC: MAX_DRYING_AIR_TEMP_C,
+            dryBeanMaxAirTemperatureC: DRY_BEAN_MAX_DRYING_AIR_TEMP_C,
             conditionPct: state.dryer.conditionPct ?? null,
             outOfService: state.dryer.outOfService === true,
             fuelGallonsAvailable: state.dryer.fuelGallonsAvailable ?? null,

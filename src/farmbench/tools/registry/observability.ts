@@ -541,37 +541,45 @@ const getFieldStatus: OrderedToolDefinition = {
         const detail = described.fields.find(
           (candidateField) => candidateField.fieldId === field.id,
         );
-        const prescriptionsPending = (field.soilTests ?? []).some(
+        const pendingZoneTests = (field.soilTests ?? []).filter(
           (test) =>
             test.samplingMode === 'precision_grid' &&
             !soilTestResultAvailable(test, state.clock),
         );
-        const zones =
-          includeZones && !prescriptionsPending
-            ? detail?.zones.map((zone) => ({
-                zoneId: zone.id,
-                acres: zone.acres,
-                cropId:
-                  zone.cropStand?.cropId ??
-                  zone.cropId ??
-                  field.cropStand?.cropId ??
-                  null,
-                stage: zone.cropStand?.stage ?? field.cropStand?.stage ?? null,
-                yieldPotentialPct: zone.yieldPotentialPct,
-              }))
-            : undefined;
-        const prescriptions =
-          includeZones && !prescriptionsPending
-            ? (
-                (field.prescriptions ?? []) as readonly {
-                  readonly id: string;
-                  readonly zoneId: string;
-                  readonly productId: string;
-                  readonly ratePerAcre: number;
-                  readonly status: string;
-                }[]
-              ).map((prescription) => ({ ...prescription }))
-            : undefined;
+        const prescriptionsPending = pendingZoneTests.length > 0;
+        // A pending precision test hides only the prescriptions it covers: a
+        // zone-scoped test must not blank every other zone's rows.
+        const zonePending = (zoneId: string): boolean =>
+          pendingZoneTests.some(
+            (test) => test.zoneId === undefined || test.zoneId === zoneId,
+          );
+        const zones = includeZones
+          ? detail?.zones.map((zone) => ({
+              zoneId: zone.id,
+              acres: zone.acres,
+              cropId:
+                zone.cropStand?.cropId ??
+                zone.cropId ??
+                field.cropStand?.cropId ??
+                null,
+              stage: zone.cropStand?.stage ?? field.cropStand?.stage ?? null,
+              yieldPotentialPct: zone.yieldPotentialPct,
+              ...(zonePending(zone.id) ? { prescriptionsPending: true } : {}),
+            }))
+          : undefined;
+        const prescriptions = includeZones
+          ? (
+              (field.prescriptions ?? []) as readonly {
+                readonly id: string;
+                readonly zoneId: string;
+                readonly productId: string;
+                readonly ratePerAcre: number;
+                readonly status: string;
+              }[]
+            )
+              .filter((prescription) => !zonePending(prescription.zoneId))
+              .map((prescription) => ({ ...prescription }))
+          : undefined;
         const sensors = ((
           state.extendedSystems?.infoNetwork as
             | { sensors?: readonly { fieldId: string | null }[] }

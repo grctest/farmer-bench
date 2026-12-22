@@ -570,6 +570,14 @@ export const AUDITED_TOOL_ARG_KEYS: Readonly<
       evidence: 'finance-credit.ts input[all] / input[reinstate]',
     },
   ],
+  manage_livestock: [
+    {
+      keys: ['all'],
+      disposition: 'honoured',
+      evidence:
+        'registry-livestock-followups.ts depopulation reads input[all] to remove the whole herd',
+    },
+  ],
   apply_grant: [
     {
       keys: ['approved'],

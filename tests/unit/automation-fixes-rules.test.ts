@@ -254,6 +254,18 @@ describe('automation fixes: rule authority and enterprise scope', () => {
     });
     expect(tool.code).toBe('PRECONDITION_FAILED');
     expect(tool.data?.['reason']).toBe('ALREADY_INSTALLED');
+    expect(tool.data?.['enablingTool']).toBe('get_automation_status');
+    // A cash refusal names the operating line, not a generic hint.
+    const broke = await createRunState({
+      ...first.state,
+      finance: { ...first.state.finance, cashCents: 0 },
+    });
+    const brokeSession = createSession(broke);
+    const noCash = await toolCall(brokeSession, 'buy_automation', {
+      assetKind: 'auto_scraper',
+    });
+    expect(noCash.code).toBe('INSUFFICIENT_FUNDS');
+    expect(noCash.data?.['enablingTool']).toBe('borrow_operating_line');
     expect(session.run.state.finance.cashCents).toBe(
       first.state.finance.cashCents,
     );

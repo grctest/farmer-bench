@@ -4655,3 +4655,15 @@ Covers [[tests/unit/engine/zone-stress-producer.test.ts]].
 Verifies a storage move honours the destination's capacity unit: a produce lot in pounds is refused from a bushel bin with the unit pair and the allowed capacity units.
 
 Covers [[tests/unit/engine/storage-move-unit.test.ts]].
+
+## controlled drainage retention
+
+Verifies controlled drainage retains in a dry period and releases at field capacity, with a free outlet retaining nothing.
+
+Covers [[tests/unit/engine/controlled-drainage-retention.test.ts]] and [[tests/unit/engine/drainage-status-unknown.test.ts]].
+
+## fuel tank leak litres
+
+Verifies a low-condition fuel tank always loses at least one litre when it leaks, so a sub-litre weep is priced rather than rounded to zero, while a healthy tank loses nothing.
+
+Covers [[tests/unit/engine/fuel-tank-leak.test.ts]].

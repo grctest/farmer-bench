@@ -84,13 +84,16 @@ function powerExportLienBlock(
 ): Record<string, unknown> | null {
   const applications = state.programsState?.applications ?? [];
   const sites = state.extendedSystems?.diversified?.energySites ?? [];
-  const blocked = ['power_export', ...sites.map((site) => site.id)]
-    .map((collateralId) => lienSaleGuard(applications, collateralId))
+  // Only real pledgeable ids: the export meter is not a recorded collateral,
+  // so guarding the bare 'power_export' id could never fire.
+  const blocked = sites
+    .map((site) => lienSaleGuard(applications, site.id))
     .find((check) => !check.allowed);
   if (blocked === undefined) return null;
   return {
     reason: blocked.reason ?? 'pledged collateral needs a lien release',
-    enablingTool: 'release_lien',
+    // The guard knows whether the lien still needs paying or only releasing.
+    enablingTool: blocked.enablingTool ?? 'pay_off_lien',
   };
 }
 

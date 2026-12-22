@@ -58,6 +58,7 @@ export type CalibrationBlockerReason =
   | 'missing-source'
   | 'estimate-source'
   | 'low-confidence'
+  | 'missing-metadata'
   | 'out-of-band';
 
 /** Structured calibration blocker exchanged between calibration registry callers. */
@@ -138,6 +139,22 @@ function claimBlockers(claim: CalibrationClaim): CalibrationBlocker[] {
       reason: 'low-confidence',
       detail: 'confidence is low; release requires a stronger value',
     });
+  }
+  // A high-confidence claim must be independently checkable: without a source
+  // reference or the band test that covers it, the metadata gap is a blocker,
+  // not a counter nobody reads.
+  if (claim.confidence === 'high') {
+    const missing = [
+      ...(claim.url === undefined ? ['url'] : []),
+      ...(claim.testId === undefined ? ['testId'] : []),
+    ];
+    if (missing.length > 0) {
+      blockers.push({
+        id: claim.id,
+        reason: 'missing-metadata',
+        detail: `high-confidence claim is missing ${missing.join(', ')}`,
+      });
+    }
   }
   if (
     claim.band !== undefined &&

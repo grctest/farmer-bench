@@ -647,9 +647,58 @@ export function structureSaleBasisCents(structure: StructureState): number {
   return Math.min(costBasis, Math.max(0, resaleBasis));
 }
 
+// @lat: [[flowers#Ornamental flower enterprise#Cooler capacity and enterprise budget]]
+/** The one cooler structure shape; the builder spreads it instead of a copy. */
+export function flowerCoolerStructureTemplate(
+  id: string = FLOWER_COOLER_BUILD_SPEC.id,
+): StructureState {
+  return {
+    id,
+    name: FLOWER_COOLER_BUILD_SPEC.name,
+    capacity: FLOWER_COOLER_BUILD_SPEC.capacityBunches,
+    capacityUnit: FLOWER_SALE_UNIT,
+    condition: 100,
+    resaleValueCents: FLOWER_COOLER_BUILD_SPEC.fullResaleValueCents,
+    fullResaleValueCents: FLOWER_COOLER_BUILD_SPEC.fullResaleValueCents,
+    bunchCapacity: FLOWER_COOLER_BUILD_SPEC.capacityBunches,
+    holdingTempC: FLOWER_COOLER_BUILD_SPEC.holdingTempC,
+    holdingRhPct: FLOWER_COOLER_BUILD_SPEC.holdingRhPct,
+    infrastructureAssetId: `${id}_asset`,
+  };
+}
+
+/**
+ * True while a flood-protection stamp is still inside its published horizon.
+ * A stamped protection expires: the day/year pair is an absolute horizon, so a
+ * stale stamp must not keep an asset immune forever.
+ */
+export function floodProtectionActive(input: {
+  readonly protectedFlag: boolean;
+  readonly throughDay?: number;
+  readonly stampedYearIndex?: number;
+  readonly yearIndex: number;
+  readonly day: number;
+}): boolean {
+  if (!input.protectedFlag) return false;
+  if (
+    input.throughDay === undefined ||
+    input.stampedYearIndex === undefined
+  ) {
+    return false;
+  }
+  return (
+    input.yearIndex * 365 + input.day <=
+    input.stampedYearIndex * 365 + input.throughDay
+  );
+}
+
 export function buildFlowerCoolerStructure(
   state: FarmState,
-  input: { readonly id?: string; readonly clock: SimClock },
+  input: {
+    readonly id?: string;
+    readonly clock: SimClock;
+    readonly fieldId?: string;
+  },
 ): FarmState {
   const id = input.id ?? FLOWER_COOLER_BUILD_SPEC.id;
   const assetId = `${id}_asset`;
@@ -689,6 +738,7 @@ export function buildFlowerCoolerStructure(
   const withAsset = addInfrastructureAsset(funded, {
     id: assetId,
     kind: 'flower_cooler',
+    ...(input.fieldId === undefined ? {} : { fieldId: input.fieldId }),
     conditionPct: 100,
     repairCostCents: Math.round(FLOWER_COOLER_BUILD_SPEC.costCents * 0.15),
     registrationCostCents: FLOWER_COOLER_BUILD_SPEC.costCents,
@@ -698,18 +748,12 @@ export function buildFlowerCoolerStructure(
     FLOWER_COOLER_BUILD_SPEC.fullResaleValueCents,
   );
   const structure: StructureState = {
-    id,
-    name: FLOWER_COOLER_BUILD_SPEC.name,
-    capacity: FLOWER_COOLER_BUILD_SPEC.capacityBunches,
-    capacityUnit: FLOWER_SALE_UNIT,
-    condition: 100,
+    ...flowerCoolerStructureTemplate(id),
+    // The recorded basis can never exceed booked cost, so a build→sale flip
+    // cannot mint cash.
     resaleValueCents: basis,
     fullResaleValueCents: basis,
     costBasisCents: basis,
-    bunchCapacity: FLOWER_COOLER_BUILD_SPEC.capacityBunches,
-    holdingTempC: FLOWER_COOLER_BUILD_SPEC.holdingTempC,
-    holdingRhPct: FLOWER_COOLER_BUILD_SPEC.holdingRhPct,
-    infrastructureAssetId: assetId,
   };
   return {
     ...withAsset,
@@ -1872,7 +1916,17 @@ export function applyFloodAssetExposure(
     );
   const damagedIds: string[] = [];
   const machines = state.machinery.machines.map((machine) => {
-    const wasProtected = machine.floodSafe === true;
+    const wasProtected = floodProtectionActive({
+      protectedFlag: machine.floodSafe === true,
+      ...(machine.floodProtectedThroughDay === undefined
+        ? {}
+        : { throughDay: machine.floodProtectedThroughDay }),
+      ...(machine.floodProtectedYearIndex === undefined
+        ? {}
+        : { stampedYearIndex: machine.floodProtectedYearIndex }),
+      yearIndex: clock.yearIndex,
+      day: clock.day,
+    });
     let cleared = machine;
     if (wasProtected) {
       const {
@@ -1908,7 +1962,17 @@ export function applyFloodAssetExposure(
     };
   });
   const structures = state.structures.map((structure) => {
-    const wasProtected = structure.floodProtected === true;
+    const wasProtected = floodProtectionActive({
+      protectedFlag: structure.floodProtected === true,
+      ...(structure.floodProtectedThroughDay === undefined
+        ? {}
+        : { throughDay: structure.floodProtectedThroughDay }),
+      ...(structure.floodProtectedYearIndex === undefined
+        ? {}
+        : { stampedYearIndex: structure.floodProtectedYearIndex }),
+      yearIndex: clock.yearIndex,
+      day: clock.day,
+    });
     let cleared = structure;
     if (wasProtected) {
       const {

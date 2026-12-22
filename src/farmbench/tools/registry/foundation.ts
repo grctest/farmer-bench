@@ -104,7 +104,10 @@ import { getCounterpartyReputation } from '../../engine/reputation.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import { waterSystemStatus } from '../../engine/water-operations.ts';
 import { droughtSeverityForState } from '../../engine/water-rights.ts';
-import { weatherForStateRead } from '../../engine/weather.ts';
+import {
+  forecastWeatherWithConfidence,
+  weatherForStateRead,
+} from '../../engine/weather.ts';
 import { runProvenanceFromState } from '../../runner/run-provenance.ts';
 import {
   isSeasonManifestBundle,
@@ -358,13 +361,20 @@ function herdStatus(
           };
         }
         try {
-          const forecast = weatherForStateRead({
-            seed: context?.seed ?? state.configId,
-            climate: state.climate,
-            yearIndex:
-              nextProcessorPickup.dueYearIndex ?? state.clock.yearIndex,
-            day: nextProcessorPickup.dueDay,
-          });
+          // The band is a forecast, not a peek at exact future truth: read the
+          // same horizon-clamped forecast the forecast tool publishes.
+          const dueYearIndex =
+            nextProcessorPickup.dueYearIndex ?? state.clock.yearIndex;
+          const horizonDays =
+            (dueYearIndex - state.clock.yearIndex) * 365 +
+            nextProcessorPickup.dueDay -
+            state.clock.day;
+          const forecast = forecastWeatherWithConfidence(
+            context?.seed ?? state.configId,
+            nextProcessorPickup.dueDay,
+            Math.max(0, horizonDays),
+            state.clock.day,
+          ).point;
           if (forecast === undefined) {
             return {
               weatherSeverity: 0,
@@ -1159,7 +1169,17 @@ function invokeE2(
     }
     const herds = herdStatus(state, herdId, detail, cursor, limit, context);
     if (herdId.length > 0 && herds.length === 0) {
-      return { state, code: 'UNKNOWN_ID', data: { herdId } };
+      // A named herd that does not exist is a refusal, not an empty OK page;
+      // publish the ids that do exist so the caller can retry.
+      return {
+        state,
+        code: 'UNKNOWN_ID',
+        data: {
+          herdId,
+          enablingTool: 'get_herd_status',
+          availableHerdIds: state.livestock.map((herd) => herd.id),
+        },
+      };
     }
     return {
       state,

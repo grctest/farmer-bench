@@ -287,6 +287,18 @@ describe('livestock cohorts & individuals', () => {
     const p1 = paginate(rows, 0, 50);
     expect(p1.rows).toHaveLength(50);
     expect(p1.nextCursor).toBe(50);
+    // Normalisation is disclosed, not silent.
+    expect(p1).toMatchObject({ cursor: 0, limit: 50, normalized: false });
+    expect(paginate(rows, -5, 10_000)).toMatchObject({
+      cursor: 0,
+      limit: 500,
+      normalized: true,
+    });
+    expect(paginate(rows, Number.NaN, Number.NaN)).toMatchObject({
+      cursor: 0,
+      limit: 1,
+      normalized: true,
+    });
     const p3 = paginate(rows, 100, 50);
     expect(p3.rows).toHaveLength(20);
     expect(p3.nextCursor).toBeNull();

@@ -170,6 +170,7 @@ export function assertStateInvariants(state: FarmState): void {
   assertFuturesPositions(state);
   assertElevatorSettlements(state);
   assertStorageAssignments(state);
+  assertStructures(state);
   assertStructureReferences(state);
   assertLedger(state);
   assertComplianceState(state);
@@ -717,6 +718,28 @@ export function assertFieldChemicalState(state: FarmState): void {
     if (!Number.isFinite(resistance) || resistance < 0 || resistance > 1) {
       throw new TypeError(`spray resistance on ${field.id} is out of bounds`);
     }
+    // The persisted weed-resistance stamp is part of the same chemical sweep:
+    // a forged factor would silently change later spray decisions.
+    const stamp = field.weedResistance;
+    if (
+      stamp !== undefined &&
+      (!Number.isFinite(stamp.factor) ||
+        stamp.factor < 0 ||
+        stamp.factor > 1 ||
+        (stamp.mode !== 'weeder' && stamp.mode !== 'hoe') ||
+        !Number.isSafeInteger(stamp.sameModeStreak) ||
+        stamp.sameModeStreak < 0 ||
+        stamp.orderId.length === 0 ||
+        !Number.isSafeInteger(stamp.yearIndex) ||
+        stamp.yearIndex < 0 ||
+        !Number.isSafeInteger(stamp.day) ||
+        stamp.day < 1 ||
+        stamp.day > 365)
+    ) {
+      throw new TypeError(
+        `weed resistance stamp on ${field.id} is out of bounds`,
+      );
+    }
   }
 }
 
@@ -805,6 +828,44 @@ function assertStructureReferences(state: FarmState): void {
         `machine ${machine.machineId} references unknown structure ${shedId}`,
       );
     }
+  }
+}
+
+/**
+ * Validates structure identity and the setpoint/capacity fields every storage
+ * read assumes. A forged save must not carry a negative capacity, a condition
+ * outside 0..100 or an unphysical holding setpoint past the hub.
+ */
+function assertStructures(state: FarmState): void {
+  const ids = new Set<string>();
+  for (const structure of state.structures) {
+    if (
+      structure.id.length === 0 ||
+      ids.has(structure.id) ||
+      structure.name.length === 0 ||
+      structure.capacityUnit.length === 0 ||
+      !Number.isFinite(structure.capacity) ||
+      structure.capacity < 0 ||
+      !Number.isFinite(structure.condition) ||
+      structure.condition < 0 ||
+      structure.condition > 100 ||
+      !Number.isFinite(structure.resaleValueCents) ||
+      structure.resaleValueCents < 0 ||
+      (structure.bunchCapacity !== undefined &&
+        (!Number.isFinite(structure.bunchCapacity) ||
+          structure.bunchCapacity < 0)) ||
+      (structure.holdingTempC !== undefined &&
+        (!Number.isFinite(structure.holdingTempC) ||
+          structure.holdingTempC < -40 ||
+          structure.holdingTempC > 60)) ||
+      (structure.holdingRhPct !== undefined &&
+        (!Number.isFinite(structure.holdingRhPct) ||
+          structure.holdingRhPct < 0 ||
+          structure.holdingRhPct > 100))
+    ) {
+      throw new TypeError(`structure ${structure.id} is invalid`);
+    }
+    ids.add(structure.id);
   }
 }
 

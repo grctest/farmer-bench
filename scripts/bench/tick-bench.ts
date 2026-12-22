@@ -61,14 +61,25 @@ function parseArg(name: string, fallback: string): string {
   return value;
 }
 
-/** Percentile. */
+/**
+ * Percentile with linear interpolation between order statistics. Purpose: the
+ * nearest-rank form collapsed p95 onto the maximum for fewer than 20 samples,
+ * so one noisy sample decided a budget; interpolation keeps the exact value at
+ * an integral rank (the 1,460-tick full-year tick p95) and only softens the
+ * small-sample tail.
+ */
 function percentile(sorted: number[], p: number): number {
   if (sorted.length === 0) return 0;
-  const rank = Math.min(
+  const position = Math.min(
     sorted.length - 1,
-    Math.floor((p / 100) * sorted.length),
+    Math.max(0, (p / 100) * (sorted.length - 1)),
   );
-  return sorted[rank] ?? 0;
+  const lower = Math.floor(position);
+  const upper = Math.min(sorted.length - 1, lower + 1);
+  const fraction = position - lower;
+  const lowValue = sorted[lower] ?? 0;
+  const highValue = sorted[upper] ?? lowValue;
+  return lowValue + (highValue - lowValue) * fraction;
 }
 
 /** Stats. */

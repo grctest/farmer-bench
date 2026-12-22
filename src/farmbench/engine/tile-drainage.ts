@@ -158,8 +158,8 @@ export function validateTileSystem(system: TileSystem): void {
  * Owner: engine/tile-drainage.ts. Sync: the public tool may override either
  * fraction with a caller value validated to the same [0, 1] band.
  */
-export const WATERWAY_FRACTION_MAX = 0.25;
-export const WET_SPOT_FRACTION_MAX = 0.35;
+const WATERWAY_FRACTION_MAX = 0.25;
+const WET_SPOT_FRACTION_MAX = 0.35;
 
 export function derivedDrainageGeometry(input: {
   readonly slopePct: number;
@@ -394,7 +394,7 @@ export function drainedWaterloggingFactor(
 }
 
 /** Ponded days on the undrained wet-spot fraction after a rain event. */
-export function wetSpotPondingDays(
+function wetSpotPondingDays(
   field: FieldDrainage,
   pondedWaterMm: number,
   infiltrationMmPerDay: number,
@@ -589,10 +589,10 @@ export function tileBlowoutProbability(input: {
  * nightly settlement passes the resolved field rain/wind through this gate
  * before rolling `stormTileBlowoutProbability`.
  */
-export const STORM_RAIN_MM = 25;
-export const STORM_WIND_MS = 15;
+const STORM_RAIN_MM = 25;
+const STORM_WIND_MS = 15;
 
-export function isBlowoutStormNight(input: {
+function isBlowoutStormNight(input: {
   readonly rainMm: number;
   readonly windMs?: number;
 }): boolean {
@@ -729,8 +729,11 @@ export function repairTileBlowout(field: FieldDrainage): FieldDrainage {
   };
 }
 
+/** Annual tile-condition wear from roots, silt and traffic. */
+export const TILE_CONDITION_DECAY_PER_YEAR = 0.015;
+
 /** Slow annual tile-condition decay from roots, silt and traffic. */
-export function decayTileCondition(
+function decayTileCondition(
   field: FieldDrainage,
   years = 1,
 ): FieldDrainage {
@@ -741,7 +744,10 @@ export function decayTileCondition(
   if (!field.tileInstalled) return field;
   return {
     ...field,
-    tileCondition: Math.max(0.35, (field.tileCondition ?? 1) - 0.015 * years),
+    tileCondition: Math.max(
+      0.35,
+      (field.tileCondition ?? 1) - TILE_CONDITION_DECAY_PER_YEAR * years,
+    ),
   };
 }
 
@@ -803,7 +809,7 @@ export function waterwayAnnualMaintenanceCents(field: FieldDrainage): number {
 }
 
 /** Structured yard runoff routing exchanged between tile drainage callers. */
-export interface YardRunoffRouting {
+interface YardRunoffRouting {
   readonly routedToDitch: boolean;
   readonly contaminationRisk: number;
   readonly warnings: readonly string[];
@@ -840,7 +846,7 @@ export function yardRunoffRouting(input: {
 }
 
 /** Inputs for one field-night's published drainage effects. */
-export interface DrainageNightInput {
+interface DrainageNightInput {
   readonly waterMm: number;
   readonly fieldCapacityMm: number;
   readonly runoffMm: number;
@@ -854,7 +860,7 @@ export interface DrainageNightInput {
 }
 
 /** Pure drainage effects a night pass can apply without duplicating the curves. */
-export interface DrainageNightEffects {
+interface DrainageNightEffects {
   /**
    * Advisory mm computed from the same curve as the agronomy quarter-day flux;
    * that flux is the sole writer of soil water, so a Night pass must not apply

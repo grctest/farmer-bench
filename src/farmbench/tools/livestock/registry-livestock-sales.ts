@@ -1482,7 +1482,8 @@ export function sellLivestockProduct(
         herd,
         ordinal: state.clock.yearIndex * 365 + state.clock.day,
         currentTick: state.clock.ticks,
-        allowImmatureLiveSale: true,
+        // A booked pickup removes live head, so the broiler maturity gate
+        // applies exactly as it does to a live sale.
       });
       if (!gate.allowed) {
         return {

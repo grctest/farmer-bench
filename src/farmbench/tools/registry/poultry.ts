@@ -157,6 +157,26 @@ export const poultryToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state: FarmState, args: unknown): ToolInvocationResult => {
         const input = asRecord(args);
         const action = stringArgAny(input, 'action', 'verb');
+        // Light and molt are layer programs: a broiler batch must not take them
+        // with no broiler consequence.
+        if (action === 'light' || action === 'molt') {
+          const herdId = stringArgAny(input, 'herdId', 'herd_id');
+          const herd = state.livestock.find(
+            (candidate) => candidate.id === herdId,
+          );
+          if (herd !== undefined && herd.speciesId !== 'layer') {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: {
+                herdId,
+                speciesId: herd.speciesId,
+                reason: 'light and molt are layer programs',
+                enablingTool: 'manage_poultry action=status',
+              },
+            };
+          }
+        }
         switch (action) {
           case 'register': {
             const herdId = stringArgAny(input, 'herdId', 'herd_id');

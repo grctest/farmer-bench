@@ -1716,6 +1716,19 @@ export function advanceDisposalCompounding(
     const settled = new Set(
       next.extendedSystems?.disposalCompoundedMovementIds ?? [],
     );
+    // One high-water key per herd is never evicted by the 512-key bound: a
+    // settled night stays settled no matter how many deaths the herd carries.
+    const highWaterPrefix = `HW-${herd.id}-`;
+    const settledHighWater = [...settled].find((key) =>
+      key.startsWith(highWaterPrefix),
+    );
+    const settledOrdinal =
+      settledHighWater === undefined
+        ? -1
+        : Number(settledHighWater.slice(highWaterPrefix.length));
+    if (Number.isFinite(settledOrdinal) && settledOrdinal >= clockOrdinal) {
+      continue;
+    }
     const deathMovements = (herd.movements ?? []).filter(
       (movement) => movement.kind === 'death',
     );
@@ -1787,11 +1800,15 @@ export function advanceDisposalCompounding(
       }
     }
     for (const key of [...keys, ...nightKeys]) settled.add(key);
+    const withoutOldHighWater = [...settled].filter(
+      (key) => !key.startsWith(highWaterPrefix),
+    );
+    withoutOldHighWater.push(`${highWaterPrefix}${clockOrdinal}`);
     next = {
       ...next,
       extendedSystems: {
         ...next.extendedSystems,
-        disposalCompoundedMovementIds: [...settled].slice(
+        disposalCompoundedMovementIds: withoutOldHighWater.slice(
           -MAX_DISPOSAL_SETTLEMENT_KEYS,
         ),
       },
