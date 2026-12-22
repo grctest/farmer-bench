@@ -1,5 +1,9 @@
 /** Final-pass acceptance regressions for the still-unaddressed worker findings. */
 import { describe, expect, test } from 'bun:test';
+// Imported before the registry graph on purpose: `tool-validation` owns the
+// registry-dependent initializer, so this order avoids the known circular
+// TOOL_REGISTRY TDZ in single-file runs.
+import { validateToolArgs } from '../../src/farmbench/runner/tool-validation.ts';
 import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
 import { absoluteRunDay } from '../../src/farmbench/core/calendar.ts';
 import {
@@ -130,6 +134,10 @@ describe('final-workers: the named lessor is bound and reaches NAV', () => {
     expect(counterpartyKind('landlord')).toBe('landlord');
     expect(counterpartyKind('npc-farm')).toBe('npc_farm');
     expect(counterpartyKind('unknown-id')).toBe('unknown');
+    // A beekeeper is its own counterparty class, not generic labour.
+    expect(counterpartyKind(COUNTERPARTY.beekeeper)).toBe('beekeeper');
+    expect(counterpartyKind(COUNTERPARTY.contractor)).toBe('labour');
+    void validateToolArgs;
 
     const upgraded = withReputationScore(state, NAMED_LANDLORD_ID, 60);
     expect(environmentalQualityBreakdown(upgraded).landlordStandingCents).toBe(

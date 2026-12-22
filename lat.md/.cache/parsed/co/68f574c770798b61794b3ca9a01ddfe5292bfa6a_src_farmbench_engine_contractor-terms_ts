@@ -1,0 +1,2 @@
+v6:21264ba33e86c7d167c20d2f6b791037c82e981e
+{"path":"src/farmbench/engine/contractor-terms.ts","symbols":[{"name":"CONTRACTOR_CANCELLATION_PCT","kind":"const","startLine":8,"endLine":8,"signature":"const CONTRACTOR_CANCELLATION_PCT = 0.25;"},{"name":"contractorForfeitureCents","kind":"function","startLine":11,"endLine":18,"signature":"function contractorForfeitureCents("}],"timings":{"readMs":2.252736999987974,"hashMs":0.08649000000150409,"cacheReadMs":1.5496540000021923,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":25.34475800000655}}

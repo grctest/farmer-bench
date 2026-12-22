@@ -236,7 +236,7 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
     phase: 'M/A/E',
     available: externalLaborAllowed,
     description:
-      'Book regional contractor capacity (combine_harvest/spraying/hauling/tiling/baling/trucking/till/plant/drill) for a field; rates are cents per acre (rateCentsPerAcre quotes and charges the same cents/acre unit). Capacity is checked against the contractor market and work is recorded as a completed contractor order with real field effect for harvest/spray/till; an immediate spraying pass needs productId and a positive rateLPerAcre (the shared spray settlement consumes that product from inventory), otherwise it is rejected with enablingTool spray_field. Booked (startDay/bookOnly) spraying locks crew capacity only and writes no crop effect until spray_field is called. plant/drill immediate use is rejected — book a future window and call plant_field with the returned booking id and seed. `baling`, `hauling` and `trucking` are recorded-only: they book crew-days, debit one locked cost (one distance basis per booking, never one per truck) and move no grain; call the gated manage_forage/schedule_delivery/haul_load tools to do the work. A service is required; a bare acres/rate call is rejected. Pass startDay (or bookOnly) to lock a future window with written spec terms (boundary, grade, dates, rate) under the documented 25% cancellation term instead of immediate use.',
+      'Book regional contractor capacity (combine_harvest/spraying/hauling/tiling/baling/trucking/till/plant/drill) for a field; rates are cents per acre (rateCentsPerAcre quotes and charges the same cents/acre unit). Capacity is checked against the contractor market and work is recorded as a completed contractor hire with real field effect for harvest/spray/till/tiling (tiling installs the tile system; the recorded order is a completed hire, not a tillage pass); an immediate spraying pass needs productId and a positive rateLPerAcre (the shared spray settlement consumes that product from inventory), otherwise it is rejected with enablingTool spray_field. Booked (startDay/bookOnly) spraying locks crew capacity only and writes no crop effect until spray_field is called. plant/drill immediate use is rejected — book a future window and call plant_field with the returned booking id and seed. `baling`, `hauling` and `trucking` are recorded-only: they book crew-days, debit one locked cost (one distance basis per booking, never one per truck) and move no grain; call the gated manage_forage/schedule_delivery/haul_load tools to do the work. A service is required; a bare acres/rate call is rejected. Pass startDay (or bookOnly) to lock a future window with written spec terms (boundary, grade, dates, rate) under the documented 25% cancellation term instead of immediate use.',
     invoke: (state, args, context) => {
       const input = asRecord(args);
       const service =
@@ -560,7 +560,8 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
               service,
               weekIndex: startWeek,
               requestedWeek: startWeek,
-              horizonEndWeek: currentWeek + 7,
+              // Exclusive end of the eight bookable weeks (current..+7).
+              horizonEndWeek: currentWeek + 8,
               nextAvailableWeek:
                 hintOffset < 0 ? null : currentWeek + hintOffset,
               reason: 'booking window exceeds the eight-week horizon',
@@ -621,7 +622,6 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
           service: service as ContractorService,
           weekIndex: startWeek,
           crewDays,
-          acres,
           ...(offeredRateCents === undefined ? {} : { offeredRateCents }),
           yearIndex: bookingYearIndex,
           bookedCrewDaysForWeek: (week) =>
@@ -1442,8 +1442,7 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
           : {}),
       };
       const consumedCrewKey = `hire_contractor_crew:${state.clock.yearIndex}:${weekIndex}:${service}`;
-      return {
-        state: adjustReputation(
+      const hiredState = adjustReputation(
           {
             ...next,
             workOrderIdSequence:
@@ -1467,7 +1466,9 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
           COUNTERPARTY.contractor,
           2,
           'contractor job honoured',
-        ),
+        );
+      return {
+        state: hiredState,
         code: 'OK',
         data: {
           service,
@@ -1476,6 +1477,11 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
           costCents,
           ratePerAcre,
           weekIndex,
+          reputationDelta: 2,
+          contractorReputationScore: getCounterpartyReputation(
+            hiredState,
+            COUNTERPARTY.contractor,
+          ).score,
           ...(ignoredImmediateRate === undefined
             ? {}
             : { ignoredArgs: ignoredImmediateRate }),

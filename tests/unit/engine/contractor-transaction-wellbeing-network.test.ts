@@ -91,6 +91,29 @@ describe('contractor capacity model', () => {
     }
   });
 
+  test('a caller offer is echoed on a successful booking but never prices it', () => {
+    const seed = 'contractor-offer-echo';
+    const plain = bookContractor({
+      seed,
+      service: 'till',
+      weekIndex: 3,
+      crewDays: 1,
+    });
+    const offered = bookContractor({
+      seed,
+      service: 'till',
+      weekIndex: 3,
+      crewDays: 1,
+      offeredRateCents: 99_999_999,
+    });
+    expect(plain.ok).toBe(true);
+    expect(offered.ok).toBe(true);
+    if (!plain.ok || !offered.ok) throw new Error('expected bookings');
+    expect(offered.booking.rateCents).toBe(plain.booking.rateCents);
+    expect(offered.booking.offeredRateIgnoredCents).toBe(99_999_999);
+    expect(plain.booking.offeredRateIgnoredCents).toBeUndefined();
+  });
+
   test('the published index is monotonic in the booked share', () => {
     expect(regionalContractorIndex(100)).toBe(0);
     expect(regionalContractorIndex(0)).toBe(1);

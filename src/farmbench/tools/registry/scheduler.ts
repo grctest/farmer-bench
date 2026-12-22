@@ -295,6 +295,11 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
               resources.machines - boundMachines.size,
             ),
             schedulableCrew: crewAfterReserve.slots,
+            bindableCrew: resources.bindableCrew ?? effectiveCrew,
+            schedulableBindableCrew:
+              crewAfterReserve.crewHours > 0
+                ? (resources.bindableCrew ?? effectiveCrew)
+                : 0,
             apiaryChoreCapacity: {
               directCharge: true,
               note: 'bee chores mutate apiary state directly and do not bind crew slots',

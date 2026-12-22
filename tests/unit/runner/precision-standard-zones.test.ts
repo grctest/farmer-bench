@@ -94,6 +94,71 @@ describe('precision zones under standard rules', () => {
     expect(summary.failed).toBe(0);
   });
 
+  test('a zone page carries only that zone cells and continues', async () => {
+    const run = await createRun({ seed: 'zone-page-share' });
+    const session = createSession(run);
+    const field = session.run.state.fields[0];
+    if (field === undefined) throw new TypeError('missing field');
+    const zoneId = 'Z-PAGE';
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        fields: session.run.state.fields.map((candidate) =>
+          candidate.id === field.id
+            ? {
+                ...candidate,
+                zones: [
+                  { id: zoneId, acres: candidate.acres / 2, cropId: 'corn' },
+                ],
+              }
+            : candidate,
+        ),
+      } as typeof session.run.state,
+    };
+    const page = await invokeTool(session, 'get_zone_detail', {
+      fieldId: field.id,
+      zoneId,
+      limit: 5,
+    });
+    expect(page.code).toBe('OK');
+    const data = page.data as {
+      cells: readonly { cellIdx: number; zoneId: string }[];
+      cellsTotal: number;
+      nextCursor: number | null;
+      pageAudit: {
+        pages: number;
+        cellsCovered: number;
+        cellsTotal: number;
+        complete: boolean;
+        duplicate: boolean;
+      };
+    };
+    // Half the field's acres, so the zone page is a proper subset.
+    expect(data.cells.length).toBe(5);
+    expect(data.cells.every((cell) => cell.zoneId === zoneId)).toBe(true);
+    expect(data.cellsTotal).toBeGreaterThan(data.cells.length);
+    // The audit walks every page and its verdict is derived, not asserted:
+    // no cell repeats and more than one page is needed.
+    expect(data.pageAudit.duplicate).toBe(false);
+    expect(data.pageAudit.pages).toBeGreaterThan(1);
+    expect(data.pageAudit.cellsTotal).toBe(data.cellsTotal);
+    expect(data.pageAudit.complete).toBe(
+      data.pageAudit.cellsCovered === data.pageAudit.cellsTotal &&
+        !data.pageAudit.duplicate,
+    );
+    const next = await invokeTool(session, 'get_zone_detail', {
+      fieldId: field.id,
+      zoneId,
+      limit: 5,
+      cursor: data.nextCursor ?? 0,
+    });
+    const nextData = next.data as { cells: readonly { cellIdx: number }[] };
+    expect(nextData.cells[0]?.cellIdx).toBe(
+      (data.cells.at(-1)?.cellIdx ?? 0) + 1,
+    );
+  });
+
   test('a zone read reports the zone stand before the field stand', async () => {
     const run = await createRun({ seed: 'zone-stand-authority' });
     const session = createSession(run);

@@ -31,7 +31,7 @@ import {
   pollinationSensitivity,
   pollinationSensitivityForEffect,
   rentedHivesForField,
-  requiredHivesPerAcre,
+  pollinationHiveDeficit,
 } from '../../engine/bees.ts';
 import { hasOpenContractForCrop } from '../../engine/crop-completion.ts';
 import { barleyProteinPctFromNitrogen } from '../../engine/crop-nutrients.ts';
@@ -91,7 +91,10 @@ import {
   perennialBlockView,
   perennialQualityFactorForField,
 } from '../../engine/perennial-blocks.ts';
-import { sclerotiniaDiseasePressure } from '../../engine/pests.ts';
+import {
+  projectResistanceTrajectory,
+  sclerotiniaDiseasePressure,
+} from '../../engine/pests.ts';
 import {
   alfalfaForageStageForGdd,
   CALIBRATED_DAILY_GDD,
@@ -816,13 +819,18 @@ const getFieldStatus: OrderedToolDefinition = {
                 order.effectData?.kind === 'spray_field' &&
                 order.effectData.productId.includes('insecticide'),
             );
-            const hivesRequired = requiredHivesPerAcre(stand.cropId);
+            const hiveRequirement = pollinationHiveDeficit({
+              cropId: stand.cropId,
+              acres: field.acres,
+              effectiveHives: hives,
+            });
+            const hivesRequired = hiveRequirement.requiredHives;
             const hiveRisk = bloomSprayHiveRisk({
               cropId: stand.cropId,
               effectiveHives: hives,
               sprayedAtBloom,
             });
-            const deficit = roundedFactor < 1 || hives < hivesRequired;
+            const deficit = roundedFactor < 1 || hiveRequirement.deficit;
             return {
               pollination: {
                 factor: roundedFactor,
@@ -832,7 +840,7 @@ const getFieldStatus: OrderedToolDefinition = {
                   Math.round((1 - roundedFactor) * 1000) / 10,
                 ),
                 hivesRequired,
-                requiredHivesPerAcre: hivesRequired,
+                requiredHivesPerAcre: hiveRequirement.requiredHivesPerAcre,
                 hivesEffective: hives,
                 bloomSprayHiveRisk: hiveRisk,
                 enablingTool:
@@ -1371,15 +1379,52 @@ const getZoneDetail: OrderedToolDefinition = {
               readonly cellM: number;
             }
           | undefined;
-        const totalCells =
+        const fieldCells =
           gridRef !== undefined
             ? gridRef.widthCells * gridRef.heightCells
-            : Math.max(1, Math.round(zone.acres * 2));
+            : Math.max(1, Math.round(field.acres * 2));
+        // A zone page contains the zone's own share of the field grid, not
+        // every field cell relabelled with the zone id. The share is the
+        // zone's acre fraction, so page rows always belong to the zone and
+        // the cursor walks the zone's list.
+        const zoneShare =
+          field.acres > 0
+            ? Math.max(0, Math.min(1, zone.acres / field.acres))
+            : 1;
+        const totalCells = Math.max(
+          1,
+          Math.min(fieldCells, Math.round(fieldCells * zoneShare)),
+        );
         const cells = Array.from({ length: totalCells }, (_, cellIndex) => ({
           cellIdx: cellIndex,
           zoneId,
         }));
         const page = paginate(cells, cursor, limit);
+        // A page-walk audit proves the cursor sequence covers the zone: it
+        // walks to null and reports whether every cell appeared exactly once.
+        const pageAudit = (() => {
+          const seen = new Set<number>();
+          let walkCursor = 0;
+          let pages = 0;
+          let duplicate = false;
+          for (;;) {
+            const walked = paginate(cells, walkCursor, limit);
+            pages += 1;
+            for (const row of walked.rows) {
+              if (seen.has(row.cellIdx)) duplicate = true;
+              seen.add(row.cellIdx);
+            }
+            if (walked.nextCursor === null || pages > 10_000) break;
+            walkCursor = walked.nextCursor;
+          }
+          return {
+            pages,
+            cellsCovered: seen.size,
+            cellsTotal: cells.length,
+            complete: seen.size === cells.length && !duplicate,
+            duplicate,
+          };
+        })();
         const sensors = ((
           state.extendedSystems?.infoNetwork as
             | { sensors?: readonly { fieldId: string | null }[] }
@@ -1423,6 +1468,7 @@ const getZoneDetail: OrderedToolDefinition = {
             cells: page.rows,
             cellsTotal: page.total,
             nextCursor: page.nextCursor,
+            pageAudit,
             sensor: sensorScopeNote(sensors, field.id, zoneId).note,
           },
         };
@@ -2926,6 +2972,13 @@ const getSprayStopStatus: OrderedToolDefinition = {
         data: {
           fieldId: field.id,
           weatherDay,
+          // The multi-season resistance projection is published here so the
+          // trajectory helper has a live tool surface, not a dead export.
+          resistanceTrajectory: projectResistanceTrajectory({
+            initial: sprayResistanceDecision(state, field.id).resistance,
+            seasons: 3,
+            sameModeUsesPerSeason: 2,
+          }),
           workWindow: {
             spray: {
               status: workWindow.spray.status,

@@ -595,8 +595,14 @@ describe('T11 four-posting separation with the reserve overtime line', () => {
     const emergency = invokeLabor(state, 'resolve_night_emergency', {
       kind: 'night_calving',
       wageCentsPerHour: 2000,
+      hoursNeeded: 0,
     });
     expect(emergency.code).toBe('OK');
+    // Caller pricing never buys cover: both are echoed as ignored.
+    expect(
+      (emergency.data as { ignoredArgs?: Record<string, unknown> })
+        .ignoredArgs,
+    ).toMatchObject({ wageCentsPerHour: 2000, hoursNeeded: 0 });
     state = emergency.state;
     const memos = state.ledger.postings.map((posting) => posting.memo);
     for (const family of [

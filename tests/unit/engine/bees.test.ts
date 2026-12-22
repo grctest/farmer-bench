@@ -12,6 +12,7 @@ import {
   createApiarySystem,
   deriveWinterRisk,
   effectiveHives,
+  HIVE_POPULATION_REFERENCE,
   forageWeatherFactor,
   POLLINATION_BOOKING_FEE_SHARE,
   pollinationFactor,
@@ -26,9 +27,33 @@ import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { dailyWeather } from '../../../src/farmbench/engine/weather.ts';
+import {
+  forageGateFactors,
+  forageIndex,
+} from '../../../src/farmbench/engine/apiary-quality.ts';
+import { pollinationForageWeather } from '../../../src/farmbench/engine/agronomy.ts';
+import { inSeasonWindow } from '../../../src/farmbench/engine/bees.ts';
+import { pollinationHiveDeficit } from '../../../src/farmbench/engine/bees.ts';
 
 // @lat: [[unit-engine#Engine unit tests#pollination]]
 describe('pollination', () => {
+  test('hive credit follows colony population', () => {
+    const hives = (population: number) => [
+      {
+        colony: {
+          id: `B-${population}`,
+          healthPct: 100,
+          population,
+          honeyKg: 0,
+          miteLevel: 0,
+        },
+        valueCents: 0,
+      },
+    ];
+    expect(effectiveHives(hives(HIVE_POPULATION_REFERENCE))).toBe(1);
+    expect(effectiveHives(hives(HIVE_POPULATION_REFERENCE / 2))).toBe(0.5);
+  });
+
   test('counts each colony once, scaled by health', () => {
     expect(
       effectiveHives([
@@ -97,7 +122,7 @@ describe('pollination', () => {
     expect(
       pollinationFactor({
         ...pumpkin,
-        cropId: 'corn',
+        cropId: 'dry_bean',
         effectiveHives: 0,
       }),
     ).toBe(1);
@@ -870,3 +895,98 @@ expectTypeOf(effectiveHives).not.toBeAny();
 expectTypeOf(forageWeatherFactor).not.toBeAny();
 expectTypeOf(loadCatalogBundle).not.toBeAny();
 expectTypeOf(pollinationFactor).not.toBeAny();
+
+describe('forage gate breakdown', () => {
+  test('the per-gate terms explain the index and driving rain grounds', () => {
+    const optimal = forageGateFactors({
+      tMaxC: 25,
+      tMinC: 15,
+      windMs: 2,
+      precipMm: 0,
+      blooming: true,
+    });
+    expect(optimal.grounded).toBe(false);
+    expect(optimal.temperature).toBe(1);
+    expect(optimal.rain).toBe(1);
+    const storm = forageGateFactors({
+      tMaxC: 25,
+      tMinC: 15,
+      windMs: 2,
+      precipMm: 8,
+      blooming: true,
+    });
+    expect(storm.grounded).toBe(true);
+    expect(
+      forageIndex({
+        tMaxC: 25,
+        tMinC: 15,
+        windMs: 2,
+        precipMm: 8,
+        blooming: true,
+      }),
+    ).toBe(0);
+    const lightRain = forageIndex({
+      tMaxC: 25,
+      tMinC: 15,
+      windMs: 2,
+      precipMm: 2.5,
+      blooming: true,
+    });
+    expect(lightRain).toBeGreaterThan(0);
+    expect(lightRain).toBeLessThan(1);
+  });
+});
+
+describe('one pollination flight curve', () => {
+  test('the agronomy helper delegates to the bees weather factor', () => {
+    const weather = { tMinC: 12, tMaxC: 28, windMs: 3, precipMm: 1 };
+    expect(pollinationForageWeather(weather)).toBe(
+      forageWeatherFactor(weather),
+    );
+    expect(pollinationForageWeather({ ...weather, windMs: 12 })).toBeLessThan(
+      pollinationForageWeather(weather),
+    );
+  });
+});
+
+describe('wrapped nectar season', () => {
+  test('a season spanning the year boundary is in season on both sides', () => {
+    expect(inSeasonWindow(355, 350, 20)).toBe(true);
+    expect(inSeasonWindow(10, 350, 20)).toBe(true);
+    expect(inSeasonWindow(100, 350, 20)).toBe(false);
+    // A normal window keeps the plain interval.
+    expect(inSeasonWindow(60, 60, 240)).toBe(true);
+    expect(inSeasonWindow(59, 60, 240)).toBe(false);
+  });
+});
+
+describe('per-acre hive requirement', () => {
+  test('the deficit scales with field acres, not a bare total', () => {
+    const perAcre = requiredHivesPerAcre('dry_bean');
+    expect(perAcre).toBeGreaterThan(0);
+    const small = pollinationHiveDeficit({
+      cropId: 'dry_bean',
+      acres: 10,
+      effectiveHives: 10,
+    });
+    expect(small.requiredHives).toBe(Math.ceil(perAcre * 10));
+    expect(small.deficit).toBe(false);
+    // The same total hives is not enough for a ten-times larger field.
+    const large = pollinationHiveDeficit({
+      cropId: 'dry_bean',
+      acres: 100,
+      effectiveHives: 10,
+    });
+    expect(large.requiredHives).toBe(Math.ceil(perAcre * 100));
+    expect(large.deficit).toBe(true);
+  });
+});
+
+describe('potato pollination contract', () => {
+  test('potato blooms without a hive requirement; a pollinated crop still needs hives', () => {
+    // Catalog potato.json publishes pollination_effect: null, so the table
+    // deliberately carries no potato entry even though it is a bloom crop.
+    expect(requiredHivesPerAcre('potato')).toBe(0);
+    expect(requiredHivesPerAcre('pumpkin')).toBeGreaterThan(0);
+  });
+});

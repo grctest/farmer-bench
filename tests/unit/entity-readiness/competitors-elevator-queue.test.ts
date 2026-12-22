@@ -19,7 +19,7 @@ import { validateToolArgs } from '../../../src/farmbench/runner/tool-validation.
 import { competitorQueueBuForDay } from '../../../src/farmbench/tools/registry/logistics.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
-// @lat: [[unit-entity-readiness#Entity readiness tests#workers-elevator-buyer]]
+// @lat: [[unit-entity-readiness#Entity readiness tests#competitors elevator queue]]
 const catalog = await loadCatalogBundle();
 const SEED = 'competitors-elevator-queue';
 

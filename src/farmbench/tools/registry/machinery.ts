@@ -5,6 +5,8 @@ import type { CropCatalog } from '../../catalog/schemas.ts';
 import { janDayOfYearFromRunDay } from '../../core/calendar.ts';
 import { nextMachineId } from '../../core/ids.ts';
 import {
+  CONTRACTOR_SERVICE_LABELS,
+
   CONTRACTOR_CANCELLATION_PCT,
   type ContractorService,
   cancellationPenaltyFromCostCents,
@@ -13,6 +15,9 @@ import {
   contractorWeekQuote,
   regionalContractorIndex,
 } from '../../engine/contractor-capacity.ts';
+
+// Re-export the engine's one label map; the tools barrel keeps its old path.
+export { CONTRACTOR_SERVICE_LABELS };
 import { settleBookingForfeiture } from '../../engine/coop-system.ts';
 import {
   CREDIT_PRODUCT_TERM_DAYS,
@@ -410,20 +415,6 @@ const CONTRACTOR_SERVICES: readonly ContractorService[] = [
   'plant',
   'drill',
 ];
-
-// @lat: [[engine-support#Engine support utilities#Commerce and friction]]
-/** Display labels for published contractor services. */
-export const CONTRACTOR_SERVICE_LABELS: Record<ContractorService, string> = {
-  combine_harvest: 'Custom combine harvest',
-  spraying: 'Custom spraying',
-  hauling: 'Custom hauling',
-  tiling: 'Tile drainage installation',
-  baling: 'Custom baling',
-  trucking: 'Custom trucking',
-  till: 'Custom tillage',
-  plant: 'Custom planting',
-  drill: 'Custom drilling',
-};
 
 /** Per-acre charge published for a service week, state-derived for tiling. */
 function publishedRatePerAcreCents(

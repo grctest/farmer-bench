@@ -321,6 +321,9 @@ export const TOOL_ARG_KEYS_BY_NAME: Readonly<
   Record<string, readonly string[]>
 > = {
   ...raw.tools,
+  // `configure_root_store` reads the holding-temperature alias, which the
+  // generated description vocabulary does not name.
+  configure_root_store: ['holdingTempC', 'temperatureC'],
   ...Object.fromEntries(
     [...new Set(HANDLER_ARG_KEY_MAPS.flatMap((map) => Object.keys(map)))].map(
       (name) => [
@@ -440,6 +443,14 @@ export const AUDITED_TOOL_ARG_KEYS: Readonly<
       disposition: 'honoured',
       evidence:
         'registry/quotes.ts setFieldMicroclimate persists the bounded locationM and latitudeDeg on the field microclimate profile',
+    },
+  ],
+  manage_bees: [
+    {
+      keys: ['cancelFeeCents'],
+      disposition: 'echoed',
+      evidence:
+        'registry-apiary-contracts.ts cancel_contract echoes cancelFeeCents: the published deposit-refund term is engine-derived',
     },
   ],
   sign_specialty_contract: [

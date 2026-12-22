@@ -3,6 +3,10 @@ import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+// Imported before the CLI graph on purpose: `tool-validation` owns the
+// registry-dependent initializer, so this order avoids the known circular
+// TOOL_REGISTRY TDZ in single-file runs.
+import { validateToolArgs } from '../../../src/farmbench/runner/tool-validation.ts';
 import { runCli } from '../../../src/farmbench/cli.ts';
 import { CALIBRATION_BANDS } from '../../../src/farmbench/validity/calibration.ts';
 import type { FairnessModelEvidence } from '../../../src/farmbench/validity/gates.ts';
@@ -182,6 +186,24 @@ describe('release verifiers and rankability', () => {
         .map((result) => result.id),
     ).toEqual(['V8']);
     expect(verified.publishable).toBe(false);
+  });
+
+  test('V5 fails a caller-asserted reference record the artifact contradicts', () => {
+    const forged = {
+      ...fullEvidence(5),
+      v5: { ...referencePolicy, navCents: referencePolicy.navCents + 1 },
+    };
+    const forgedReport = validityReleaseReport(forged, verifiers);
+    const forgedV5 = forgedReport.results.find((result) => result.id === 'V5');
+    expect(forgedV5?.pass).toBe(false);
+    expect(forgedV5?.evidence).toContain('recomputed=mismatch');
+    const genuineV5 = validityReleaseReport(
+      fullEvidence(5),
+      verifiers,
+    ).results.find((result) => result.id === 'V5');
+    expect(genuineV5?.pass).toBe(true);
+    expect(genuineV5?.evidence).toContain('recomputed=match');
+    void validateToolArgs;
   });
 
   test('attempts manifest maps to fairness inputs and rejects tampering', () => {

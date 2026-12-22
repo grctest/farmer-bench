@@ -12,7 +12,9 @@ import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
   advanceStandingDuties,
   attemptCertification,
+  equipmentOperationSafetyGate,
   isWorkerSpecialtyId,
+  MAX_SPEND_AUTHORITY_CENTS,
   runDutyRound,
   setSpendLimit,
   setStandingDuty,
@@ -30,6 +32,7 @@ import { laborToolEntries } from '../../../src/farmbench/tools/registry/labor.ts
 
 const SEED = 'workforce-tests';
 const WORKER = 'W-test';
+const catalogForTest = await loadCatalogBundle();
 
 async function base(): Promise<FarmState> {
   const catalog = await loadCatalogBundle();
@@ -41,13 +44,17 @@ function hire(state: FarmState): FarmState {
     (item) => item.tool.name === 'hire_worker',
   );
   if (entry === undefined) throw new TypeError('missing hire tool');
-  const hired = entry.tool.invoke(state, {
-    workerId: WORKER,
-    role: 'field',
-    skill: 1,
-    hourlyWageCents: 2000,
-    shiftHours: 8,
-  });
+  const hired = entry.tool.invoke(
+    state,
+    {
+      workerId: WORKER,
+      role: 'field',
+      skill: 1,
+      hourlyWageCents: 2000,
+      shiftHours: 8,
+    },
+    { catalog: catalogForTest },
+  );
   expect(hired.code).toBe('OK');
   return hired.state;
 }
@@ -164,16 +171,33 @@ describe('worker skill, authority, and standing rosters', () => {
       (item) => item.tool.name === 'hire_worker',
     );
     if (foremanEntry === undefined) throw new TypeError('missing hire tool');
-    const foremanResult = foremanEntry.tool.invoke(state, {
-      workerId: 'W-foreman',
-      role: 'foreman',
-      skill: 1,
-      hourlyWageCents: 2500,
-      shiftHours: 8,
-    });
+    const foremanResult = foremanEntry.tool.invoke(
+      state,
+      {
+        workerId: 'W-foreman',
+        role: 'foreman',
+        skill: 1,
+        hourlyWageCents: 2500,
+        shiftHours: 8,
+      },
+      { catalog: catalogForTest },
+    );
     if (foremanResult.code !== 'OK') throw new TypeError('foreman hire failed');
     const withOrder = {
       ...foremanResult.state,
+      // The hand stands under this foreman: foreman-led delegation is scoped.
+      workerSeams: [
+        ...(foremanResult.state.workerSeams ?? []).filter(
+          (seam) => seam.workerId !== WORKER,
+        ),
+        {
+          ...((foremanResult.state.workerSeams ?? []).find(
+            (seam) => seam.workerId === WORKER,
+          ) ?? {}),
+          workerId: WORKER,
+          managerId: 'W-foreman',
+        },
+      ],
       workOrders: [...foremanResult.state.workOrders, order],
     };
     const limited = setSpendLimit(withOrder, 'W-foreman', 1);
@@ -191,6 +215,58 @@ describe('worker skill, authority, and standing rosters', () => {
     );
     const unlimited = withinSpendAuthority(withOrder, 'W-foreman', 100);
     expect(unlimited).toBe(true);
+    // The over-authority guard is a clean domain rejection, not a harness
+    // fault: the code is registered and the seam is unchanged.
+    const seamBefore = limited.state.workerSeams?.find(
+      (seam) => seam.workerId === 'W-foreman',
+    );
+    const overLimit = setSpendLimit(
+      limited.state,
+      'W-foreman',
+      MAX_SPEND_AUTHORITY_CENTS + 1,
+    );
+    expect(overLimit.ok).toBe(false);
+    if (overLimit.ok) throw new TypeError('over-limit accepted');
+    expect(overLimit.code).toBe('AUTHORITY_EXCEEDED');
+    expect(
+      overLimit.state.workerSeams?.find(
+        (seam) => seam.workerId === 'W-foreman',
+      ),
+    ).toEqual(seamBefore);
+    const atLimit = setSpendLimit(
+      withOrder,
+      'W-foreman',
+      MAX_SPEND_AUTHORITY_CENTS,
+    );
+    expect(atLimit.ok).toBe(true);
+  });
+
+  test('equipment operation needs the safety certificate, spray keeps its own gate', async () => {
+    const state = hire(await base());
+    const uncertified = equipmentOperationSafetyGate(state, WORKER, 'till');
+    expect(uncertified.ok).toBe(false);
+    if (uncertified.ok) throw new TypeError('uncertified accepted');
+    expect(['NOT_CERTIFIED', 'REGULATORY_BLOCK']).toContain(
+      uncertified.code,
+    );
+    expect(uncertified.data['required']).toBe('equipment_training');
+    expect(uncertified.data['enablingTool']).toBe('manage_workforce');
+    const certified: FarmState = {
+      ...state,
+      labour: {
+        ...(state.labour ?? { workers: [], wagesPayableCents: 0 }),
+        workers: (state.labour?.workers ?? []).map((worker) =>
+          worker.id === WORKER
+            ? { ...worker, certifications: ['equipment_training'] }
+            : worker,
+        ),
+      },
+    };
+    expect(equipmentOperationSafetyGate(certified, WORKER, 'till').ok).toBe(
+      true,
+    );
+    // Spray is exempt from this gate: its pesticide/WPS credentials decide.
+    expect(equipmentOperationSafetyGate(state, WORKER, 'spray').ok).toBe(true);
   });
 
   test('certification exam is seeded, charges cash and raises skill on a pass', async () => {

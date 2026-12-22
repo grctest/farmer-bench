@@ -15,6 +15,7 @@ import {
   parlorMilkingHours,
 } from '../machinery.ts';
 import type { MachineState } from '../state/land-state.ts';
+import { workerAvailable } from '../labor.ts';
 import type { FarmState } from '../state/types.ts';
 import {
   choreHoursByOperatorForState,
@@ -47,6 +48,12 @@ import {
  */
 export interface CapacityResources {
   readonly crew: number;
+  /**
+   * Hands that can actually be bound now (owner plus hired hands passing
+   * `workerAvailable`). `crew` stays the hours-basis count; a thin-crew
+   * planner reads this to avoid over-booking injured, ill or on-leave hands.
+   */
+  readonly bindableCrew?: number;
   readonly machines: number;
   readonly trucks: number;
   readonly nightLights?: boolean;
@@ -387,6 +394,12 @@ export function capacityResourcesForState(
     // Crew is derived from the people actually on payroll. `base.crew` is a
     // fallback for callers with no state, never a phantom-slot floor.
     crew: 1 + employed,
+    // Bindable crew excludes hands dispatch would refuse (injury, illness,
+    // leave, fatigue, over-cap); the owner is counted separately.
+    bindableCrew:
+      1 +
+      hired.filter((worker) => workerAvailable(worker, worker.shiftHours))
+        .length,
     effectiveCrewHoursFactor,
     machines:
       state.machinery.machines.length > 0

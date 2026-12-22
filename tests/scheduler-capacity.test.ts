@@ -252,3 +252,47 @@ describe('verify_field binds through capacity-aware activation', () => {
     );
   });
 });
+
+describe('bindable crew', () => {
+  test('unavailable hands are excluded from bindable crew, not the hours basis', () => {
+    const hand = (id: string, fatigue: number) => ({
+      id,
+      role: 'hand' as const,
+      skill: 0.6,
+      hourlyWageCents: 2_000,
+      shiftHours: 8,
+      fatigue,
+      payAccruedCents: 0,
+      employed: true,
+    });
+    const state: FarmState = {
+      ...baseState(),
+      labour: {
+        workers: [
+          hand('W-1', 0),
+          hand('W-2', 0),
+          hand('W-3', 0),
+          hand('W-4', 95),
+          hand('W-5', 95),
+        ],
+        wagesPayableCents: 0,
+      },
+    };
+    const resources = capacityResourcesForState(state);
+    expect(resources.crew).toBe(6);
+    expect(resources.bindableCrew).toBe(4);
+    const exhausted: FarmState = {
+      ...state,
+      labour: {
+        ...(state.labour ?? { workers: [], wagesPayableCents: 0 }),
+        workers: (state.labour?.workers ?? []).map((worker) => ({
+          ...worker,
+          fatigue: 95,
+        })),
+      },
+    };
+    expect(capacityResourcesForState(exhausted).crew).toBe(6);
+    // The owner remains the one bindable slot.
+    expect(capacityResourcesForState(exhausted).bindableCrew).toBe(1);
+  });
+});

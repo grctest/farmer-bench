@@ -6,7 +6,7 @@
 import { describe, expect, test } from 'bun:test';
 import { evaluateRuleChangeRerun } from '../../../src/farmbench/validity/errata.ts';
 
-// @lat: [[unit-validity#Validity unit tests#errata]]
+// @lat: [[unit-validity#Validity unit tests#rule-change rerun gate]]
 const ENGINE = 'engine-abc';
 const RULES = 'rules-123';
 

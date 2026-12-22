@@ -264,6 +264,27 @@ describe('HB-01 / HB-02 / HB-13 — apiary truth is persisted', () => {
       fieldId,
       contract,
     );
+    // A spray that never applied (still queued) is not a bloom breach, even
+    // inside the rental window.
+    const queued = contractBloomSpray(
+      {
+        ...base,
+        workOrders: [
+          {
+            id: 'WO-FIX-QUEUED',
+            operation: 'spray',
+            fieldId,
+            status: 'queued',
+            createdTick: 0,
+            lastProgressTick: (100 - 1) * PHASES.length + 2,
+            effectData: { kind: 'spray_field' },
+          } as unknown as FarmState['workOrders'][number],
+        ],
+      },
+      fieldId,
+      contract,
+    );
+    expect(queued.bloomSpray).toBe(false);
     expect(sprayed).toMatchObject({
       bloomSpray: true,
       sprayOrderId: 'WO-FIX-SPRAY',

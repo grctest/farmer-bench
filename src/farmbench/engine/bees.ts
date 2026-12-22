@@ -323,9 +323,6 @@ export interface ApiaryState {
   /** Date of the last successful honey harvest, limiting processing to once per day. */
   readonly lastHoneyHarvestYearIndex?: number;
   readonly lastHoneyHarvestDay?: number;
-  readonly lastWaterActionId?: string;
-  readonly lastWaterYearIndex?: number;
-  readonly lastWaterDay?: number;
 }
 
 export {
@@ -587,6 +584,7 @@ export {
   withDerivedApiaryStanding,
   withHoneyOversupplyOnLot,
 } from './specialty-contracts.ts';
+import { HARVEST_SUMMARY_RETENTION_YEARS } from './harvest-summary.ts';
 
 /** Stress of one hive move, applied through existing colony health. */
 export interface HiveMoveStress {
@@ -645,6 +643,29 @@ export function pollinationSensitivityForEffect(
 /** Returns the configured hive density for a crop, or zero when it has no requirement. */
 export function requiredHivesPerAcre(cropId: string): number {
   return CROP_POLLINATION[cropId]?.[0] ?? 0;
+}
+
+/**
+ * Hive requirement for one flowering field: the published per-acre density
+ * times the field's acres, compared with the hives actually effective there.
+ * A per-acre rate is never compared against a total hive count.
+ */
+export function pollinationHiveDeficit(input: {
+  readonly cropId: string;
+  readonly acres: number;
+  readonly effectiveHives: number;
+}): {
+  readonly requiredHivesPerAcre: number;
+  readonly requiredHives: number;
+  readonly deficit: boolean;
+} {
+  const perAcre = requiredHivesPerAcre(input.cropId);
+  const requiredHives = Math.ceil(perAcre * Math.max(0, input.acres));
+  return {
+    requiredHivesPerAcre: perAcre,
+    requiredHives,
+    deficit: input.effectiveHives < requiredHives,
+  };
 }
 
 /** Returns how strongly a crop's yield responds to pollination. */
@@ -740,6 +761,16 @@ export interface ForageWeatherInput {
  */
 export const FORAGE_NEUTRAL_TEMP_C = 25;
 
+/**
+ * Weather-only flight factor for pollination service.
+ *
+ * Two intents are documented rather than merged: this factor prices how much
+ * flight the weather allows while the crop's own stage supplies the bloom
+ * term (`canonicalPollinationFactor`), whereas
+ * `apiary-quality.ts#settlementForageIndex` is the honey/readout authority that
+ * additionally prices bloom/dearth, smoke and drought. `agronomy.ts`'s
+ * pollination weather helpers delegate here so there is no third copy.
+ */
 export function forageWeatherFactor(
   input: number | ForageWeatherInput,
 ): number {
@@ -799,20 +830,33 @@ export function isColonyReservedForPollination(
 }
 
 /** Totals healthy, unreserved colonies weighted by their placement effectiveness. */
+/**
+ * Reference colony population for a full hive credit. Mirrors the apiary
+ * catalog `starting_population` (20,000) and is pinned against it by a test, so
+ * a weak colony credits proportionally less instead of a full hive.
+ */
+export const HIVE_POPULATION_REFERENCE = 20_000;
+
 export function effectiveHives(
   apiary: readonly ApiaryState[],
   excludedColonyIds: ReadonlySet<string> = new Set(),
 ): number {
-  return apiary.reduce(
-    (total, apiaryEntry) =>
+  return apiary.reduce((total, apiaryEntry) => {
+    const colony = apiaryEntry.colony;
+    if (colony.population <= 0 || excludedColonyIds.has(colony.id)) {
+      return total;
+    }
+    const populationShare = Math.min(
+      1,
+      colony.population / HIVE_POPULATION_REFERENCE,
+    );
+    return (
       total +
-      (apiaryEntry.colony.population > 0 &&
-      !excludedColonyIds.has(apiaryEntry.colony.id)
-        ? (apiaryEntry.colony.healthPct / 100) *
-          (apiaryEntry.placementFactor ?? 1)
-        : 0),
-    0,
-  );
+      populationShare *
+        (colony.healthPct / 100) *
+        (apiaryEntry.placementFactor ?? 1)
+    );
+  }, 0);
 }
 
 /**
@@ -1586,6 +1630,8 @@ export function createApiarySystem(
         (contract) => {
           if (
             contract.status !== 'accepted' ||
+            // A next-year contract must not accrue this year's bloom.
+            contract.yearIndex !== completedClock.yearIndex ||
             completedClock.day < contract.startDay ||
             completedClock.day > contract.endDay
           ) {
@@ -1761,6 +1807,14 @@ export function createApiarySystem(
           const stand = fieldById.get(seam.fieldId)?.cropStand;
           if (stand === undefined || stand.stage === 'failed') return false;
           if (pollinationSensitivity(stand.cropId) <= 0) return false;
+          // A cross-year contract is tied to the crop it was offered for: a
+          // different stand on the same field cannot collect its delivery.
+          if (
+            contract.cropId !== undefined &&
+            contract.cropId !== stand.cropId
+          ) {
+            return false;
+          }
           // `endDay` is the 70% GDD boundary, so the stand is at or past
           // grain_fill on settlement day by construction. The recorded bloom
           // overlap is the delivery evidence; the stage at settlement is not.
@@ -1838,16 +1892,22 @@ export function createApiarySystem(
                   POLLINATION_BOOKING_FEE_SHARE,
               )
             : 0);
+        const bookingCents = Math.round(
+          contract.feeCentsPerHive *
+            contract.colonyIds.length *
+            POLLINATION_BOOKING_FEE_SHARE,
+        );
+        // A delivered contract never settles below the booking it already
+        // collected: the recorded settlement must cover the retained cash.
         const settlementCents =
           fulfilledColonies > 0
-            ? Math.round(
-                contract.feeCentsPerHive * fulfilledColonies * feeFactor,
+            ? Math.max(
+                bookingCents,
+                Math.round(
+                  contract.feeCentsPerHive * fulfilledColonies * feeFactor,
+                ),
               )
-            : Math.round(
-                contract.feeCentsPerHive *
-                  contract.colonyIds.length *
-                  POLLINATION_BOOKING_FEE_SHARE,
-              );
+            : bookingCents;
         if (!Number.isSafeInteger(settlementCents)) {
           throw new RangeError(
             `pollination contract ${contract.id} settlement is unsafe`,
@@ -1939,6 +1999,14 @@ export function createApiarySystem(
       });
       ledger = reconciled.ledger;
       const contractsAfterLoss = reconciled.contracts;
+      // Bound the settled history: once-keys stay in the ledger, so a pruned
+      // contract can never pay again. Mirrors the harvest-summary retention.
+      const retainedContracts = contractsAfterLoss.filter(
+        (contract) =>
+          contract.status !== 'settled' ||
+          completedClock.yearIndex - contract.yearIndex <=
+            HARVEST_SUMMARY_RETENTION_YEARS,
+      );
       const departedColonyIds = new Set([
         ...removedColonyIds,
         ...reconciled.releasedColonyIds,
@@ -1946,7 +2014,7 @@ export function createApiarySystem(
       apiary = withDerivedApiaryStanding({
         ...state,
         apiary,
-        apiaryContracts: contractsAfterLoss,
+        apiaryContracts: retainedContracts,
       }).apiary;
       // Settle each contract under its own once-key: a replayed Night, or a
       // contract re-entered after a repair, can never mint a second payment.
@@ -2082,7 +2150,7 @@ export function createApiarySystem(
             : state.finance,
         ...(state.apiaryContracts === undefined
           ? {}
-          : { apiaryContracts: contractsAfterLoss }),
+          : { apiaryContracts: retainedContracts }),
       };
     },
   };

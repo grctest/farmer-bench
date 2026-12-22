@@ -180,6 +180,104 @@ describe('pay, reliability and season discipline', () => {
     expect(contractorSpecPenaltyCents(10000)).toBe(2500);
   });
 
+  test('the on-call roster cannot exceed employed hands', () => {
+    const solo = invokeLabor(baseState(), 'set_labour_reserve', {
+      onCallHead: 1,
+      bondCents: 0,
+    });
+    expect(solo.code).toBe('VALIDATION_ERROR');
+    expect(solo.state.labourReserve).toBeUndefined();
+    expect((solo.data as { enablingTool: string }).enablingTool).toBe(
+      'hire_worker',
+    );
+    const staffed = hireSteady(baseState(), 'W-RESERVE', 1.0);
+    const ok = invokeLabor(staffed, 'set_labour_reserve', {
+      onCallHead: 1,
+      bondCents: 0,
+    });
+    expect(ok.code).toBe('OK');
+    expect(ok.state.labourReserve?.onCallHead).toBe(1);
+  });
+
+  test('a caller season phase cannot price a hire', () => {
+    const hire = (workerId: string, seasonPhase: string) =>
+      invokeLabor(baseState(), 'hire_worker', {
+        workerId,
+        role: 'field',
+        hourlyWageCents: 2000,
+        shiftHours: 8,
+        seasonPhase,
+      });
+    const plain = hire('W-PHASE-A', 'off');
+    const claimed = hire('W-PHASE-B', 'peak');
+    expect(plain.code).toBe('OK');
+    expect(claimed.code).toBe('OK');
+    const quote = (result: typeof plain) =>
+      result.data as {
+        seasonPhase: string;
+        surgeMultiplier: number;
+        hiringCostCents: number;
+      };
+    // The clock-derived phase is the only pricing authority.
+    expect(quote(claimed).seasonPhase).toBe(quote(plain).seasonPhase);
+    expect(quote(claimed).surgeMultiplier).toBe(quote(plain).surgeMultiplier);
+    expect(quote(claimed).hiringCostCents).toBe(quote(plain).hiringCostCents);
+    expect(
+      (claimed.data as { ignoredArgs?: Record<string, unknown> }).ignoredArgs,
+    ).toMatchObject({ seasonPhase: 'peak' });
+  });
+
+  test('a bare hire is bounded by the seeded market skill ceiling', () => {
+    const hireAt = (workerId: string, skill?: number) =>
+      invokeLabor(baseState(), 'hire_worker', {
+        workerId,
+        role: 'field',
+        hourlyWageCents: 2000,
+        shiftHours: 8,
+        ...(skill === undefined ? {} : { skill }),
+      });
+    const bare = hireAt('W-BARE');
+    expect(bare.code).toBe('OK');
+    const bareSkill =
+      bare.state.labour?.workers.find((worker) => worker.id === 'W-BARE')
+        ?.skill ?? 0;
+    const declared = hireAt('W-CEILING', 2);
+    expect(declared.code).toBe('OK');
+    const declaredSkill =
+      declared.state.labour?.workers.find(
+        (worker) => worker.id === 'W-CEILING',
+      )?.skill ?? 0;
+    // A declared 2.0 is clamped to the same seeded ceiling as the default,
+    // and the discarded value is echoed instead of bought.
+    expect(declaredSkill).toBe(bareSkill);
+    expect(declaredSkill).toBeLessThan(2);
+    expect(
+      (declared.data as { ignoredArgs?: Record<string, unknown> }).ignoredArgs,
+    ).toMatchObject({ skill: 2 });
+  });
+
+  test('a no-index hire derives no-show from reliability and echoes the discard', () => {
+    const hired = invokeLabor(baseState(), 'hire_worker', {
+      workerId: 'W-NOSHOW',
+      role: 'field',
+      skill: 1,
+      hourlyWageCents: 2000,
+      shiftHours: 8,
+      reliabilityScore: 0.7,
+      noShowProb: 0,
+    });
+    expect(hired.code).toBe('OK');
+    const seam = hired.state.workerSeams?.find(
+      (entry) => entry.workerId === 'W-NOSHOW',
+    );
+    expect(seam?.reliabilityScore).toBe(0.7);
+    // Attendance risk is derived, never a caller input.
+    expect(seam?.noShowProb ?? 0).toBeCloseTo(0.3, 6);
+    expect(
+      (hired.data as { ignoredArgs?: Record<string, unknown> }).ignoredArgs,
+    ).toMatchObject({ noShowProb: 0 });
+  });
+
   test('a weather-paused order pays no standby wages, an active one does', () => {
     const hired = hireSteady(baseState(), 'W-PAY2', 1.0);
     const active = withActiveOrder(hired, 'W-PAY2');

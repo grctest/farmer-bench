@@ -171,9 +171,10 @@ describe('shortfall markers and permanent haircut', () => {
         notice.message.includes('posted to payable BUYBACK-'),
       ),
     ).toBe(true);
+    // The buyback penalty is a payable, not a phantom scheduled lien.
     expect(
       settled.scheduled.some((item) => item.kind === 'contract_buyback_lien'),
-    ).toBe(true);
+    ).toBe(false);
   });
 
   test('the default haircut is not fully reversed by a later collection', async () => {

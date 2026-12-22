@@ -818,17 +818,22 @@ export function assertApiaryContracts(state: FarmState): void {
         );
       }
     } else {
+      const bookingSettlement = Math.round(
+        contract.feeCentsPerHive *
+          contract.colonyIds.length *
+          POLLINATION_BOOKING_FEE_SHARE,
+      );
+      // Mirrors settlement: a delivery is floored at the booking.
       const expectedSettlement =
         contract.settlementKind === 'booking'
-          ? Math.round(
-              contract.feeCentsPerHive *
-                contract.colonyIds.length *
-                POLLINATION_BOOKING_FEE_SHARE,
-            )
-          : Math.round(
-              contract.feeCentsPerHive *
-                (contract.fulfilledColonies ?? -1) *
-                (contract.feeFactor ?? 1),
+          ? bookingSettlement
+          : Math.max(
+              bookingSettlement,
+              Math.round(
+                contract.feeCentsPerHive *
+                  (contract.fulfilledColonies ?? -1) *
+                  (contract.feeFactor ?? 1),
+              ),
             );
       if (
         !Number.isSafeInteger(contract.fulfilledColonies) ||

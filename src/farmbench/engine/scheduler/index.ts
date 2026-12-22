@@ -1,4 +1,5 @@
 /** Coordinates work-order planning, capacity checks, and scheduled execution. */
+import { CONTRACTOR_SERVICE_FOR_OPERATION } from '../contractor-capacity.ts';
 import type { EquipmentCatalog } from '../../catalog/equipment.ts';
 import type { GrainHandlingCatalog } from '../../catalog/grain-handling.ts';
 import type { CropCatalog } from '../../catalog/schemas.ts';
@@ -1406,13 +1407,20 @@ export function runScheduler(
               notice.message.startsWith(`${order.id} `),
           )
         ) {
+          const contractorService =
+            CONTRACTOR_SERVICE_FOR_OPERATION[order.operation];
           effects.push({
             type: 'emit',
             code: 'CAPACITY_SHORTFALL',
-            enablingTool: 'hire_contractor',
+            enablingTool:
+              contractorService === undefined
+                ? 'get_action_capacity'
+                : 'hire_contractor',
             message:
-              `${order.id} remains queued: no free qualified operator or machine; ` +
-              `hire_contractor can cover ${order.operation} from the contractor market`,
+              contractorService === undefined
+                ? `${order.id} remains queued: no free qualified operator or machine; free a hand, machine or hours before its window closes`
+                : `${order.id} remains queued: no free qualified operator or machine; ` +
+                  `hire_contractor can cover ${order.operation} as ${contractorService} from the contractor market`,
           });
         }
         continue;

@@ -16,6 +16,15 @@ import {
   requiresCommercialDenial,
   requiresRatingB,
 } from '../../../src/farmbench/engine/credit.ts';
+import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import { COMPLIANCE_FILING_REQUIREMENTS } from '../../../src/farmbench/engine/compliance-system.ts';
+import {
+  coverageVoidForFilings,
+  insuranceAppealDecision,
+  recordedCropLossDay,
+  RMA_INSURANCE_DEADLINES,
+} from '../../../src/farmbench/engine/insurance-engine.ts';
 import {
   assetCovered,
   claimNoticeMet,
@@ -47,6 +56,8 @@ import {
 } from '../../../src/farmbench/engine/specialty-contracts.ts';
 
 // @lat: [[unit-engine#Engine unit tests#credit products]]
+const catalog = await loadCatalogBundle();
+
 describe('credit products', () => {
   test('unknown credit products are rejected before underwriting', () => {
     expect(isCreditProduct('operating_line')).toBe(true);
@@ -194,6 +205,105 @@ describe('non-crop insurance', () => {
         noticeMet: false,
       }),
     ).toBe(0);
+  });
+
+  test('a second non-crop incident only recovers the remaining annual cap', () => {
+    const base = {
+      noticeMet: true,
+      policyActive: true,
+      carriedCents: 80_000,
+      requiredCents: 80_000,
+      deductibleCents: 0,
+      sumInsuredCents: 80_000,
+      annualCapCents: 50_000,
+    };
+    const first = claimPayoutCents(30_000, { ...base, annualPaidCents: 0 });
+    expect(first).toBe(30_000);
+    // The same policy's second contained incident can only recover the rest.
+    expect(claimPayoutCents(30_000, { ...base, annualPaidCents: first })).toBe(
+      20_000,
+    );
+    expect(claimPayoutCents(10_000, { ...base, annualPaidCents: 50_000 })).toBe(
+      0,
+    );
+  });
+
+  test('the sales-closing filing uses the RMA deadline, not an earlier day', () => {
+    const requirement = COMPLIANCE_FILING_REQUIREMENTS.find(
+      (candidate) => candidate.id === 'insurance_sales_closing',
+    );
+    expect(requirement?.dueDay).toBe(
+      RMA_INSURANCE_DEADLINES.salesClosingDay,
+    );
+    // The RMA sales-closing date is Jan-based and converts to a run day; the
+    // filing deadline, enrollment cutoff and void check all read that value.
+    const dueDay = RMA_INSURANCE_DEADLINES.salesClosingDay;
+    expect(
+      coverageVoidForFilings([
+        `filed:insurance_sales_closing:${dueDay}`,
+      ]).reasons,
+    ).not.toContain('insurance_sales_closing');
+    // Missing or late is still a void, and the reason is named.
+    expect(coverageVoidForFilings([]).reasons).toContain(
+      'insurance_sales_closing',
+    );
+    expect(
+      coverageVoidForFilings([
+        `filed:insurance_sales_closing:${dueDay + 1}`,
+      ]).reasons,
+    ).toContain('insurance_sales_closing');
+  });
+
+  test('the appeal window is anchored to the denial day', () => {
+    const denied = {
+      deniedCents: 10_000,
+      denied: true,
+      evidenceComplete: true,
+    };
+    // The loss-day basis closed the window before a day-365 denial existed.
+    expect(
+      insuranceAppealDecision({
+        ...denied,
+        lossDay: 300,
+        denialDay: 365,
+        appealDay: 366,
+      }).reason,
+    ).toBe('late');
+    // The tool supplies the denial day as the window coordinate, so a
+    // day-365 denial stays appealable for the published 60 days.
+    const anchored = insuranceAppealDecision({
+      ...denied,
+      lossDay: 365,
+      denialDay: 365,
+      appealDay: 400,
+    });
+    expect(anchored.overturned).toBe(true);
+    expect(anchored.deadlineDay).toBe(425);
+    expect(anchored.denialDay).toBe(365);
+    expect(
+      insuranceAppealDecision({
+        ...denied,
+        lossDay: 365,
+        denialDay: 365,
+        appealDay: 426,
+      }).reason,
+    ).toBe('late');
+  });
+
+  test('a harvest record anchors the crop-loss notice day', () => {
+    const state = buildStartingState(catalog);
+    expect(recordedCropLossDay(state, 'corn', 0)).toBeUndefined();
+    const withHarvest: typeof state = {
+      ...state,
+      harvestLog: [
+        { cropId: 'corn', yearIndex: 0, day: 120, bushels: 10, acres: 5 },
+        { cropId: 'corn', yearIndex: 0, day: 100, bushels: 8, acres: 5 },
+        { cropId: 'soybean', yearIndex: 0, day: 90, bushels: 9, acres: 5 },
+        { cropId: 'corn', yearIndex: 1, day: 60, bushels: 9, acres: 5 },
+      ],
+    };
+    // Earliest matching crop-year record wins; other crops/years are ignored.
+    expect(recordedCropLossDay(withHarvest, 'corn', 0)).toBe(100);
   });
 
   test('premium rises after a claim and the notice clock is enforced', () => {

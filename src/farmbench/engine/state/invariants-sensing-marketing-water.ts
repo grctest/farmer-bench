@@ -190,6 +190,10 @@ function assertStorageQuality(
       !['protected', 'warm', 'wet', 'frozen'].includes(
         quality.clampCondition,
       )) ||
+    (quality.clampHoldDays !== undefined &&
+      (!Number.isSafeInteger(quality.clampHoldDays) ||
+        quality.clampHoldDays < 10 ||
+        quality.clampHoldDays > 30)) ||
     (quality.handlingClass !== undefined &&
       !['grain', 'oilseed', 'root', 'produce', 'forage', 'ornamental'].includes(
         quality.handlingClass,

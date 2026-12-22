@@ -18,12 +18,13 @@ import {
 } from '../src/farmbench/runner/scripted.ts';
 import {
   computeReferenceAttempts,
+  profitabilityFloorProblems,
+  PUBLISHED_PROFITABILITY_FLOOR_CENTS,
+  recordDrift,
   REFERENCE_SEEDS,
   readReferenceArtifact,
+  referenceYears,
 } from './reference-year-common.ts';
-
-/** Published floor: every shipped reference seed must clear a modest positive NAV gain. */
-export const PUBLISHED_PROFITABILITY_FLOOR_CENTS = 1;
 
 const SCENARIO_SEED = '1';
 const SCENARIO_BAND_BASIS = 'provisional-interim';
@@ -116,7 +117,10 @@ const artifact = readReferenceArtifact();
 const expected =
   seedLimit === undefined
     ? await computeReferenceAttempts()
-    : await boundedReferenceAttempts(seedLimit, Number(artifact['years']));
+    : // The horizon comes from the live authority, never the artifact being
+      // checked: reading the artifact here made the later years comparison
+      // self-referential (RYH-10).
+      await boundedReferenceAttempts(seedLimit, await referenceYears());
 
 const EXPLAIN = process.argv.includes('--explain');
 const differences: {
@@ -157,21 +161,11 @@ if (!Array.isArray(committed) || committed.length !== REFERENCE_SEEDS.length) {
       ? expected.attempts
       : expected.attempts.slice(0, seedLimit);
   for (const attempt of verifiedAttempts) {
-    if (
-      attempt.profitable &&
-      attempt.profitCents < PUBLISHED_PROFITABILITY_FLOOR_CENTS
-    ) {
-      problems.push(
-        `seed ${attempt.seed} claims profitable but profitCents ${attempt.profitCents} is below published floor ${PUBLISHED_PROFITABILITY_FLOOR_CENTS}`,
-      );
-    }
-    if (
-      !attempt.profitable &&
-      attempt.profitCents >= PUBLISHED_PROFITABILITY_FLOOR_CENTS
-    ) {
-      problems.push(
-        `seed ${attempt.seed} underreports profitability (profitCents ${attempt.profitCents})`,
-      );
+    for (const problem of profitabilityFloorProblems(
+      [attempt],
+      PUBLISHED_PROFITABILITY_FLOOR_CENTS,
+    )) {
+      problems.push(problem);
     }
     const recorded = committed.find(
       (entry) =>
@@ -304,6 +298,22 @@ if (!Array.isArray(committedScenarios)) {
       problems.push(`missing scenario artifact for ${scenario}`);
       continue;
     }
+    differences.push(
+      ...recordDrift(
+        `mechanicScenarios[${scenario}]`,
+        recorded,
+        result as unknown as Record<string, unknown>,
+        [
+          'finalHash',
+          'ledgerBalanced',
+          'targetValueFlowCents',
+          'outcome',
+          'openingNavCents',
+          'terminalNavCents',
+          'profitCents',
+        ],
+      ),
+    );
     if (recorded['finalHash'] !== result.finalHash) {
       problems.push(`finalHash drift for scenario ${scenario}`);
     }
@@ -318,6 +328,46 @@ if (!Array.isArray(committedScenarios)) {
     }
     if (recorded['core'] !== SALES_MECHANIC_CORE_SCENARIOS.includes(scenario)) {
       problems.push(`core designation drift for scenario ${scenario}`);
+    }
+    // The recorded economics are not decoration: a changed opening/terminal NAV
+    // or profit must fail exactly like a changed hash.
+    for (const key of [
+      'openingNavCents',
+      'terminalNavCents',
+      'profitCents',
+    ] as const) {
+      if (recorded[key] !== result[key]) {
+        problems.push(`${key} drift for scenario ${scenario}`);
+      }
+    }
+    // The committed score band is applied to the fresh result, not only
+    // checked for its own constants.
+    const scenarioBand = (
+      Array.isArray(committedBands) ? committedBands : []
+    ).find(
+      (entry) =>
+        typeof entry === 'object' &&
+        entry !== null &&
+        (entry as { scenario?: unknown }).scenario === scenario,
+    ) as
+      | { minTerminalNavRatio?: number; maxTerminalNavRatio?: number }
+      | undefined;
+    if (
+      scenarioBand !== undefined &&
+      result.openingNavCents > 0 &&
+      typeof scenarioBand.minTerminalNavRatio === 'number' &&
+      typeof scenarioBand.maxTerminalNavRatio === 'number'
+    ) {
+      const terminalNavRatio =
+        result.terminalNavCents / result.openingNavCents;
+      if (
+        terminalNavRatio < scenarioBand.minTerminalNavRatio ||
+        terminalNavRatio > scenarioBand.maxTerminalNavRatio
+      ) {
+        problems.push(
+          `terminal NAV ratio ${terminalNavRatio.toFixed(3)} out of band for scenario ${scenario}`,
+        );
+      }
     }
     if (!result.ledgerBalanced) {
       problems.push(`scenario ${scenario} has an unbalanced ledger`);
@@ -353,6 +403,14 @@ if (
       problems.push(`missing lens counterfactual for ${result.lens}`);
       continue;
     }
+    differences.push(
+      ...recordDrift(
+        `lensCounterfactuals[${result.lens}]`,
+        recorded,
+        result as unknown as Record<string, unknown>,
+        ['deltaCents', 'seed', 'carefulHash', 'controlHash', 'metric', 'pass'],
+      ),
+    );
     for (const problem of assertLensCounterfactualDelta(recorded, result)) {
       problems.push(problem);
     }

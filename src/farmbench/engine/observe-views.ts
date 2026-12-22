@@ -229,6 +229,7 @@ import {
 import { disasterRecoveryView } from './disaster-recovery-view.ts';
 import { energyWeatherSeedForState } from './diversified-enterprises.ts';
 import {
+  AERATION_MAX_FAN_HOURS_PER_DAY,
   mycotoxinRiskIndex,
   SAMPLE_GRADE_MYCOTOXIN_THRESHOLD,
 } from './drying.ts';
@@ -344,6 +345,7 @@ import {
   replacementPressureView,
 } from './livestock-genetics.ts';
 import {
+  processorPickupRisk,
   withdrawalDaysRemaining,
   withdrawalTicksRemaining,
 } from './livestock-health.ts';
@@ -355,7 +357,7 @@ import {
 } from './livestock-husbandry.ts';
 import { assessColdWetNewborn, cullPriceCurve } from './livestock-ration.ts';
 import { milkHoldStatus } from './livestock-reportable.ts';
-import { farmWelfare } from './livestock-welfare.ts';
+import { farmWelfare, herdWelfare } from './livestock-welfare.ts';
 import {
   auctionHammerWithReserve,
   lowFuelReserveObservation,
@@ -3149,6 +3151,61 @@ function projectInfrastructureView(
         ? { enablingTool: 'repair_machine' }
         : {}),
     })),
+    ...(state.dryingBatches === undefined
+      ? {}
+      : {
+          dryingBatches: state.dryingBatches.map(
+            (batch, index) => ({
+              position: index + 1,
+              batchId: batch.batchId,
+              lotId: batch.lotId,
+              status: batch.status,
+              startMoisturePct: batch.startMoisturePct,
+              targetMoisturePct: batch.targetMoisturePct,
+              hours: batch.hours,
+              fuelUsedL: batch.fuelUsedL,
+            }),
+          ),
+        }),
+    ...(state.inventory.some((lot) => lot.lastAerationAir !== undefined)
+      ? {
+          aeration: state.inventory
+            .filter((lot) => lot.lastAerationAir !== undefined)
+            .map((lot) => {
+              const air = lot.lastAerationAir;
+              const usedToday =
+                lot.aerationFanHoursDay === state.clock.day &&
+                lot.aerationFanHoursYearIndex === state.clock.yearIndex
+                  ? (lot.aerationFanHoursOnDay ?? 0)
+                  : 0;
+              return {
+                lotId: lot.id,
+                airTemperatureC: air?.airTemperatureC ?? null,
+                relativeHumidityPct: air?.relativeHumidityPct ?? null,
+                lastRunDay: air?.day ?? null,
+                lastRunYearIndex: air?.yearIndex ?? null,
+                fanHoursUsedToday: usedToday,
+                // The day-bounded fan counter is the cooldown: no more air
+                // can run today once it reaches the published cap.
+                cooldownHoursRemaining: Math.max(
+                  0,
+                  AERATION_MAX_FAN_HOURS_PER_DAY - usedToday,
+                ),
+              };
+            }),
+        }
+      : {}),
+    ...(state.dryer === undefined
+      ? {}
+      : {
+          dryer: {
+            id: state.dryer.id,
+            airTemperatureC: state.dryer.airTemperatureC ?? null,
+            conditionPct: state.dryer.conditionPct ?? null,
+            outOfService: state.dryer.outOfService === true,
+            fuelGallonsAvailable: state.dryer.fuelGallonsAvailable ?? null,
+          },
+        }),
     structures: (state.structures ?? []).map((structure) => ({
       id: structure.id,
       condition: structure.condition,
@@ -4698,6 +4755,36 @@ function projectHerdBlocks(
       droughtForageFactor: droughtForageFactor(
         droughtActiveForState(state, clock),
       ),
+      // The next processor pickup for this herd, priced with the same risk
+      // helper `get_herd_status` uses so the observation is not a dead field.
+      ...(() => {
+        const nextPickup = state.scheduled
+          .filter(
+            (item) =>
+              item.kind === 'processing' && item.productId === herd.speciesId,
+          )
+          .sort(
+            (left, right) =>
+              (left.dueYearIndex ?? 0) * 365 +
+              left.dueDay -
+              ((right.dueYearIndex ?? 0) * 365 + right.dueDay),
+          )[0];
+        if (nextPickup === undefined) return {};
+        const forecast = weatherForStateRead({
+          seed: seed ?? state.configId,
+          climate: state.climate,
+          yearIndex: nextPickup.dueYearIndex ?? clock.yearIndex,
+          day: nextPickup.dueDay,
+        });
+        if (forecast === undefined) return {};
+        return {
+          processorPickupRisk: processorPickupRisk({
+            welfareScore: herdWelfare(state, herd, clock).score,
+            precipMm: forecast.precipMm,
+            tMaxC: forecast.tMaxC,
+          }).riskBand,
+        };
+      })(),
       ...(herd.tankTempC === undefined
         ? {}
         : { tankTempC: bulkTank.tankTempC }),
@@ -4915,6 +5002,25 @@ function projectApiaryBlocks(
               ...(contract.settlementRisk === undefined
                 ? {}
                 : { settlementRisk: contract.settlementRisk }),
+              // A live contract needs a countdown; once its end day passes it
+              // needs a settlement notice instead of a silent wait.
+              ...(contract.status !== 'accepted'
+                ? {}
+                : (() => {
+                    const daysRemaining =
+                      contract.yearIndex * 365 +
+                      contract.endDay -
+                      (clock.yearIndex * 365 + clock.day);
+                    return {
+                      contractDaysRemaining: daysRemaining,
+                      contractSettlementDue: daysRemaining <= 0,
+                      ...(daysRemaining <= 0
+                        ? {
+                            contractSettlementNotice: `pollination contract ${contract.id} is past its end day and awaits Night settlement`,
+                          }
+                        : {}),
+                    };
+                  })()),
             };
       })(),
     };
@@ -5911,6 +6017,25 @@ export function buildObservationTail(
             { bookedCrewDays: item.quantity ?? 0, contractorScore },
           )
         : 100;
+      // A multi-week window is attributed per week, exactly as the booking
+      // gate and settlement spread its crew-days; the row stays one scheduled
+      // item, but the readout no longer pretends every crew-day is in week 1.
+      const spec = item.contractorSpec as unknown as
+        | { readonly startDay?: number; readonly endDay?: number }
+        | undefined;
+      const startDay = spec?.startDay ?? item.dueDay ?? 1;
+      const endDay = spec?.endDay ?? Math.min(365, startDay + 7);
+      const endWeek = Math.max(
+        weekIndex,
+        Math.floor((Math.max(startDay, endDay) - 1) / 7),
+      );
+      const weekCount = endWeek - weekIndex + 1;
+      const perWeek = Math.floor(crewDays / weekCount);
+      const remainder = crewDays % weekCount;
+      const crewDaysByWeek = Array.from({ length: weekCount }, (_unused, offset) => ({
+        weekIndex: weekIndex + offset,
+        crewDays: perWeek + (offset < remainder ? 1 : 0),
+      }));
       return {
         id: item.id,
         kind: item.kind,
@@ -5920,7 +6045,9 @@ export function buildObservationTail(
         service: item.productId ?? null,
         fieldId: item.supplierId ?? null,
         weekIndex,
+        weekEndIndex: endWeek,
         crewDays,
+        crewDaysByWeek,
         ratePerAcre: item.ratePerAcreCents ?? null,
         status: 'locked',
         quotedRatePerAcre:

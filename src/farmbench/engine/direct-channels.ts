@@ -167,11 +167,9 @@ export function directDeliveryOutcome(
   if (!Number.isFinite(deliveredQuantity) || deliveredQuantity <= 0) {
     return { fulfilled: false, deliveredOnTime: false, daysLate: 0 };
   }
-  const missedBushels =
-    state.programsState?.funds?.[`delivery_miss:${channelId}`] ?? 0;
-  if (Number.isFinite(missedBushels) && missedBushels > 0) {
-    return { fulfilled: true, deliveredOnTime: false, daysLate: 1 };
-  }
+  // The legacy `delivery_miss:` funds key has no live writer (misses post a
+  // once-keyed cash loss and remove the booking), so it is not read here: a
+  // stale saved balance must not manufacture lateness.
   const now = state.clock.yearIndex * 365 + state.clock.day;
   const lateBookings = state.scheduled.filter(
     (item) =>

@@ -515,6 +515,12 @@ export function sellLivestockProduct(
         'netPriceMultiplier',
         'antibioticScreenPositive',
         'milkHoldDays',
+        // Accepted by dispatch but not read by this handler: a caller must
+        // not believe a specific lot or weight settled.
+        'weight',
+        'weightKg',
+        'lotId',
+        'inventoryLotId',
       ].filter((key) => input[key] !== undefined),
     ]),
   ];
@@ -555,6 +561,13 @@ export function sellLivestockProduct(
   const channel = stringArg(input, 'channel');
   const schedulePickup =
     input['schedulePickup'] === true || channel === 'processor';
+  if (
+    !schedulePickup &&
+    input['pickupDay'] !== undefined &&
+    !ignoredCallerArgs.includes('pickupDay')
+  ) {
+    ignoredCallerArgs.push('pickupDay');
+  }
   const pickupDayArg = numberArg(input, 'pickupDay', 0);
   const hasPickupYear =
     input['pickupYearIndex'] !== undefined ||

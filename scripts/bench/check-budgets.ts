@@ -49,6 +49,8 @@ interface BaselineJson {
     readonly tickP95Ms?: number;
     readonly gridNightCloseP95Ms?: number;
     readonly expectedFinalStateHash?: string;
+    /** Digest recorded by the baseline run; the fallback when no explicit pin. */
+    readonly finalStateHash?: string;
   };
 }
 
@@ -164,8 +166,11 @@ if (raw.fullYear !== undefined) {
     }
     // The full-year canonical state hash is the one committed digest of a
     // 1 m realism year. Once the baseline pins it, a changed state must fail
-    // the same gate as a performance regression.
-    const expectedHash = baseline.fullYear?.expectedFinalStateHash;
+    // the same gate as a performance regression. The explicit pin wins; the
+    // digest recorded by the baseline run is the same claim under its old name.
+    const expectedHash =
+      baseline.fullYear?.expectedFinalStateHash ??
+      baseline.fullYear?.finalStateHash;
     if (typeof expectedHash === 'string' && expectedHash.length > 0) {
       const measuredHash = raw.fullYear.finalStateHash;
       if (typeof measuredHash !== 'string' || measuredHash === '') {

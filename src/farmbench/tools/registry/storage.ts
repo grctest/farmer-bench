@@ -1940,6 +1940,28 @@ function moveStorageLot(
     toStructureId,
   );
   if (rootMove !== null) return rootMove;
+  // A bushel bin holds bushels: a produce lot in pounds (or any other
+  // non-bushel lot the oilseed weight bridge does not cover) cannot enter it.
+  if (
+    destination.capacityUnit === 'bu' &&
+    moveLot.unit !== 'bu' &&
+    !isOilseedWeightLot(moveLot)
+  ) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        lotId: moveLotId,
+        structureId: toStructureId,
+        lotUnit: moveLot.unit,
+        capacityUnit: destination.capacityUnit,
+        reason: 'a bushel-capacity structure accepts only bushel lots',
+        allowedCapacityUnits: [
+          ...new Set(state.structures.map((entry) => entry.capacityUnit)),
+        ],
+      },
+    };
+  }
   if (destination.capacityUnit !== 'bu') {
     return {
       state,

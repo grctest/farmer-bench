@@ -4,8 +4,13 @@
  */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
-import { PEST_PROFILES } from '../../../src/farmbench/engine/pests.ts';
+import {
+  PEST_PROFILES,
+  pestObservationAlerts,
+} from '../../../src/farmbench/engine/pests.ts';
+import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
   fieldWeather,
   weatherForRunDay,
@@ -62,6 +67,53 @@ describe('IPM-03 advisory pressure basis', () => {
     });
     // A persisted disease quantity never raises an insect profile.
     expect(insect.pressureSource).toBe('degree_day');
+  });
+
+  test('pest alerts price the catalog crop value and disclose the flat proxy', () => {
+    const base = buildStartingState(catalog);
+    const field = base.fields[0];
+    if (field === undefined) throw new Error('missing starting field');
+    const state: FarmState = {
+      ...base,
+      fields: [
+        {
+          ...field,
+          cropStand: {
+            ...createCropStand({
+              cropId: 'corn',
+              baseTempC: 10,
+              gddTarget: 1000,
+              plantingDay: 60,
+              plantingYear: 0,
+              populationFactor: 1,
+              seedQuality: 1,
+              soilClassMultiplier: 1,
+              plantingFitness: 1,
+              yieldPotentialPerAcre: 150,
+              yieldUnit: 'bu',
+            }),
+            stage: 'vegetative',
+          },
+          scoutingHistory: [
+            {
+              id: 'SCOUT-IPM06',
+              yearIndex: 0,
+              day: 1,
+              pressure: 0.9,
+              uncertainty: 0.1,
+              source: 'walk',
+            },
+          ],
+        },
+      ],
+    };
+    const withCatalog = pestObservationAlerts(state, catalog);
+    expect(withCatalog.length).toBeGreaterThan(0);
+    expect(withCatalog[0]?.['valueBasis']).toBeUndefined();
+    const withoutCatalog = pestObservationAlerts(state);
+    expect(withoutCatalog.length).toBeGreaterThan(0);
+    expect(withoutCatalog[0]?.['valueBasis']).toBe('provisional_flat_proxy');
+    expect(withoutCatalog[0]?.['settlementInput']).toBe(false);
   });
 
   test('pressure reads accumulated GDD, not one day of degree-days', () => {

@@ -15,6 +15,7 @@ import {
   TICKS_PER_CROP_YEAR,
 } from '../core/calendar.ts';
 import { fishPondForField } from '../engine/animal-enterprises.ts';
+import { preventedPlantingEncumbranceAcresForCrop } from '../engine/insurance-engine.ts';
 import { plantBackMet } from '../engine/application-constraints.ts';
 import { recordViolation } from '../engine/compliance.ts';
 import { effectivePlantingSeedRate } from '../engine/crop-completion.ts';
@@ -729,6 +730,27 @@ export function createPlantingWorkOrder(
       state,
       code: 'UNKNOWN_CROP',
       data: { cropId, catalogAvailable: context?.catalog !== undefined },
+    };
+  }
+  // A prevented-planting indemnity is paid for acres that stay unplanted, so
+  // the crop-year marker blocks planting the same crop (F16-05).
+  const preventedAcres = preventedPlantingEncumbranceAcresForCrop(
+    state,
+    crop.id,
+    state.clock.yearIndex,
+  );
+  if (preventedAcres > 0) {
+    return {
+      state,
+      code: 'PRECONDITION_FAILED',
+      data: {
+        fieldId,
+        cropId: crop.id,
+        encumberedAcres: preventedAcres,
+        reason:
+          'this crop collected a prevented-planting indemnity this crop year',
+        enablingTool: 'get_insurance_status',
+      },
     };
   }
   // An explicit interseed request is honored only for catalog crops that

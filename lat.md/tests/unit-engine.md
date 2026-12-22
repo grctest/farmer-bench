@@ -4625,3 +4625,33 @@ Covers [[tests/unit/engine/invariants-wave10-livestock.test.ts]] with 8 tests.
 Verifies pen cleaning books labour and bedding from persisted pen state and keeps the care record bounded.
 
 Covers [[tests/unit/husbandry-pen-cleaning.test.ts]] with 1 test.
+
+## custom-job market delivery
+
+Verifies a custom job pays only after reachable delivery: a mature stand is cut behind a completed work order, a bare field or exhausted pool refuses without cash, and a repeated accept pays once.
+
+Covers [[tests/unit/engine/custom-job-market-delivery.test.ts]].
+
+## futures position ids
+
+Verifies futures position ids stay monotonic across settlement (fee once-keys included) and the state invariant rejects a duplicate id.
+
+Covers [[tests/unit/engine/futures-position-ids.test.ts]].
+
+## processing pickup write-off
+
+Verifies a missed processor pickup's receivable shortfall is written off against losses once per miss, and a replay posts nothing.
+
+Covers [[tests/unit/engine/processing-pickup-writeoff.test.ts]].
+
+## zone stress producer
+
+Verifies the agronomy zone tick seeds zone stress from its own pest quality without lowering a scouted reading, and a critical zone raises the wake-worthy alert with an enabling tool.
+
+Covers [[tests/unit/engine/zone-stress-producer.test.ts]].
+
+## storage move capacity units
+
+Verifies a storage move honours the destination's capacity unit: a produce lot in pounds is refused from a bushel bin with the unit pair and the allowed capacity units.
+
+Covers [[tests/unit/engine/storage-move-unit.test.ts]].

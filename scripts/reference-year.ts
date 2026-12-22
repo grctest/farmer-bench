@@ -2,6 +2,8 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { loadCatalogBundle } from '../src/farmbench/catalog/loader.ts';
+import { canonicalHash } from '../src/farmbench/core/canonical.ts';
+import { DAYS_PER_CROP_YEAR } from '../src/farmbench/core/calendar.ts';
 import { resolveRunConfig } from '../src/farmbench/engine/run-config.ts';
 import {
   publishLensCounterfactual,
@@ -65,7 +67,7 @@ const artifact = {
   driver: 'scripted_farm_year',
   ruleset: resolvedRunConfig.rulesetId,
   difficulty: resolvedRunConfig.difficulty,
-  days: 365,
+  days: DAYS_PER_CROP_YEAR,
   allFields: true,
   years,
   seeds: [...REFERENCE_SEEDS],
@@ -76,8 +78,18 @@ const artifact = {
   lensCounterfactuals,
 };
 
+// Seal the content so an edited artifact is detectable without re-running
+// the year. The hash covers every field except the seal itself.
+const sealedArtifact = {
+  ...artifact,
+  artifactHash: canonicalHash(artifact),
+};
+
 mkdirSync(dirname(REFERENCE_OUTPUT), { recursive: true });
-writeFileSync(REFERENCE_OUTPUT, `${JSON.stringify(artifact, null, 2)}\n`);
+writeFileSync(
+  REFERENCE_OUTPUT,
+  `${JSON.stringify(sealedArtifact, null, 2)}\n`,
+);
 console.log(
   `wrote ${REFERENCE_OUTPUT} (${attempts.filter((attempt) => attempt.profitable).length}/${attempts.length} profitable, ${years} fields, ${mechanicScenarios.length} scenarios, ${lensCounterfactuals.length} lens counterfactuals)`,
 );

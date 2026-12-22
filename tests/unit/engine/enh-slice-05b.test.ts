@@ -16,6 +16,7 @@ import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { rootOccupancyCwt } from '../../../src/farmbench/engine/storage-logistics.ts';
 import { storageToolEntries } from '../../../src/farmbench/tools/registry/storage.ts';
+import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 
 // @lat: [[unit-engine#Engine unit tests#enh-slice-05b]]
 const catalog = await loadCatalogBundle();
@@ -111,6 +112,25 @@ describe('root clamp hold default stays inside the enforced band', () => {
     expect(result.code).toBe('OK');
     expect(dataOf(result)['clampHoldDays']).toBe(10);
     expect(dataOf(result)['curingDays']).toBe(5);
+  });
+
+  test('a forged out-of-band clamp hold fails the state invariant', () => {
+    const state = rootState(14);
+    const lot = state.inventory.find((entry) => entry.id === 'L-ROOT-R2');
+    if (lot?.storageQuality === undefined) throw new Error('missing lot');
+    const withHold = (clampHoldDays: number): FarmState => ({
+      ...state,
+      inventory: state.inventory.map((entry) =>
+        entry.id === lot.id
+          ? {
+              ...entry,
+              storageQuality: { ...lot.storageQuality!, clampHoldDays },
+            }
+          : entry,
+      ),
+    });
+    expect(() => assertStateInvariants(withHold(40))).toThrow();
+    expect(() => assertStateInvariants(withHold(20))).not.toThrow();
   });
 
   test('an explicit out-of-band hold is still refused', () => {

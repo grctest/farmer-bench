@@ -497,3 +497,9 @@ Covers [[tests/unit/entity-readiness/workers-spray-hand.test.ts]] with 31 tests.
 Verifies SP-02 stock specialty gates chore binding: qualified stockperson binds a night check; a worker without the specialty is rejected without mutation; owner re-review releases the withholding to wages payable.
 
 Covers [[tests/unit/entity-readiness/workers-stockperson.test.ts]] with 14 tests.
+
+## competitors elevator queue
+
+Verifies the shared elevator queue reserves the farm's slot share, keys demand to the shared receiving band, and mirrors a farm delivery reservation.
+
+Covers [[tests/unit/entity-readiness/competitors-elevator-queue.test.ts]].

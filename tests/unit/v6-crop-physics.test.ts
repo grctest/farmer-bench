@@ -209,6 +209,14 @@ describe('V6 crop physics remediation', () => {
     expect(pruned).toEqual({ '0:360': { A: 7 } });
   });
 
+  it('keeps one tonne authority across postharvest and root capacity', () => {
+    // `t` is a metric tonne here as in the root-capacity table, while
+    // `short_ton` keeps its 2,000-lb meaning.
+    expect(lotQuantityKg('t', 'corn', 1)).toBe(1000);
+    expect(kgToLotUnit(1000, 't', 'corn')).toBe(1);
+    expect(lotQuantityKg('short_ton', 'corn', 1)).toBeCloseTo(907.18474, 4);
+  });
+
   it('writes the combine-loss marker exactly once and checks headers at order creation', () => {
     const lot = harvestToInventory({
       id: 'L-WO-1',

@@ -11,7 +11,7 @@ import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { ZONE_STRESS_CRITICAL_LEVEL } from '../../../src/farmbench/engine/spatial-nutrients-spray-health.ts';
 import { buildZoneAlerts } from '../../../src/farmbench/engine/zone-observability.ts';
 
-// @lat: [[unit-engine#Engine unit tests#v3 owned fixes]]
+// @lat: [[unit-engine#Engine unit tests#zone stress producer]]
 const catalog = await loadCatalogBundle();
 
 function zonedStand() {

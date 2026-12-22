@@ -1559,6 +1559,23 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           'bondCents',
           numberArg(input, 'bond_cents', 0),
         );
+        // A roster head must be a real employed hand: a solo farm cannot
+        // declare fictional on-call cover.
+        const employedHands = (state.labour?.workers ?? []).filter(
+          (worker) => worker.employed,
+        ).length;
+        if (onCallHead > employedHands) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              onCallHead,
+              employedHands,
+              reason: 'the on-call roster cannot exceed employed hands',
+              enablingTool: 'hire_worker',
+            },
+          };
+        }
         let reserve: { onCallHead?: number; bondCents?: number };
         try {
           reserve = setLabourReserve({ onCallHead, bondCents });

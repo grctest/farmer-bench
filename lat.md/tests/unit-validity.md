@@ -117,3 +117,9 @@ Covers [[tests/unit/validity/reference-attestation.test.ts]] with 6 tests.
 Verifies ruleset parity: projection removes realism-owned data and leaves the source untouched; realism data at one seed matches the standard projection in hash and NAV; rejects a negative tick window.
 
 Covers [[tests/unit/validity/ruleset-parity.test.ts]] with 3 tests.
+
+## rule-change rerun gate
+
+Verifies a rule change requires every rerun manifest to be fresh and hash-matched, so one fresh manifest cannot cover stale companions.
+
+Covers [[tests/unit/season/rule-change-rerun.test.ts]].

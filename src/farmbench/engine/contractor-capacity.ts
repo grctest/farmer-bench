@@ -2,6 +2,10 @@
  * Models the regional custom-hire contractor market: a seeded physical crew
  * pool that money cannot buy away, with a rate curve rising to a fixed ceiling.
  */
+import {
+  CONTRACTOR_CANCELLATION_PCT,
+  contractorForfeitureCents,
+} from './contractor-terms.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import {
   CONTRACTOR_RATE_CEILING_MULTIPLE,
@@ -49,6 +53,22 @@ export const CONTRACTOR_SERVICE_LABELS: Readonly<
   till: 'Custom tillage',
   plant: 'Custom planting',
   drill: 'Custom drilling',
+};
+
+/**
+ * Contractor service that can perform one work-order operation, if any.
+ * Purpose: a capacity-shortfall notice must not promise a contractor for
+ * operations the market does not cover. Owner: contractor capacity; Sync:
+ * mirrors the service→operation mapping in `contractorBookingWorkOrder`.
+ */
+export const CONTRACTOR_SERVICE_FOR_OPERATION: Readonly<
+  Partial<Record<string, ContractorService>>
+> = {
+  harvest: 'combine_harvest',
+  spray: 'spraying',
+  haul: 'hauling',
+  till: 'till',
+  plant: 'plant',
 };
 
 /**
@@ -120,7 +140,7 @@ export const BASE_POOL_CREW_DAYS: Record<ContractorService, number> = {
 };
 
 /** Fraction of a locked booking forfeited when the agent cancels before use. */
-export const CONTRACTOR_CANCELLATION_PCT = 0.25;
+export { CONTRACTOR_CANCELLATION_PCT } from './contractor-terms.ts';
 
 // @lat: [[engine-support#Engine support utilities#Commerce and friction]]
 /** Returns the base rate in cents for a service. */
@@ -290,6 +310,8 @@ export interface ContractorBooking {
   readonly rateCents: number;
   readonly quotedRateCents: number;
   readonly locked: boolean;
+  /** A caller offer carried for disclosure; it never prices the booking. */
+  readonly offeredRateIgnoredCents?: number;
 }
 
 /** Outcome of a booking attempt; the failure case carries the published code. */
@@ -369,12 +391,18 @@ export function bookContractor(options: {
   readonly bookedCrewDays?: number;
   readonly bookedCrewDaysForWeek?: (weekIndex: number) => number;
   readonly contractorScore?: number;
-  readonly acres?: number;
   readonly yearIndex?: number;
 }): ContractorBookingResult {
   const { seed, service, weekIndex, crewDays, yearIndex = 0 } = options;
   if (!Number.isSafeInteger(crewDays) || crewDays <= 0) {
     throw new RangeError('crew days must be a positive safe integer');
+  }
+  if (
+    options.offeredRateCents !== undefined &&
+    (!Number.isSafeInteger(options.offeredRateCents) ||
+      options.offeredRateCents < 0)
+  ) {
+    throw new RangeError('offered rate must be non-negative whole cents');
   }
   const bookedCrewDaysForWeek =
     options.bookedCrewDaysForWeek ??
@@ -414,6 +442,9 @@ export function bookContractor(options: {
         rateCents,
         quotedRateCents: rateCents,
         locked: true,
+        ...(options.offeredRateCents === undefined
+          ? {}
+          : { offeredRateIgnoredCents: options.offeredRateCents }),
       },
     };
   }
@@ -502,13 +533,13 @@ export function cancellationPenaltyCents(
   return Math.round(rateCents * crewDays * CONTRACTOR_CANCELLATION_PCT);
 }
 
-/** Alias for {@link cancellationPenaltyCents}. */
-export const contractorCancellationPenaltyCents = cancellationPenaltyCents;
+/** Alias for the locked-cost forfeiture (the one booking unit). */
+export const contractorCancellationPenaltyCents = contractorForfeitureCents;
 
 export function cancellationPenaltyFromCostCents(
   lockedCostCents: number,
 ): number {
-  return cancellationPenaltyCents(lockedCostCents, 1);
+  return contractorForfeitureCents(lockedCostCents);
 }
 
 /** Applies the booked-share drawdown to a pool and returns the new remaining pct. */

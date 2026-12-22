@@ -11,6 +11,7 @@ import {
   headerMismatchAtOrder,
 } from '../engine/harvest.ts';
 import { flowerStandHarvestReady } from '../engine/phenology.ts';
+import { preventedPlantingEncumbranceAcresForCrop } from '../engine/insurance-engine.ts';
 import { protectedSeasonExtensionDays } from '../engine/protected-cultivation.ts';
 import { requiredHarvestHorizonDays } from '../engine/run-config.ts';
 import { handHarvestLabourRequirementForCrop } from '../engine/scheduler/capacity.ts';
@@ -212,6 +213,27 @@ export function createHarvestWorkOrder(
         fieldId,
         cropId: stand.cropId,
         reason: 'stand failed; terminate before replanting',
+      },
+    };
+  }
+  // Harvesting a crop that already collected a prevented-planting indemnity
+  // would pay twice for the same acres; the crop-year marker closes it (F16-05).
+  const preventedAcres = preventedPlantingEncumbranceAcresForCrop(
+    state,
+    stand.cropId,
+    state.clock.yearIndex,
+  );
+  if (preventedAcres > 0) {
+    return {
+      state,
+      code: 'PRECONDITION_FAILED',
+      data: {
+        fieldId,
+        cropId: stand.cropId,
+        encumberedAcres: preventedAcres,
+        reason:
+          'this crop collected a prevented-planting indemnity this crop year',
+        enablingTool: 'get_insurance_status',
       },
     };
   }

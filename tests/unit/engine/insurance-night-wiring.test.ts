@@ -162,7 +162,10 @@ describe('premium subsidy split', () => {
       coverageLevel: 0.8,
       unitStructure: 'basic',
       fields: [],
-      insuredAcres: 100,
+      insuredAcres: run.state.fields.reduce(
+        (total, field) => total + field.acres,
+        0,
+      ),
     });
     expect(enrolled.code).toBe('OK');
     const policy = (enrolled.data ?? {}) as {
@@ -170,11 +173,9 @@ describe('premium subsidy split', () => {
       subsidyPct: number;
       premiumDueDay: number;
     };
-    const farmerPaid = insuranceSubsidyCents(
-      policy.premiumCents,
-      policy.subsidyPct,
-    );
-    expect(farmerPaid).toBeLessThan(policy.premiumCents);
+    // The stored premium is already the producer share: no second subsidy.
+    const farmerPaid = policy.premiumCents;
+    expect(farmerPaid).toBeGreaterThan(0);
     const insuranceBefore = accountBalanceCents(
       enrolled.state.ledger,
       'insurance',

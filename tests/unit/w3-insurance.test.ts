@@ -270,6 +270,43 @@ describe('wave 3 disaster and non-crop eligibility', () => {
         (entry) => entry.enablingTool,
       ),
     ).toEqual(['enroll_insurance']);
+    // A policy record that carries no live coverage is not "active insurance".
+    const withCancelled: FarmState = {
+      ...withReport,
+      insurance: {
+        policies: [
+          {
+            policyId: 'POL-CANCELLED',
+            status: 'cancelled',
+            insuredAcres: 0,
+            coverageYearIndex: 0,
+            cropId: 'corn',
+          },
+        ],
+      } as unknown as NonNullable<FarmState['insurance']>,
+    };
+    expect(
+      disasterProgramPrerequisites(withCancelled).map(
+        (entry) => entry.enablingTool,
+      ),
+    ).toEqual(['enroll_insurance']);
+    const withActive: FarmState = {
+      ...withReport,
+      insurance: {
+        policies: [
+          {
+            policyId: 'POL-ACTIVE',
+            status: 'active',
+            insuredAcres: 40,
+            coverageYearIndex: 0,
+            cropId: 'corn',
+            premiumDueDay: 200,
+            premiumBilledYearIndex: 0,
+          },
+        ],
+      } as unknown as NonNullable<FarmState['insurance']>,
+    };
+    expect(disasterProgramPrerequisites(withActive)).toEqual([]);
 
     const key = disasterAidDedupeKey('drought', 0);
     expect(disasterAidDedupeKey('drought', 0)).toBe(key);

@@ -91,11 +91,25 @@ describe('caller price and grade attestations never settle', () => {
       grade: 'A+',
       qualityGrade: 'premium',
       gradeOverride: 'A',
+      // Accepted by dispatch but never read: they must be echoed so a caller
+      // does not believe a specific lot, weight or pickup day settled.
+      weightKg: 12,
+      lotId: 'LOT-WOOL',
+      inventoryLotId: 'LOT-WOOL',
+      pickupDay: 50,
     });
     expect(plain.code).toBe('OK');
     expect(forged.code).toBe('OK');
     expect(saleData(forged)['ignoredCallerArgs'] as readonly string[]).toEqual(
-      expect.arrayContaining(['grade', 'qualityGrade', 'gradeOverride']),
+      expect.arrayContaining([
+        'grade',
+        'qualityGrade',
+        'gradeOverride',
+        'weightKg',
+        'lotId',
+        'inventoryLotId',
+        'pickupDay',
+      ]),
     );
     expect(revenueOf(forged)).toBe(revenueOf(plain));
   });

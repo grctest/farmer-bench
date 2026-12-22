@@ -432,7 +432,7 @@ describe('CT-09 - standing cannot buy crews beyond the physical pool', () => {
   });
 });
 
-describe('CT-10 - the nine-week horizon is enforced', () => {
+describe('CT-10 - the eight-week horizon is enforced', () => {
   test('a far-future window is refused with a rebooking hint', () => {
     const state = baseState();
     const field = firstField(state);
@@ -646,5 +646,17 @@ describe('CT-17 - a pure crew hire leaves owned machines and fuel untouched', ()
     expect(
       accountBalanceCents((result.state as FarmState).ledger, 'fuel'),
     ).toBe(fuelBefore);
+  });
+});
+
+describe('hire description reflects the real field effects', () => {
+  test('tiling is named as an installation, not a tillage pass', () => {
+    const tool = TOOL_REGISTRY.find(
+      (candidate) => candidate.name === 'hire_contractor',
+    );
+    if (tool === undefined) throw new Error('missing hire_contractor');
+    expect(tool.description).toContain('tiling');
+    expect(tool.description).toContain('installs the tile system');
+    expect(tool.description).toContain('completed hire');
   });
 });

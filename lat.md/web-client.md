@@ -75,6 +75,12 @@ Guided Farm plans, action mapping, view models and tutorials are pure modules ov
 
 [[src/_astro/src/game/action-catalog.ts]] maps chores to tool calls across crops, animals, people, market, finance and specialist domains, [[src/_astro/src/game/view-model.ts]] projects the turn context, [[src/_astro/src/game/language.ts]] explains result codes and persists the journal, and [[src/_astro/src/game/tutorial.ts]] tracks local objective progress. [[src/_astro/src/game/wizard.ts]] is the shared wizard step model, and [[src/_astro/src/game/glossary.ts]] backs the handbook.
 
+### Canonical entity labels
+
+One player-facing projection per entity: engine ids stay in the data, but the player sees a named label with the decision-relevant facts, never a bare monospace id.
+
+Defined in [[src/_astro/src/game/entity-label.ts#fieldEntityLabel]].
+
 ### Achievements
 
 Milestone badges earned from the persisted tool journal, action count and day, so the HUD and season report grade progress without trusted client bookkeeping. Unreadable journal lines are skipped, never guessed.

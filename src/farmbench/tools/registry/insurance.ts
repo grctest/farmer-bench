@@ -49,6 +49,7 @@ import {
   preventedPlantingDedupeKey,
   preventedPlantingPolicyAcresKey,
   RMA_INSURANCE_DEADLINES,
+  recordedCropLossDay,
   reportCropLossNotice,
   rmaInsurancePremiumCents,
 } from '../../engine/insurance-engine.ts';
@@ -203,25 +204,7 @@ function insuredAcresAuthority(
   return { eligibleAcres, knownFieldIds, unknownFieldIds };
 }
 
-/**
- * Prevented-planting acres encumbering one crop year. F16-05 / PP-02: exposed
- * so field-work and harvest writers can refuse to plant or harvest acres that
- * already collected a prevented-planting indemnity. The marker is written by
- * `claim_prevented_planting` and is additive state, never a caller input.
- */
-export function preventedPlantingEncumbranceAcresForCrop(
-  state: FarmState,
-  crop: string,
-  yearIndex: number,
-): number {
-  const acres =
-    state.programsState?.funds?.[
-      preventedPlantingCumulativeKey(crop, yearIndex)
-    ];
-  return typeof acres === 'number' && Number.isFinite(acres) && acres > 0
-    ? acres
-    : 0;
-}
+export { preventedPlantingEncumbranceAcresForCrop } from '../../engine/insurance-engine.ts';
 
 // @lat: [[tool-catalog#Tool catalog#Money and risk#Insurance, leases, and programs]]
 // @lat: [[information-programs#Information, programs, and insurance#Insurance]]
@@ -665,8 +648,19 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
           policy.claimLossDay !== undefined
             ? policy.claimLossDay
             : undefined;
-        const lossDay = noticedLossDay ?? callerLossDay;
-        if (noticedLossDay !== undefined && noticedLossDay !== callerLossDay) {
+        // A harvest record is day-bearing evidence of when the loss became
+        // real: the caller cannot push the notice clock later than it.
+        const recordedLossDay = recordedCropLossDay(
+          state,
+          policy.cropId ?? 'corn',
+          yearIndex,
+        );
+        const lossDay =
+          noticedLossDay ?? recordedLossDay ?? callerLossDay;
+        if (
+          (noticedLossDay !== undefined || recordedLossDay !== undefined) &&
+          lossDay !== callerLossDay
+        ) {
           ignoredArgs.push('lossDay');
         }
         const callerReportedDay = Math.round(

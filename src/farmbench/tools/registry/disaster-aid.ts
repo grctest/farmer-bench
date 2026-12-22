@@ -13,6 +13,7 @@ import {
 } from '../../engine/disaster-aid.ts';
 import { insuranceForceMajeurePolicyText } from '../../engine/insurance-engine.ts';
 import { postLedgerEntry } from '../../engine/ledger.ts';
+import { cropPolicyActiveFor } from '../../engine/insurance-engine.ts';
 import { parseAcreageReportKey } from '../../engine/programs.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
@@ -59,7 +60,9 @@ export function disasterProgramPrerequisites(
       reason: 'a filed acreage report is required for the crop year',
     });
   }
-  if ((state.insurance?.policies ?? []).length === 0) {
+  // A mere policy record is not coverage: the same active-policy authority the
+  // lender covenant uses rejects cancelled, settled, lapsed and wrong-year rows.
+  if (!cropPolicyActiveFor(state)) {
     missing.push({
       code: 'DISASTER_PREREQUISITE_MISSING',
       enablingTool: 'enroll_insurance',

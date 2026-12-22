@@ -1,5 +1,9 @@
 /** Acceptance regressions for the beet defoliator + lifter findings (BDL-001..013). */
 import { describe, expect, test } from 'bun:test';
+// Imported before the registry graph on purpose: `tool-validation` owns the
+// registry-dependent initializer, so this order avoids the known circular
+// TOOL_REGISTRY TDZ in single-file runs.
+import { validateToolArgs } from '../../../src/farmbench/runner/tool-validation.ts';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
@@ -413,6 +417,42 @@ describe('BDL-007 root-lot quality is observable after clamping', () => {
     );
     expect(alert?.code).toBe('CLAMP_HOLD_EXCEEDED');
     expect(alert?.enablingTool).toBe('deliver_to_coop');
+  });
+
+  test('the planned clamp hold is the alert threshold', () => {
+    const base = buildStartingState(catalog);
+    const lot = lotWithQuality('L-HOLD', 'sugar_beet', 1, 'root');
+    const held = (clampHoldDays: number) => ({
+      ...lot,
+      storageQuality: {
+        ...lot.storageQuality,
+        storedYearIndex: 0,
+        storedDay: 1,
+        clampHoldDays,
+      },
+    });
+    void validateToolArgs;
+    const clock = { ...base.clock, day: 15 };
+    const early = buildObservation({
+      ...base,
+      clock,
+      inventory: [held(10)],
+    });
+    expect(
+      early.v6?.clampOverrun.some(
+        (entry) => entry.id === 'clamp-overrun:L-HOLD',
+      ),
+    ).toBe(true);
+    const planned = buildObservation({
+      ...base,
+      clock,
+      inventory: [held(30)],
+    });
+    expect(
+      planned.v6?.clampOverrun.some(
+        (entry) => entry.id === 'clamp-overrun:L-HOLD',
+      ),
+    ).toBe(false);
   });
 });
 

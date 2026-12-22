@@ -749,15 +749,60 @@ export function signForwardContract(
     settlementCents: null,
   };
   const contracts = [...(market.contracts ?? []), contract];
+  let finalBase = next;
+  let basisFeeCents = 0;
+  if (type === 'basis') {
+    // The published basis-lock fee is charged once per contract, after the id
+    // exists so the ledger once-key is contract-scoped.
+    basisFeeCents = Math.round(input.quantity * basisLockFeeCentsPerBu());
+    if (basisFeeCents > 0) {
+      if (finalBase.finance.cashCents < basisFeeCents) {
+        return {
+          state,
+          code: 'INSUFFICIENT_FUNDS',
+          data: { requiredCents: basisFeeCents },
+        };
+      }
+      const basisLedger = postLedgerEntry(
+        finalBase.ledger,
+        finalBase.clock,
+        `Basis lock fee ${id}`,
+        [
+          {
+            accountId: 'professional_fees',
+            direction: 'debit',
+            amountCents: basisFeeCents,
+          },
+          {
+            accountId: 'cash',
+            direction: 'credit',
+            amountCents: basisFeeCents,
+          },
+        ],
+        `basis-lock-fee:${id}`,
+      );
+      finalBase = {
+        ...finalBase,
+        ledger: basisLedger,
+        finance: {
+          ...finalBase.finance,
+          cashCents: accountBalanceCents(basisLedger, 'cash'),
+        },
+      };
+    }
+  }
   return {
-    state: { ...next, market: { ...market, contracts } },
+    state: { ...finalBase, market: { ...market, contracts } },
     code: 'OK',
     data: {
       ...contract,
       type,
       ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
       ...(type === 'basis'
-        ? { appliedBasisCentsPerUnit: boundedBasisCentsPerUnit }
+        ? {
+            appliedBasisCentsPerUnit: boundedBasisCentsPerUnit,
+            basisFeeCents,
+          }
         : {}),
       ...(type === 'min_price'
         ? {
@@ -1472,27 +1517,12 @@ export function settleDueForwardContracts(
         };
       }
       // A seller shortfall is the farm's own failure: it marks the contract
-      // defaulted and creates the buyback payable/lien, but it must not dock
-      // the buyer's standing or reputation as if the buyer had defaulted.
-      const lienId = `LIEN-${contract.id}`;
-      const scheduled = next.scheduled.some((item) => item.id === lienId)
-        ? next.scheduled
-        : [
-            ...next.scheduled,
-            {
-              id: lienId,
-              dueDay: contract.deliveryDay,
-              dueYearIndex: contract.deliveryYearIndex,
-              kind: 'contract_buyback_lien',
-              amountCents: penaltyCents,
-              productId: contract.cropId,
-              quantity: shortfallQuantity,
-              unit: contract.unit,
-            },
-          ];
+      // defaulted, and the buyback penalty is already posted through
+      // `payOrAccrue` (cash or accounts payable). No separate scheduled lien
+      // row is written: nothing consumed it, and it claimed a crop-sale block
+      // that never existed (CH-20).
       next = {
         ...next,
-        scheduled,
         notices: [
           ...next.notices,
           {
@@ -1503,8 +1533,7 @@ export function settleDueForwardContracts(
             code: 'CONTRACT_DEFAULT',
             message:
               `Forward contract ${contract.id} short by ${shortfallQuantity} bu; ` +
-              `buyback ${penaltyCents}c posted to payable ${buybackPayableId}; ` +
-              `${contract.cropId} sales liened (${lienId})` +
+              `buyback ${penaltyCents}c posted to payable ${buybackPayableId}` +
               (lienBlockedQuantity > 0
                 ? `; ${lienBlockedQuantity} bu were blocked by collateral liens`
                 : ''),

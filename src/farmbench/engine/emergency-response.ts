@@ -225,6 +225,34 @@ export function applyPlaybookAssetEffect(
     const previous = field.cropStand;
     const yearIndex = clock?.yearIndex ?? state.clock.yearIndex;
     const day = clock?.day ?? state.clock.day;
+    // A replant without replacement seed would reset the stand for free.
+    const seedLot = state.inventory.find(
+      (lot) =>
+        lot.id.startsWith('seed-replant-') &&
+        lot.productId === `seed-${previous.cropId}` &&
+        lot.quantity >= REPLANT_SEED_UNITS,
+    );
+    const seedLotId = seedLot?.id ?? `seed-replant-${previous.cropId}`;
+    if (seedLot === undefined) {
+      const noticeId = `NOTICE-REPLANT-SEED-MISSING-${field.id}-${yearIndex}-${day}`;
+      return state.notices.some((notice) => notice.id === noticeId)
+        ? state
+        : {
+            ...state,
+            notices: [
+              ...state.notices,
+              {
+                id: noticeId,
+                day,
+                yearIndex,
+                phase: state.clock.phase,
+                code: 'REPLANT_SEED_REQUIRED',
+                message: `Replant of ${field.id} needs ${REPLANT_SEED_UNITS} units of ${seedLotId}; order seed first`,
+                enablingTool: 'order_input',
+              },
+            ],
+          };
+    }
     const replanted: CropStand = {
       ...previous,
       plantingDay: day,
@@ -240,7 +268,7 @@ export function applyPlaybookAssetEffect(
       floweringHotDays: 0,
     };
     const inventory = state.inventory.map((lot) =>
-      lot.id.startsWith('seed-replant-') && lot.quantity > 0
+      lot.id === seedLotId
         ? { ...lot, quantity: Math.max(0, lot.quantity - REPLANT_SEED_UNITS) }
         : lot,
     );
@@ -742,6 +770,7 @@ export function incidentAlerts(state: FarmState): readonly {
   readonly enablingTool: string;
   readonly remainingActions: readonly string[];
   readonly deadlineDay: number;
+  readonly deadlineYearIndex: number;
 }[] {
   return (state.extendedSystems?.incidents ?? [])
     .filter(
@@ -750,6 +779,15 @@ export function incidentAlerts(state: FarmState): readonly {
     )
     .map((incident) => {
       const profile = INCIDENT_PLAYBOOKS[incident.kind];
+      // The deadline is an absolute-day quantity (the Night pass compares it
+      // that way); publish it back as year/day so a year-crossing deadline is
+      // not shown as a day number past 365.
+      const deadlineAbsolute =
+        incident.openedYearIndex * 365 +
+        incident.openedDay +
+        profile.deadlineDays;
+      const deadlineYearIndex = Math.floor((deadlineAbsolute - 1) / 365);
+      const deadlineDay = ((deadlineAbsolute - 1) % 365) + 1;
       return {
         id: `incident:${incident.id}`,
         kind: 'event' as const,
@@ -757,7 +795,8 @@ export function incidentAlerts(state: FarmState): readonly {
         severity: 'high' as const,
         enablingTool: 'respond_to_incident',
         remainingActions: remainingPlaybookActions(incident, incident.kind),
-        deadlineDay: incident.openedDay + profile.deadlineDays,
+        deadlineDay,
+        deadlineYearIndex,
       };
     });
 }

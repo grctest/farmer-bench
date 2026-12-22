@@ -610,6 +610,25 @@ export function preventedPlantingCumulativeKey(
 }
 
 /**
+ * Prevented-planting acres encumbering one crop year. A crop that collected an
+ * indemnity for staying unplanted cannot also be planted or harvested in the
+ * same crop year; the marker is additive state, never a caller input.
+ */
+export function preventedPlantingEncumbranceAcresForCrop(
+  state: FarmState,
+  crop: string,
+  yearIndex: number,
+): number {
+  const acres =
+    state.programsState?.funds?.[
+      preventedPlantingCumulativeKey(crop, yearIndex)
+    ];
+  return typeof acres === 'number' && Number.isFinite(acres) && acres > 0
+    ? acres
+    : 0;
+}
+
+/**
  * Funds key for the prevented-planting acres already consumed on one policy
  * in one crop year.
  * Purpose: a single policy must not pay several events up to the filed
@@ -1081,6 +1100,26 @@ export function claimDocumentsFiledForCrop(
 }
 
 /** Records a crop-loss notice, adjuster hold and document status on a policy. */
+/**
+ * Recorded evidence for a crop loss day: the earliest harvest record for the
+ * crop in the year. A caller's loss day is only a hint - a claim filed after
+ * the crop was harvested cannot pretend the loss happened later. Stand-failure
+ * stamps carry no day, so harvest is the day-bearing authority.
+ */
+export function recordedCropLossDay(
+  state: FarmState,
+  cropId: string,
+  yearIndex: number,
+): number | undefined {
+  const days = (state.harvestLog ?? [])
+    .filter(
+      (entry) => entry.yearIndex === yearIndex && entry.cropId === cropId,
+    )
+    .map((entry) => entry.day)
+    .filter((day) => Number.isSafeInteger(day) && day >= 1 && day <= 365);
+  return days.length === 0 ? undefined : Math.min(...days);
+}
+
 export function reportCropLossNotice(
   policy: InsurancePolicy,
   input: CropLossReportInput,

@@ -75,6 +75,8 @@ function pollinationOffers(
     .flatMap((field) => {
       const stand = field.cropStand;
       if (stand === undefined) return [];
+      // A failed stand cannot pollinate: it publishes no offer.
+      if (stand.stage === 'failed') return [];
       if (cropId !== undefined && stand.cropId !== cropId) return [];
       if (pollinationSensitivity(stand.cropId) <= 0) return [];
       try {
@@ -189,8 +191,13 @@ function pollinationOffers(
     1,
     Math.round(calibratedPollinationFeeCentsPerHive() * bidFactor),
   );
+  // An offer whose booking deposit was refunded was cancelled: it stays out
+  // of the published list instead of being advertised forever.
+  const refunded = (offerId: string): boolean =>
+    hasLedgerOnceKey(state.ledger, pollinationDepositRefundOnceKey(offerId));
   if (bloomWindows.length > 0) {
-    return bloomWindows.map((window) => ({
+    return bloomWindows
+      .map((window) => ({
       offerId: `POLL-${yearIndex}-${window.fieldId}-${window.startDay}-${window.endDay}`,
       yearIndex,
       startDay: window.startDay,
@@ -203,14 +210,16 @@ function pollinationOffers(
       acres: window.acres,
       requiredHives: window.requiredHives,
       ...(window.observationOnly ? { observationOnly: true } : {}),
-      settlementRisk: window.settlementRisk,
-    }));
+        settlementRisk: window.settlementRisk,
+      }))
+      .filter((offer) => !refunded(offer.offerId));
   }
   if (fieldId !== undefined || cropId !== undefined) return [];
   if (startDay > endDay) return [];
-  return [
-    {
-      offerId: `POLL-${yearIndex}-${startDay}-${endDay}`,
+  return (
+    [
+      {
+        offerId: `POLL-${yearIndex}-${startDay}-${endDay}`,
       yearIndex,
       startDay,
       endDay,
@@ -220,9 +229,10 @@ function pollinationOffers(
       ...(calendarBloom ? { observationOnly: true } : {}),
       settlementRisk: apiaryBloomActive(today)
         ? 'calendar bloom fallback'
-        : 'nectar season fallback',
-    },
-  ];
+          : 'nectar season fallback',
+      },
+    ] as const
+  ).filter((offer) => !refunded(offer.offerId));
 }
 
 // @lat: [[tool-plumbing#Tool plumbing#Bees and apiary]]
@@ -268,6 +278,37 @@ export function manageApiaryContracts(
         data: { reason: 'apiary nectar-season window is invalid' },
       };
     }
+    if (offers.length === 0) {
+      const reserved = new Set(
+        (state.apiaryContracts ?? [])
+          .filter((contract) => contract.status === 'accepted')
+          .flatMap((contract) => contract.colonyIds),
+      );
+      const liveUnreserved = state.apiary.filter(
+        (entry) =>
+          entry.colony.population > 0 &&
+          entry.colony.healthPct > 0 &&
+          !reserved.has(entry.colony.id),
+      ).length;
+      const accepted = (state.apiaryContracts ?? []).find(
+        (contract) => contract.status === 'accepted',
+      );
+      return {
+        state,
+        code: 'OK',
+        data: {
+          offers,
+          reason:
+            liveUnreserved === 0
+              ? 'no live unreserved colonies for pollination offers'
+              : accepted !== undefined
+                ? 'an accepted pollination contract already reserves the apiary'
+                : 'no bloom window or nectar season matches this field/crop filter',
+          enablingTool: liveUnreserved === 0 ? 'manage_bees' : 'get_fields',
+          ...(accepted === undefined ? {} : { existingContractId: accepted.id }),
+        },
+      };
+    }
     return { state, code: 'OK', data: { offers } };
   }
   if (action === 'cancel_contract') {
@@ -308,9 +349,15 @@ export function manageApiaryContracts(
       };
     }
     const released = new Set(contract.colonyIds);
-    const apiarySeams = state.apiarySeams?.filter(
-      (seam) => !released.has(seam.colonyId),
-    );
+    // Release only the contract's field binding: a seam that predates the
+    // contract keeps its own site/stand details instead of being deleted
+    // wholesale. A bare colonyId+fieldId seam is dropped when it is released.
+    const apiarySeams = state.apiarySeams?.flatMap((seam) => {
+      if (!released.has(seam.colonyId)) return [seam];
+      const { fieldId: _fieldId, ...rest } = seam;
+      void _fieldId;
+      return Object.keys(rest).length > 1 ? [rest as typeof seam] : [];
+    });
     // Reverse the advance exactly once: acceptance posted debit cash /
     // credit custom_work, so the refund posts debit custom_work / credit cash
     // under a retained once-key. The posted deposit is read from the ledger;
@@ -363,6 +410,9 @@ export function manageApiaryContracts(
         cancellationFeeCents: 0,
         feePolicy: refund.posted ? 'deposit_refunded' : 'none',
         refundedCents: refund.posted ? depositCents : 0,
+        ...(input['cancelFeeCents'] === undefined
+          ? {}
+          : { ignoredArgs: ['cancelFeeCents'] }),
       },
     };
   }
@@ -466,11 +516,26 @@ export function manageApiaryContracts(
         },
       };
     }
-    if (!state.fields.some((field) => field.id === bindingFieldId)) {
+    const boundField = state.fields.find(
+      (field) => field.id === bindingFieldId,
+    );
+    if (boundField === undefined) {
       return {
         state,
         code: 'UNKNOWN_FIELD',
         data: { fieldId: bindingFieldId, enablingTool: 'get_fields' },
+      };
+    }
+    if (boundField.cropStand?.stage === 'failed') {
+      return {
+        state,
+        code: 'PRECONDITION_FAILED',
+        data: {
+          fieldId: bindingFieldId,
+          reason:
+            'the bound stand has failed; terminate or replant it before pollination',
+          enablingTool: 'terminate_crop',
+        },
       };
     }
     const reserved = new Set(

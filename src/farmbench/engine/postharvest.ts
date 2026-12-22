@@ -240,9 +240,9 @@ export function lotQuantityKg(
       return poundsToKilograms(quantity);
     case 'cwt':
       return hundredweightsToKilograms(quantity);
-    case 't':
     case 'short_ton':
       return shortTonsToKilograms(quantity);
+    case 't':
     case 'tonne':
     case 'metric_ton':
       return tonnesToKilograms(quantity);
@@ -276,9 +276,9 @@ export function kgToLotUnit(
       return kilogramsToPounds(kilograms);
     case 'cwt':
       return kilogramsToHundredweights(kilograms);
-    case 't':
     case 'short_ton':
       return kilogramsToShortTons(kilograms);
+    case 't':
     case 'tonne':
     case 'metric_ton':
       return kilogramsToTonnes(kilograms);

@@ -1,5 +1,9 @@
 /** Machine-operator specialty entity-readiness regressions (MOS-01..MOS-13). */
 import { describe, expect, test } from 'bun:test';
+// Imported before the registry graph on purpose: `tool-validation` owns the
+// registry-dependent initializer, so this order avoids the known circular
+// TOOL_REGISTRY TDZ in single-file runs.
+import { validateToolArgs } from '../../../src/farmbench/runner/tool-validation.ts';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { ORG_OWNER_ID } from '../../../src/farmbench/engine/delegation.ts';
 import { combineSettingsInBounds } from '../../../src/farmbench/engine/harvest.ts';
@@ -321,6 +325,34 @@ describe('MOS-03 contractor harvest obeys header and setting gates', () => {
           notice.enablingTool === 'hire_contractor',
       ),
     ).toBe(true);
+  });
+
+  test('negative: a non-contractor operation does not promise the contractor', () => {
+    const base = buildStartingState(catalog);
+    const state: FarmState = {
+      ...base,
+      workOrders: [
+        {
+          ...proposedOrder(base, 'WO-WEED'),
+          operation: 'weed' as const,
+          status: 'queued',
+        },
+      ],
+    };
+    const result = runScheduler(
+      state,
+      4,
+      state.clock,
+      { crew: 3, machines: 0, trucks: 1, overheadReserveHours: 0 },
+      catalog.crops,
+      'mos-shortfall-weed',
+      catalog.equipment,
+    );
+    void validateToolArgs;
+    const notice = result.state.notices.find(
+      (candidate) => candidate.code === 'CAPACITY_SHORTFALL',
+    );
+    expect(notice?.enablingTool).toBe('get_action_capacity');
   });
 });
 

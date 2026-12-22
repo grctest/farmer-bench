@@ -299,6 +299,23 @@ describe('CH-18: the published HTA lock fee posts once', () => {
         posting.onceKey?.startsWith(`hta-lock-fee:${contractId}`),
       ).length,
     ).toBe(1);
+    // The basis-lock line is charged once at signing too.
+    const basis = await invokeTool(session, 'sign_marketing_contract', {
+      type: 'basis',
+      crop: 'corn',
+      buyer: 'coop_contract',
+      qty: 10,
+      deliveryDay: 2,
+      deliverySlot: 'morning',
+      basisCentsPerUnit: 10,
+    });
+    expect(basis.code).toBe('OK');
+    const basisId = (basis.data as { id: string }).id;
+    expect(
+      sessionState(session).ledger.postings.filter(
+        (posting) => posting.onceKey === `basis-lock-fee:${basisId}`,
+      ).length,
+    ).toBe(1);
   });
 });
 describe('CH-13: HTA/basis/min-price contracts stay valid through settlement', () => {

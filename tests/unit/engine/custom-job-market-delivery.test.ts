@@ -16,7 +16,7 @@ import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 
-// @lat: [[unit-engine#Engine unit tests#livestock and dairy depth]]
+// @lat: [[unit-engine#Engine unit tests#custom-job market delivery]]
 const catalog = await loadCatalogBundle();
 const SEED = 'ch01-custom-job-delivery';
 

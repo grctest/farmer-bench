@@ -1,10 +1,10 @@
 /** Settles cooperative patronage distributions and related member obligations. */
+import { contractorForfeitureCents } from './contractor-terms.ts';
 import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
 import type { CropCatalog } from '../catalog/schemas.ts';
 import type { SimClock } from './clock.ts';
 import { adjustNeighbourStanding } from './community.ts';
 import {
-  cancellationPenaltyFromCostCents,
   contractorServiceEnablingTool,
 } from './contractor-capacity.ts';
 import {
@@ -783,8 +783,8 @@ export function writeDownCoopFailure(
 /** Scheduled-item kind used by booked custom-hire contractor work. */
 export const CONTRACTOR_BOOKING_KIND = 'contractor_booking';
 
-/** Single published cancellation rate for locked contractor bookings. Sync: contractor-capacity.CONTRACTOR_CANCELLATION_PCT; literal avoids an initialization cycle. */
-export const CONTRACTOR_BOOKING_CANCELLATION_PCT = 0.25;
+/** Single published cancellation rate for locked contractor bookings. */
+export { CONTRACTOR_CANCELLATION_PCT as CONTRACTOR_BOOKING_CANCELLATION_PCT } from './contractor-terms.ts';
 
 /** Small nonzero relevance floor for co-op, contract and diversified levers. */
 export const BASELINE_OPPORTUNITY_RELEVANCE = 5;
@@ -793,7 +793,7 @@ export const BASELINE_OPPORTUNITY_RELEVANCE = 5;
 export function contractorBookingCancellationCents(
   lockedCostCents: number,
 ): number {
-  return cancellationPenaltyFromCostCents(lockedCostCents);
+  return contractorForfeitureCents(lockedCostCents);
 }
 
 /**

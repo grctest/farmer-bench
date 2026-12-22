@@ -21,7 +21,6 @@ import {
   cropClaimReadiness,
   indemnityCentsFromPolicy,
   insuranceDenialNotice,
-  insuranceSubsidyCents,
 } from '../insurance-engine.ts';
 import type { FarmState, NoticeState } from '../state/types.ts';
 import type { FinanceNightContext } from './night-context.ts';
@@ -79,17 +78,17 @@ export function insuranceBillingNight(
     ) {
       continue;
     }
-    const farmerPaid = insuranceSubsidyCents(
-      policy.premiumCents,
-      policy.subsidyPct,
-    );
+    // `premiumCents` is already the producer-paid premium
+    // (`rmaInsurancePremiumCents` = producer premium per acre x acres), so
+    // applying the subsidy share again would subsidise it twice (F16-13).
+    const farmerPaid = policy.premiumCents;
     if (!Number.isSafeInteger(farmerPaid) || farmerPaid <= 0) continue;
     next = applyEffects(
       next,
       [
         {
           type: 'post',
-          memo: `Insurance premium ${policy.policyId} (gross ${policy.premiumCents}c, farmer-paid ${farmerPaid}c)`,
+          memo: `Insurance premium ${policy.policyId} (farmer-paid ${farmerPaid}c)`,
           entries: [
             {
               accountId: 'insurance',

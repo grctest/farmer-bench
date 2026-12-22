@@ -218,6 +218,104 @@ describe('partial-observability levels', () => {
     ).toBe(reportKey);
   });
 
+  test('a scheduled pickup prices herd risk in the observation', async () => {
+    const run = await createRun({ seed: 'pickup-risk-view' });
+    const herd = run.state.livestock[0];
+    if (herd === undefined) throw new Error('missing herd');
+    const observation = buildObservation({
+      ...run.state,
+      scheduled: [
+        ...run.state.scheduled,
+        {
+          id: 'PROC-TEST',
+          dueDay: Math.min(365, run.state.clock.day + 2),
+          dueYearIndex: run.state.clock.yearIndex,
+          kind: 'processing' as const,
+          amountCents: 1_000,
+          productId: herd.speciesId,
+          quantity: 1,
+          unit: 'head',
+        },
+      ],
+    }) as unknown as {
+      herds?: readonly { processorPickupRisk?: string }[];
+    };
+    expect(observation.herds?.[0]?.processorPickupRisk).toBeDefined();
+  });
+
+  test('the dryer setpoint reaches the observation', async () => {
+    const run = await createRun({ seed: 'dryer-view' });
+    const observation = buildObservation({
+      ...run.state,
+      dryer: {
+        id: 'DRYER-1',
+        capacityBuPerHour: 100,
+        fuelLitresPerBu: 0.1,
+        airTemperatureC: 52,
+      },
+      dryingBatches: [
+        {
+          batchId: 'BATCH-1',
+          lotId: 'LOT-1',
+          startMoisturePct: 18,
+          targetMoisturePct: 15,
+          hours: 6,
+          fuelUsedL: 3,
+          status: 'running' as never,
+        },
+      ],
+      inventory: [
+        ...run.state.inventory,
+        {
+          id: 'LOT-AER',
+          productId: 'corn',
+          quantity: 100,
+          unit: 'bu' as const,
+          valueCents: 50_000,
+          lastAerationAir: {
+            airTemperatureC: 18,
+            relativeHumidityPct: 60,
+            day: 5,
+            yearIndex: 0,
+            source: 'weather' as const,
+          },
+          aerationFanHoursOnDay: 6,
+          aerationFanHoursDay: run.state.clock.day,
+          aerationFanHoursYearIndex: run.state.clock.yearIndex,
+        },
+      ],
+    }) as unknown as {
+      infrastructure?: {
+        dryer?: { airTemperatureC: number | null };
+        dryingBatches?: readonly {
+          position: number;
+          batchId: string;
+          status: string;
+        }[];
+        aeration?: readonly {
+          lotId: string;
+          airTemperatureC: number | null;
+          fanHoursUsedToday: number;
+          cooldownHoursRemaining: number;
+        }[];
+      };
+    };
+    expect(observation.infrastructure?.dryer?.airTemperatureC).toBe(52);
+    expect(observation.infrastructure?.dryingBatches?.[0]).toMatchObject({
+      position: 1,
+      batchId: 'BATCH-1',
+      status: 'running',
+    });
+    // Aeration metadata is readable, not write-only, and its cooldown is the
+    // remaining day-bounded fan hours.
+    expect(observation.infrastructure?.aeration?.[0]).toMatchObject({
+      lotId: 'LOT-AER',
+      airTemperatureC: 18,
+      fanHoursUsedToday: 6,
+      cooldownHoursRemaining: 18,
+    });
+  });
+
   test('delayed withholds today-dated records from a bare root array', () => {
     const notices = [
       { id: 'N-TODAY', day: 1, yearIndex: 0, message: 'today' },

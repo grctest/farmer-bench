@@ -384,7 +384,6 @@ describe('CB-07 booking seams cannot be bought or mischarged', () => {
     const rich = bookContractor({
       ...options,
       offeredRateCents: 99_999_999,
-      acres: 40,
     });
     expect(cheap.ok).toBe(true);
     expect(rich.ok).toBe(true);

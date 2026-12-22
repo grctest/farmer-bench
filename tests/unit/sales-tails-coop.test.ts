@@ -1,5 +1,9 @@
 /** Seeded co-op delivery and direct-standing counterfactuals. */
 import { describe, expect, test } from 'bun:test';
+// Imported before the registry graph on purpose: `tool-validation` owns the
+// registry-dependent initializer, so this order avoids the known circular
+// TOOL_REGISTRY TDZ in single-file runs.
+import { validateToolArgs } from '../../src/farmbench/runner/tool-validation.ts';
 import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
 import {
   COOP_DELIVERY_BUYER_ID,
@@ -64,15 +68,38 @@ describe('sales tails: co-op and direct standing', () => {
       2,
     );
 
-    const missed: FarmState = {
+    // A stale legacy funds balance is not authority: no live path writes it.
+    const staleFunds: FarmState = {
       ...state,
       programsState: {
         applications: state.programsState?.applications ?? [],
         funds: { 'delivery_miss:direct_csa': 100 },
       },
     };
-    const late = directDeliveryOutcome(missed, 'direct_csa', 100);
+    expect(directDeliveryOutcome(staleFunds, 'direct_csa', 100).deliveredOnTime)
+      .toBe(true);
+    void validateToolArgs;
+
+    const pastDue: FarmState = {
+      ...state,
+      clock: { ...state.clock, day: 5 },
+      scheduled: [
+        ...state.scheduled,
+        {
+          id: 'DELIVERY-PAST-DUE',
+          kind: 'delivery',
+          dueDay: 3,
+          dueYearIndex: state.clock.yearIndex,
+          amountCents: null,
+          productId: 'direct_csa',
+          quantity: 100,
+          unit: 'bu',
+        },
+      ],
+    };
+    const late = directDeliveryOutcome(pastDue, 'direct_csa', 100);
     expect(late.deliveredOnTime).toBe(false);
+    expect(late.daysLate).toBeGreaterThan(0);
     expect(directStandingDelta(late.fulfilled, late.deliveredOnTime)).toBe(-2);
 
     const empty = directDeliveryOutcome(state, 'direct_csa', 0);

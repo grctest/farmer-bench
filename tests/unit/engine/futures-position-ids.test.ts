@@ -15,7 +15,7 @@ import { computeNav } from '../../../src/farmbench/engine/scoring.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 
-// @lat: [[unit-engine#Engine unit tests#markets finance]]
+// @lat: [[unit-engine#Engine unit tests#futures position ids]]
 const catalog = await loadCatalogBundle();
 
 const position = {

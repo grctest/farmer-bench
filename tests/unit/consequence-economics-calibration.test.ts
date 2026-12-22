@@ -31,6 +31,7 @@ import {
   PROVISIONAL_HARVEST_COST_RATE,
 } from '../../src/farmbench/engine/crop-valuation.ts';
 import { WATER_STRESS_KY } from '../../src/farmbench/engine/yield.ts';
+import { PUBLISHED_PROFITABILITY_FLOOR_CENTS } from '../../scripts/reference-year-common.ts';
 
 // @lat: [[unit#Unit test suite#consequence-economics-calibration]]
 let catalog: Awaited<ReturnType<typeof loadCatalogBundle>> | undefined;
@@ -45,8 +46,7 @@ function cropById(id: string) {
   return crop;
 }
 
-/** Published floor from scripts/check-reference-year.ts (cited, not imported). */
-const PUBLISHED_PROFITABILITY_FLOOR_CENTS = 1;
+
 
 describe('F-CORN-04/F-SOY-02/F-OATS-04 economic calibration tripwire', () => {
   test('catalog spot bases and ceilings are the pinned provisional estimates', () => {

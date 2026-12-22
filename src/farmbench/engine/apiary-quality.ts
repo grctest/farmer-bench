@@ -25,7 +25,10 @@ export const DEFAULT_STORAGE_CAPACITY_KG = 500;
 /** Default honey buyer channel capacity (lb) per sale without a contract. */
 export const DEFAULT_BUYER_CHANNEL_LB = 500;
 
-/** Calibrated bloom foraging temperature band (C). */
+/**
+ * Temperature below which foraging is heavily discounted (the score drops to
+ * 0.2); it is the bloom-band floor, not a hard flight minimum.
+ */
 export const FORAGE_MIN_BLOOM_TEMP_C = 12;
 /**
  * Upper end of the calibrated bloom-foraging temperature band (degrees C).
@@ -40,6 +43,8 @@ export const FORAGE_MAX_BLOOM_TEMP_C = 35;
  * (35 C) and above FORAGE_MIN_BLOOM_TEMP_C (12 C).
  */
 export const FORAGE_OPTIMAL_MAX_TEMP_C = 32;
+/** Lower end of the optimal foraging band (degrees C). */
+export const FORAGE_OPTIMAL_MIN_TEMP_C = 18;
 
 /** Bounded forage floor when no bloom is available (dearth rations, not a total outage). */
 export const FORAGE_DEARTH_FLOOR = 0.3;
@@ -464,7 +469,20 @@ export function apiaryStorageQuality(input: {
  * Forage index 0..1 from bloom temperature, wind, rain and bloom presence.
  * Replaces the provisional rain-only proxy for reporting and contract checks.
  */
-export function forageIndex(input: {
+export interface ForageGateFactors {
+  readonly temperature: number;
+  readonly wind: number;
+  readonly rain: number;
+  readonly frost: number;
+  readonly bloom: number;
+  readonly smoke: number;
+  readonly drought: number;
+  /** Driving rain stops foragers outright; the index is zero when true. */
+  readonly grounded: boolean;
+}
+
+/** Per-gate terms of the forage index, published so a readout can explain it. */
+export function forageGateFactors(input: {
   readonly tMaxC: number;
   readonly tMinC: number;
   readonly windMs: number;
@@ -474,7 +492,7 @@ export function forageIndex(input: {
   readonly smokeIndex?: number;
   /** 0..1 drought desiccation severity; absent means no drought. */
   readonly droughtSeverity?: number;
-}): number {
+}): ForageGateFactors {
   for (const [label, value] of [
     ['maximum temperature', input.tMaxC],
     ['minimum temperature', input.tMinC],
@@ -486,31 +504,49 @@ export function forageIndex(input: {
     }
   }
   // Driving rain grounds foragers outright; light rain only discounts flight.
-  if (input.blooming && input.precipMm > 5) return 0;
-  const tempScore =
+  const grounded = input.blooming && input.precipMm > 5;
+  const temperature =
     input.tMaxC < FORAGE_MIN_BLOOM_TEMP_C ||
     input.tMaxC > FORAGE_MAX_BLOOM_TEMP_C
       ? 0.2
-      : input.tMaxC >= 18 && input.tMaxC <= FORAGE_OPTIMAL_MAX_TEMP_C
+      : input.tMaxC >= FORAGE_OPTIMAL_MIN_TEMP_C &&
+          input.tMaxC <= FORAGE_OPTIMAL_MAX_TEMP_C
         ? 1
         : 0.65;
-  const windScore =
+  const wind =
     input.windMs <= 4 ? 1 : Math.max(0.2, 1 - (input.windMs - 4) * 0.12);
-  const rainScore =
+  const rain =
     input.precipMm === 0 ? 1 : Math.max(0, 1 - input.precipMm / 5);
-  const frostPenalty = input.tMinC < 2 ? 0.7 : 1;
-  const bloomFactor = input.blooming ? 1 : FORAGE_DEARTH_FLOOR;
+  const frost = input.tMinC < 2 ? 0.7 : 1;
+  const bloom = input.blooming ? 1 : FORAGE_DEARTH_FLOOR;
   const smoke = smokeForageFactor(input.smokeIndex ?? 0);
   const drought = droughtDesiccationFactor(input.droughtSeverity ?? 0);
+  return {
+    temperature,
+    wind,
+    rain,
+    frost,
+    bloom,
+    smoke,
+    drought,
+    grounded,
+  };
+}
+
+export function forageIndex(
+  input: Parameters<typeof forageGateFactors>[0],
+): number {
+  const gates = forageGateFactors(input);
+  if (gates.grounded) return 0;
   return (
     Math.round(
-      tempScore *
-        windScore *
-        rainScore *
-        frostPenalty *
-        bloomFactor *
-        smoke *
-        drought *
+      gates.temperature *
+        gates.wind *
+        gates.rain *
+        gates.frost *
+        gates.bloom *
+        gates.smoke *
+        gates.drought *
         1000,
     ) / 1000
   );
@@ -1192,6 +1228,19 @@ export interface ApiaryObservationProjection {
   readonly forageDearthTicks: number;
   readonly forageDearth: boolean;
   readonly forageIndex: number;
+  /** Weather permits foraging; false when driving rain grounds the bees. */
+  readonly flyable: boolean;
+  readonly groundedReason: 'driving_rain' | null;
+  /** Per-gate terms behind `forageIndex`, so a readout can explain it. */
+  readonly forageGates: {
+    readonly temperature: number;
+    readonly wind: number;
+    readonly rain: number;
+    readonly frost: number;
+    readonly bloom: number;
+    readonly smoke: number;
+    readonly drought: number;
+  };
   readonly honeyGrade: HoneyQuality;
   readonly grade: HoneyGrade;
   readonly settledGrade: HoneyGrade | null;
@@ -1364,6 +1413,19 @@ export function apiaryObservationProjection(
       ? { droughtSeverity: input.droughtSeverity ?? 0 }
       : {}),
   });
+  const forageGates = forageGateFactors({
+    tMaxC: weather?.tMaxC ?? 10,
+    tMinC: weather?.tMinC ?? 0,
+    windMs: weather?.windMs ?? 0,
+    precipMm: weather?.precipMm ?? 0,
+    blooming: true,
+    ...(weather?.smokeIndex === undefined
+      ? {}
+      : { smokeIndex: weather.smokeIndex }),
+    ...(input.droughtActive === true
+      ? { droughtSeverity: input.droughtSeverity ?? 0 }
+      : {}),
+  });
   const honey = honeyGradeFromHiveState({
     honeyMoisturePct: entry.honeyMoisturePct,
     honeyFloralPurityPct: entry.honeyFloralPurityPct,
@@ -1383,6 +1445,17 @@ export function apiaryObservationProjection(
     forageDearthTicks,
     forageDearth: forageDearthTicks > APIARY_PROJECTION_DEARTH_GRACE_TICKS,
     forageIndex: forage,
+    flyable: !forageGates.grounded,
+    groundedReason: forageGates.grounded ? 'driving_rain' : null,
+    forageGates: {
+      temperature: forageGates.temperature,
+      wind: forageGates.wind,
+      rain: forageGates.rain,
+      frost: forageGates.frost,
+      bloom: forageGates.bloom,
+      smoke: forageGates.smoke,
+      drought: forageGates.drought,
+    },
     honeyGrade: honey,
     grade: honey.grade,
     settledGrade: entry.honeyGrade ?? null,

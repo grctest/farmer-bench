@@ -10,6 +10,7 @@ import {
   rentedHivesForField,
 } from '../../../src/farmbench/engine/bees.ts';
 import { PHASES } from '../../../src/farmbench/engine/clock.ts';
+import { pollinationDepositRefundOnceKey } from '../../../src/farmbench/engine/apiary-booking-fee.ts';
 import {
   accountBalanceCents,
   assertLedgerBalanced,
@@ -25,6 +26,8 @@ import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { manageApiaryContracts } from '../../../src/farmbench/tools/livestock/registry-apiary-contracts.ts';
 import { toolStatusForCode } from '../../../src/farmbench/tools/registry-types.ts';
 import { isKnownToolCode } from '../../../src/farmbench/tools/tool-codes.ts';
+import { derivedApiaryBuyerStanding } from '../../../src/farmbench/engine/specialty-contracts.ts';
+import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 
 // @lat: [[unit-entity-readiness#Entity readiness tests#contractors-beekeeper-pollination-contract]]
 const catalog = await loadCatalogBundle();
@@ -390,6 +393,243 @@ describe('beekeeper pollination contract fixes', () => {
     assertStateInvariants(settled);
   });
 
+  test('BP-05c a contract for another crop cannot settle against this stand', () => {
+    const settled = settle(
+      contractState({
+        cropId: 'corn',
+        bloomOverlapDays: 2,
+        standFloweringDays: 2,
+        startDay: 99,
+        endDay: 100,
+      }),
+    );
+    const contract = settled.apiaryContracts?.[0];
+    expect(contract?.pollinationDelivered ?? false).toBe(false);
+    expect(contract?.settlementKind).toBe('booking');
+    const matching = settle(
+      contractState({
+        cropId: 'pumpkin',
+        bloomOverlapDays: 2,
+        standFloweringDays: 2,
+        startDay: 99,
+        endDay: 100,
+      }),
+    );
+    expect(matching.apiaryContracts?.[0]?.settlementKind).toBe('delivery');
+  });
+
+  test('BP-05b a next-year contract accrues no overlap in this year', () => {
+    const settled = settle(
+      contractState({ yearIndex: 1, startDay: 99, endDay: 102 }),
+    );
+    const contract = settled.apiaryContracts?.[0];
+    expect(contract?.bloomOverlapDays ?? 0).toBe(0);
+    expect(contract?.standFloweringDays ?? 0).toBe(0);
+  });
+
+  test('BP-07 accepted contracts publish a countdown or settlement notice', () => {
+    const open = buildObservation(contractState()).apiary?.[0];
+    if (open === undefined) throw new Error('missing apiary observation');
+    expect(open.contractDaysRemaining ?? 0).toBeGreaterThan(0);
+    expect(open.contractSettlementDue ?? null).toBe(false);
+    expect(open.contractSettlementNotice).toBeUndefined();
+    const past = buildObservation(contractState({ endDay: 99 })).apiary?.[0];
+    if (past === undefined) throw new Error('missing apiary observation');
+    expect(past.contractSettlementDue ?? null).toBe(true);
+    expect(past.contractSettlementNotice ?? '').toContain('awaits Night settlement');
+  });
+
+  test('BP-08 an empty offer list names the blocker', () => {
+    const base: FarmState = {
+      ...buildStartingState(catalog),
+      apiary: [],
+    };
+    const result = manageApiaryContracts(
+      base,
+      { action: 'offers' },
+      { catalog },
+    );
+    expect(result.code).toBe('OK');
+    const data = result.data as {
+      offers: readonly unknown[];
+      reason?: string;
+      enablingTool?: string;
+    };
+    expect(data.offers).toEqual([]);
+    expect(data.reason).toContain('no live unreserved colonies');
+    expect(data.enablingTool).toBe('manage_bees');
+  });
+
+  test('BP-09 a failed stand publishes no pollination offer', () => {
+    const base = contractState();
+    const field = base.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const failed: FarmState = {
+      ...base,
+      apiaryContracts: [],
+      fields: base.fields.map((candidate) =>
+        candidate.id === field.id && candidate.cropStand !== undefined
+          ? {
+              ...candidate,
+              cropStand: { ...candidate.cropStand, stage: 'failed' as const },
+            }
+          : candidate,
+      ),
+    };
+    const listed = manageApiaryContracts(
+      failed,
+      { action: 'offers' },
+      { catalog },
+    );
+    expect(listed.code).toBe('OK');
+    const offers = (listed.data as { offers: readonly { fieldId?: string }[] })
+      .offers;
+    expect(offers.some((offer) => offer.fieldId === field.id)).toBe(false);
+  });
+
+  test('BP-13 a colony in an old settled and a live contract reports the live terms', () => {
+    const base = contractState();
+    const live = base.apiaryContracts?.[0];
+    if (live === undefined) throw new Error('missing contract');
+    const state: FarmState = {
+      ...base,
+      apiaryContracts: [
+        {
+          ...live,
+          id: 'POLL-OLD',
+          status: 'settled',
+          settlementCents: 1,
+          pollinationDelivered: false,
+        },
+        { ...live, id: 'POLL-LIVE', status: 'accepted' },
+      ],
+    };
+    const view = buildObservation(state).apiary?.[0];
+    expect(view?.contractId).toBe('POLL-LIVE');
+    expect(view?.contractStatus).toBe('accepted');
+  });
+
+  test('BP-11 a delivery never settles below the booking it collected', () => {
+    const settled = settle(
+      contractState({
+        feeCentsPerHive: 7_750,
+        requiredHives: 100,
+        bloomOverlapDays: 2,
+        standFloweringDays: 2,
+        startDay: 99,
+        endDay: 100,
+        feePosted: true,
+        feeDepositCents: 1_938,
+      }),
+    );
+    const contract = settled.apiaryContracts?.[0];
+    expect(contract?.settlementKind).toBe('delivery');
+    const bookingCents = Math.round(7_750 * 1 * 0.25);
+    expect(contract?.settlementCents ?? 0).toBeGreaterThanOrEqual(
+      bookingCents,
+    );
+    expect(() => assertStateInvariants(settled)).not.toThrow();
+  });
+
+  test('BP-12 a refunded offer is no longer advertised', () => {
+    const state = contractState();
+    const offers = offersOf(state);
+    const offer = offers[0];
+    if (offer === undefined) throw new Error('no offer');
+    const refunded: FarmState = {
+      ...state,
+      ledger: postLedgerEntry(
+        state.ledger,
+        state.clock,
+        'apiary deposit refund',
+        [
+          { accountId: 'custom_work', direction: 'debit', amountCents: 1 },
+          { accountId: 'cash', direction: 'credit', amountCents: 1 },
+        ],
+        pollinationDepositRefundOnceKey(offer.offerId),
+      ),
+    };
+    const after = offersOf(refunded);
+    expect(after.some((entry) => entry.offerId === offer.offerId)).toBe(false);
+    expect(after.length).toBe(offers.length - 1);
+  });
+
+  test('BP-10 settled contracts are pruned after the retention window', () => {
+    const base = contractState({
+      status: 'settled',
+      yearIndex: 0,
+      endDay: 100,
+      pollinationDelivered: true,
+    });
+    const runAtYear = (yearIndex: number): FarmState =>
+      createApiarySystem(catalog.apiary).run(base, {
+        completedClock: {
+          yearIndex,
+          day: 101,
+          phase: 'night',
+          ticks: yearIndex * 365 * PHASES.length + 100 * PHASES.length + 3,
+        },
+        seed: SEED,
+      });
+    expect(runAtYear(0).apiaryContracts?.length).toBe(1);
+    // Once the settled contract is older than the retention window it leaves
+    // state; its once-keys stay in the ledger.
+    expect(runAtYear(5).apiaryContracts?.length).toBe(0);
+  });
+
+  test('BP-06 booking-only settlement lowers rather than raises standing', () => {
+    const base = contractState();
+    const first = base.apiaryContracts?.[0];
+    if (first === undefined) throw new Error('missing contract');
+    const settled = (delivered: boolean): FarmState => ({
+      ...base,
+      apiaryContracts: [
+        {
+          ...first,
+          status: 'settled',
+          pollinationDelivered: delivered,
+          yearIndex: 0,
+          endDay: 1,
+        },
+      ],
+    });
+    const delivered = derivedApiaryBuyerStanding(settled(true));
+    const bookingOnly = derivedApiaryBuyerStanding(settled(false));
+    expect(delivered.deliveredContracts).toBe(1);
+    expect(bookingOnly.deliveredContracts).toBe(0);
+    expect(bookingOnly.missedContracts).toBe(1);
+  });
+
+  test('BP-05d cancelling keeps pre-existing seam details', () => {
+    const state = contractState();
+    const withSeam: FarmState = {
+      ...state,
+      apiarySeams: [
+        {
+          colonyId: 'B-001',
+          ...(state.fields[0] === undefined
+            ? {}
+            : { fieldId: state.fields[0].id }),
+          siteKind: 'near_bloom',
+          standId: 'STAND-9',
+        },
+      ],
+    };
+    const cancelled = manageApiaryContracts(
+      withSeam,
+      { action: 'cancel_contract', contractId: 'POLL-BP-TEST' },
+      { catalog },
+    );
+    expect(cancelled.code).toBe('CONTRACT_CANCELLED');
+    const seam = cancelled.state.apiarySeams?.find(
+      (entry) => entry.colonyId === 'B-001',
+    );
+    // The contract's field binding is released; the seam's own details stay.
+    expect(seam?.fieldId).toBeUndefined();
+    expect(seam?.siteKind).toBe('near_bloom');
+    expect(seam?.standId).toBe('STAND-9');
+  });
+
   test('BP-05 positive: cancelling before the window releases colonies with no fee', () => {
     const state = contractState();
     const cancelled = manageApiaryContracts(
@@ -407,6 +647,20 @@ describe('beekeeper pollination contract fixes', () => {
     expect(cancelled.state.apiarySeams).toEqual([]);
     expect(effectiveHives(cancelled.state.apiary)).toBe(1);
     expect(() => assertStateInvariants(cancelled.state)).not.toThrow();
+    // A caller-supplied cancellation fee is echoed, never read: the published
+    // deposit-refund term is engine-derived.
+    const withFee = manageApiaryContracts(
+      state,
+      {
+        action: 'cancel_contract',
+        contractId: 'POLL-BP-TEST',
+        cancelFeeCents: 9_999,
+      },
+      { catalog },
+    );
+    expect(dataOf(withFee)).toMatchObject({
+      ignoredArgs: ['cancelFeeCents'],
+    });
   });
 
   test('BP-05 negative: late or settled contracts cannot be cancelled', () => {

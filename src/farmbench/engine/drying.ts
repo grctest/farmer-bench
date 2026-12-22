@@ -2427,15 +2427,20 @@ export function aerateGrainLot(
     airTemperatureC,
     relativeHumidityPct,
   );
-  const moisturePct =
-    Math.round(
-      aeratedMoisturePct(
-        lot.moisturePct,
-        equilibriumMoisturePct,
-        airflowHours,
-        exchangeRatePerHour,
-      ) * 10,
-    ) / 10;
+  // Aeration moves grain toward the air's equilibrium. When that air is wetter
+  // than the lot, running the fan would rewet the grain instead of drying it:
+  // the moisture is held and the risk is disclosed rather than applied.
+  const rewettingRisk = equilibriumMoisturePct > lot.moisturePct;
+  const moisturePct = rewettingRisk
+    ? lot.moisturePct
+    : Math.round(
+        aeratedMoisturePct(
+          lot.moisturePct,
+          equilibriumMoisturePct,
+          airflowHours,
+          exchangeRatePerHour,
+        ) * 10,
+      ) / 10;
   const fanCostCents = Math.round(
     airflowHours * AERATION_FAN_COST_CENTS_PER_HOUR,
   );
@@ -2527,6 +2532,7 @@ export function aerateGrainLot(
       previousMoisturePct: lot.moisturePct,
       moisturePct,
       equilibriumMoisturePct,
+      aerationMode: rewettingRisk ? 'held_rewetting_risk' : 'drying',
       relativeHumidityPct,
       airTemperatureC,
       airflowHours,

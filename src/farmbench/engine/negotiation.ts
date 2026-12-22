@@ -20,6 +20,7 @@ export type CounterpartyKind =
   | 'supplier'
   | 'landlord'
   | 'labour'
+  | 'beekeeper'
   | 'unknown';
 
 // @lat: [[community-welfare#Community and welfare#Counterparty reputation]]
@@ -55,11 +56,11 @@ export function counterpartyKind(counterpartyId: string): CounterpartyKind {
   ) {
     return 'landlord';
   }
+  if (counterpartyId === COUNTERPARTY.beekeeper) return 'beekeeper';
   if (
     counterpartyId === COUNTERPARTY.workers ||
     counterpartyId === COUNTERPARTY.contractor ||
-    counterpartyId === COUNTERPARTY.vet ||
-    counterpartyId === COUNTERPARTY.beekeeper
+    counterpartyId === COUNTERPARTY.vet
   ) {
     return 'labour';
   }

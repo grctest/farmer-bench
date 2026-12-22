@@ -512,14 +512,16 @@ function v6ObservationViews(state: FarmState, seed?: string) {
     ];
   });
   const clampOverrun = rootLotQuality
-    .filter((row) => row.clampDays > 30)
+    // The planned hold persisted with the lot is the threshold; a lot with no
+    // plan keeps the published 30-day default.
+    .filter((row) => row.clampDays > (row.clampHoldDays ?? 30))
     .map((row) => ({
       id: `clamp-overrun:${row.id}`,
       kind: 'alert' as const,
       severity: 'medium' as const,
       message:
         `${row.cropId} lot ${row.id} has been in the clamp ${row.clampDays}d ` +
-        'with no sale booked; deliver to the coop before quality decays further',
+        `past its ${row.clampHoldDays ?? 30}d planned hold; deliver to the coop before quality decays further`,
       code: 'CLAMP_HOLD_EXCEEDED',
       clampDays: row.clampDays,
       ...(coopTool.ok ? { enablingTool: coopTool.tool } : {}),
@@ -1750,6 +1752,7 @@ export type HerdDetailView = Pick<
   | 'flock'
   | 'milk'
   | 'milkHold'
+  | 'processorPickupRisk'
   | 'wool'
 >;
 /** Compact colony-condition view for apiary-only decision making. */
@@ -1794,6 +1797,11 @@ export interface ApiaryObservation {
   readonly feeFactor?: number;
   readonly pollinationDelivered?: boolean;
   readonly settlementRisk?: string;
+  /** Days until an accepted contract's end day; absent once it is not accepted. */
+  readonly contractDaysRemaining?: number;
+  /** True when an accepted contract is past its end day and awaits Night. */
+  readonly contractSettlementDue?: boolean;
+  readonly contractSettlementNotice?: string;
   readonly splitReady?: boolean;
   readonly winterRisk?: WinterRiskBand;
   readonly forageIndex?: number;

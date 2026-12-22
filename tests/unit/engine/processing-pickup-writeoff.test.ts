@@ -10,7 +10,7 @@ import { createMarketSystem } from '../../../src/farmbench/engine/market-system.
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 
-// @lat: [[unit-engine#Engine unit tests#livestock and dairy depth]]
+// @lat: [[unit-engine#Engine unit tests#processing pickup write-off]]
 const catalog = await loadCatalogBundle();
 const SEED = 'sl01-processing-writeoff';
 
