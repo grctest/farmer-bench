@@ -241,6 +241,37 @@ describe('half-spray fixture: 2x label on one half', () => {
     expect(log[0]?.reiUntilTick).toBeDefined();
   });
 
+  test('the annual rate counter resets when its stamped year differs', () => {
+    const stamped = (yearIndex: number) => [
+      {
+        ...zone('Z-01', 20),
+        sprayRateByProduct: { 'herbicide-broadleaf': 4 },
+        sprayRateYearIndex: yearIndex,
+      },
+    ];
+    const input = {
+      fieldId: 'F-001',
+      workOrderId: 'WO-011',
+      productId: 'herbicide-broadleaf',
+      rateLPerAcre: 2.5,
+      targetZoneIds: ['Z-01'],
+      yearIndex: 2,
+      day: 120,
+      scouted: true,
+    };
+    // Same year: the prior 4 L/ac accumulates.
+    const sameYear = applySprayToZones(stamped(2), input);
+    expect(sameYear.zones[0]?.sprayRateByProduct?.['herbicide-broadleaf']).toBe(
+      6.5,
+    );
+    // Prior year: the ceiling resets, so only this pass is counted.
+    const priorYear = applySprayToZones(stamped(1), input);
+    expect(
+      priorYear.zones[0]?.sprayRateByProduct?.['herbicide-broadleaf'],
+    ).toBe(2.5);
+    expect(priorYear.zones[0]?.sprayRateYearIndex).toBe(2);
+  });
+
   test('deposit = rate x calib x drift at nominal equals the rate', () => {
     expect(sprayDepositLPerAcre({ rateLPerAcre: 2.0 })).toBeCloseTo(2.0, 12);
     expect(

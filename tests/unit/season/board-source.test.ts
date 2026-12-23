@@ -1,5 +1,6 @@
 /** Board rows carry their source and the server refuses a mixed official/neighbour view. */
 import { describe, expect, test } from 'bun:test';
+import '../../../src/farmbench/runner/tool-validation.ts';
 import type { Leaderboard } from '../../../src/farmbench/runner/results.ts';
 import {
   assertSingleBoardSource,
@@ -32,6 +33,10 @@ function neighbour(seasonId = 'season-board'): BoardView {
   return tagBoardRows(board(seasonId, [800, 600]), 'neighbour');
 }
 
+function audit(seasonId = 'season-board'): BoardView {
+  return tagBoardRows(board(seasonId, [500, 300]), 'audit');
+}
+
 describe('board source tagging', () => {
   test('every row carries the board it was ranked on', () => {
     const rows = official().rows;
@@ -47,6 +52,7 @@ describe('board source tagging', () => {
   test('a single-source board resolves to its source', () => {
     expect(assertSingleBoardSource(official().rows)).toBe('official');
     expect(assertSingleBoardSource(neighbour().rows)).toBe('neighbour');
+    expect(assertSingleBoardSource(audit().rows)).toBe('audit');
   });
 
   test('a mixed official/neighbour view is refused with a reason', () => {

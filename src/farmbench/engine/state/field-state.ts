@@ -98,6 +98,12 @@ export interface FieldState {
   readonly sprayApplications?: number;
   /** Season cumulative label rate by product (L/ac) for annual-rate ceilings. */
   readonly sprayRateByProduct?: Readonly<Record<string, number>>;
+  /**
+   * Crop year `sprayRateByProduct` belongs to. Purpose: annual label ceilings
+   * reset each crop year instead of accumulating for the run lifetime. Owner:
+   * spray completion stamps it; label checks read the map only for this year.
+   */
+  readonly sprayRateYearIndex?: number;
   /** First crop-year day on which a follow-on crop may be planted after a labelled spray. */
   readonly plantBackUntilDay?: number;
   readonly plantBackUntilYear?: number;

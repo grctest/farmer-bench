@@ -97,6 +97,7 @@ describe('caller price and grade attestations never settle', () => {
       lotId: 'LOT-WOOL',
       inventoryLotId: 'LOT-WOOL',
       pickupDay: 50,
+      channel: 'auction',
     });
     expect(plain.code).toBe('OK');
     expect(forged.code).toBe('OK');
@@ -109,6 +110,7 @@ describe('caller price and grade attestations never settle', () => {
         'lotId',
         'inventoryLotId',
         'pickupDay',
+        'channel',
       ]),
     );
     expect(revenueOf(forged)).toBe(revenueOf(plain));

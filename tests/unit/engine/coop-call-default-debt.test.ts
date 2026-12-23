@@ -1,5 +1,6 @@
 /** Defaulted co-op call debt survives the year boundary and restores only the write-down. */
 import { describe, expect, test } from 'bun:test';
+import '../../../src/farmbench/runner/tool-validation.ts';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import type { SimClock } from '../../../src/farmbench/engine/clock.ts';
 import {
@@ -8,6 +9,7 @@ import {
 } from '../../../src/farmbench/engine/coop.ts';
 import {
   applyCoopCallDefault,
+  COOP_CALL_DEFAULT_PREFIX,
   COOP_CALL_PAYABLE_PREFIX,
   COOP_CAPITAL_CALL_KIND,
   coopCallDebtKey,
@@ -15,6 +17,7 @@ import {
   settleOverdueCoopCalls,
 } from '../../../src/farmbench/engine/coop-system.ts';
 import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
+import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { computeNav } from '../../../src/farmbench/engine/scoring.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
@@ -47,6 +50,27 @@ function nightClock(day: number, yearIndex = 0): SimClock {
 }
 
 describe('defaulted co-op call debt', () => {
+  test('a paid default marker no longer points the observation at pay_coop_call', () => {
+    const base = memberState();
+    const paid: FarmState = {
+      ...base,
+      // The marker survives payment; the live exposure is what decides hint.
+      programsState: {
+        applications: [
+          ...(base.programsState?.applications ?? []),
+          `${COOP_CALL_DEFAULT_PREFIX}0:CALL-1`,
+        ],
+        funds: base.programsState?.funds ?? {},
+      },
+    };
+    expect(coopDefaultExposure(paid).debtCents).toBe(0);
+    const observation = buildObservation(paid) as {
+      coop?: { prerequisite?: string; enablingTool?: string };
+    };
+    expect(observation.coop?.prerequisite ?? '').not.toContain('defaulted');
+    expect(observation.coop?.enablingTool).not.toBe('pay_coop_call');
+  });
+
   test('a default carries its unpaid call, survives the year and restores only the write-down', () => {
     const base = memberState();
     const equityBefore = base.extendedSystems?.coop?.equityCents ?? 0;

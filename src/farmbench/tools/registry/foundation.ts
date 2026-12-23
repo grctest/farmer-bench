@@ -31,7 +31,11 @@ import {
   contractorQuotedRateCents,
   contractorWeekQuote,
 } from '../../engine/contractor-capacity.ts';
-import { deriveMilkComponents } from '../../engine/dairy-operations.ts';
+import {
+  deriveMilkComponents,
+  TANK_TEMP_TARGET_C,
+  tankDumpShare,
+} from '../../engine/dairy-operations.ts';
 import { validateRegisteredToolReference } from '../../engine/enabling-tool-integrity.ts';
 import { droughtActiveForState } from '../../engine/events.ts';
 import { droughtForageFactor } from '../../engine/grazing.ts';
@@ -109,6 +113,7 @@ import {
   weatherForStateRead,
 } from '../../engine/weather.ts';
 import { runProvenanceFromState } from '../../runner/run-provenance.ts';
+import { isRankable, MIN_RANKED_ATTEMPTS } from '../../runner/rankability.ts';
 import {
   isSeasonManifestBundle,
   seasonManifestPath,
@@ -697,13 +702,14 @@ function herdStatus(
                   }
                 ).cooler;
                 return {
-                  tankTempC: herd.tankTempC ?? 3,
+                  tankTempC: herd.tankTempC ?? TANK_TEMP_TARGET_C,
                   coolerWorking: cooler?.working ?? true,
                   coolerCapacityCPerTick: cooler?.capacityCPerTick ?? 0,
-                  dumpShare:
-                    (herd.tankTempC ?? 3) > 3 || cooler?.working === false
-                      ? 1
-                      : 0,
+                  // Settlement grades the dump share from the temperature; a
+                  // binary read would promise 0 or 100 where it pays a band.
+                  dumpShare: tankDumpShare(
+                    herd.tankTempC ?? TANK_TEMP_TARGET_C,
+                  ),
                   rationBasis: deriveMilkComponents({
                     daysInMilk: herd.lactationDay ?? 0,
                     scc: herd.scc ?? 100,
@@ -739,6 +745,8 @@ function herdStatus(
                 ...(nextProcessorPickup.quantity === undefined
                   ? {}
                   : { head: nextProcessorPickup.quantity }),
+                pickupMissCount: nextProcessorPickup.pickupMissCount ?? 0,
+                missedPickupCents: nextProcessorPickup.missedPickupCents ?? 0,
               },
         missedMilkings: herd.missedMilkings ?? null,
         milkingsPerDay: herd.milkingsPerDay ?? null,
@@ -752,15 +760,25 @@ function herdStatus(
           herd.breeding === undefined
             ? null
             : (BREEDING_WINDOWS[herd.breeding.species]?.gestationDays ?? null),
-        calvingDate: (() => {
-          if (herd.breeding?.status !== 'bred') return null;
+        ...(() => {
+          // Project the absolute day: a gestation that crosses New Year must
+          // roll into the next crop year instead of returning day > 365.
+          if (herd.breeding?.status !== 'bred') {
+            return { calvingDate: null, calvingYearIndex: null };
+          }
           const gestationDays =
             BREEDING_WINDOWS[herd.breeding.species]?.gestationDays;
-          if (gestationDays === undefined) return null;
-          return (
+          if (gestationDays === undefined) {
+            return { calvingDate: null, calvingYearIndex: null };
+          }
+          const ordinal =
+            state.clock.yearIndex * 365 +
             state.clock.day +
-            Math.max(0, gestationDays - herd.breeding.daysBred)
-          );
+            Math.max(0, gestationDays - herd.breeding.daysBred);
+          return {
+            calvingDate: ((ordinal - 1) % 365) + 1,
+            calvingYearIndex: Math.floor((ordinal - 1) / 365),
+          };
         })(),
         calvingDue: (() => {
           const parturition = state.scheduled.find(
@@ -1121,10 +1139,23 @@ function invokeE2(
         data: { seasonId, reason: 'invalid_manifest' },
       };
     }
+    const rankableAttempts = manifest.attempts.filter((attempt) =>
+      isRankable(attempt),
+    ).length;
     return {
       state,
       code: 'OK',
-      data: { seasonId, manifest: publicManifestView(manifest) },
+      data: {
+        seasonId,
+        manifest: publicManifestView(manifest),
+        // The rankability readout lives beside the redacted manifest: counts
+        // only, so an agent can judge the season without seed material.
+        rankability: {
+          rankable: rankableAttempts,
+          excluded: manifest.attempts.length - rankableAttempts,
+          minRankedAttempts: MIN_RANKED_ATTEMPTS,
+        },
+      },
     };
   }
   if (name === 'get_herd_status') {

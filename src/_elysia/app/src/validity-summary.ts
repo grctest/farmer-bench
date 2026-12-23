@@ -78,7 +78,7 @@ const GATE_LABELS: Readonly<Record<string, string>> = {
   V1: 'Deterministic fairness',
   V2: 'Run completion handling',
   V3: 'Archive integrity and reporting',
-  V4: 'Rule and scoring correctness',
+  V4: 'Golden coverage',
   V5: 'Farm feasibility',
   V6: 'Exploit resistance',
   V7: 'Dominance',

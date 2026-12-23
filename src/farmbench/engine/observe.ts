@@ -42,6 +42,7 @@ import {
   coopEquityValueCents,
   retainedMarginCents,
 } from './coop.ts';
+import { coopDefaultExposure } from './coop-system.ts';
 import { rootHoldingAlerts } from './crop-quality.ts';
 import { bulkTankObservation } from './dairy-operations.ts';
 import { validateRegisteredToolReference } from './enabling-tool-integrity.ts';
@@ -4890,16 +4891,14 @@ export function buildObservation(
             sinceDeparture === null
               ? 0
               : Math.max(0, COOP_REJOIN_COOLDOWN_DAYS - sinceDeparture);
-          const defaulted = (state.programsState?.applications ?? []).some(
-            (entry) => entry.startsWith('coop_call_default:'),
-          );
+          const defaulted = coopDefaultExposure(state).debtCents > 0;
           const dueCall = state.scheduled.some(
             (item) => item.kind === 'coop_capital_call',
           );
           const preferredTool = defaulted
             ? 'pay_coop_call'
             : cooldownDaysRemaining > 0
-              ? 'join_coop'
+              ? 'get_coop_status'
               : dueCall
                 ? 'pay_coop_call'
                 : 'deliver_to_coop';
@@ -4908,7 +4907,7 @@ export function buildObservation(
           const prerequisite = defaulted
             ? 'pay the defaulted co-op call with pay_coop_call'
             : cooldownDaysRemaining > 0
-              ? `wait ${cooldownDaysRemaining} day(s) before join_coop`
+              ? `wait ${cooldownDaysRemaining} day(s) before rejoining; get_coop_status reads the current state`
               : dueCall
                 ? 'fund and pay the scheduled co-op capital call with pay_coop_call'
                 : 'hold a bushel lot and deliver it with deliver_to_coop';

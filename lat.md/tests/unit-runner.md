@@ -609,3 +609,9 @@ Covers [[tests/unit/runner/scenario-families.test.ts]] with 2 tests.
 Verifies Wave B: capacity derives from state: get_action_capacity matches the fleet and crew the scheduler can bind; the scheduler binds two orders when two machines and two operators exist; a machine-breakdown operator pause resumes...
 
 Covers [[tests/unit/runner/wave-b-capacity-workorders.test.ts]] with 5 tests.
+
+## least-loss sample disclosure
+
+Verifies the least-loss evaluation signal publishes the ranked-attempt minimum and a small-sample marker instead of an unqualified summary.
+
+Covers [[tests/unit/runner/rankability-min-sample.test.ts]] with 2 tests.

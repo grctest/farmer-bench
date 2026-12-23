@@ -75,7 +75,7 @@ import {
 } from '../../engine/machinery.ts';
 import { equipmentDealerQuote } from '../../engine/quote.ts';
 import { getCounterpartyReputation } from '../../engine/reputation.ts';
-import {
+import { hygieneFor } from '../../engine/sprayer-hygiene.ts';import {
   boundMachineIds,
   orderHoldsMachine,
 } from '../../engine/scheduler/work-orders.ts';
@@ -1520,6 +1520,51 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
                 )
                 .map((order) => order.id),
               enablingTool: 'cancel_work_order',
+            },
+          };
+        }
+        // A sprayer leaves with its hygiene record: residue, per-machine
+        // contamination or an uncontained boom spill must be resolved first so
+        // the buyer is not handed a dirty machine and the cap slot is freed
+        // honestly at sale.
+        const hygiene = hygieneFor(state);
+        const uncontainedSpill = (hygiene?.boomSpills ?? []).find(
+          (spill) => spill.machineId === machineId && !spill.contained,
+        );
+        if (uncontainedSpill !== undefined) {
+          return {
+            state,
+            code: 'PRECONDITION_FAILED',
+            data: {
+              machineId,
+              spillId: uncontainedSpill.id,
+              fieldId: uncontainedSpill.fieldId,
+              reason: 'contain the boom spill before selling the machine',
+              enablingTool: 'manage_sprayer status',
+            },
+          };
+        }
+        const hygieneRecord = hygiene?.machines.find(
+          (record) => record.machineId === machineId,
+        );
+        const machineContamination = Object.values(
+          hygiene?.contaminationByMachine?.[machineId] ?? {},
+        ).reduce((sum, value) => sum + value, 0);
+        if (
+          hygieneRecord?.residueProductId !== undefined ||
+          machineContamination > 0
+        ) {
+          return {
+            state,
+            code: 'PRECONDITION_FAILED',
+            data: {
+              machineId,
+              ...(hygieneRecord?.residueProductId === undefined
+                ? {}
+                : { residueProductId: hygieneRecord.residueProductId }),
+              contamination: machineContamination,
+              reason: 'clean the sprayer before selling the machine',
+              enablingTool: 'manage_sprayer clean',
             },
           };
         }

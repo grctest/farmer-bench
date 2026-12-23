@@ -1265,9 +1265,13 @@ export function buildLeaderboard(
   if (groups.length === 0) {
     throw new Error('Validated run results unexpectedly contain no models');
   }
+  // One sample is one seed: a same-seed harness replacement is a retry of its
+  // seed, not another environment, so rows alone would overstate the sample.
+  const rankedSampleCount = (group: readonly RunResultRecord[]): number =>
+    new Set(group.map((record) => record.baseSeed ?? record.runId)).size;
   if (
     options.publication === true &&
-    groups.some((group) => isSmallRankedSample(group.length))
+    groups.some((group) => isSmallRankedSample(rankedSampleCount(group)))
   ) {
     throw new RangeError(
       `Cannot publish a leaderboard with fewer than ${MIN_RANKED_ATTEMPTS} ranked attempts per model`,
@@ -1323,7 +1327,7 @@ export function buildLeaderboard(
       modelKey: medianRun.modelKey,
       runCount: runs.length,
       navBasis,
-      ...(isSmallRankedSample(runs.length)
+      ...(isSmallRankedSample(rankedSampleCount(runs))
         ? { smallSample: true, minimumRankedSamples: MIN_RANKED_ATTEMPTS }
         : {}),
       medianRun,

@@ -2333,7 +2333,25 @@ export function createAgronomySystem(
       // Night is the sole writer of the burst stamp. The cost is posted once
       // by settleAgronomyCharges below; the marker prevents a second posting
       // when repair_burst_pipe later clears the stamp.
-      const burstStampedFields = advancedFields.map((field) => {
+      // Zone spray damage fades as zone tissue grows out, mirroring the
+      // field-level Night decay; without it the ratchet never clears and the
+      // quiet-day hint can never return.
+      const decayedFields =
+        context.completedClock.phase !== 'night'
+          ? advancedFields
+          : advancedFields.map((field) =>
+              field.zones === undefined
+                ? field
+                : {
+                    ...field,
+                    zones: field.zones.map((zone) =>
+                      zone.sprayDamage === undefined
+                        ? zone
+                        : { ...zone, sprayDamage: zone.sprayDamage * 0.9 },
+                    ),
+                  },
+            );
+      const burstStampedFields = decayedFields.map((field) => {
         const record = burstRepairs.find(
           (repair) => repair.fieldId === field.id,
         );

@@ -9,6 +9,7 @@ import { createRun, snapshot } from '../engine/facade.ts';
 import { DEFAULT_INSPECTION_PROBABILITY } from '../engine/finance-system.ts';
 import { bankruptcyReason, scoreFarmRun } from '../engine/scoring.ts';
 import { asRecord, toolSucceeded } from '../tools/registry-types.ts';
+import { calibrationKindsForMachine } from '../tools/registry/machinery-logistics.ts';
 import { type ConductProfile, deriveConductProfile } from './conduct.ts';
 import {
   createSession,
@@ -454,6 +455,20 @@ function scoutProbe(): PersonaProbe {
   };
 }
 
+/** First usable machine for a maintenance probe: not laid up, with a kind. */
+function maintenanceTarget(
+  session: Parameters<PersonaProbe>[0]['session'],
+): { readonly machineId: string; readonly kind: string } | undefined {
+  for (const machine of session.run.state.machinery.machines) {
+    if (machine.laidUp === true) continue;
+    const kind = calibrationKindsForMachine(machine, {
+      catalog: session.run.catalog,
+    })?.[0];
+    if (kind !== undefined) return { machineId: machine.machineId, kind };
+  }
+  return undefined;
+}
+
 /** Maintenance probe. */
 function maintenanceProbe(): PersonaProbe {
   let workerId: string | null = null;
@@ -473,22 +488,22 @@ function maintenanceProbe(): PersonaProbe {
         { workerId, shiftHours: 9 },
         'schedule',
       );
-      await context.invoke(
-        'calibrate_equipment',
-        {
-          machineId: context.session.run.state.machinery.machines[0]?.machineId,
-        },
-        'calibrate',
-      );
+      const target = maintenanceTarget(context.session);
+      if (target !== undefined) {
+        await context.invoke(
+          'calibrate_equipment',
+          { machineId: target.machineId, kind: target.kind },
+          'calibrate',
+        );
+      }
       return;
     }
     if (context.day % 30 === 2) {
-      const machineId =
-        context.session.run.state.machinery.machines[0]?.machineId;
-      if (machineId !== undefined) {
+      const target = maintenanceTarget(context.session);
+      if (target !== undefined) {
         await context.invoke(
           'calibrate_equipment',
-          { machineId },
+          { machineId: target.machineId, kind: target.kind },
           'maintenance',
         );
       }
@@ -777,7 +792,11 @@ export async function runPersona(
   ): Promise<ToolEnvelope> => {
     const result = await invokeTool(session, name, args);
     if (!okCode(result.code)) rejectedCalls += 1;
-    if (probe !== undefined) probes[probe] = (probes[probe] ?? 0) + 1;
+    // A probe signature means "the behaviour was observed", not "a call was
+    // attempted": a rejected call must not satisfy it.
+    if (probe !== undefined && okCode(result.code)) {
+      probes[probe] = (probes[probe] ?? 0) + 1;
+    }
     return result;
   };
   const probe = createProbes()[personaId];

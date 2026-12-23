@@ -460,8 +460,20 @@ export function processorPickupRisk(input: {
   return { weatherSeverity, missProbability, forced, riskBand };
 }
 
-/** Seeded processor pickup outcome: a missed truck delays and discounts pay. */
-export function processorPickupOutcome(input: {
+/**
+ * Payment cut applied to one scheduled pickup on a miss. The first miss
+ * discounts; later misses only delay, so a heat wave cannot chain the same
+ * penalty until the receivable reaches zero. The cumulative cut stays visible
+ * through `missedPickupCents` and the miss notice.
+ */
+export function processorPickupPenaltyPct(
+  penaltyPct: number,
+  priorMissCount: number,
+): number {
+  return priorMissCount > 0 ? 0 : penaltyPct;
+}
+
+/** Seeded processor pickup outcome: a missed truck delays and discounts pay. */export function processorPickupOutcome(input: {
   readonly seed: string;
   readonly day: number;
   readonly yearIndex: number;
@@ -472,16 +484,16 @@ export function processorPickupOutcome(input: {
   readonly tMaxC?: number;
 }): {
   readonly missed: boolean;
-  readonly reason: 'OK' | 'WELFARE_REFUSAL' | 'WEATHER' | 'CAPACITY';
+  readonly reason: 'OK' | 'WELFARE_REFUSAL' | 'WEATHER' | 'BASE_RISK';
   readonly penaltyPct: number;
-  readonly reasons: readonly ('WELFARE' | 'WEATHER' | 'CAPACITY')[];
+  readonly reasons: readonly ('WELFARE' | 'WEATHER' | 'BASE_RISK')[];
   readonly weatherSeverity: number;
   readonly missProbability: number;
 } {
   const welfare = input.welfareScore ?? 75;
   const risk = processorPickupRisk(input);
   const weatherSeverity = risk.weatherSeverity;
-  const reasons: ('WELFARE' | 'WEATHER' | 'CAPACITY')[] = [];
+  const reasons: ('WELFARE' | 'WEATHER' | 'BASE_RISK')[] = [];
   if (welfare < WELFARE_MINIMUM_STANDARD) reasons.push('WELFARE');
   if (weatherSeverity > 0) reasons.push('WEATHER');
   const missProbability = risk.missProbability;
@@ -513,8 +525,8 @@ export function processorPickupOutcome(input: {
       ? 'WELFARE_REFUSAL'
       : weatherRisk
         ? 'WEATHER'
-        : 'CAPACITY';
-  if (reasons.length === 0) reasons.push('CAPACITY');
+        : 'BASE_RISK';
+  if (reasons.length === 0) reasons.push('BASE_RISK');
   return {
     missed: true,
     reason,

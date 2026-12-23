@@ -3068,6 +3068,36 @@ Verifies closed product classes, neutral absent state, changeover gating with ov
 
 Covers [[tests/unit/engine/sprayer-hygiene.test.ts]] with 10 tests.
 
+## sprayer registration kind gate
+
+Verifies sprayer hygiene registration accepts a delivered sprayer and refuses a combine, so residue records cannot attach to non-spray equipment or consume the record cap.
+
+Covers [[tests/unit/engine/sprayer-registration-kind.test.ts]].
+
+## sprayer alert enabling tools
+
+Verifies sprayer hygiene alerts name the tool that resolves them and the four spray notice codes resolve to a registered enabling tool with a severity.
+
+Covers [[tests/unit/engine/sprayer-alert-enabling-tools.test.ts]].
+
+## sprayer hygiene record caps
+
+Verifies a full notice, storage or rinsate list still accepts the next hygienic action and drops the oldest record, instead of refusing for the rest of the run.
+
+Covers [[tests/unit/engine/sprayer-hygiene-caps.test.ts]].
+
+## sprayer storage shelf life
+
+Verifies a pesticide lot stored late in the crop year keeps its full shelf life across the year boundary and the efficacy read agrees at that boundary.
+
+Covers [[tests/unit/engine/sprayer-storage-shelf-life.test.ts]].
+
+## sprayer unit resolution
+
+Verifies a spray resolves the spray-capable unit from the owned fleet for changeover and for the persisted effect, and refuses a caller id that names nothing owned.
+
+Covers [[tests/unit/engine/sprayer-unit-resolution.test.ts]].
+
 ## Worker skill, authority, and standing rosters
 
 Verifies closed specialties and skill floors, attributed duty rounds, deterministic Night attendance, spend-authority refusal, seeded certification outcomes, neutral skill factors, roster alerts, invariant rejection and tool reachability.
@@ -4667,3 +4697,9 @@ Covers [[tests/unit/engine/controlled-drainage-retention.test.ts]] and [[tests/u
 Verifies a low-condition fuel tank always loses at least one litre when it leaks, so a sub-litre weep is priced rather than rounded to zero, while a healthy tank loses nothing.
 
 Covers [[tests/unit/engine/fuel-tank-leak.test.ts]].
+
+## spray wash-off wiring
+
+Verifies rain inside the rainfast window reaches the spray efficacy, so post-application rain reduces coverage instead of being ignored.
+
+Covers [[tests/unit/engine/spray-washoff-wiring.test.ts]].

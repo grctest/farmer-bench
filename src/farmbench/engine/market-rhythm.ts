@@ -245,10 +245,37 @@ export function advanceMarketRhythmNight(
       basePrices[key] = Math.max(1, Math.round(base * (1 + bps / 10_000)));
     }
   }
-  const market = recordMarketClose(
-    { ...state.market, pricesCents: prices, basePricesCents: basePrices },
-    { yearIndex: clock.yearIndex, day: clock.day },
-  );
+  const market = (() => {
+    // The day's realized close is already in history: the market Night pass
+    // runs before this report in the canonical system order. Rewriting that
+    // row with post-report prices would make forecast calibration read the
+    // report as the day's close. The repricing stays persistent through
+    // pricesCents/basePricesCents, so history keeps the pre-report close; a
+    // day with no row yet gets the pre-report prices recorded.
+    const priorPrices = { ...state.market.pricesCents };
+    const priorBasePrices = {
+      ...(state.market.basePricesCents ?? state.market.pricesCents),
+    };
+    const alreadyClosed = (state.market.closeHistory ?? []).some(
+      (record) =>
+        record.yearIndex === clock.yearIndex && record.day === clock.day,
+    );
+    const closed = alreadyClosed
+      ? state.market
+      : recordMarketClose(
+          {
+            ...state.market,
+            pricesCents: priorPrices,
+            basePricesCents: priorBasePrices,
+          },
+          { yearIndex: clock.yearIndex, day: clock.day },
+        );
+    return {
+      ...closed,
+      pricesCents: prices,
+      basePricesCents: basePrices,
+    };
+  })();
   return appendBoundedMarketNotices(
     {
       ...state,
@@ -298,7 +325,9 @@ export function cashBidCents(
     seed,
     'markets.report',
     state.clock.day,
-    `bid:${marketCropId}`,
+    // The coordinate carries year and phase too: the same crop-day in a
+    // different year or phase is a different bid, not a replay.
+    `bid:${marketCropId}:${state.clock.yearIndex}:${state.clock.phase}`,
     0,
   );
   return Math.max(1, Math.round(current * (0.98 + cadence * 0.04)));

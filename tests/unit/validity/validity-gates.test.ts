@@ -9,6 +9,7 @@ import {
 import {
   evaluateValidityGates,
   type FairnessModelEvidence,
+  type OutcomeHandlingEvidence,
   validityReleaseReport,
 } from '../../../src/farmbench/validity/gates.ts';
 
@@ -70,6 +71,40 @@ describe('validity gates', () => {
       }).find((gate) => gate.id === 'V1');
       expect(failing?.pass).toBe(false);
     }
+  });
+
+  test('V2: a linked replacement must be same-seed for a harness fault', () => {
+    const outcome = (
+      overrides: Partial<OutcomeHandlingEvidence> = {},
+    ): OutcomeHandlingEvidence => ({
+      runId: 'run-h',
+      status: 'harness_error',
+      excluded: true,
+      ...overrides,
+    });
+    const v2 = (outcomes: OutcomeHandlingEvidence[]) =>
+      evaluateValidityGates({ v2: { outcomes } }).find(
+        (gate) => gate.id === 'V2',
+      );
+    // A linked replacement on a different seed is not a waiver.
+    expect(v2([outcome({ replacementOfRunId: 'run-failed' })])?.pass).toBe(
+      false,
+    );
+    // A same-seed replacement is the only accepted exclusion.
+    expect(
+      v2([
+        outcome({
+          replacementOfRunId: 'run-failed',
+          replacementSeedSame: true,
+        }),
+      ])?.pass,
+    ).toBe(true);
+    // A completed run needs no replacement.
+    expect(
+      v2([
+        outcome({ runId: 'run-a', status: 'completed', excluded: false }),
+      ])?.pass,
+    ).toBe(true);
   });
 
   test('V2: determinism across repeated runs', async () => {

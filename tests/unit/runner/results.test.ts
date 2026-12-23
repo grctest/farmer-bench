@@ -33,6 +33,7 @@ function result(
   runId: string,
   terminalNavCents: number,
   outcome: FarmOutcome = 'completed',
+  baseSeed?: string,
 ) {
   const rankable = outcome === 'completed' || outcome === 'bankrupt';
   return createRunResultRecord(
@@ -41,6 +42,7 @@ function result(
       runId,
       provider: 'provider',
       modelKey,
+      ...(baseSeed === undefined ? {} : { baseSeed }),
     },
     score(terminalNavCents, outcome),
     undefined,
@@ -422,6 +424,34 @@ describe('leaderboard results', () => {
     } finally {
       rmSync(dataDir, { recursive: true, force: true });
     }
+  });
+
+  test('publication counts distinct seeds, not rows', () => {
+    const oneSeed = [0, 1, 2, 3, 4].map((index) =>
+      result(
+        'model-a',
+        `run-same-${index}`,
+        100 + index,
+        'completed',
+        'base-1',
+      ),
+    );
+    // Five rows but one seed: a harness replacement retries its seed.
+    expect(() => buildLeaderboard(oneSeed, { publication: true })).toThrow(
+      /fewer than 5 ranked attempts/,
+    );
+    const distinct = [0, 1, 2, 3, 4].map((index) =>
+      result(
+        'model-a',
+        `run-distinct-${index}`,
+        100 + index,
+        'completed',
+        `base-${index}`,
+      ),
+    );
+    expect(
+      buildLeaderboard(distinct, { publication: true }).entries,
+    ).toHaveLength(1);
   });
 
   test('rejects mixed provenance identities and a missing requested NAV basis', () => {

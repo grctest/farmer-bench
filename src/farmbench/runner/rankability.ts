@@ -16,10 +16,12 @@ const RANKABLE_OUTCOME_SET: ReadonlySet<string> = new Set(
 );
 
 /**
- * Read-only policy view for compatibility. The mutable set is private, so a
- * consumer cannot add or delete an outcome process-wide.
+ * Read-only policy view for compatibility. It is a copy, not the canonical
+ * set, so a consumer cannot add or delete an outcome process-wide.
  */
-export const RANKABLE_OUTCOMES: ReadonlySet<string> = RANKABLE_OUTCOME_SET;
+export const RANKABLE_OUTCOMES: ReadonlySet<string> = new Set(
+  RANKABLE_OUTCOME_LIST,
+);
 
 /** True when an outcome ranks normally. */
 export function isRankableOutcome(outcome: string): boolean {
@@ -192,6 +194,10 @@ export interface LeastLossRow {
 
 export interface LeastLossSummary {
   readonly attempts: number;
+  /** Published ranked-attempt minimum for a comparable evaluation signal. */
+  readonly minimumRankedSamples: number;
+  /** True below the minimum; the signal is disclosed, never suppressed. */
+  readonly smallSample: boolean;
   readonly bestLossCents: number;
   readonly worstLossCents: number;
   readonly medianLossCents: number;
@@ -223,6 +229,8 @@ export function leastLossSummary(
   const losses = ranking.map((row) => row.lossCents);
   return {
     attempts: ranking.length,
+    minimumRankedSamples: MIN_RANKED_ATTEMPTS,
+    smallSample: isSmallRankedSample(ranking.length),
     bestLossCents: losses.reduce(
       (best, loss) => Math.min(best, loss),
       firstLoss,

@@ -365,6 +365,10 @@ describe('G scoring and validity acceptance', () => {
   test('performance budgets and capability enforcement fail closed', () => {
     expect(checkBudget('scoring', 1).pass).toBe(true);
     expect(checkBudget('scoring', 1_000_000).pass).toBe(false);
+    // The bench-shaped tick budget is disclosed as provisional; a measured
+    // budget carries no such flag.
+    expect(checkBudget('tick', 1).provisional).toBe(true);
+    expect(checkBudget('scoring', 1).provisional).toBeUndefined();
     const report = capabilityEnforcementReport({
       declaredToolsOnly: true,
       publicPayloads: [{ note: 'no secrets' }],

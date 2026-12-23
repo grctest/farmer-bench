@@ -263,6 +263,13 @@ export type WorkOrderEffectData =
       readonly rateCardId?: string;
       readonly readBack?: SprayReadBack;
       readonly sprayerMachineId?: string;
+      /**
+       * Weighted unit value (cents/L) of the product lots on hand at booking.
+       * Purpose: prices an over-application shortfall when completion has to
+       * buy product the reservation did not cover. Owner: booking stamps it;
+       * completion reads it only when no lot was actually consumed.
+       */
+      readonly sprayUnitValueCentsPerL?: number;
       /** Calibration-driven efficacy haircut stamped at completion. */
       readonly overapplyPct?: number;
       readonly overlapPct?: number;

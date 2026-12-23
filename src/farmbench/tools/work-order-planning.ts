@@ -40,7 +40,10 @@ import {
   type TimingCropId,
 } from '../engine/timing-curves.ts';
 import { asRecord, type ToolInvocationResult } from './registry-types.ts';
-import type { ZoneSprayLegalContext } from './work-order-label-checks.ts';
+import type {
+  LabelPolicy,
+  ZoneSprayLegalContext,
+} from './work-order-label-checks.ts';
 
 // @lat: [[scheduler#Work scheduling#Work-order planning helpers#Planting windows and deadlines]]
 // @lat: [[scheduler#Work scheduling#Work-order planning helpers#Fall nitrogen and split-N staging]]
@@ -458,6 +461,11 @@ export function sprayLegalContextWithBuffer(
     input['requiredBufferM'];
   const strictRaw =
     input['strict'] ?? input['strictLabelMode'] ?? input['strict_label_mode'];
+  const labelPolicyRaw = input['labelPolicy'] ?? input['label_policy'];
+  const labelPolicy: LabelPolicy | undefined =
+    labelPolicyRaw === 'strict' || labelPolicyRaw === 'standard'
+      ? labelPolicyRaw
+      : undefined;
   const callerDistanceRaw =
     input['distanceToSensitiveM'] ??
     input['distance_to_sensitive_m'] ??
@@ -535,6 +543,7 @@ export function sprayLegalContextWithBuffer(
         : {}),
     ...(typeof bufferRaw === 'number' ? { bufferM: bufferRaw } : {}),
     ...(typeof strictRaw === 'boolean' ? { strict: strictRaw } : {}),
+    ...(labelPolicy === undefined ? {} : { labelPolicy }),
   };
 }
 

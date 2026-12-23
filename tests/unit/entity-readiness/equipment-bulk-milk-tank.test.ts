@@ -1,6 +1,7 @@
 /** Acceptance regressions for the bulk milk tank findings (BT-01..BT-14). */
 
 import { describe, expect, test } from 'bun:test';
+import '../../../src/farmbench/runner/tool-validation.ts';
 import eventsCatalog from '../../../src/farmbench/catalog/data/events/events.json' with {
   type: 'json',
 };
@@ -513,6 +514,40 @@ describe('BT-07 observation and alert point at the real graded gate', () => {
     expect(view?.dumpShare).toBe(tankDumpShare(5));
     expect(view?.dumpShare).toBeGreaterThan(0);
     expect(view?.dumpShare).toBeLessThan(1);
+  });
+
+  test('herd status reports the same graded dump share as the observation', () => {
+    const state = withDairy(baseState(), { tankTempC: 5 });
+    const result = invoke('get_herd_status', state, { herdId: DAIRY_ID });
+    expect(result.code).toBe('OK');
+    const data = result.data as {
+      herds?: readonly { herdId?: string; dairy?: { dumpShare?: number } }[];
+    };
+    const row = data.herds?.find((herd) => herd.herdId === DAIRY_ID);
+    expect(row?.dairy?.dumpShare).toBe(tankDumpShare(5));
+    expect(row?.dairy?.dumpShare).toBeGreaterThan(0);
+    expect(row?.dairy?.dumpShare).toBeLessThan(1);
+  });
+
+  test('calving date rolls into the next crop year', () => {
+    const opening = baseState();
+    const state = withDairy(
+      { ...opening, clock: { ...opening.clock, day: 360 } },
+      { breeding: { status: 'bred', daysBred: 200, species: 'cow' } },
+    );
+    const result = invoke('get_herd_status', state, { herdId: DAIRY_ID });
+    expect(result.code).toBe('OK');
+    const data = result.data as {
+      herds?: readonly {
+        herdId?: string;
+        calvingDate?: number | null;
+        calvingYearIndex?: number | null;
+      }[];
+    };
+    const row = data.herds?.find((herd) => herd.herdId === DAIRY_ID);
+    // 83 days from day 360 lands on year 1 day 78, never day 443.
+    expect(row?.calvingDate).toBe(78);
+    expect(row?.calvingYearIndex).toBe(1);
   });
 
   test('the warm-tank alert names the manage_dairy cool action', () => {

@@ -1,5 +1,6 @@
 /** Season orchestration and reporting. */
 import { describe, expect, test } from 'bun:test';
+import '../../../src/farmbench/runner/tool-validation.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -74,6 +75,11 @@ describe('season orchestration and reporting', () => {
       expect(typeof result.manifests[0]?.promptTemplateHash).toBe('string');
       expect(result.manifests[0]?.score.outcome).toBe('completed');
       expect(result.manifests[0]?.usage.totalTokens).toBeGreaterThan(0);
+      // A one-run model is below the ranked-attempt minimum, and the median
+      // map says so instead of publishing a bare number.
+      expect(
+        result.medianNavCentsByModel[JSON.stringify(['scripted', 'model-a'])],
+      ).toMatchObject({ runCount: 1, smallSample: true });
 
       const manifestPath = await writeSeasonManifest(
         dataDir,
@@ -97,7 +103,12 @@ describe('season orchestration and reporting', () => {
       expect(report.modelCosts).toHaveLength(2);
       expect(report.totals.estimatedCostCents).not.toBeNull();
       const reportPath = join(dataDir, 'season-report.json');
-      await writeSeasonReport(reportPath, report);
+      await writeSeasonReport(reportPath, report, undefined, {
+        attempts: result.attempts,
+      });
+      await expect(
+        writeSeasonReport(join(dataDir, 'no-attempts.json'), report),
+      ).rejects.toThrow(/requires the season attempts/);
       expect(JSON.parse(await Bun.file(reportPath).text())).toMatchObject({
         schemaVersion: 1,
         seasonId: 'season-h',
@@ -187,6 +198,31 @@ describe('season orchestration and reporting', () => {
     });
     expect(report.totals.runCount).toBe(1);
     expect(report.leaderboard?.entries).toHaveLength(1);
+    // The ranked board is official; the all-attempts view is an audit board.
+    expect(report.boards?.leaderboard?.board).toBe('official');
+    expect(report.boards?.allAttemptsLeaderboard?.board).toBe('audit');
+    // A run-config drift inside one model group refuses to merge medians.
+    const baseManifest = result.manifests[0];
+    if (baseManifest === undefined) throw new TypeError('missing manifest');
+    const identity = {
+      horizonDays: 365,
+      difficulty: 'standard',
+      observability: 'full',
+      perturbation: null,
+      rulesHash: 'rules',
+      catalogHash: 'catalog',
+      scoringHash: 'scoring',
+    } as const;
+    expect(() =>
+      buildSeasonLeaderboard([
+        { ...baseManifest, runId: 'drift-a', runConfigIdentity: identity },
+        {
+          ...baseManifest,
+          runId: 'drift-b',
+          runConfigIdentity: { ...identity, rulesHash: 'other' },
+        },
+      ]),
+    ).toThrow(/adapter-drifted/);
   }, 120_000);
 
   test('records provider failure once at stop-point NAV and never retries', async () => {

@@ -12,11 +12,13 @@ import {
   hasRecentScouting,
   isRowCrop,
   mechanicalSeedbankAfter,
+  firstTankMixConflict,
   reiUntilTickFromHours,
   resistanceStampAfterPass,
   scoutingEfficacyFactor,
   sprayerCoverageFactor,
   subLabelRateOutcome,
+  tankMixAntagonismEfficacyFactor,
   weedPassTimingOutcome,
   weedStageFromSeedbank,
   weedToolDecision,
@@ -35,6 +37,7 @@ import {
   applyTileRepairCompletion,
   markPrescriptionsApplied,
   sprayCoverageEfficacy,
+  sprayRainWashoffFactor,
 } from './crop-interventions.ts';
 import { barleyProteinPctFromNitrogen } from './crop-nutrients.ts';
 import { dynamicWaterFilledPoreSpace } from './crop-zones.ts';
@@ -893,10 +896,10 @@ function applySprayWorkOrderCore(
   const appliedRateLPerAcre =
     stampedOverapplyPct !== undefined
       ? effectData.rateLPerAcre * (1 + stampedOverapplyPct)
-      : boundMachine?.calibrationDays !== undefined &&
+      : boundMachine !== undefined &&
           calibrationOverdue(
             'sprayer',
-            boundMachine.calibrationDays['sprayer'],
+            boundMachine.calibrationDays?.['sprayer'],
             cropOrdinal(completedClock.yearIndex, completedClock.day),
           )
         ? effectData.rateLPerAcre *
@@ -943,8 +946,19 @@ function applySprayWorkOrderCore(
   const standingMultiplier = Math.max(0, sprayStandingMultiplier ?? 1);
   const pricedHandlingCents = Math.round(valueTaken * standingMultiplier);
   const standingDeltaCents = pricedHandlingCents - valueTaken;
+  // The pass can deposit more than the lots on hand cover (calibration
+  // over-application). The consumed lots price the excess; the booking stamp is
+  // the fallback when no lot was consumed. The shortfall becomes a payable so
+  // the applied chemistry is never free and the ledger stays balanced.
+  const takenL = quantityL - remaining;
+  const shortfallUnitCents =
+    takenL > 1e-9
+      ? valueTaken / takenL
+      : (effectData.sprayUnitValueCentsPerL ?? 0);
+  const shortfallCents =
+    remaining > 1e-9 ? Math.round(remaining * shortfallUnitCents) : 0;
   const ledger =
-    valueTaken === 0
+    valueTaken === 0 && shortfallCents === 0
       ? state.ledger
       : postLedgerEntry(
           state.ledger,
@@ -954,13 +968,22 @@ function applySprayWorkOrderCore(
             {
               accountId: 'crop_protection',
               direction: 'debit',
-              amountCents: pricedHandlingCents,
+              amountCents: pricedHandlingCents + shortfallCents,
             },
             {
               accountId: 'inventory',
               direction: 'credit',
               amountCents: valueTaken,
             },
+            ...(shortfallCents > 0
+              ? [
+                  {
+                    accountId: 'accounts_payable' as const,
+                    direction: 'credit' as const,
+                    amountCents: shortfallCents,
+                  },
+                ]
+              : []),
             ...(standingDeltaCents > 0
               ? [
                   {
@@ -987,7 +1010,10 @@ function applySprayWorkOrderCore(
     const label = CROP_PROTECTION_LABELS[effectData.productId];
     const overRate =
       label === undefined ? 1 : appliedRateLPerAcre / label.maxRateLPerAcre;
-    const priorRates = field.sprayRateByProduct ?? {};
+    const priorRates =
+      field.sprayRateYearIndex === completedClock.yearIndex
+        ? (field.sprayRateByProduct ?? {})
+        : {};
     const plantBackDays = label?.plantBackDays ?? 0;
     const plantBackTarget =
       completedClock.day + plantBackDays > 365
@@ -1078,12 +1104,30 @@ function applySprayWorkOrderCore(
       state.apiary.length > 0 &&
       field.cropStand?.stage === 'flowering' &&
       !pollinatorCovered;
+    // Post-application rain inside the rainfast window washes the product off;
+    // the published helper is the one authority for that share.
+    const washoffFactor = sprayRainWashoffFactor({
+      seed: seed ?? 'farmbench',
+      fieldId: field.id,
+      day: completedClock.day,
+      rainfastHours: label?.rainfastHours ?? 6,
+    });
+    // An antagonistic tank mix loses efficacy; the published helpers are the
+    // one authority for the conflict and its multiplier.
+    const tankMixConflict = firstTankMixConflict(
+      effectData.productId,
+      effectData.tankMixIds,
+    );
     const efficacyFactor = sprayCoverageEfficacy({
-      baseEfficacy: stockEfficacy * (bloomWithoutNotice ? 0.9 : 1),
+      baseEfficacy:
+        stockEfficacy *
+        (bloomWithoutNotice ? 0.9 : 1) *
+        tankMixAntagonismEfficacyFactor(tankMixConflict !== null),
       setupFactor,
       driftFactor,
       scoutingFactor,
       subLabelFactor: subLabel.efficacyFactor ?? 1,
+      washoffFactor,
     });
     const resistanceBump =
       (subLabel.resistanceIncrement ?? 0) + (efficacyFactor < 0.85 ? 0.05 : 0);
@@ -1118,6 +1162,7 @@ function applySprayWorkOrderCore(
     return {
       ...field,
       sprayApplications: (field.sprayApplications ?? 0) + 1 + resistancePasses,
+      sprayRateYearIndex: completedClock.yearIndex,
       sprayRateByProduct: {
         ...priorRates,
         [effectData.productId]:
@@ -1357,7 +1402,11 @@ export function applySprayWorkOrder(
   );
   const bookedMachineId = (effectData as { sprayerMachineId?: string })
     .sprayerMachineId;
-  const machineId = bookedMachineId ?? order.machineId;
+  // The implement bound at activation is the sprayer when the effect did not
+  // stamp one, so residue and contamination target the unit that applied the
+  // load instead of the power unit.
+  const machineId =
+    bookedMachineId ?? order.configuredAttachmentId ?? order.machineId;
   const contaminated =
     effectData.uncleanOverride === true
       ? recordContamination(

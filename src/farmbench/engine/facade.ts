@@ -175,6 +175,9 @@ export async function createRun(options: CreateRunOptions): Promise<FarmRun> {
       ...(options.strictLODEnforcementEnabled === true
         ? { strictLODEnforcementEnabled: true }
         : {}),
+      ...(options.labelPolicy === undefined
+        ? {}
+        : { labelPolicy: options.labelPolicy }),
       ...(options.shardParityCheckEnabled === true
         ? { shardParityCheckEnabled: true }
         : {}),

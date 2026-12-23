@@ -1249,6 +1249,18 @@ export function buildDefaultCalibrationObservations(
 export interface CombinedCalibrationRelease {
   readonly ok: boolean;
   readonly status: string;
+  /** Registry gate verdict beside the combined status. */
+  readonly registryStatus: string;
+  /** Acceptance (band) gate verdict beside the combined status. */
+  readonly acceptanceStatus: ReturnType<
+    typeof calibrationAcceptanceGate
+  >['status'];
+  /** Which gate(s) blocked; `both-pass` only when both agree. */
+  readonly agreement:
+    | 'both-pass'
+    | 'registry-blocked'
+    | 'band-blocked'
+    | 'both-blocked';
   readonly reason: string;
   readonly blockers: readonly string[];
   readonly report: ReturnType<typeof buildCalibrationReport>;
@@ -1264,6 +1276,41 @@ export interface CombinedCalibrationRelease {
   readonly deviationReviews: typeof CALIBRATION_DEVIATION_REVIEWS;
   readonly evidence: ReturnType<typeof calibrationEvidence>;
   readonly operatorEvidence: OperatorEvidenceSection;
+}
+
+/** Agreement between the registry and acceptance gates, independent of the combined status. */
+export function calibrationGateAgreement(
+  registryOk: boolean,
+  acceptanceOk: boolean,
+): 'both-pass' | 'registry-blocked' | 'band-blocked' | 'both-blocked' {
+  if (registryOk) return acceptanceOk ? 'both-pass' : 'band-blocked';
+  return acceptanceOk ? 'registry-blocked' : 'both-blocked';
+}
+
+/**
+ * Registry problems that stop the release report, as messages instead of
+ * thrown asserts, so the CLI can print a blocked report. An empty list means
+ * the provisional coverage and the calibration band registry are valid.
+ */
+export function calibrationRegistryProblems(input: {
+  readonly provisional: Parameters<typeof assertProvisionalCoverage>[0];
+  readonly lowConfidenceSourceIds: Parameters<
+    typeof assertProvisionalCoverage
+  >[1];
+  readonly bands: Parameters<typeof assertCalibrationBands>[0];
+}): readonly string[] {
+  const problems: string[] = [];
+  try {
+    assertProvisionalCoverage(input.provisional, input.lowConfidenceSourceIds);
+  } catch (error) {
+    problems.push(error instanceof Error ? error.message : String(error));
+  }
+  try {
+    assertCalibrationBands(input.bands);
+  } catch (error) {
+    problems.push(error instanceof Error ? error.message : String(error));
+  }
+  return problems;
 }
 
 /** Builds the full fail-closed calibration release report. */
@@ -1389,6 +1436,9 @@ export function buildCalibrationRelease(
   return {
     ok,
     status: ok ? catalogGate.status : 'blocked',
+    registryStatus: catalogGate.status,
+    acceptanceStatus: acceptanceGate.status,
+    agreement: calibrationGateAgreement(catalogGate.ok, acceptanceGate.ok),
     reason: ok
       ? `${catalogGate.reason}; ${acceptanceGate.reason}`
       : `${blockers.length} calibration release blocker(s)`,
@@ -1412,9 +1462,45 @@ export function runCalibrationReport(
   argv: readonly string[] = process.argv.slice(2),
   root: string = ROOT,
 ): number {
+  const registryProblems = calibrationRegistryProblems({
+    provisional: PROVISIONAL_REGISTER,
+    lowConfidenceSourceIds: SOURCE_REGISTER.filter(
+      (record) => record.confidence === 'low',
+    ).map((record) => record.constantId),
+    bands: CALIBRATION_BANDS,
+  });
+  if (registryProblems.length > 0) {
+    // Structured blocked report instead of an uncaught assert exception.
+    console.log(
+      JSON.stringify(
+        {
+          kind: 'calibration_report',
+          status: 'blocked',
+          gate: {
+            ok: false,
+            reason: 'calibration registry invalid',
+            blockerCount: registryProblems.length,
+          },
+          blockers: registryProblems,
+        },
+        null,
+        2,
+      ),
+    );
+    return 1;
+  }
   const release = buildCalibrationRelease(argv, root);
   const evidenceIndex = argv.indexOf('--evidence-out');
   const evidencePath = evidenceIndex >= 0 ? argv[evidenceIndex + 1] : undefined;
+  const reportOnly = argv.includes('--report-only');
+  if (reportOnly && evidencePath !== undefined) {
+    // A report-only run skips the registry gate's exit code, so it must not
+    // feed the V8 evidence path: reject the combination instead of writing an
+    // artifact that silently skipped the gate.
+    throw new Error(
+      '--report-only is for console inspection and cannot write --evidence-out evidence',
+    );
+  }
   if (evidencePath !== undefined) {
     writeFileSync(
       evidencePath,
@@ -1426,6 +1512,8 @@ export function runCalibrationReport(
             accepted: release.evidence.accepted,
             rejected: release.evidence.rejected,
             acceptanceGate: release.acceptanceGate,
+            registryGate: { status: release.registryStatus },
+            agreement: release.agreement,
           },
         },
         null,
@@ -1439,6 +1527,9 @@ export function runCalibrationReport(
       {
         kind: 'calibration_report',
         status: release.status,
+        agreement: release.agreement,
+        registryStatus: release.registryStatus,
+        acceptanceStatus: release.acceptanceStatus,
         gate: {
           ok: release.ok,
           reason: release.reason,
@@ -1468,7 +1559,6 @@ export function runCalibrationReport(
       2,
     ),
   );
-  const reportOnly = argv.includes('--report-only');
   if (!reportOnly && !release.ok) {
     console.error(release.reason);
     return 1;

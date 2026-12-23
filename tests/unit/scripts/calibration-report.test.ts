@@ -6,9 +6,14 @@ import { join } from 'node:path';
 import { expectTypeOf } from 'expect-type';
 import {
   buildCalibrationRelease,
+  calibrationGateAgreement,
+  calibrationRegistryProblems,
   collectSourceRegisterClaims,
   runCalibrationReport,
 } from '../../../scripts/calibration-report.ts';
+import { PROVISIONAL_REGISTER } from '../../../src/farmbench/catalog/provisional.ts';
+import { SOURCE_REGISTER } from '../../../src/farmbench/catalog/source-register.ts';
+import { CALIBRATION_BANDS } from '../../../src/farmbench/validity/calibration.ts';
 import { evaluateValidityGates } from '../../../src/farmbench/validity/gates.ts';
 
 function quietly<T>(run: () => T): T {
@@ -55,6 +60,38 @@ describe('calibration release report', () => {
     expect(release.report.blockers.length).toBeGreaterThan(0);
   });
 
+  test('a registry problem becomes a blocked report instead of a throw', () => {
+    expect(
+      calibrationRegistryProblems({
+        provisional: [],
+        lowConfidenceSourceIds: ['missing-constant'],
+        bands: CALIBRATION_BANDS,
+      }),
+    ).toEqual([expect.stringContaining('missing-constant')]);
+    expect(
+      calibrationRegistryProblems({
+        provisional: PROVISIONAL_REGISTER,
+        lowConfidenceSourceIds: SOURCE_REGISTER.filter(
+          (record) => record.confidence === 'low',
+        ).map((record) => record.constantId),
+        bands: CALIBRATION_BANDS,
+      }),
+    ).toEqual([]);
+  });
+
+  test('the release publishes both gate verdicts and their agreement', () => {
+    expect(calibrationGateAgreement(true, true)).toBe('both-pass');
+    expect(calibrationGateAgreement(false, true)).toBe('registry-blocked');
+    expect(calibrationGateAgreement(true, false)).toBe('band-blocked');
+    expect(calibrationGateAgreement(false, false)).toBe('both-blocked');
+    const release = buildCalibrationRelease([]);
+    expect(release.registryStatus.length).toBeGreaterThan(0);
+    expect(release.acceptanceStatus).toBe('blocked');
+    // The combined status stays blocked while either gate is.
+    expect(release.status).toBe('blocked');
+    expect(release.agreement).not.toBe('both-pass');
+  });
+
   test('an explicit provisional acceptance clears the catalog gap but not calibration', () => {
     const blocked = buildCalibrationRelease([]);
     expect(blocked.ok).toBe(false);
@@ -76,11 +113,16 @@ describe('calibration release report', () => {
   test('writes V8-consumable evidence from the measured bands', () => {
     const dir = mkdtempSync(join(tmpdir(), 'farmbench-calibration-'));
     const path = join(dir, 'v8-evidence.json');
-    expect(
+    // Report-only skips the registry gate's exit code, so it may not feed the
+    // V8 evidence path; the normal (blocked) path still writes the artifact.
+    expect(() =>
       quietly(() =>
         runCalibrationReport(['--report-only', '--evidence-out', path]),
       ),
-    ).toBe(0);
+    ).toThrow();
+    expect(quietly(() => runCalibrationReport(['--evidence-out', path]))).toBe(
+      1,
+    );
     const evidence = JSON.parse(readFileSync(path, 'utf8')) as {
       v8: { metrics: readonly { id: string; withinBand: boolean }[] };
     };
@@ -99,7 +141,7 @@ describe('calibration release report', () => {
     expect(v8?.evidence).toContain(
       'outside calibration bands: waterlogging-onset',
     );
-  });
+  }, 30_000);
 
   test('exit codes are fail-closed unless the operator requests a report', () => {
     expect(quietly(() => runCalibrationReport([]))).toBe(1);

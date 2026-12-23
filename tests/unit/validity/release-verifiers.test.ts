@@ -387,4 +387,35 @@ describe('release verifiers and rankability', () => {
       rmSync(directory, { recursive: true, force: true });
     }
   });
+
+  test('a board entry whose runCount exceeds its runs is refused', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'farmbench-publish-runs-'));
+    try {
+      const evidencePath = join(directory, 'evidence.json');
+      const boardPath = join(directory, 'board.json');
+      writeFileSync(evidencePath, JSON.stringify(fullEvidence(5)));
+      writeFileSync(
+        boardPath,
+        JSON.stringify({
+          entries: [
+            {
+              rank: 1,
+              runCount: 5,
+              runs: [{ runId: 'run-a' }, { runId: 'run-b' }],
+            },
+          ],
+        }),
+      );
+      await expect(
+        evaluatePublicationGate(
+          ['--evidence', evidencePath, '--board', boardPath],
+          {},
+          'default',
+          { collectHarnessEvidence: false },
+        ),
+      ).rejects.toThrow(/runCount disagrees/);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
 });

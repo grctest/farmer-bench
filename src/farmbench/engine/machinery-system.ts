@@ -2986,6 +2986,12 @@ export function machineryConditionRepairProjection(
   };
 }
 
+/**
+ * @intentional-unwired the two settlement flags are only passed by direct
+ * `createMachinerySystem` callers; `createStandardSystems` leaves them off, so
+ * no advisory notice fires in a standard run. `lat.md/machinery-labor.md`
+ * documents that as deliberate.
+ */
 function publishCalibrationReadinessAdvisories(
   state: FarmState,
   clock: SimClock,

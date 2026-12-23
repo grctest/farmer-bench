@@ -12,7 +12,7 @@ import { redactProviderText } from '../providers/types.ts';
 import type { ConductProfile } from '../runner/conduct.ts';
 import type { sessionOperatorTelemetry } from '../runner/dispatcher.ts';
 import { MAX_PARALLEL_RUNS_CAP } from '../runner/limits.ts';
-import { isRankable } from '../runner/rankability.ts';
+import { isRankable, isSmallRankedSample } from '../runner/rankability.ts';
 import { medianTerminalNavCents } from '../runner/results.ts';
 import { ProviderSemaphore } from '../runner/semaphore.ts';
 import type { Stance } from '../runner/stance.ts';
@@ -195,7 +195,9 @@ export interface SeasonModelPreflight {
 export interface OrchestrationResult {
   readonly attempts: readonly SeasonModelAttempt[];
   readonly manifests: readonly AttemptManifest[];
-  readonly medianNavCentsByModel: Readonly<Record<string, number>>;
+  readonly medianNavCentsByModel: Readonly<
+    Record<string, MedianNavByModel>
+  >;
   /** Persisted manifest path, or null when orchestration ran without a data dir. */
   readonly manifestPath: string | null;
   /** Effective concurrency after the hard cap, recorded in provenance. */
@@ -714,24 +716,34 @@ function modelGroupKey(manifest: AttemptManifest): string {
  * must not merge into one median. Medians read the scored terminal NAV, not
  * the snapshot mark, so holding-vs-forced can never disagree here.
  */
+/** Per-model median NAV with the sample it was computed from. */
+export interface MedianNavByModel {
+  readonly value: number;
+  readonly runCount: number;
+  /** True below the published ranked-attempt minimum; never suppressed. */
+  readonly smallSample: boolean;
+}
+
 function medianNavByModel(
   manifests: readonly AttemptManifest[],
-): Record<string, number> {
+): Record<string, MedianNavByModel> {
   const byModel = groupBy(
     manifests.filter((manifest) => isRankable(manifest)),
     modelGroupKey,
   );
-  return mapValues(byModel, (group) =>
+  return mapValues(byModel, (group) => ({
     // Season rankings use one forced-liquidation basis for completed and
     // bankrupt outcomes; legacy manifests without dual bases fall back.
-    medianTerminalNavCents(
+    value: medianTerminalNavCents(
       group.map(
         (manifest) =>
           manifest.score.terminalBases?.forced.total ??
           manifest.score.terminal.total,
       ),
     ),
-  );
+    runCount: group.length,
+    smallSample: isSmallRankedSample(group.length),
+  }));
 }
 
 /** Structured model cost report exchanged between orchestration callers. */
@@ -790,7 +802,7 @@ export function buildModelCostReports(
           priceCentsPerToken === undefined
             ? null
             : Math.round(totalTokens * priceCentsPerToken),
-        medianNavCents: medians[modelGroupKey(first)] ?? 0,
+        medianNavCents: medians[modelGroupKey(first)]?.value ?? 0,
         ...(first.modelSettings?.sessionSpanDays === undefined
           ? {}
           : { sessionSpanDays: first.modelSettings.sessionSpanDays }),

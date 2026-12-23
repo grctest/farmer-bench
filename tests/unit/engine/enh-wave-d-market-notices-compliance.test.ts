@@ -5,6 +5,7 @@
  * sourced from an engine record that removes it when completed.
  */
 import { describe, expect, test } from 'bun:test';
+import '../../../src/farmbench/runner/tool-validation.ts';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { complianceRequirements } from '../../../src/farmbench/engine/compliance.ts';
 import { COMPLIANCE_FILING_REQUIREMENTS } from '../../../src/farmbench/engine/compliance-system.ts';
@@ -89,6 +90,43 @@ describe('market notices are stable, bounded and deduped', () => {
     expect(
       again.notices.filter((notice) => notice.code === 'LIMIT_ORDER_FILLED'),
     ).toHaveLength(1);
+  });
+
+  test('a shrunk fill notice reports the paid bushels, not the gross', async () => {
+    const catalog = await loadCatalogBundle();
+    const state = buildStartingState(catalog);
+    const lot = { ...grainLot(), id: 'LOT-D-WET', moisturePct: 18 };
+    const withLot: FarmState = {
+      ...state,
+      inventory: [lot, ...state.inventory],
+    };
+    const order = {
+      id: 'SCHED-D-WET',
+      dueDay: 365,
+      kind: 'limit_order' as const,
+      amountCents: 1,
+      productId: 'corn',
+      quantity: lot.quantity,
+      inventoryLotId: lot.id,
+    };
+    const resting: FarmState = {
+      ...withLot,
+      scheduled: [...withLot.scheduled, order],
+    };
+    const filled = settleLimitOrdersNight(
+      resting,
+      resting.clock,
+      catalog.grainHandling,
+    );
+    const notice = filled.notices.find(
+      (candidate) => candidate.code === 'LIMIT_ORDER_FILLED',
+    );
+    const match = /filled ([0-9.]+) corn paid \(([0-9.]+) gross after shrink\)/.exec(
+      notice?.message ?? '',
+    );
+    expect(match).not.toBeNull();
+    // The paid figure is the post-shrink one the ledger settles.
+    expect(Number(match?.[1])).toBeLessThan(Number(match?.[2]));
   });
 
   test('a spike produces one start notice and one end notice, never a twin', async () => {

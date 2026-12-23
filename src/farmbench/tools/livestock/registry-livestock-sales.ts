@@ -562,6 +562,16 @@ export function sellLivestockProduct(
   const schedulePickup =
     input['schedulePickup'] === true || channel === 'processor';
   if (
+    channel.length > 0 &&
+    channel !== 'processor' &&
+    productId !== 'honey_extracted' &&
+    !ignoredCallerArgs.includes('channel')
+  ) {
+    // Only 'processor' schedules a pickup and only honey has live channel
+    // capacity; every other channel value is echoed rather than acted on.
+    ignoredCallerArgs.push('channel');
+  }
+  if (
     !schedulePickup &&
     input['pickupDay'] !== undefined &&
     !ignoredCallerArgs.includes('pickupDay')

@@ -1,5 +1,6 @@
 /** get_season_manifest tool reads and validates a persisted season bundle. */
 import { afterEach, describe, expect, test } from 'bun:test';
+import '../../../src/farmbench/runner/tool-validation.ts';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,6 +11,7 @@ import {
   seasonManifestPath,
 } from '../../../src/farmbench/season/manifests.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
+import { MIN_RANKED_ATTEMPTS } from '../../../src/farmbench/runner/rankability.ts';
 
 const originalDataDir = process.env['FARMBENCH_DATA_DIR'];
 const dirs: string[] = [];
@@ -57,6 +59,44 @@ describe('get_season_manifest reads a persisted bundle', () => {
     expect(
       (ok.data as { manifest: SeasonManifestBundle }).manifest.seasonId,
     ).toBe('manifest-tool');
+
+    // A populated bundle publishes counts only, with seeds redacted.
+    writeFileSync(
+      path,
+      JSON.stringify({
+        ...bundle,
+        attempts: [
+          {
+            runId: 'run-a',
+            seasonId: 'manifest-tool',
+            provider: 'p',
+            modelKey: 'm',
+            seed: 'secret-seed-a',
+            outcome: 'completed',
+            navCents: 100,
+          },
+          {
+            runId: 'run-b',
+            seasonId: 'manifest-tool',
+            provider: 'p',
+            modelKey: 'm',
+            seed: 'secret-seed-b',
+            outcome: 'provider_failure',
+            navCents: 0,
+          },
+        ],
+      }),
+    );
+    const ranked = tool.invoke(run.state, { seasonId: 'manifest-tool' });
+    expect(ranked.code).toBe('OK');
+    expect(
+      (ranked.data as { rankability?: unknown }).rankability,
+    ).toEqual({
+      rankable: 1,
+      excluded: 1,
+      minRankedAttempts: MIN_RANKED_ATTEMPTS,
+    });
+    expect(JSON.stringify(ranked.data)).not.toContain('secret-seed');
 
     writeFileSync(path, JSON.stringify({ schemaVersion: 1 }));
     expect(tool.invoke(run.state, { seasonId: 'manifest-tool' }).code).toBe(

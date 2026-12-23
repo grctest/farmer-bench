@@ -23,6 +23,12 @@ import {
 } from '../../../src/farmbench/engine/machinery.ts';
 import { appraisalResaleCents } from '../../../src/farmbench/engine/transaction-friction.ts';
 import {
+  cleanSprayer,
+  hygieneFor,
+  recordSprayResidue,
+  registerSprayer,
+} from '../../../src/farmbench/engine/sprayer-hygiene.ts';
+import {
   createSession,
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
@@ -105,6 +111,49 @@ describe('P0 machinery integrity', () => {
       equipmentBefore - data.bookValueCents,
     );
     assertLedgerBalanced(session.run.state.ledger);
+  });
+
+  test('a sprayer with residue cannot be sold until it is cleaned, and its hygiene record leaves with the sale', async () => {
+    const run = await createRun({ seed: 'p0-sprayer-sale' });
+    const sprayer = run.state.machinery.machines.find(
+      (machine) => machine.equipmentId?.includes('sprayer') === true,
+    );
+    if (sprayer === undefined) throw new Error('missing opening sprayer');
+    const registered = registerSprayer(
+      run.state,
+      sprayer.machineId,
+      run.state.clock,
+    );
+    if (!registered.ok) throw new Error('register failed');
+    const dirty = recordSprayResidue(
+      registered.state,
+      sprayer.machineId,
+      'herbicide-broadleaf',
+      run.state.clock,
+    );
+    const refused = await invokeTool(
+      createSession({ ...run, state: dirty }),
+      'sell_machine',
+      { machineId: sprayer.machineId },
+    );
+    expect(refused.code).toBe('PRECONDITION_FAILED');
+    expect(refused.data).toMatchObject({
+      enablingTool: 'manage_sprayer clean',
+      residueProductId: 'herbicide-broadleaf',
+    });
+
+    const cleaned = cleanSprayer(dirty, sprayer.machineId, dirty.clock);
+    if (!cleaned.ok) throw new Error('clean failed');
+    const cleanSession = createSession({ ...run, state: cleaned.state });
+    const sold = await invokeTool(cleanSession, 'sell_machine', {
+      machineId: sprayer.machineId,
+    });
+    expect(sold.code).toBe('OK');
+    expect(
+      hygieneFor(cleanSession.run.state)?.machines.some(
+        (record) => record.machineId === sprayer.machineId,
+      ),
+    ).toBe(false);
   });
 
   test('documented acquisition helpers own the live asset and quote paths', async () => {

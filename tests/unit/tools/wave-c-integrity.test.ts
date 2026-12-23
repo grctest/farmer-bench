@@ -103,6 +103,43 @@ describe('honest no-op tools and bounded capacity', () => {
     expect(session.run.state.finance.cashCents).toBe(before);
   });
 
+  test('a limit order naming a non-bushel lot is refused at placement', async () => {
+    const session = createSession(
+      await createRun({ seed: 'wave-c-limit-unit' }),
+    );
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        inventory: [
+          ...session.run.state.inventory,
+          {
+            id: 'LOT-WOOL-1',
+            productId: 'wool',
+            quantity: 100,
+            unit: 'lb',
+            valueCents: 10_000,
+          },
+        ],
+      },
+    };
+    const refused = await invokeTool(session, 'place_limit_order', {
+      inventoryLotId: 'LOT-WOOL-1',
+      quantity: 100,
+      priceCents: 500,
+      expiresDay: 10,
+    });
+    expect(refused.code).toBe('NON_BUSHEL_LOT');
+    expect(refused.data).toMatchObject({
+      expectedUnit: 'bu',
+      actualUnit: 'lb',
+      lotId: 'LOT-WOOL-1',
+    });
+    expect(
+      session.run.state.scheduled.some((item) => item.kind === 'limit_order'),
+    ).toBe(false);
+  });
+
   test('cancel and amend remove or replace a resting limit order', async () => {
     const session = createSession(
       await createRun({ seed: 'wave-c-limit-manage' }),

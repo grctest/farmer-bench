@@ -1,5 +1,6 @@
 // @intentional-unwired: acquisition helpers are consumed by machinery tools/tests, not by the tick loop.
 /** Handles machinery acquisition choices, including purchase and financed purchase. */
+import { releaseSprayerRegistration } from './sprayer-hygiene.ts';
 import type { FarmState, MachineState } from './state/types.ts';
 import { recordPurchaseBasis } from './tax.ts';
 
@@ -81,7 +82,7 @@ export function sellMachine(
   proceedsCents: number,
   options?: AcquisitionLedgerOptions,
 ): FarmState {
-  return {
+  const remaining: FarmState = {
     ...state,
     machinery: {
       machines: state.machinery.machines.filter(
@@ -96,6 +97,9 @@ export function sellMachine(
             cashCents: state.finance.cashCents + proceedsCents,
           },
   };
+  // The hygiene record (and its cap slot) belongs to the asset: a sold
+  // sprayer must not leave residue or contamination behind.
+  return releaseSprayerRegistration(remaining, machineId);
 }
 
 /** Calculates the cost of leasing a machine for the requested term. */

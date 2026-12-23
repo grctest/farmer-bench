@@ -1403,11 +1403,33 @@ const getZoneDetail: OrderedToolDefinition = {
           1,
           Math.min(fieldCells, Math.round(fieldCells * zoneShare)),
         );
-        const cells = Array.from({ length: totalCells }, (_, cellIndex) => ({
-          cellIdx: cellIndex,
-          zoneId,
-        }));
-        const page = paginate(cells, cursor, limit);
+        // Page over the index range directly: even a single-zone field
+        // covers the whole grid, so materialising every cell per request was
+        // O(field cells) for a 25-row page.
+        const pageOf = (pageCursor: number, pageLimit: number) => {
+          const safeCursor = Number.isFinite(pageCursor)
+            ? Math.max(0, Math.floor(pageCursor))
+            : 0;
+          const safeLimit = Number.isFinite(pageLimit)
+            ? Math.max(1, Math.min(500, Math.floor(pageLimit)))
+            : 1;
+          const start = Math.min(safeCursor, totalCells);
+          const count = Math.max(0, Math.min(safeLimit, totalCells - start));
+          const rows = Array.from({ length: count }, (_, index) => ({
+            cellIdx: start + index,
+            zoneId,
+          }));
+          const nextIndex = start + count;
+          return {
+            rows,
+            nextCursor: nextIndex < totalCells ? nextIndex : null,
+            total: totalCells,
+            cursor: safeCursor,
+            limit: safeLimit,
+            normalized: safeCursor !== pageCursor || safeLimit !== pageLimit,
+          };
+        };
+        const page = pageOf(cursor, limit);
         // A page-walk audit proves the cursor sequence covers the zone: it
         // walks to null and reports whether every cell appeared exactly once.
         const pageAudit = (() => {
@@ -1416,7 +1438,7 @@ const getZoneDetail: OrderedToolDefinition = {
           let pages = 0;
           let duplicate = false;
           for (;;) {
-            const walked = paginate(cells, walkCursor, limit);
+            const walked = pageOf(walkCursor, limit);
             pages += 1;
             for (const row of walked.rows) {
               if (seen.has(row.cellIdx)) duplicate = true;
@@ -1428,8 +1450,8 @@ const getZoneDetail: OrderedToolDefinition = {
           return {
             pages,
             cellsCovered: seen.size,
-            cellsTotal: cells.length,
-            complete: seen.size === cells.length && !duplicate,
+            cellsTotal: totalCells,
+            complete: seen.size === totalCells && !duplicate,
             duplicate,
           };
         })();

@@ -112,12 +112,13 @@ export interface SeasonReportOptions {
 }
 
 /**
- * Which board a row belongs to: the official leaderboard or the unofficial
- * neighbour view. Purpose: relative-NAV rows are context and must never be
- * ranked with official attempts. Owner: season/reports. Sync: `get_competitors`
+ * Which board a row belongs to: the official leaderboard, the unofficial
+ * neighbour view, or the all-attempts audit view. Purpose: relative-NAV rows
+ * are context and audit rows include excluded runs, so neither may be ranked
+ * with official attempts. Owner: season/reports. Sync: `get_competitors`
  * publishes the neighbour rows beside (not inside) the official board.
  */
-export type BoardSource = 'official' | 'neighbour';
+export type BoardSource = 'official' | 'neighbour' | 'audit';
 
 /** One leaderboard row carrying the board it came from. */
 export interface TaggedBoardRow {
@@ -283,6 +284,9 @@ function adapterIdentity(manifest: AttemptManifest): Record<string, unknown> {
       modelSettings: manifest.modelSettings ?? null,
       stance: manifest.stance,
       inspectionProbability: manifest.inspectionProbability,
+      // Rules, catalog, scoring, horizon and fidelity knobs are part of the
+      // adapter identity: a mid-season change makes runs incomparable too.
+      runConfigIdentity: manifest.runConfigIdentity ?? null,
     }),
   ) as Record<string, unknown>;
 }
@@ -364,7 +368,7 @@ export function buildSeasonReport(
         rankedLeaderboard === null
           ? null
           : tagBoardRows(rankedLeaderboard, 'official'),
-      allAttemptsLeaderboard: tagBoardRows(allAttemptsLeaderboard, 'official'),
+      allAttemptsLeaderboard: tagBoardRows(allAttemptsLeaderboard, 'audit'),
     },
     modelCosts,
     failures,
@@ -591,7 +595,7 @@ export function seasonValidityEvidencePass(input: {
 /** Optional attempt evidence threaded into the season report write. */
 export interface SeasonReportWriteOptions {
   /** Attempt states; validates declared harness replacement chains. */
-  readonly attempts?: readonly SeasonModelAttempt[];
+  readonly attempts: readonly SeasonModelAttempt[];
   /** Effective run seeds checked against the public report. */
   readonly seeds?: readonly string[];
 }
@@ -625,11 +629,16 @@ export async function writeSeasonReport(
   path: string,
   report: SeasonReport,
   release?: ValidityReleaseReport,
-  options: SeasonReportWriteOptions = {},
+  options?: SeasonReportWriteOptions,
 ): Promise<string> {
-  if (options.attempts !== undefined) {
-    assertReplacementEvidence(options.attempts);
+  // Fail closed for a JS caller too: an absent attempt list used to skip the
+  // replacement-evidence check silently.
+  if (options?.attempts === undefined) {
+    throw new TypeError(
+      'writeSeasonReport requires the season attempts to validate replacement evidence',
+    );
   }
+  assertReplacementEvidence(options.attempts);
   // A failing stored validity is never masked by a passing release override.
   if (report.validity !== undefined) {
     assertPublishableValidity(report.validity);

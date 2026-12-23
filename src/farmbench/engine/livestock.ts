@@ -27,6 +27,7 @@ import {
 import {
   herdValueAfterMortality,
   processorPickupOutcome,
+  processorPickupPenaltyPct,
 } from './livestock-health.ts';
 import { postBedding } from './livestock-nutrition.ts';
 import { advanceDiseaseControlZonesNight } from './livestock-reportable.ts';
@@ -729,12 +730,20 @@ export function createLivestockSystem(
             );
           }
           const amount = item.amountCents ?? 0;
+          const priorMissCount = item.pickupMissCount ?? 0;
+          const effectivePenaltyPct = processorPickupPenaltyPct(
+            outcome.penaltyPct,
+            priorMissCount,
+          );
           const reducedAmount = Math.max(
             0,
-            Math.round(amount * (1 - outcome.penaltyPct / 100)),
+            Math.round(amount * (1 - effectivePenaltyPct / 100)),
           );
           const rescheduledOrdinal = dueOrdinal + 3;
-          const pickupMissCount = (item.pickupMissCount ?? 0) + 1;
+          const pickupMissCount = priorMissCount + 1;
+          const missedCents = amount - reducedAmount;
+          const cumulativeMissedCents =
+            (item.missedPickupCents ?? 0) + missedCents;
           notices.push({
             id: uniqueNoticeId(
               `NOTICE-PICKUP-${item.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
@@ -744,7 +753,12 @@ export function createLivestockSystem(
             yearIndex: context.completedClock.yearIndex,
             phase: context.completedClock.phase,
             code: 'PROCESSOR_PICKUP_MISSED',
-            message: `Processor pickup missed (${outcome.reason}); delivery rescheduled and payment cut ${outcome.penaltyPct}%`,
+            message:
+              `Processor pickup missed (${outcome.reason}); delivery rescheduled` +
+              (effectivePenaltyPct > 0
+                ? ` and payment cut ${effectivePenaltyPct}%`
+                : ' with no further payment cut') +
+              ` (${cumulativeMissedCents}c written off, ${reducedAmount}c remaining)`,
           });
           return {
             ...item,
@@ -754,10 +768,9 @@ export function createLivestockSystem(
             // posts the matching once-keyed `losses` write-off. The count keys
             // that posting per miss, so a second miss before settlement is not
             // swallowed by the first key.
-            ...(amount - reducedAmount > 0
+            ...(missedCents > 0
               ? {
-                  missedPickupCents:
-                    (item.missedPickupCents ?? 0) + (amount - reducedAmount),
+                  missedPickupCents: cumulativeMissedCents,
                 }
               : {}),
             pickupMissCount,

@@ -32,13 +32,22 @@ export interface PerformanceBudget {
   readonly label: string;
   readonly maxMs: number;
   readonly description: string;
+  /** True when the number is a provisional guardrail, not a measured bound. */
+  readonly provisional?: boolean;
 }
 
 // @lat: [[validity#Validity#Calibration and performance]]
 // @lat: [[validity#Validity#Calibration and performance#Machine-readable acceptance blockers]]
 /** Wall-clock budgets for hot paths; values are provisional guardrails. */
 export const PERFORMANCE_BUDGETS: readonly PerformanceBudget[] = [
-  { label: 'tick', maxMs: 50, description: 'single 12-system tick' },
+  {
+    label: 'tick',
+    maxMs: 50,
+    description: 'single 12-system tick',
+    // The live 1 m Night tick has been measured around two seconds; 50 ms is a
+    // bench-shaped guardrail, disclosed as provisional rather than a bound.
+    provisional: true,
+  },
   { label: 'observation', maxMs: 25, description: 'agent observation build' },
   { label: 'dispatch_round', maxMs: 100, description: 'one dispatcher round' },
   {
@@ -60,6 +69,8 @@ export interface BudgetCheck {
   readonly elapsedMs: number;
   readonly maxMs: number;
   readonly pass: boolean;
+  /** Carried from the budget so a profile reader sees the advisory status. */
+  readonly provisional?: boolean;
 }
 
 /** Checks one elapsed measurement against its named budget. */
@@ -78,6 +89,7 @@ export function checkBudget(label: string, elapsedMs: number): BudgetCheck {
     elapsedMs,
     maxMs: budget.maxMs,
     pass: elapsedMs <= budget.maxMs,
+    ...(budget.provisional === true ? { provisional: true } : {}),
   };
 }
 
@@ -210,6 +222,8 @@ export interface NightCloseParity {
     readonly sharded: number;
   };
   readonly pass: boolean;
+  /** Bench-only verdict: this parity figure is not a nightly gate. */
+  readonly advisory: true;
 }
 
 // @lat: [[validity#Validity#Performance profile evidence]]
@@ -522,6 +536,7 @@ export async function runPerformanceProfile(
             sharded: shardedClose.workers,
           },
           pass: bitIdentical,
+          advisory: true,
         };
       },
     );

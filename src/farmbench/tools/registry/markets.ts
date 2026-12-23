@@ -79,11 +79,13 @@ import {
   marketRhythmStatus,
 } from '../../engine/market-rhythm.ts';
 import {
+  BUSHEL_ONLY_UNIT,
   bushelOnlyCropBlock,
   bushelOnlyLotBlock,
   gradeMultiplier,
   hasOpenBuyerContract,
   lotQualityPricingInputs,
+  NON_BUSHEL_LOT_CODE,
   qualityAdjustedPriceCents,
   settledLotPriceCents,
 } from '../../engine/market-sale-paths.ts';
@@ -554,13 +556,28 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         // Limit fills are bushel-only Night closes. A flower bunch order is
-        // refused at placement rather than filled at a fabricated bu quote.
+        // refused at placement rather than filled at a fabricated bu quote,
+        // and a named lot in any other unit (hay kg, wool lb, ...) would rest
+        // forever because the Night sweep only keeps bushel lots.
         const cropBlock = bushelOnlyCropBlock(parkedProductId ?? '');
         const lotBlock =
           parkedLot === undefined ? null : bushelOnlyLotBlock(parkedLot);
         const block = cropBlock ?? lotBlock;
         if (block !== null) {
           return { state, code: block.code, data: { ...block } };
+        }
+        if (parkedLot !== undefined && parkedLot.unit !== BUSHEL_ONLY_UNIT) {
+          return {
+            state,
+            code: NON_BUSHEL_LOT_CODE,
+            data: {
+              reason: `limit orders settle only in ${BUSHEL_ONLY_UNIT}; ${parkedLot.id} is ${parkedLot.unit}`,
+              expectedUnit: BUSHEL_ONLY_UNIT,
+              actualUnit: parkedLot.unit,
+              lotId: parkedLot.id,
+              productId: parkedLot.productId,
+            },
+          };
         }
         const item = {
           // State-scoped monotonic row id: a cancelled/expired order must not

@@ -94,21 +94,43 @@ export const advancedReproductionToolEntries: readonly OrderedToolDefinition[] =
         phase: '*',
         readOnly: true,
         description:
-          'Report synchronisation protocols, embryo transfers and pending timed AI. Read-only.',
+          'Report synchronisation protocols, embryo transfers and pending timed AI. Optional herdId filters to one herd; cursor/limit page the herd list. Read-only.',
         invoke: (state, args) => {
           const input = asRecord(args);
           const herdId = stringArgAny(input, 'herdId', 'herd_id');
+          if (
+            herdId !== '' &&
+            !state.livestock.some((herd) => herd.id === herdId)
+          ) {
+            return {
+              state,
+              code: 'UNKNOWN_ID',
+              data: {
+                herdId,
+                availableHerdIds: state.livestock.map((herd) => herd.id),
+              },
+            };
+          }
+          const rawCursor = input['cursor'];
+          const cursor =
+            typeof rawCursor === 'number' && Number.isFinite(rawCursor)
+              ? Math.max(0, Math.floor(rawCursor))
+              : 0;
           const rawLimit = input['limit'];
           const limit =
             typeof rawLimit === 'number' && Number.isFinite(rawLimit)
-              ? Math.max(0, Math.floor(rawLimit))
-              : undefined;
+              ? Math.max(1, Math.floor(rawLimit))
+              : 25;
           const herds = state.livestock.filter(
             (herd) =>
               herd.advancedReproduction !== undefined &&
               (herdId === '' || herd.id === herdId),
           );
-          const paged = limit === undefined ? herds : herds.slice(0, limit);
+          const paged = herds.slice(cursor, cursor + limit);
+          const nextCursor =
+            cursor + paged.length < herds.length
+              ? cursor + paged.length
+              : null;
           return {
             state,
             code: 'OK',
@@ -118,6 +140,9 @@ export const advancedReproductionToolEntries: readonly OrderedToolDefinition[] =
                 ...herd.advancedReproduction,
               })),
               total: herds.length,
+              cursor,
+              limit,
+              nextCursor,
               ...(herdId === '' ? {} : { herdId }),
               pending: advancedReproductionAlerts(state).length,
             },

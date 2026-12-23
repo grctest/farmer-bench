@@ -202,6 +202,8 @@ export interface ZonePlot {
   readonly sprayDamage?: number;
   readonly sprayApplications?: number;
   readonly sprayRateByProduct?: Readonly<Record<string, number>>;
+  /** Crop year `sprayRateByProduct` belongs to; annual ceilings reset yearly. */
+  readonly sprayRateYearIndex?: number;
   readonly resistanceByMoa?: Readonly<Record<string, number>>;
   readonly reiUntilTick?: number;
   readonly reiUntilDay?: number;
@@ -857,7 +859,10 @@ export function applySprayToZones(
         ? {}
         : { priorDamage: zone.sprayDamage }),
     });
-    const priorRates = zone.sprayRateByProduct ?? {};
+    const priorRates =
+      zone.sprayRateYearIndex === input.yearIndex
+        ? (zone.sprayRateByProduct ?? {})
+        : {};
     const moa = moaForProduct(input.productId);
     const priorResistance = zone.resistanceByMoa?.[moa] ?? 0;
     const subLabel =
@@ -878,6 +883,7 @@ export function applySprayToZones(
       sprayDamage: outcome.damage,
       weedSeedbank: outcome.weedSeedbankAfter,
       sprayApplications: (zone.sprayApplications ?? 0) + 1,
+      sprayRateYearIndex: input.yearIndex,
       sprayRateByProduct: {
         ...priorRates,
         [input.productId]:

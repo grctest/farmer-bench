@@ -10,7 +10,7 @@ import type { StrictPolicy } from '../engine/field-history.ts';
 import { forageFieldCutThisYear } from '../engine/forage.ts';
 import { CONSTRUCT_CONDITION_GAIN_PCT } from '../engine/infrastructure-assets.ts';
 import { accountBalanceCents, postLedgerEntry } from '../engine/ledger.ts';
-import { COMBINE_SETTING_WINDOWS } from '../engine/machinery.ts';
+import { COMBINE_SETTING_WINDOWS, machineDelivered } from '../engine/machinery.ts';
 import {
   ADVICE_SALE_PRICE_CAP_BPS,
   adviceSaleDecision,
@@ -2041,11 +2041,54 @@ export function createSprayWorkOrder(
     };
   }
   const growthStageAtApplication = currentGrowthStage;
-  // Sprayer hygiene: a registered machine carrying a different product class
-  // must be cleaned before this load; unregistered machines skip the check.
-  const sprayerMachineId =
-    stringArgAny(input, 'machineId', 'machine_id') ||
-    stringArgAny(input, 'implementId', 'implement_id');
+  // Sprayer hygiene: resolve the unit that will actually apply the load from
+  // the owned fleet. A spray-capable machine wins over its power unit, and a
+  // caller id that names nothing owned is refused instead of being trusted
+  // into the persisted effect. The resolved id is the one id used by
+  // changeover, contamination, residue, cleanout, rinsate and lay-up.
+  const callerMachineId = stringArgAny(input, 'machineId', 'machine_id');
+  const callerImplementId = stringArgAny(input, 'implementId', 'implement_id');
+  const callerUnitIds = [callerImplementId, callerMachineId].filter(
+    (id) => id.length > 0,
+  );
+  const ownedUnit = (id: string) =>
+    state.machinery.machines.find(
+      (candidate) =>
+        candidate.machineId === id || candidate.equipmentId === id,
+    );
+  const unknownUnitId = callerUnitIds.find(
+    (id) => ownedUnit(id) === undefined,
+  );
+  if (unknownUnitId !== undefined) {
+    return {
+      state,
+      code: 'UNKNOWN_MACHINE',
+      data: { machineId: unknownUnitId },
+    };
+  }
+  const resolvedUnits = callerUnitIds
+    .map((id) => ownedUnit(id))
+    .filter(
+      (
+        machine,
+      ): machine is FarmState['machinery']['machines'][number] =>
+        machine !== undefined,
+    );
+  const undeliveredUnit = resolvedUnits.find(
+    (machine) =>
+      !machineDelivered(machine, state.clock.yearIndex, state.clock.day),
+  );
+  if (undeliveredUnit !== undefined) {
+    return {
+      state,
+      code: 'MACHINE_NOT_DELIVERED',
+      data: { machineId: undeliveredUnit.machineId },
+    };
+  }
+  const resolvedSprayer = resolvedUnits.find(
+    (machine) => machine.equipmentId?.includes('sprayer') === true,
+  );
+  const sprayerMachineId = resolvedSprayer?.machineId ?? '';
   const changeover = changeoverReason(state, sprayerMachineId, productId);
   const uncleanOverride =
     input['uncleanOverride'] === true || input['unclean_override'] === true;
@@ -2293,6 +2336,21 @@ export function createSprayWorkOrder(
   });
   const flagged = labelChecks.state;
   const warnings = labelChecks.warnings;
+  // One booked unit value for the product on hand: completion prices an
+  // over-application shortfall from the lots it actually consumed, and this
+  // stamp is the fallback when it consumed none.
+  const sprayLots = state.inventory.filter(
+    (lot) =>
+      lot.productId === productId && lot.unit === 'L' && lot.quantity > 0,
+  );
+  const sprayLotLitres = sprayLots.reduce((sum, lot) => sum + lot.quantity, 0);
+  const sprayUnitValueCentsPerL =
+    sprayLotLitres > 0
+      ? Math.round(
+          sprayLots.reduce((sum, lot) => sum + lot.valueCents, 0) /
+            sprayLotLitres,
+        )
+      : undefined;
   const created = createOperationWorkOrder(
     flagged,
     'spray',
@@ -2318,6 +2376,9 @@ export function createSprayWorkOrder(
       ...(sprayerMachineId.length === 0
         ? {}
         : { sprayerMachineId: sprayerMachineId.slice(0, 64) }),
+      ...(sprayUnitValueCentsPerL === undefined
+        ? {}
+        : { sprayUnitValueCentsPerL }),
       ...sprayTicketEffectFields(ticketParsed.ticket),
     } as WorkOrderEffectData,
     context?.catalog?.equipment

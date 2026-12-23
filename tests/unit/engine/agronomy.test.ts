@@ -42,6 +42,37 @@ describe('agronomy system', () => {
     expect(next.fields[0]?.soil.waterMm).toBeGreaterThan(0);
   });
 
+  test('zone spray damage decays at Night', () => {
+    const base = buildStartingState(catalog);
+    const field = base.fields[0];
+    if (field === undefined) throw new Error('missing starting field');
+    const zoned = {
+      ...base,
+      clock: { ...base.clock, phase: 'night' as const },
+      fields: base.fields.map((candidate) =>
+        candidate.id === field.id
+          ? ({
+              ...candidate,
+              zones: [
+                { id: 'Z-01', acres: candidate.acres, sprayDamage: 0.4 },
+              ] as unknown as NonNullable<typeof candidate.zones>,
+            } as typeof candidate)
+          : candidate,
+      ),
+    };
+    const next = runTick(
+      zoned,
+      [createAgronomySystem(10)],
+      { seed: 'zone-spray-decay' },
+      undefined,
+      { validate: false },
+    );
+    const zone = next.fields.find((candidate) => candidate.id === field.id)
+      ?.zones?.[0] as { sprayDamage?: number } | undefined;
+    // Same provisional Night fade the field-level damage uses.
+    expect(zone?.sprayDamage).toBeCloseTo(0.36, 6);
+  }, 30_000);
+
   test('trafficability can change over days', () => {
     const state = buildStartingState(catalog);
     const agronomy = createAgronomySystem(10);

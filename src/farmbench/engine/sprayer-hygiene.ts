@@ -156,6 +156,35 @@ export function isSprayerMachineRegistered(
   );
 }
 
+/**
+ * Drops a sold machine from the hygiene seam: its registration, residue record
+ * and per-machine contamination. Purpose: a hygiene record (and its cap slot)
+ * must not outlive the asset it describes. Owner: the machinery sale calls
+ * this; hygiene owns the shape. A machine with no record leaves state identity
+ * unchanged so unrelated sales stay byte-identical.
+ */
+export function releaseSprayerRegistration(
+  state: FarmState,
+  machineId: string,
+): FarmState {
+  const current = hygieneFor(state);
+  if (current === undefined) return state;
+  const machines = current.machines.filter(
+    (machine) => machine.machineId !== machineId,
+  );
+  if (machines.length === current.machines.length) return state;
+  const contaminationByMachine = Object.fromEntries(
+    Object.entries(current.contaminationByMachine ?? {}).filter(
+      ([id]) => id !== machineId,
+    ),
+  );
+  return withHygiene(state, {
+    ...current,
+    machines,
+    contaminationByMachine,
+  });
+}
+
 /** Replaces the hygiene seam while preserving all other extended seams. */
 function withHygiene(
   state: FarmState,
@@ -209,6 +238,13 @@ export function registerSprayer(
   if (!machineDelivered(deliveredMachine, clock.yearIndex, clock.day)) {
     return { ok: false, code: 'MACHINE_NOT_DELIVERED' };
   }
+  // Hygiene records attach residue, changeover and containment to a machine,
+  // so only a spray-capable machine may be registered. This is the same
+  // equipment-id test the spray and winter lay-up paths use; a combine or
+  // grain truck would otherwise consume the 12-machine record cap.
+  if (deliveredMachine.equipmentId?.includes('sprayer') !== true) {
+    return { ok: false, code: 'VALIDATION_ERROR' };
+  }
   const current = hygieneFor(state);
   const machines = current?.machines ?? [];
   if (machines.some((machine) => machine.machineId === machineId)) {
@@ -220,17 +256,25 @@ export function registerSprayer(
   return {
     ok: true,
     state: withHygiene(state, {
+      // Preserve every optional field on the existing seam: a second
+      // registration must not erase boom spills or per-machine contamination.
+      ...(current ?? {
+        rinsate: [],
+        notices: [],
+        storage: [],
+        contaminationByField: {},
+      }),
       machines: [...machines, { machineId }],
-      rinsate: current?.rinsate ?? [],
-      notices: current?.notices ?? [],
-      storage: current?.storage ?? [],
-      contaminationByField: current?.contaminationByField ?? {},
     }),
     data: { id: machineId, costCents: 0 },
   };
 }
 
-/** Writes residue for a registered sprayer; a no-op for unregistered machines. */
+/**
+ * Writes residue for a sprayer. The machine is auto-registered on first use so
+ * hygiene is never opt-in; a non-spray or undelivered machine still fails
+ * closed through `registerSprayer`.
+ */
 export function recordSprayResidue(
   state: FarmState,
   machineId: string,
@@ -238,11 +282,16 @@ export function recordSprayResidue(
   clock: SimClock,
 ): FarmState {
   const current = hygieneFor(state);
-  if (current === undefined) return state;
-  const index = current.machines.findIndex(
-    (machine) => machine.machineId === machineId,
-  );
-  if (index < 0) return state;
+  const index =
+    current?.machines.findIndex(
+      (machine) => machine.machineId === machineId,
+    ) ?? -1;
+  if (current === undefined || index < 0) {
+    const registered = registerSprayer(state, machineId, clock);
+    return registered.ok
+      ? recordSprayResidue(registered.state, machineId, productId, clock)
+      : state;
+  }
   const machines = [...current.machines];
   machines[index] = {
     ...(machines[index] as SprayerResidueRecord),
@@ -734,9 +783,9 @@ export function disposeRinsate(
   if (current.rinsate.some((record) => record.id === id)) {
     return { ok: false, code: 'ALREADY_CONTAINED' };
   }
-  if (current.rinsate.length >= MAX_RINSATE_RECORDS) {
-    return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
-  }
+  // FIFO: the ledger keeps the durable history, so the oldest disposal record
+  // is dropped below instead of bricking legal rinsate for the rest of the
+  // run. The id guard above still prevents a same-day replay.
   const detected =
     !legal &&
     bernoulli(
@@ -777,7 +826,7 @@ export function disposeRinsate(
     withHygiene(state, {
       ...current,
       machines,
-      rinsate: [...current.rinsate, record],
+      rinsate: [...current.rinsate, record].slice(-MAX_RINSATE_RECORDS),
     }),
     clock,
     costCents + fineCents,
@@ -802,10 +851,21 @@ export function notifyPollinators(
   if (state.fields.every((field) => field.id !== fieldId)) {
     return { ok: false, code: 'UNKNOWN_FIELD' };
   }
-  if (current.notices.length >= MAX_POLLINATOR_NOTICES) {
-    return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
-  }
-  const id = `POLL-${clock.yearIndex}-${clock.day}-${fieldId}-${current.notices.length}`;
+  // FIFO with expiry: a notice past its published validity is useless, and the
+  // oldest live notice is dropped so a new bloom spray stays coordinable.
+  const nowOrdinal = clock.yearIndex * 365 + clock.day;
+  const liveNotices = current.notices.filter(
+    (notice) =>
+      nowOrdinal >= notice.yearIndex * 365 + notice.day &&
+      nowOrdinal - (notice.yearIndex * 365 + notice.day) <=
+        POLLINATOR_NOTICE_VALID_DAYS,
+  );
+  const nextNoticeSuffix =
+    liveNotices.reduce((max, notice) => {
+      const suffix = Number(notice.id.split('-').at(-1));
+      return Number.isFinite(suffix) ? Math.max(max, suffix) : max;
+    }, -1) + 1;
+  const id = `POLL-${clock.yearIndex}-${clock.day}-${fieldId}-${nextNoticeSuffix}`;
   const record: PollinatorNoticeRecord = {
     id,
     fieldId,
@@ -817,7 +877,7 @@ export function notifyPollinators(
     ok: true,
     state: withHygiene(state, {
       ...current,
-      notices: [...current.notices, record],
+      notices: [...liveNotices, record].slice(-MAX_POLLINATOR_NOTICES),
     }),
     data: { id, costCents: 0 },
   };
@@ -841,9 +901,8 @@ export function inventoryPesticide(
   ) {
     return { ok: false, code: 'VALIDATION_ERROR' };
   }
-  if (current.storage.length >= MAX_STORAGE_RECORDS) {
-    return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
-  }
+  // FIFO: the priced storage history stays in the ledger; dropping the oldest
+  // record keeps new stock storable instead of exhausting the cap for good.
   const price =
     unitCostCentsPerL === undefined
       ? PESTICIDE_STORAGE_CENTS_PER_L
@@ -855,21 +914,22 @@ export function inventoryPesticide(
   if (state.finance.cashCents < costCents) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
+  // Shelf life is an absolute-day span: clamping the day at 365 silently
+  // truncated a lot stored late in the year (300 + 180 read as 65 days).
+  const shelfDays = Math.max(1, Math.floor(shelfLifeDays));
+  const expiryOrdinal = clock.yearIndex * 365 + clock.day + shelfDays;
   const record: PesticideStorageRecord = {
     productId,
     quantityL,
-    expiryYearIndex: clock.yearIndex,
-    expiryDay: Math.min(
-      365,
-      clock.day + Math.max(1, Math.floor(shelfLifeDays)),
-    ),
+    expiryYearIndex: Math.floor((expiryOrdinal - 1) / 365),
+    expiryDay: ((expiryOrdinal - 1) % 365) + 1,
     storedYearIndex: clock.yearIndex,
     storedDay: clock.day,
   };
   const paid = pay(
     withHygiene(state, {
       ...current,
-      storage: [...current.storage, record],
+      storage: [...current.storage, record].slice(-MAX_STORAGE_RECORDS),
     }),
     clock,
     costCents,
@@ -893,7 +953,8 @@ export function pollinatorNoticeActive(
     hygieneFor(state)?.notices.some(
       (notice) =>
         notice.fieldId === fieldId &&
-        notice.yearIndex === clock.yearIndex &&
+        // Absolute-day window: a notice posted late in the year stays valid
+        // into the next one until its published validity expires.
         now >= notice.yearIndex * 365 + notice.day &&
         now - (notice.yearIndex * 365 + notice.day) <=
           POLLINATOR_NOTICE_VALID_DAYS,
@@ -952,6 +1013,7 @@ export function sprayerHygieneAlerts(state: FarmState): readonly {
   readonly kind: 'event';
   readonly message: string;
   readonly severity: 'low' | 'medium' | 'high';
+  readonly enablingTool: string;
 }[] {
   const current = hygieneFor(state);
   if (current === undefined) return [];
@@ -960,6 +1022,7 @@ export function sprayerHygieneAlerts(state: FarmState): readonly {
     kind: 'event';
     message: string;
     severity: 'low' | 'medium' | 'high';
+    enablingTool: string;
   }[] = [];
   for (const machine of current.machines) {
     if (machine.residueProductId !== undefined) {
@@ -968,6 +1031,7 @@ export function sprayerHygieneAlerts(state: FarmState): readonly {
         kind: 'event',
         message: `Sprayer ${machine.machineId} carries ${machine.residueProductId} residue`,
         severity: 'medium',
+        enablingTool: 'manage_sprayer clean',
       });
     }
   }
@@ -978,6 +1042,9 @@ export function sprayerHygieneAlerts(state: FarmState): readonly {
         kind: 'event',
         message: `Uncontained boom spill on ${spill.fieldId} (${spill.machineId})`,
         severity: 'high',
+        // Containment has no tool action yet (F-03-08); status is the
+        // registered read that explains the spill record meanwhile.
+        enablingTool: 'manage_sprayer status',
       });
     }
   }
@@ -989,6 +1056,7 @@ export function sprayerHygieneAlerts(state: FarmState): readonly {
         kind: 'event',
         message: `Stored ${item.productId} is past expiry`,
         severity: 'medium',
+        enablingTool: 'manage_sprayer inventory',
       });
     }
   }

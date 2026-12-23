@@ -16,6 +16,7 @@ import {
   recordCropPlan,
 } from '../../../src/farmbench/engine/crop-plan.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { WorkOrderState } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import {
@@ -195,6 +196,110 @@ describe('crop care expansion', () => {
       clock,
     );
     expect((insecticide.fields[0]?.beneficials ?? []).length).toBe(0);
+  });
+
+  test('an over-applied spray posts the uncovered litres as a payable', () => {
+    const base = buildStartingState(catalog);
+    const field = base.fields[0];
+    if (field === undefined) throw new TypeError('no field');
+    const state = {
+      ...base,
+      inventory: [
+        {
+          id: 'L-SPRAY',
+          productId: 'herbicide-broadleaf',
+          quantity: 10,
+          unit: 'L' as const,
+          valueCents: 1_000,
+        },
+      ],
+    };
+    const order = {
+      id: 'WO-SPRAY-SHORT',
+      operation: 'spray',
+      fieldId: field.id,
+      acres: 10,
+      status: 'complete',
+    } as unknown as Parameters<typeof applySprayWorkOrder>[1];
+    const next = applySprayWorkOrder(
+      state,
+      order,
+      {
+        kind: 'spray_field',
+        productId: 'herbicide-broadleaf',
+        rateLPerAcre: 1,
+        overapplyPct: 0.2,
+      },
+      base.clock,
+    );
+    // 12 L applied against 10 L on hand: 2 L at 100 c/L become a payable.
+    expect(
+      accountBalanceCents(next.ledger, 'accounts_payable') -
+        accountBalanceCents(state.ledger, 'accounts_payable'),
+    ).toBe(200);
+    expect(accountBalanceCents(next.ledger, 'inventory')).toBe(
+      accountBalanceCents(state.ledger, 'inventory') - 1_000,
+    );
+    expect(
+      next.inventory.filter(
+        (lot) => lot.productId === 'herbicide-broadleaf',
+      ),
+    ).toHaveLength(0);
+  });
+
+  test('a never-calibrated sprayer over-applies on a single-tick completion', () => {
+    const base = buildStartingState(catalog);
+    const field = base.fields[0];
+    if (field === undefined) throw new TypeError('no field');
+    const sprayer = base.machinery.machines.find(
+      (machine) => machine.equipmentId?.includes('sprayer') === true,
+    );
+    if (sprayer === undefined) throw new TypeError('no sprayer');
+    const { calibrationDays: _dropped, ...neverCalibrated } = sprayer;
+    const state = {
+      ...base,
+      machinery: {
+        machines: base.machinery.machines.map((machine) =>
+          machine.machineId === sprayer.machineId
+            ? neverCalibrated
+            : machine,
+        ),
+      },
+      inventory: [
+        {
+          id: 'L-SPRAY',
+          productId: 'herbicide-broadleaf',
+          quantity: 100,
+          unit: 'L' as const,
+          valueCents: 10_000,
+        },
+      ],
+    };
+    const order = {
+      id: 'WO-SPRAY-CAL',
+      operation: 'spray',
+      fieldId: field.id,
+      acres: 10,
+      machineId: sprayer.machineId,
+      status: 'complete',
+    } as unknown as Parameters<typeof applySprayWorkOrder>[1];
+    const next = applySprayWorkOrder(
+      state,
+      order,
+      {
+        kind: 'spray_field',
+        productId: 'herbicide-broadleaf',
+        rateLPerAcre: 1,
+      },
+      base.clock,
+    );
+    // No stamped overapplyPct and no calibration stamp: the pass still settles
+    // at the over-applied rate instead of the nominal 10 L.
+    const left =
+      next.inventory.find(
+        (lot) => lot.productId === 'herbicide-broadleaf',
+      )?.quantity ?? 0;
+    expect(100 - left).toBeGreaterThan(10);
   });
 
   test('a no-till field refuses new till work orders', async () => {

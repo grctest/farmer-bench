@@ -244,6 +244,36 @@ describe('advanced reproduction', () => {
       {},
     );
     expect(status.code).toBe('OK');
+    // An unknown herd is a specific refusal, and a scoped read pages.
+    const unknown = await invokeTool(
+      session,
+      'get_advanced_reproduction_status',
+      { herdId: 'NO-SUCH' },
+    );
+    expect(unknown.code).toBe('NOT_FOUND');
+    expect(unknown.data).toMatchObject({
+      herdId: 'NO-SUCH',
+      rawCode: 'UNKNOWN_ID',
+    });
+    const scoped = await invokeTool(
+      session,
+      'get_advanced_reproduction_status',
+      { herdId: HERD, limit: 1 },
+    );
+    expect(scoped.code).toBe('OK');
+    const scopedData = scoped.data as {
+      herds: readonly { herdId: string }[];
+      total: number;
+      cursor: number;
+      limit: number;
+      nextCursor: number | null;
+    };
+    expect(scopedData.limit).toBe(1);
+    expect(scopedData.cursor).toBe(0);
+    expect(scopedData.herds.every((row) => row.herdId === HERD)).toBe(true);
+    expect(scopedData.nextCursor).toBe(
+      scopedData.total > 1 ? 1 : null,
+    );
     const bad = await invokeTool(session, 'schedule_sync_protocol', {
       herdId: HERD,
       protocolId: 'dragon',

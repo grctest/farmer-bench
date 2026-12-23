@@ -4,6 +4,7 @@ import {
   enableMarketRhythm,
   MARKET_REPORTS,
   marketRhythmAlerts,
+  marketRhythmStatus,
   weightClassAdvice,
 } from '../../engine/market-rhythm.ts';
 import {
@@ -74,6 +75,7 @@ export const marketRhythmToolEntries: readonly OrderedToolDefinition[] = [
               state,
               code: 'OK' as const,
               data: {
+                ...marketRhythmStatus(state),
                 reports: MARKET_REPORTS,
                 alerts: marketRhythmAlerts(state).map((alert) => alert.id),
               },
@@ -109,13 +111,22 @@ export const marketRhythmToolEntries: readonly OrderedToolDefinition[] = [
                   },
                 };
               }
+              const referenceCents = state.market?.pricesCents[crop];
+              const unboundBid = cashBidCents(state, crop, seed);
               return {
                 state,
                 code: 'OK' as const,
                 data: {
                   crop: requestedCrop,
-                  bidCents: cashBidCents(state, crop, seed),
+                  bidCents: unboundBid,
                   unit: marketPriceUnit(crop, state.market?.priceProfiles),
+                  // Same comparison fields as the lot-bound form: the market
+                  // close is the reference quote when no lot is named.
+                  spotQuoteCentsPerUnit: referenceCents,
+                  spreadCentsPerUnit:
+                    unboundBid === null || referenceCents === undefined
+                      ? null
+                      : unboundBid - referenceCents,
                   bidBasis: 'market-close',
                 },
               };
@@ -231,8 +242,30 @@ export const marketRhythmToolEntries: readonly OrderedToolDefinition[] = [
             }
             const weightKg =
               herd === undefined
-                ? numberArg(input, 'weightKg', 0)
+                ? numberArg(
+                    input,
+                    'weightKg',
+                    numberArg(input, 'weight_kg', 0),
+                  )
                 : herd.avgWeightKg;
+            if (
+              herd === undefined &&
+              (weightKg === undefined ||
+                !Number.isFinite(weightKg) ||
+                weightKg <= 0)
+            ) {
+              // A species-only call used to assess 0 kg and answer "wait";
+              // with no herd there is no persisted weight, so ask for one.
+              return {
+                state,
+                code: 'VALIDATION_ERROR',
+                data: {
+                  species,
+                  reason: 'weightKg is required when no herd is selected',
+                  enablingTool: 'get_herd_status',
+                },
+              };
+            }
             if (
               herd !== undefined &&
               (weightKg === undefined ||
@@ -274,6 +307,21 @@ export const marketRhythmToolEntries: readonly OrderedToolDefinition[] = [
                   ? { weightSource: 'caller-weight' }
                   : { herdId, weightSource: 'herd-state' }),
                 ...assessment,
+                ...(assessment.advice === 'sell' &&
+                herd !== undefined &&
+                cullQuote !== undefined
+                  ? {
+                      recommendation: {
+                        headCount: herd.head,
+                        limitPriceCentsPerHead:
+                          cullQuote.priceCentsPerHead,
+                        grossProceedsCents:
+                          cullQuote.priceCentsPerHead * herd.head,
+                        proceedsBasis:
+                          'headCount × cull quote (before sale fees)',
+                      },
+                    }
+                  : {}),
                 ...(assessment.advice === 'sell'
                   ? {
                       enablingTool: 'send_to_processing',

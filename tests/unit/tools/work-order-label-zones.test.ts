@@ -2,8 +2,8 @@
  * Phase 2 §E tool-level gates in the single `realism_v1` mode: per-zone
  * label/PHI/REI/plant-back enforcement at the spray/fertilize create paths.
  *
- * - Strict label policy is always on: legal mirrors and rate/stage/weather
- *   cuts refuse the targeted zone instead of booking a priced violation.
+ * - Standard label policy is the default: legal mirrors block and the
+ *   rate/stage/weather cuts book as priced violations; `strict` refuses them.
  * - Only the targeted zones are evaluated; neighbour zones stay independent.
  * - Whole-field orders refuse the same legal-mirror cuts.
  */
@@ -95,8 +95,8 @@ describe('§E blocking partition', () => {
 });
 
 // @lat: [[unit-tools#Tool unit tests#§E spray create: off-label rate books per zone, never blocks]]
-describe('§E spray create: off-label rate is refused on the targeted zone', () => {
-  test('2x label on one zone refuses with a zone-scoped MAX_RATE block', async () => {
+describe('§E spray create: off-label rate policy on the targeted zone', () => {
+  test('2x label on one zone books under the default standard policy with a priced MAX_RATE violation', async () => {
     const { state, fieldId } = await zonedState('e-rate-books');
     // herbicide-broadleaf label max is 2.5 L/ac; 5.0 is 2x (damage territory).
     const created = createSprayWorkOrder(
@@ -109,6 +109,36 @@ describe('§E spray create: off-label rate is refused on the targeted zone', () 
         distance_to_sensitive_m: 500,
       },
       { catalog, seed: 'e-rate-books' },
+    );
+    // Standard is the documented default: the pass books and the over-rate is
+    // recorded for the inspection lottery instead of being refused.
+    expect(created.code).toBe('QUEUED');
+    expect(created.state.workOrders).toHaveLength(state.workOrders.length + 1);
+    const violations =
+      created.state.extendedSystems?.compliance?.violations ?? [];
+    const before = state.extendedSystems?.compliance?.violations ?? [];
+    expect(violations.length).toBeGreaterThan(before.length);
+    expect(
+      violations.some(
+        (violation) =>
+          violation.kind === 'spray_label' && violation.fieldId === fieldId,
+      ),
+    ).toBe(true);
+  });
+
+  test('2x label on one zone refuses with a zone-scoped MAX_RATE block in strict mode', async () => {
+    const { state, fieldId } = await zonedState('e-rate-strict');
+    const created = createSprayWorkOrder(
+      state,
+      {
+        field_id: fieldId,
+        product_id: 'herbicide-broadleaf',
+        rate_l_ac: 5.0,
+        zoneId: 'Z-01',
+        distance_to_sensitive_m: 500,
+        labelPolicy: 'strict',
+      },
+      { catalog, seed: 'e-rate-strict' },
     );
     expect(created.code).toBe('LABEL_VIOLATION');
     const data = created.data as {
@@ -144,6 +174,45 @@ describe('§E spray create: off-label rate is refused on the targeted zone', () 
 
 // @lat: [[unit-tools#Tool unit tests#§E spray create: setback blocks per zone in realism_v1]]
 describe('§E spray create: setback blocks per zone in the single mode', () => {
+  test('a caller buffer tightens but never relaxes the product label setback', async () => {
+    const { state, fieldId } = await zonedState('e-buffer-clamp');
+    const nearWater = (distanceM: number): FarmState => ({
+      ...state,
+      neighbours: [],
+      fields: state.fields.map((candidate) =>
+        candidate.id === fieldId
+          ? { ...candidate, distanceToWaterM: distanceM }
+          : candidate,
+      ),
+    });
+    const book = (
+      distanceM: number,
+      requiredBufferM: number,
+    ): ReturnType<typeof createSprayWorkOrder> =>
+      createSprayWorkOrder(
+        nearWater(distanceM),
+        {
+          field_id: fieldId,
+          product_id: 'herbicide-broadleaf',
+          rate_l_ac: 2.5,
+          zoneId: 'Z-01',
+          requiredBufferM,
+        },
+        { catalog, seed: 'e-buffer-clamp' },
+      );
+    // Label buffer is 15 m: a zero caller buffer cannot shrink it.
+    const relaxed = book(5, 0);
+    expect(relaxed.code).toBe('LABEL_VIOLATION');
+    expect(
+      (relaxed.data as { blocks: readonly { reason: string }[] }).blocks.map(
+        (block) => block.reason,
+      ),
+    ).toContain('BUFFER');
+    // A larger caller buffer binds: 25 m blocks at 20 m and passes at 30 m.
+    expect(book(20, 25).code).toBe('LABEL_VIOLATION');
+    expect(book(30, 25).code).not.toBe('LABEL_VIOLATION');
+  });
+
   test('riparian zone refuses while the far zone is evaluated independently', async () => {
     const { state, fieldId, day } = await zonedState('e-setback-block');
     void day;
@@ -305,6 +374,7 @@ describe('§E spray create: PHI/REI refuse per zone, only where targeted', () =>
         rate_l_ac: 2.5,
         zoneId: 'Z-01',
         distance_to_sensitive_m: 500,
+        labelPolicy: 'strict',
       },
       { catalog, seed: 'e-plantback-unknown' },
     );
@@ -317,6 +387,43 @@ describe('§E spray create: PHI/REI refuse per zone, only where targeted', () =>
     );
     expect(data.blocks.length).toBeGreaterThan(0);
     expect(data.blocks.every((block) => block.zoneId === 'Z-01')).toBe(true);
+  });
+});
+
+describe('§E annual rate counter resets with the crop year', () => {
+  test('a map stamped for another year does not refuse this year', async () => {
+    const { state, fieldId } = await zonedState('e-annual-reset');
+    const withMap = (yearIndex: number): FarmState => ({
+      ...state,
+      fields: state.fields.map((candidate) =>
+        candidate.id === fieldId
+          ? {
+              ...candidate,
+              sprayRateByProduct: { 'herbicide-broadleaf': 4.5 },
+              sprayRateYearIndex: yearIndex,
+            }
+          : candidate,
+      ),
+    });
+    const reasons = (run: FarmState): string[] => {
+      const field = run.fields.find((candidate) => candidate.id === fieldId);
+      if (field === undefined) throw new TypeError('missing field');
+      return checkZoneSprayBlocks({
+        state: run,
+        field,
+        productId: 'herbicide-broadleaf',
+        rateLPerAcre: 2.5,
+        targetZoneIds: ['Z-01'],
+        seed: 'e-annual-reset',
+        operatorId: 'W-owner',
+        legal: { labelPolicy: 'strict', distanceToSensitiveM: 500 },
+      }).blocks.map((block) => block.reason);
+    };
+    // 4.5 already applied + 2.5 now exceeds the 5.0 annual maximum.
+    expect(reasons(withMap(state.clock.yearIndex))).toContain('ANNUAL_RATE');
+    expect(reasons(withMap(state.clock.yearIndex - 1))).not.toContain(
+      'ANNUAL_RATE',
+    );
   });
 });
 

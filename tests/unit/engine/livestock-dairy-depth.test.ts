@@ -15,6 +15,7 @@ import { createLivestockSystem } from '../../../src/farmbench/engine/livestock.t
 import {
   cohortStatus,
   processorPickupOutcome,
+  processorPickupPenaltyPct,
 } from '../../../src/farmbench/engine/livestock-health.ts';
 import { transportWelfare } from '../../../src/farmbench/engine/livestock-welfare.ts';
 import type {
@@ -577,6 +578,12 @@ describe('— livestock and dairy depth', () => {
     expect(cutCents).toBeGreaterThan(0);
     expect(rescheduled?.missedPickupCents).toBe(cutCents);
     expect(rescheduled?.pickupMissCount).toBe(1);
+  });
+
+  test('a repeat pickup miss only delays and never re-discounts', () => {
+    expect(processorPickupPenaltyPct(15, 0)).toBe(15);
+    expect(processorPickupPenaltyPct(15, 1)).toBe(0);
+    expect(processorPickupPenaltyPct(10, 4)).toBe(0);
   });
 
   test('cohort growth reports stage and market readiness', () => {

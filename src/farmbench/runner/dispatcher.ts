@@ -247,11 +247,13 @@ export interface SessionOptions {
   readonly gridSnapshots?: readonly GridSnapshotRecord[];
   readonly memoryWriteCountsAsReflection?: boolean;
   readonly scratchpadRetainChars?: number;
+  /** Opt out of the session's forced market-rhythm stamp (reported as `disabled`). */
+  readonly disableMarketRhythm?: boolean;
 }
 
 export type ToolEntryPath = 'raw' | 'session';
 
-export type MarketRhythmEnabledBy = 'preexisting' | 'createSession';
+export type MarketRhythmEnabledBy = 'preexisting' | 'createSession' | 'disabled';
 
 // @lat: [[tools#Agent tools#Dispatcher sessions]]
 // @lat: [[provenance-integrity#Provenance and integrity#Determinism and canonical shape]]
@@ -420,12 +422,17 @@ export function createSession(
   assertCatalogHashMatches(run);
   assertNoCatalogReferences(run.state, run.catalog);
   const marketRhythmEnabledBy: MarketRhythmEnabledBy =
-    run.state.extendedSystems?.marketRhythm === undefined
-      ? 'createSession'
-      : 'preexisting';
+    options.disableMarketRhythm === true
+      ? 'disabled'
+      : run.state.extendedSystems?.marketRhythm === undefined
+        ? 'createSession'
+        : 'preexisting';
   const entryPath: ToolEntryPath =
     marketRhythmEnabledBy === 'createSession' ? 'session' : 'raw';
-  const stampedState = enableMarketRhythm(run.state);
+  const stampedState =
+    options.disableMarketRhythm === true
+      ? run.state
+      : enableMarketRhythm(run.state);
   const sessionRun =
     stampedState === run.state ? run : { ...run, state: stampedState };
   phaseCapacity(

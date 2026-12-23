@@ -22,8 +22,21 @@ import type { ZonePlot } from '../engine/spatial-nutrients-spray-health.ts';
 import { productMode } from '../engine/sprayer-hygiene.ts';
 import type { FarmState } from '../engine/state/types.ts';
 
-/** Maps a label reason to the compliance violation kind it records. */
-function violationKindForLabelReason(reason: LabelViolationReason) {
+/**
+ * Season label rate already applied to a field for one product. The counter is
+ * crop-year scoped: a map stamped for another year reads as zero so an annual
+ * ceiling resets instead of accumulating across the run.
+ */
+function annualAppliedForField(
+  state: FarmState,
+  field: FarmState['fields'][number],
+  productId: string,
+): number {
+  if (field.sprayRateYearIndex !== state.clock.yearIndex) return 0;
+  return field.sprayRateByProduct?.[productId] ?? 0;
+}
+
+/** Maps a label reason to the compliance violation kind it records. */function violationKindForLabelReason(reason: LabelViolationReason) {
   return match(reason)
     .with('WIND_SPEED', 'DRIFT_OFF_TARGET', () => 'spray_drift' as const)
     .with('MAX_RATE', () => 'spray_label' as const)
@@ -169,8 +182,11 @@ export function applySprayLabelChecks(input: {
     coloniesForaging: input.state.apiary.length > 0 && stage === 'flowering',
     applicatorCertified,
     rateLbPerAcre: input.rateLPerAcre,
-    annualAppliedLbPerAcre:
-      input.field.sprayRateByProduct?.[input.productId] ?? 0,
+    annualAppliedLbPerAcre: annualAppliedForField(
+      input.state,
+      input.field,
+      input.productId,
+    ),
   };
   // The official checker decides the first refusal; the full scan lists every
   // additional label cut so the tool can record each one.
@@ -335,7 +351,10 @@ function strictLabelPolicy(
       ?.labelPolicy;
   if (configured === 'strict') return true;
   if (configured === 'standard') return false;
-  return true;
+  // Standard is the documented default: the spray_field contract says the
+  // caller passes `strict` to hard-block, so an unconfigured run prices and
+  // books instead of silently refusing.
+  return false;
 }
 
 /**
@@ -400,8 +419,11 @@ export function checkZoneSprayBlocks(input: {
             360) -
             180,
         );
-  const fieldAnnualApplied =
-    input.field.sprayRateByProduct?.[input.productId] ?? 0;
+  const fieldAnnualApplied = annualAppliedForField(
+    input.state,
+    input.field,
+    input.productId,
+  );
   // Provisional geometry: field-level water distance stands in for the
   // per-zone setback until the swath-aware kernel lands (§E E2).
   const distanceToSensitiveM =
@@ -439,7 +461,12 @@ export function checkZoneSprayBlocks(input: {
       : {}),
     ...(input.legal?.bufferM === undefined
       ? {}
-      : { bufferM: input.legal.bufferM }),
+      : {
+          // A caller may tighten the setback but never relax the label's:
+          // the booked buffer is the larger of the product label and the
+          // requested zone/ticket buffer.
+          bufferM: Math.max(baseLabel.bufferM ?? 0, input.legal.bufferM),
+        }),
   };
   const strict =
     strictLabelPolicy(input.state, input.legal) || input.legal?.strict === true;
@@ -468,7 +495,10 @@ export function checkZoneSprayBlocks(input: {
       applicatorCertified,
       rateLbPerAcre: input.rateLPerAcre,
       annualAppliedLbPerAcre:
-        plot?.sprayRateByProduct?.[input.productId] ?? fieldAnnualApplied,
+        plot !== undefined &&
+        plot.sprayRateYearIndex === input.state.clock.yearIndex
+          ? (plot.sprayRateByProduct?.[input.productId] ?? fieldAnnualApplied)
+          : fieldAnnualApplied,
       ...(plantBackElapsedDays === undefined ? {} : { plantBackElapsedDays }),
     };
     // Full scan (not first-refusal): a legal-mirror cut behind an unevaluable

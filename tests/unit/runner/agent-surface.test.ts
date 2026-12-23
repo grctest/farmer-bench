@@ -219,6 +219,55 @@ describe('partial-observability levels', () => {
     ).toBe(reportKey);
   });
 
+  test('delayed keeps persistent alerts and clears the current-day transcript', async () => {
+    const run = await createRun({ seed: 'observability-alerts' });
+    const full = buildObservation({ ...run.state, clock: clockAtTick(4) });
+    const withAlerts = {
+      ...full,
+      activity: {
+        ...full.activity,
+        transcript: [
+          {
+            tick: full.tick,
+            phase: full.phase,
+            round: 1,
+            toolCalls: ['get_observation'],
+            errorCode: null,
+          },
+        ],
+      },
+      alerts: [
+        { id: 'A-PERSISTENT', kind: 'event' as const, message: 'persistent' },
+        {
+          id: 'A-FUTURE',
+          kind: 'event' as const,
+          message: 'future',
+          expiresAtTick: full.tick + 8,
+        },
+        {
+          id: 'A-EXPIRED',
+          kind: 'event' as const,
+          message: 'expired',
+          expiresAtTick: Math.max(0, full.tick - 1),
+        },
+      ],
+    };
+    const delayed = applyObservability(withAlerts, {
+      level: 'delayed',
+      seed: run.seed,
+    });
+    expect(delayed.activity.transcript).toHaveLength(0);
+    // Persistent alerts stay visible (hiding them would read as an all-clear);
+    // only time-limited alerts that have not expired are withheld.
+    expect(delayed.alerts.map((alert) => alert.id)).toEqual([
+      'A-PERSISTENT',
+      'A-EXPIRED',
+    ]);
+    expect(delayed.observability?.notes.join(' ')).toContain(
+      '1 active time-limited alert',
+    );
+  });
+
   test('a grid outage points the energy slice at the power status', async () => {
     const run = await createRun({ seed: 'power-outage-view' });
     const base = run.state;

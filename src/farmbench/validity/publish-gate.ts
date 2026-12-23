@@ -418,10 +418,18 @@ function readRankedAttemptCount(path: string): {
     }
     counts.push(count);
     const runs = entry['runs'];
-    if (!Array.isArray(runs)) continue;
-    for (const run of runs) {
-      if (isRecord(run) && typeof run['runId'] === 'string') {
-        runIds.add(run['runId']);
+    if (Array.isArray(runs)) {
+      // A declared count must equal the rows it summarises: a padded runCount
+      // would otherwise raise the apparent sample without any evidence.
+      if (runs.length !== count) {
+        throw new TypeError(
+          'board entry runCount disagrees with its runs array',
+        );
+      }
+      for (const run of runs) {
+        if (isRecord(run) && typeof run['runId'] === 'string') {
+          runIds.add(run['runId']);
+        }
       }
     }
   }

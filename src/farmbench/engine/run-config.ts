@@ -39,6 +39,8 @@ export interface RunConfigSelection {
   readonly choreReserveEnabled?: boolean;
   readonly sprayStandingPricingEnabled?: boolean;
   readonly strictLODEnforcementEnabled?: boolean;
+  /** Spray label policy; standard (the default) prices cuts, strict refuses. */
+  readonly labelPolicy?: 'strict' | 'standard';
   readonly shardParityCheckEnabled?: boolean;
   readonly microclimateGridCouplingEnabled?: boolean;
   readonly variableRegimeEnabled?: boolean;
@@ -62,6 +64,7 @@ declare module './state/advanced-systems-state.ts' {
     readonly choreReserveEnabled?: boolean;
     readonly sprayStandingPricingEnabled?: boolean;
     readonly strictLODEnforcementEnabled?: boolean;
+    readonly labelPolicy?: 'strict' | 'standard';
     readonly shardParityCheckEnabled?: boolean;
     readonly microclimateGridCouplingEnabled?: boolean;
     readonly variableRegimeEnabled?: boolean;
@@ -269,6 +272,9 @@ export function resolveRunConfig(
     ...(selection.strictLODEnforcementEnabled === true
       ? { strictLODEnforcementEnabled: true }
       : {}),
+    ...(selection.labelPolicy === undefined
+      ? {}
+      : { labelPolicy: selection.labelPolicy }),
     ...(selection.shardParityCheckEnabled === true
       ? { shardParityCheckEnabled: true }
       : {}),

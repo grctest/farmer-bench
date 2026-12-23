@@ -2072,7 +2072,11 @@ export function settleLimitOrdersNight(
           yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: 'LIMIT_ORDER_FILLED',
-          message: `Limit order ${item.id} filled ${fillQuantity} ${crop} at the authoritative spot quote ${quoteCents}c (limit ${limitCents}c)${remainingAfterFill > 0 && !due ? `; ${remainingAfterFill} remains resting` : ''}`,
+          message: `Limit order ${item.id} filled ${handling.paidQuantityBu} ${crop} paid${
+            handling.paidQuantityBu === fillQuantity
+              ? ''
+              : ` (${fillQuantity} gross after shrink)`
+          } at the authoritative spot quote ${quoteCents}c (limit ${limitCents}c)${remainingAfterFill > 0 && !due ? `; ${remainingAfterFill} remains resting` : ''}`,
         },
       ]);
       next = recordBuyerSale(next, 'elevator', sold.revenueCents);

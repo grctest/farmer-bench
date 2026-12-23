@@ -946,6 +946,58 @@ describe('W2-D zone tools + fan-out + D/E commits', () => {
   });
 });
 
+// Fixed-seed lane: the four zone read tools are exercised on a zoned field.
+describe('zone observability read lane', () => {
+  test('detail pages walk to null and alerts/grid status answer', async () => {
+    const run = await createRun({ seed: 'zone-observability-lane' });
+    const session = createSession(run);
+    const field = session.run.state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const half = Math.floor(field.acres / 2);
+    setState(session, {
+      ...session.run.state,
+      fields: session.run.state.fields.map((candidate) =>
+        candidate.id === field.id
+          ? {
+              ...candidate,
+              zones: [
+                { id: 'Z-01', acres: half },
+                { id: 'Z-02', acres: candidate.acres - half },
+              ] as unknown as NonNullable<typeof candidate.zones>,
+            }
+          : candidate,
+      ),
+    });
+    const seen = new Set<number>();
+    let cursor: number | undefined;
+    let pages = 0;
+    for (;;) {
+      const page = await invokeTool(session, 'get_zone_detail', {
+        fieldId: field.id,
+        zoneId: 'Z-01',
+        ...(cursor === undefined ? {} : { cursor }),
+      });
+      expect(page.code).toBe('OK');
+      const data = page.data as {
+        cells: readonly { cellIdx: number }[];
+        nextCursor: number | null;
+      };
+      for (const cell of data.cells) seen.add(cell.cellIdx);
+      pages += 1;
+      if (data.nextCursor === null || pages > 100) break;
+      cursor = data.nextCursor;
+    }
+    expect(pages).toBeGreaterThan(1);
+    expect(seen.size).toBeGreaterThan(0);
+    const alerts = await invokeTool(session, 'get_zone_alerts', {});
+    expect(alerts.code).toBe('OK');
+    const grid = await invokeTool(session, 'get_grid_status', {
+      fieldId: field.id,
+    });
+    expect(grid.code).toBe('OK');
+  });
+});
+
 // Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
 expectTypeOf(INTER_ZONE_SPILLOVER_CAP).not.toBeAny();
 expectTypeOf(activateWorkOrder).not.toBeAny();
