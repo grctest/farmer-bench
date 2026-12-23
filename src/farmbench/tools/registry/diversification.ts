@@ -656,6 +656,8 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
           'capacityBunches',
           'priceCents',
           'price',
+          // The sale grade is persisted on the lot; a caller label is never read.
+          'grade',
         ].filter((key) => input[key] !== undefined);
         const result = settleFloristDemand(state, cropId, requestedBunches);
         return {

@@ -900,6 +900,7 @@ export function advanceForageNight(
             yearIndex: clock.yearIndex,
             phase: clock.phase,
             code: 'FORAGE_COMBUSTION',
+            enablingTool: 'manage_forage',
             message:
               `Wet bale lot ${lot.id} lost ${burnedKg} kg to spontaneous combustion; ` +
               'check manage_forage status and sell_forage to recover the remaining lot',
@@ -938,9 +939,16 @@ export function advanceForageNight(
     const rfv = resolved?.rfv;
     if (rfv === undefined || rfv === lot.testedRfv) return lot;
     const rfvFactor = Math.max(0.6, Math.min(1.2, rfv / 100));
+    // A later test replaces the prior factor: compounding on the already
+    // revalued lot would let repeated tests inflate its value without bound.
+    const priorFactor =
+      lot.testedRfv === undefined
+        ? 1
+        : Math.max(0.6, Math.min(1.2, lot.testedRfv / 100));
+    const baseValueCentsPerKg = lot.valueCentsPerKg / priorFactor;
     const valueCentsPerKg = Math.max(
       6,
-      Math.round(lot.valueCentsPerKg * rfvFactor),
+      Math.round(baseValueCentsPerKg * rfvFactor),
     );
     const held = inventory.find((item) => item.id === lot.inventoryLotId);
     if (held !== undefined) {

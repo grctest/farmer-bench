@@ -749,10 +749,22 @@ export function chooseDisposalMethod(
   herdId: string,
   method: 'render' | 'compost' | 'bury',
 ): PredationResult {
-  const current = state.livestock.find((item) => item.id === herdId)?.predation;
-  if (current === undefined) return { ok: false, state, code: 'NOT_FOUND' };
+  const herd = state.livestock.find((item) => item.id === herdId);
+  const current = herd?.predation;
+  if (current === undefined || herd === undefined) {
+    return { ok: false, state, code: 'NOT_FOUND' };
+  }
   if (!['render', 'compost', 'bury'].includes(method)) {
     return { ok: false, state, code: 'VALIDATION_ERROR' };
+  }
+  // The fee is per disposed carcass: choosing a standing method with nothing
+  // pending is free and must not charge or clear a care task.
+  if (uncollectedCarcassCount(herd) <= 0) {
+    return {
+      ok: true,
+      state: withPredation(state, herdId, { ...current, disposalMethod: method }),
+      data: { id: method, costCents: 0 },
+    };
   }
   const profile = DISPOSAL_METHODS[method];
   if (state.finance.cashCents < profile.costCents) {

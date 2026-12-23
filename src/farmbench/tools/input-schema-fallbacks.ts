@@ -295,6 +295,12 @@ const AUTOMATION_HANDLER_ARG_KEYS: Readonly<
   set_automation: ['assetId'],
 };
 
+/** Sale arguments read by the direct and florist-demand handlers. */
+const SALE_HANDLER_ARG_KEYS: Readonly<Record<string, readonly string[]>> = {
+  sell_direct: ['crop', 'quantity', 'qty', 'lotId'],
+  settle_florist_demand: ['cropId', 'quantity'],
+};
+
 /**
  * Pickup-booking arguments read by the livestock sale and processing handlers.
  * `schedulePickup` and `pickupYearIndex` are handler reads with no generated
@@ -330,6 +336,7 @@ const HANDLER_ARG_KEY_MAPS: readonly Readonly<
   PROCESSOR_PICKUP_HANDLER_ARG_KEYS,
   FINANCIAL_REPORT_HANDLER_ARG_KEYS,
   AUTOMATION_HANDLER_ARG_KEYS,
+  SALE_HANDLER_ARG_KEYS,
 ];
 
 /** Observed closed argument surface per tool. */

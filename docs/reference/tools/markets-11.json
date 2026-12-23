@@ -182,6 +182,54 @@
     }
   },
   {
+    "name": "dispose_residue_failed_lot",
+    "description": "Destroy one inventory lot whose persisted residue screen failed, writing its book value off to losses and removing it from inventory. A passed or untested lot, or a pledged lot, is refused.",
+    "domain": "markets",
+    "action": "dispose_residue_failed_lot",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "dispose_residue_failed_lotInput",
+      "description": "Destroy one inventory lot whose persisted residue screen failed, writing its book value off to losses and removing it from inventory. A passed or untested lot, or a pledged lot, is refused.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "lot_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      },
+      "required": []
+    },
+    "outputSchema": {
+      "title": "dispose_residue_failed_lotOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
     "name": "close_position",
     "description": "Close a futures position at the current quote, settling P&L and releasing margin.",
     "domain": "markets",

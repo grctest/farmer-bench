@@ -2553,23 +2553,15 @@ function coveredShedForNightLayUp(state: FarmState): string | null {
 }
 
 function applyMachineLayUp(state: FarmState, clock: SimClock): FarmState {
-  const automatic = true;
-  if (automatic) {
-    if (!isFreezingSeason(clock.day)) return state;
-  } else if (
-    !state.machinery.machines.some((machine) => machine.layUpRequested === true)
-  ) {
-    if (!isFreezingSeason(clock.day)) return state;
-    return addNoticeOnce(state, {
-      id: `NOTICE-LAY-UP-NOT-REQUESTED-${clock.yearIndex}-${clock.day}`,
-      day: clock.day,
-      yearIndex: clock.yearIndex,
-      phase: clock.phase,
-      code: 'NOT_REQUESTED',
-      message:
-        'Winter lay-up requires an explicit lay_up_machine request; no machine was laid up',
-    });
-  }
+  // In freezing season the calendar lays up every idle machine. Outside it,
+  // only an explicit `lay_up_machine` request can, so the intent is not
+  // unreachable from the Night pass.
+  const freezing = isFreezingSeason(clock.day);
+  const requested = state.machinery.machines.some(
+    (machine) => machine.layUpRequested === true,
+  );
+  if (!freezing && !requested) return state;
+  const automatic = freezing;
   let next = state;
   let noCoverNotified = false;
   for (const machine of next.machinery.machines) {

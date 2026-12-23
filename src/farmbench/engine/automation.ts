@@ -292,6 +292,8 @@ function chargeAutomationLabourNight(
       { accountId: 'labor', direction: 'debit', amountCents: costCents },
       { accountId: 'cash', direction: 'credit', amountCents: costCents },
     ],
+    // One charge per farm day: a replayed Night must not post the upkeep twice.
+    `automation-labour-upkeep:${clock.yearIndex}:${clock.day}`,
   );
   return {
     ...state,

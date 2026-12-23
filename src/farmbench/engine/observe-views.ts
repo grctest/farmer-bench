@@ -277,6 +277,7 @@ import {
   publishedCustomWorkOffers,
 } from './finance.ts';
 import { isFlowerCropId, isFlowerLot } from './flower-contract.ts';
+import { persistedFlowerSaleGrade } from './flower-quality.ts';
 import { flowerEnterpriseObservation } from './flower-enterprise.ts';
 import {
   apiarySaleBlocked,
@@ -562,6 +563,7 @@ import {
 } from './waste-system.ts';
 import {
   controlledDrainageRetention,
+  stockWaterHeated,
   waterOpsAlerts,
 } from './water-operations.ts';
 import {
@@ -1396,7 +1398,9 @@ export function buildSalesObservationSlices(
             priceCentsPerUnit: flowerPriceCentsPerUnit,
             marketPriceCentsPerUnit: flowerPriceCentsPerUnit,
             gradeAdjustedMarketPriceCents: flowerPriceCentsPerUnit,
-            grade: quality.grade ?? '',
+            // The settlement grade (worst label, snapshot decay included) is
+            // the one the outlet pays; the read must not prefer a better one.
+            grade: persistedFlowerSaleGrade(lot),
             buyerId: COUNTERPARTY.elevator,
             source: 'market-grade' as const,
           }
@@ -4654,9 +4658,13 @@ function projectHerdBlocks(
                     ? Math.round((drinkable / (herd.waterReserveL ?? 1)) * 100)
                     : 0,
               }),
-          ...(herd.waterQuality?.heated === undefined
-            ? {}
-            : { heaterEffective: herd.waterQuality.heated }),
+          // One heater authority: the trough is effective only when the
+          // shared stock-water round would treat it as heated.
+          ...(stockWaterHeated(state, herd, state.clock.day)
+            ? { heaterEffective: true }
+            : herd.waterQuality?.heated === undefined
+              ? {}
+              : { heaterEffective: false }),
           ...(herd.ventilationAirflowHours === undefined
             ? {}
             : { ventilationAirflowHours: herd.ventilationAirflowHours }),

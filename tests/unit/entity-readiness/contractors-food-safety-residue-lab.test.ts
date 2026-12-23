@@ -1,4 +1,5 @@
 /** Acceptance regressions for the food-safety residue-lab entity-readiness fixes (FSL-01..FSL-10). */
+import '../../../src/farmbench/runner/tool-validation.ts';
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
@@ -330,6 +331,29 @@ describe('FSL-01 residue-lab service', () => {
 });
 
 describe('FSL-02 multi-lot residue gate', () => {
+  test('positive: a residue-failed lot can be lawfully disposed while a passed lot is refused', async () => {
+    const state = withLots(await base(), [
+      milkLot('M-FAIL', 10, result(false)),
+      milkLot('M-PASS', 10, result(true), 'H-002'),
+    ]);
+    const refused = invoke('dispose_residue_failed_lot', state, {
+      lotId: 'M-PASS',
+    });
+    expect(refused.code).toBe('VALIDATION_ERROR');
+    expect(refused.state.inventory.some((lot) => lot.id === 'M-PASS')).toBe(
+      true,
+    );
+
+    const disposed = invoke('dispose_residue_failed_lot', state, {
+      lotId: 'M-FAIL',
+    });
+    expect(disposed.code).toBe('OK');
+    expect(disposed.state.inventory.some((lot) => lot.id === 'M-FAIL')).toBe(
+      false,
+    );
+    expect(dataOf(disposed)['writtenOffCents']).toBe(4200);
+  });
+
   test('positive: a contaminated second lot rejects a sale spanning both lots', async () => {
     const state = withLots(await base(), [
       milkLot('M-10', 10, result(true)),

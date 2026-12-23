@@ -225,7 +225,7 @@ const PLACEHOLDER_TOOLS: readonly FoundationPlaceholder[] = [
     domain: 'competitors',
     action: 'get_shared_market',
     description:
-      'Report the shared competitor market, labour, contractor and elevator arena, including the contractor market source and per-service capacity (tiling included). Pass service=<contractorServiceId> to select the detailed eight-week contractor block (default drill).',
+      'Report the shared competitor market, labour, contractor and elevator arena, including the contractor market source and per-service capacity (tiling included). Pass service=<contractorServiceId> to select the detailed eight-week contractor block (default plant).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -233,7 +233,7 @@ const PLACEHOLDER_TOOLS: readonly FoundationPlaceholder[] = [
           type: 'string',
           enum: [...PUBLISHED_CONTRACTOR_SERVICES],
           description:
-            'Contractor service for the detailed eight-week block (default drill).',
+            'Contractor service for the detailed eight-week block (default plant).',
         },
         contractor_service: {
           type: 'string',
@@ -965,7 +965,7 @@ function runConfigReport(state: FarmState) {
 function sharedMarketReport(
   state: FarmState,
   context?: ToolInvocationContext,
-  requestedService: (typeof PUBLISHED_CONTRACTOR_SERVICES)[number] = 'drill',
+  requestedService: (typeof PUBLISHED_CONTRACTOR_SERVICES)[number] = 'plant',
 ) {
   const arena = state.competitors;
   const summary = competitorArenaSummary(arena);

@@ -2592,6 +2592,26 @@ export function createWinteriseIrrigationWorkOrder(
       },
     };
   }
+  // A queued winterise order already owns this crop year's fee: charging and
+  // creating a second order on a repeat call would double-post the service.
+  const pendingWinterise = state.workOrders.some(
+    (order) =>
+      order.fieldId === fieldId &&
+      order.operation === 'winterise_irrigation' &&
+      !['complete', 'cancelled', 'failed'].includes(order.status),
+  );
+  if (pendingWinterise) {
+    return {
+      state,
+      code: 'ALREADY_CONTAINED',
+      data: {
+        ...view,
+        fieldId,
+        rejectionCode: 'ALREADY_BOOKED',
+        alreadyBooked: true,
+      },
+    };
+  }
   if (state.finance.cashCents < WINTERISATION_COST_CENTS) {
     return {
       state,

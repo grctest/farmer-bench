@@ -1,4 +1,5 @@
 /** Deduped acceptance regressions for contractor, lender and residue-lab fixes. */
+import '../../src/farmbench/runner/tool-validation.ts';
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
 import { clockAtTick } from '../../src/farmbench/engine/clock.ts';

@@ -69,14 +69,14 @@
   },
   {
     "name": "get_shared_market",
-    "description": "Report the shared competitor market, labour, contractor and elevator arena, including the contractor market source and per-service capacity (tiling included). Pass service=<contractorServiceId> to select the detailed eight-week contractor block (default drill).",
+    "description": "Report the shared competitor market, labour, contractor and elevator arena, including the contractor market source and per-service capacity (tiling included). Pass service=<contractorServiceId> to select the detailed eight-week contractor block (default plant).",
     "domain": "competitors",
     "action": "get_shared_market",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "get_shared_marketInput",
-      "description": "Report the shared competitor market, labour, contractor and elevator arena, including the contractor market source and per-service capacity (tiling included). Pass service=<contractorServiceId> to select the detailed eight-week contractor block (default drill).",
+      "description": "Report the shared competitor market, labour, contractor and elevator arena, including the contractor market source and per-service capacity (tiling included). Pass service=<contractorServiceId> to select the detailed eight-week contractor block (default plant).",
       "type": "object",
       "properties": {
         "service": {
@@ -90,7 +90,7 @@
             "trucking",
             "tiling"
           ],
-          "description": "Contractor service for the detailed eight-week block (default drill)."
+          "description": "Contractor service for the detailed eight-week block (default plant)."
         },
         "contractor_service": {
           "type": "string",

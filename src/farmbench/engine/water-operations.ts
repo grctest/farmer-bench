@@ -32,6 +32,7 @@ import {
   dailyWeather,
   type FrostHarvestGate,
   frostHarvestGate,
+  weatherForRunDay,
 } from './weather.ts';
 
 // @lat: [[land-water#Land, leases, and water#Water operations]]
@@ -167,7 +168,7 @@ export function waterOpsFor(state: FarmState): WaterOpsState {
  * stamp. Purpose: the stock-water round and the herd tick must agree on whether
  * a trough is protected. Owner: engine/water-operations.ts.
  */
-function stockWaterHeated(
+export function stockWaterHeated(
   state: FarmState,
   herd: {
     readonly id: string;
@@ -281,7 +282,12 @@ export function waterSystemStatus(
   const structure = state.structures.find((item) => item.id === 'water_system');
   const heaterEffective = stockWaterHeated(state, herd, day);
   const freezeFraction = waterFreezeFraction(
-    dailyWeather(seed, day).tMinC,
+    weatherForRunDay({
+      seed,
+      climate: state.climate,
+      yearIndex: state.clock.yearIndex,
+      day,
+    }).tMinC,
     heaterEffective,
   );
   const condition = structure?.condition ?? 100;
@@ -585,7 +591,12 @@ export function checkStockWater(
   const herd = state.livestock.find((item) => item.id === herdId);
   if (herd === undefined) return { ok: false, state, code: 'UNKNOWN_HERD' };
   const ops = waterOpsFor(state);
-  const weather = dailyWeather(seed, clock.day);
+  const weather = weatherForRunDay({
+    seed,
+    climate: state.climate,
+    yearIndex: clock.yearIndex,
+    day: clock.day,
+  });
   const heated = stockWaterHeated(state, herd, clock.day);
   const frozen = waterFreezeFraction(weather.tMinC, heated);
   const clear = frozen < 0.25;

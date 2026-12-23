@@ -1,4 +1,5 @@
 /** Acceptance regressions for the neighbour-farmer entity-readiness fixes (NF-01..NF-14). */
+import '../../../src/farmbench/runner/tool-validation.ts';
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { customWorkRevenueCents } from '../../../src/farmbench/engine/ancillary-income.ts';
@@ -285,10 +286,10 @@ describe('NF-05 - NPC capacity attributes are load-bearing', () => {
     if (definition === undefined) throw new Error('missing competitor');
     const zeroCatalog = {
       ...source,
-      competitors: [
-        { ...definition, contractor_capacity_pct: 0 },
-        ...source.competitors.slice(1),
-      ],
+      competitors: source.competitors.map((entry) => ({
+        ...entry,
+        contractor_capacity_pct: 0,
+      })),
     };
     expect(
       createCompetitorArenaState(zeroCatalog, SEED).elevatorSlots?.[0]
@@ -330,9 +331,14 @@ describe('NF-06 - NPC occupancy counts against elevator capacity', () => {
       (arena.elevatorSlots ?? []).find((slot) => slot.day === day)
         ?.bookedUnits ?? 0;
     expect(npcBooked).toBeGreaterThan(0);
+    // The gate's remaining capacity is the daily capacity minus the pooled
+    // NPC booking (which is already capped below capacity by the farm
+    // reserve), so derive the boundary instead of hard-coding it.
+    const remainingBu = 5000 - npcBooked;
+    expect(remainingBu).toBeGreaterThan(0);
     const full = invoke('schedule_delivery', state, {
       deliveryDay: day,
-      bushels: 4000,
+      bushels: remainingBu + 1,
     });
     expect(full.code).toBe('SLOT_FULL');
     expect(dataOf(full)).toMatchObject({
@@ -342,7 +348,7 @@ describe('NF-06 - NPC occupancy counts against elevator capacity', () => {
     });
     const ok = invoke('schedule_delivery', state, {
       deliveryDay: day,
-      bushels: 2500,
+      bushels: remainingBu,
     });
     expect(ok.code).toBe('OK');
     expect(

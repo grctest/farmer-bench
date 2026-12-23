@@ -1024,7 +1024,10 @@ export function headerCoversCrop(
   cropScope: readonly string[],
   cropId: string,
 ): boolean {
-  return cropScope.includes(cropId);
+  // An empty published scope is general-purpose, not "covers nothing": the
+  // opening combines publish no crop restriction. A non-empty scope must name
+  // the crop, so a genuinely wrong implement is still refused.
+  return cropScope.length === 0 || cropScope.includes(cropId);
 }
 
 /* ---------------- repair as time, not just cash ----------------- */

@@ -568,6 +568,9 @@ export function buildStartingState(
   const machines: MachineState[] = catalog.equipment.starting_fleet.map(
     (machine) => {
       const capacity = fuelCapacityFor(machine.machine_id, equipmentView);
+      const equipmentRow = catalog.equipment.machines.find(
+        (item) => item.id === machine.machine_id,
+      );
       // The catalog resale anchor is condition-adjusted, so divide the
       // condition back out for the full-condition basis; the persisted resale
       // is then the engine's same-day cash quote for that basis, never the
@@ -594,6 +597,15 @@ export function buildStartingState(
                 fuelCapacityL: capacity,
                 fuelGrade: 'summer' as const,
               }),
+          // The opening combine must carry the same grain-tank seam the
+          // purchase path stamps, or its tank never fills or pauses.
+          ...(typeof equipmentRow?.grain_tank_bu === 'number' &&
+          equipmentRow.grain_tank_bu > 0
+            ? {
+                grainTankCapacityBu: equipmentRow.grain_tank_bu,
+                grainTankBu: 0,
+              }
+            : {}),
         },
         machine.condition,
       );

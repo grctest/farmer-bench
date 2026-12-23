@@ -1,3 +1,4 @@
+import '../../../src/farmbench/runner/tool-validation.ts';
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { structuresWearNight } from '../../../src/farmbench/engine/finance/structure-wear-night.ts';

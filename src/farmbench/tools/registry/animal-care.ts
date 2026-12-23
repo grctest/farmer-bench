@@ -54,6 +54,7 @@ import {
 import {
   appendGeneticsRecord,
   cullClassForHerd,
+  herdMeans,
   nextGeneticsRecordSequence,
   parseAnimalScope,
 } from '../../engine/livestock-cohorts.ts';
@@ -1362,8 +1363,19 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             : [];
         });
         const welfareScore = herdWelfare(state, herd).score;
+        // When cohorts are persisted they are the per-head authority: the
+        // head-weighted mean keeps newborn cohorts at their own low weight
+        // instead of valuing them at the herd average (SW-18). The single
+        // cohort fast path returns the herd's own average unchanged.
+        const cohortMeanWeightKg =
+          herd.cohorts === undefined || herd.cohorts.length === 0
+            ? undefined
+            : herdMeans(herd, herd.cohorts).avgWeightKg;
         const avgWeightKg =
-          herd.avgWeightKg ?? DEFAULT_CULL_WEIGHT_KG[herd.speciesId] ?? 0;
+          cohortMeanWeightKg ??
+          herd.avgWeightKg ??
+          DEFAULT_CULL_WEIGHT_KG[herd.speciesId] ??
+          0;
         const cullGrade = calfCullGrade({
           avgWeightKg,
           conditionScore:

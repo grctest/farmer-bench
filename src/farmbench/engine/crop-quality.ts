@@ -529,6 +529,9 @@ export function applyRootFrostExposure(
       yearIndex: input.clock.yearIndex,
       phase: input.clock.phase,
       code: 'ROOT_FROST_EXPOSURE',
+      // The alert surface already maps this code to its recovery tool; the
+      // notice itself must name it too.
+      enablingTool: 'configure_root_store',
       message:
         `${lot.productId} lot ${lot.id} lost ${(lossPct * 100).toFixed(1)}% to ` +
         `${input.tMinC}C frost exposure; re-clamp or sell before further loss`,

@@ -100,7 +100,7 @@ Cull and auction outcomes share the bid spread, commission, yardage and processo
 
 [[src/farmbench/tools/registry/markets.ts]] `send_to_processing` accepts an optional `herdId` when several herds share a species; without it, compatibility behavior selects the first eligible herd.
 
-The dairy chain is reachable from the opening farm through the published bootstrap in [[src/farmbench/engine/dairy-operations.ts#dairyBootstrapPath]]: buy the cows, install the parlor and tank through their lead times, mix the ration, and collect through the Night dairy tick — no catalog mixer exists and none is invented.
+The dairy chain is reachable from the opening farm: buy the cows with `buy_livestock`, install the parlor and tank through their lead times with `buy_machine`, mix the ration with `mix_tmr`, and collect through the Night dairy tick.
 
 The `manage_dairy` `clean_spill` and `repair_fire` actions are paid CIP: each needs a live matching incident, one claim per phase and a posted repairs/cash entry priced by [[src/farmbench/engine/dairy-operations.ts#dairyIncidentCleanupCostCents]] at 600 cents per point. [[src/farmbench/engine/dairy-operations.ts#consumeDairyIncidentTick]] is the shared tick: it holds 0.5 kg milk and debits 0.2 health per severity point, caps the grade write-down at 0.5, decays residual severity 25% and keeps at most eight history entries. A product spill quarantines the milk lot and the herd through [[src/farmbench/engine/dairy-operations.ts#createDairyProductSpill]], and only [[src/farmbench/engine/dairy-operations.ts#cleanDairyProductSpill]] clears it after one once-keyed integer-cent disposal; caller clean or grade labels cannot clear the persisted flag.
 

@@ -15,6 +15,7 @@ import {
   withPersistedResidueResults,
 } from '../../engine/food-safety.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+import { lienSaleStatusForLot } from '../../engine/lender.ts';
 import { saleGateForHerd } from '../../engine/livestock-cohorts.ts';
 import { withdrawalDaysRemaining } from '../../engine/livestock-health.ts';
 import { livestockSaleEnablingTool } from '../../engine/livestock-sale-gate.ts';
@@ -499,6 +500,93 @@ const clearHoneyResidue: OrderedToolDefinition = {
   },
 };
 
+const disposeResidueFailedLot: OrderedToolDefinition = {
+  order: 63.74,
+  tool: {
+    name: 'dispose_residue_failed_lot',
+    domain: 'markets',
+    action: 'dispose_residue_failed_lot',
+    phase: 'M/A/E',
+    description:
+      'Destroy one inventory lot whose persisted residue screen failed, writing its book value off to losses and removing it from inventory. A passed or untested lot, or a pledged lot, is refused.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        lotId: { type: 'string', minLength: 1 },
+        lot_id: { type: 'string', minLength: 1 },
+      },
+      required: [],
+    },
+    invoke: (state, args) => {
+      const input = asRecord(args);
+      const lotId = stringArg(input, 'lotId') || stringArg(input, 'lot_id');
+      if (lotId === '') {
+        return { state, code: 'VALIDATION_ERROR', data: { field: 'lotId' } };
+      }
+      const lot = state.inventory.find((candidate) => candidate.id === lotId);
+      if (lot === undefined) {
+        return { state, code: 'UNKNOWN_LOT', data: { lotId } };
+      }
+      const result = (lot as { residueTestResult?: ResidueTestResult })
+        .residueTestResult;
+      if (result?.tested !== true || result.passed === true) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            lotId,
+            reason: 'only a residue-failed lot can be disposed here',
+          },
+        };
+      }
+      if (lienSaleStatusForLot(state, lot.id).saleBlocked) {
+        return {
+          state,
+          code: 'SALE_REQUIRES_LIEN_RELEASE',
+          data: { lotId, enablingTool: 'release_lien' },
+        };
+      }
+      // Balanced write-off at book value; no invented disposal fee.
+      const writtenOffCents = Math.max(0, Math.round(lot.valueCents));
+      const ledger =
+        writtenOffCents > 0
+          ? postLedgerEntry(
+              state.ledger,
+              state.clock,
+              `Residue disposal ${lotId}`,
+              [
+                {
+                  accountId: 'losses',
+                  direction: 'debit',
+                  amountCents: writtenOffCents,
+                },
+                {
+                  accountId: 'inventory',
+                  direction: 'credit',
+                  amountCents: writtenOffCents,
+                },
+              ],
+            )
+          : state.ledger;
+      return {
+        state: {
+          ...state,
+          inventory: state.inventory.filter((candidate) => candidate.id !== lotId),
+          ledger,
+        },
+        code: 'OK',
+        data: { lotId, disposedQuantity: lot.quantity, writtenOffCents },
+      };
+    },
+  },
+};
+
 /** Residue-lab tool entries wired once into the canonical tool registry. */
 export const foodSafetyResidueLabToolEntries: readonly OrderedToolDefinition[] =
-  [runResidueTest, cancelResidueTest, clearHoneyResidue];
+  [
+    runResidueTest,
+    cancelResidueTest,
+    clearHoneyResidue,
+    disposeResidueFailedLot,
+  ];

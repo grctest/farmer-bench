@@ -8,6 +8,7 @@ import {
   woolGradeForHerd,
 } from '../../engine/animal-enterprises.ts';
 import { assetForRule } from '../../engine/automation-assets.ts';
+import { manureProfileIdForSpecies } from '../../engine/manure-application.ts';
 import { getBuyerStanding } from '../../engine/buyer-standing.ts';
 import { calibratedPeakYieldKg } from '../../engine/calibrated-livestock.ts';
 import { calibrationDue } from '../../engine/calibration.ts';
@@ -3180,6 +3181,19 @@ function removeManureLivestock(
   herd: LivestockHerd,
   index: number,
 ): ToolInvocationResult {
+  // A species with no manure profile (a guardian dog) has nothing to remove:
+  // refuse with a shaped code instead of letting the rate helper throw.
+  if (manureProfileIdForSpecies(herd.speciesId) === null) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        herdId,
+        speciesId: herd.speciesId,
+        reason: 'species has no manure profile',
+      },
+    };
+  }
   const availableKg = Math.max(0, herd.manureKg ?? 0);
   if (availableKg <= 0) {
     return {

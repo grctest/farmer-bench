@@ -100,6 +100,9 @@
         "capacityBuPerHour": {
           "type": "number"
         },
+        "crop_id": {
+          "type": "string"
+        },
         "incorporated_within_24h_same_date": {
           "type": "boolean"
         },
@@ -108,6 +111,14 @@
         },
         "price_basis": {
           "type": "string"
+        },
+        "quantity": {
+          "type": "number"
+        },
+        "quantityL": {
+          "not": {
+            "type": "null"
+          }
         },
         "seed_lot_id": {
           "type": "string"
