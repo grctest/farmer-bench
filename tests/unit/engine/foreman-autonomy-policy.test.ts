@@ -81,4 +81,21 @@ describe('LCF-03 foreman autonomy grant', () => {
     expect(preview?.autoVerify).toBe(false);
     expect(preview?.projectedFailsClosed).toBe(1);
   });
+
+  test("a persisted 'unreviewed' review state is still pending", () => {
+    const state = policyState();
+    const task = state.taskAssignments?.[0];
+    if (task === undefined) throw new Error('missing task');
+    const granted = setAutonomyPolicy(state, 'W-002', 0.5, true);
+    if (!granted.ok) throw new Error(granted.code);
+    const legacy: FarmState = {
+      ...granted.state,
+      taskAssignments: [{ ...task, reviewState: 'unreviewed' }],
+    };
+    const legacyTask = legacy.taskAssignments?.[0];
+    if (legacyTask === undefined) throw new Error('missing legacy task');
+    // 'unreviewed' is legacy noise, not a verdict: the Night pass must still
+    // treat the critical ticket as pending and auto-verify it under the grant.
+    expect(nightAutoVerify(legacy, legacyTask)).toBe(true);
+  });
 });

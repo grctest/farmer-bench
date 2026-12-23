@@ -236,11 +236,15 @@ export function handHarvestCrewCovers(
   cropId: string,
   day: number,
   requiredCrew: number,
+  requiredAcres: number,
 ): boolean {
   return logisticsFor(state).crews.some(
     (crew) =>
       crew.cropId === cropId &&
       (crew.crewSize ?? 0) >= requiredCrew &&
+      // Coverage is priced per acre: a small booking must not gate a whole
+      // field. A legacy booking without the stored area covers nothing.
+      (crew.bookedAcres ?? 0) >= requiredAcres &&
       day >= crew.startDay &&
       day < crew.startDay + crew.days,
   );
@@ -328,6 +332,7 @@ export function harvestGateOutcome(input: {
         input.cropId,
         state.clock.day,
         handLabour.crewSize,
+        field.acres,
       ),
   };
 }

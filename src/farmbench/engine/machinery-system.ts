@@ -2439,7 +2439,9 @@ function applyFuelReserveNotices(
       continue;
     }
     next = addNoticeOnce(next, {
-      id: `NOTICE-${FUEL_RESERVE_LOW_ALERT_CODE}-${machineId}`,
+      // Day-stamped: the once-dedupe must key the event, not the machine, or a
+      // later low-reserve episode after a refuel is silently suppressed.
+      id: `NOTICE-${FUEL_RESERVE_LOW_ALERT_CODE}-${machineId}-${clock.yearIndex}-${clock.day}`,
       day: clock.day,
       yearIndex: clock.yearIndex,
       phase: clock.phase,

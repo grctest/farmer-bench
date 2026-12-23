@@ -208,7 +208,9 @@ export function buildCalibrationReport(
   };
   const blockers: CalibrationBlocker[] = [];
   for (const claim of claims) {
-    bySource[claim.source] = (bySource[claim.source] ?? 0) + 1;
+    // Display label only: an empty source is what the blocker rejects.
+    const sourceLabel = claim.source.length === 0 ? 'unknown' : claim.source;
+    bySource[sourceLabel] = (bySource[sourceLabel] ?? 0) + 1;
     byConfidence[claim.confidence] += 1;
     if (claim.edition === undefined) metadataGaps.missingEdition += 1;
     if (claim.url === undefined) metadataGaps.missingUrl += 1;

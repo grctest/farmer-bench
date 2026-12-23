@@ -634,7 +634,11 @@ export function projectForageWindrows(
   forecast: readonly ForageForecastDay[],
   todayOrdinal: number,
 ): readonly ForageWindrowProjection[] {
-  return records.map((record) => {
+  // A baled record is finished history, not a live windrow: every other
+  // consumer filters it, so the shared projection must too.
+  return records
+    .filter((record) => record.status !== 'baled')
+    .map((record) => {
     const profile = FORAGE_CROPS[record.cropId];
     const [bandMin, bandMax] = profile.safeMoistureBandPct;
     const moistureBandReason =

@@ -16,13 +16,21 @@
           "type": "integer",
           "minimum": 0
         },
+        "days": {
+          "type": "number"
+        },
         "from_day": {
           "type": "number"
         },
         "limit": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 500
+          "maximum": 25
+        },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
         },
         "to_day": {
           "type": "number"
@@ -75,16 +83,93 @@
         "action": {
           "type": "string"
         },
+        "animal_id": {
+          "type": "string"
+        },
         "collateralValueCents": {
           "type": "number"
         },
         "collateral_value_cents": {
           "type": "number"
         },
+        "colony_id": {
+          "type": "string"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "cursor": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "field_id": {
+          "type": "string"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "implement_id": {
+          "type": "string"
+        },
+        "inventoryLotId": {
+          "type": "string"
+        },
         "limit": {
           "type": "number"
         },
+        "loan_id": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
+        "policy_id": {
+          "type": "string"
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
+        },
+        "supplier_id": {
+          "type": "string"
+        },
+        "to_day": {
+          "type": "number"
+        },
         "verb": {
+          "type": "string"
+        },
+        "work_order_id": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
           "type": "string"
         }
       }

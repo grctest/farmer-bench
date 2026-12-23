@@ -12,6 +12,7 @@ import {
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import { handHarvestCrewCovers } from '../../../src/farmbench/tools/harvest-gates.ts';
 
 async function base(): Promise<FarmState> {
   return buildStartingState(await loadCatalogBundle());
@@ -38,8 +39,31 @@ describe('harvest logistics', () => {
     if (!assigned.ok) throw new TypeError('assign failed');
     const cart = logisticsFor(assigned.state).carts[0];
     expect(cart?.starvationRisk).toBeGreaterThan(0.5);
-    expect(harvestLogisticsAlerts(assigned.state).length).toBeGreaterThan(0);
+    const alerts = harvestLogisticsAlerts(assigned.state);
+    expect(alerts.length).toBeGreaterThan(0);
+    expect(alerts[0]?.enablingTool).toBe('manage_harvest');
     expect(() => assertStateInvariants(assigned.state)).not.toThrow();
+  });
+
+  test('overlapping crew windows raise an enabling alert', async () => {
+    const state = await base();
+    const seeded = {
+      ...state,
+      extendedSystems: {
+        ...state.extendedSystems,
+        harvestLogistics: {
+          carts: [],
+          crews: [
+            { id: 'CREW-A', crewId: 'A', startDay: 10, days: 3, costCents: 100 },
+            { id: 'CREW-B', crewId: 'B', startDay: 11, days: 3, costCents: 100 },
+          ],
+        },
+      },
+    } as FarmState;
+    const alerts = harvestLogisticsAlerts(seeded);
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]?.id).toBe('harvestlog:crew-overlap:CREW-A:CREW-B');
+    expect(alerts[0]?.enablingTool).toBe('manage_harvest');
   });
 
   test('custom crew booking charges and prevents overlap', async () => {
@@ -83,6 +107,39 @@ describe('harvest logistics', () => {
     if (set.ok) {
       expect(set.state.fields[0]?.strawFate).toBe('chop');
     }
+  });
+
+  test('crew coverage requires the booked acres, not just the crew size', async () => {
+    const state = await base();
+    const requirement = {
+      cropId: 'pumpkin',
+      crewSize: 4,
+      hoursPerAcre: 8,
+      costCentsPerAcre: 12_000,
+      basis: 'hand harvest',
+    };
+    const small = bookCustomCrew(
+      state,
+      'CREW-1',
+      state.clock.day,
+      1,
+      state.clock,
+      requirement,
+      1,
+    );
+    expect(small.ok).toBe(true);
+    if (!small.ok) throw new TypeError('booking failed');
+    // A one-acre booking must not gate a whole-field hand harvest.
+    expect(
+      handHarvestCrewCovers(small.state, 'pumpkin', state.clock.day, 4, 40),
+    ).toBe(false);
+    expect(
+      handHarvestCrewCovers(small.state, 'pumpkin', state.clock.day, 4, 1),
+    ).toBe(true);
+    // A crew booked for a different crop never covers.
+    expect(
+      handHarvestCrewCovers(small.state, 'flowers', state.clock.day, 4, 1),
+    ).toBe(false);
   });
 });
 

@@ -1,17 +1,29 @@
 [
   {
-    "name": "settle_specialty_contract",
-    "description": "Settle a specialty contract against a real inventory lot (lotId required; quantity capped at the lot and decremented). Prices mark to the engine market; caller price marks are accepted but ignored (see ignoredArgs). The same certification premium gate as spot sales applies to the settled cash.",
+    "name": "record_isolation",
+    "description": "Record a measured isolation distance for an IP field (or lot) with its neighbouring crop. Absence stays failing closed: the identity gate rejects a programme lot with no recorded distance.",
     "domain": "markets",
-    "action": "settle_specialty",
+    "action": "record_isolation",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "settle_specialty_contractInput",
-      "description": "Settle a specialty contract against a real inventory lot (lotId required; quantity capped at the lot and decremented). Prices mark to the engine market; caller price marks are accepted but ignored (see ignoredArgs). The same certification premium gate as spot sales applies to the settled cash.",
+      "title": "record_isolationInput",
+      "description": "Record a measured isolation distance for an IP field (or lot) with its neighbouring crop. Absence stays failing closed: the identity gate rejects a programme lot with no recorded distance.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "field_id": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "distanceM": {
+          "type": "number"
+        },
+        "distance": {
+          "type": "number"
+        },
         "PPE": {
           "type": "string"
         },
@@ -195,16 +207,6 @@
         "claimId": {
           "type": "string"
         },
-        "cleanoutHoursLogged": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "cleanoutHoursRequired": {
-          "not": {
-            "type": "null"
-          }
-        },
         "clear_deficiencies": {
           "type": "boolean"
         },
@@ -287,16 +289,6 @@
             "type": "null"
           }
         },
-        "contaminated": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "contractKind": {
-          "not": {
-            "type": "null"
-          }
-        },
         "contract_id": {
           "type": "string"
         },
@@ -349,11 +341,6 @@
         },
         "cullRate": {
           "type": "number"
-        },
-        "cursor": {
-          "not": {
-            "type": "null"
-          }
         },
         "dairyStatus": {
           "type": "string"
@@ -440,16 +427,7 @@
             "type": "null"
           }
         },
-        "discountCents": {
-          "type": "number"
-        },
-        "distance": {
-          "type": "number"
-        },
         "distanceKm": {
-          "type": "number"
-        },
-        "distanceM": {
           "type": "number"
         },
         "distanceToBloomKm": {
@@ -611,9 +589,6 @@
             "type": "null"
           }
         },
-        "field_id": {
-          "type": "string"
-        },
         "filed": {
           "not": {
             "type": "null"
@@ -651,7 +626,7 @@
         "forecastMaxTempCAtFlowering": {
           "type": "number"
         },
-        "from_day": {
+        "fromDay": {
           "type": "number"
         },
         "frostPocketOffsetC": {
@@ -671,12 +646,6 @@
         },
         "gddToFlowering": {
           "type": "number"
-        },
-        "germinationPct": {
-          "type": "number"
-        },
-        "grade": {
-          "type": "string"
         },
         "grainKg": {
           "type": "number"
@@ -795,9 +764,6 @@
         "inventoryLotId": {
           "type": "string"
         },
-        "ipPremiumCentsPerBu": {
-          "type": "number"
-        },
         "item": {
           "not": {
             "type": "null"
@@ -828,9 +794,6 @@
         "lineId": {
           "type": "string"
         },
-        "loan_id": {
-          "type": "string"
-        },
         "locationM": {
           "type": "object",
           "properties": {
@@ -852,17 +815,11 @@
         "loss_day": {
           "type": "number"
         },
-        "lot_id": {
-          "type": "string"
-        },
         "machine_id": {
           "type": "string"
         },
         "magnitude": {
           "type": "number"
-        },
-        "malting": {
-          "type": "boolean"
         },
         "manureKg": {
           "type": "number"
@@ -952,9 +909,6 @@
         "offFarmHours": {
           "type": "number"
         },
-        "offTypePct": {
-          "type": "number"
-        },
         "offerId": {
           "type": "string"
         },
@@ -989,11 +943,6 @@
         },
         "paddock_id": {
           "type": "string"
-        },
-        "passedSpec": {
-          "not": {
-            "type": "null"
-          }
         },
         "pasture_acres": {
           "type": "number"
@@ -1049,7 +998,7 @@
         "predictedFloweringDay": {
           "type": "number"
         },
-        "premises_id": {
+        "premisesId": {
           "type": "string"
         },
         "premiumChannel": {
@@ -1072,7 +1021,7 @@
         "program": {
           "type": "string"
         },
-        "program_id": {
+        "programId": {
           "type": "string"
         },
         "programme": {
@@ -1083,9 +1032,6 @@
         },
         "proteinLotId": {
           "type": "string"
-        },
-        "proteinPct": {
-          "type": "number"
         },
         "quantity": {
           "type": "number"
@@ -1185,11 +1131,6 @@
             "type": "null"
           }
         },
-        "reserveSlot": {
-          "not": {
-            "type": "null"
-          }
-        },
         "residueViolation": {
           "type": "boolean"
         },
@@ -1197,11 +1138,6 @@
           "type": "number"
         },
         "route": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "savedTraitSeed": {
           "not": {
             "type": "null"
           }
@@ -1403,7 +1339,7 @@
             "type": "null"
           }
         },
-        "to_day": {
+        "toDay": {
           "type": "number"
         },
         "to_paddock_id": {
@@ -1473,18 +1409,8 @@
         "upperTempC": {
           "type": "number"
         },
-        "usedSavedTraitSeed": {
-          "not": {
-            "type": "null"
-          }
-        },
         "variety_id": {
           "type": "string"
-        },
-        "ventilationOn": {
-          "not": {
-            "type": "null"
-          }
         },
         "ventilation_on": {
           "not": {
@@ -1581,9 +1507,6 @@
             "type": "null"
           }
         },
-        "work_order_id": {
-          "type": "string"
-        },
         "worker_id": {
           "type": "string"
         },
@@ -1595,8 +1518,10 @@
         "year": {
           "type": "number"
         },
-        "year_index": {
-          "type": "number"
+        "yearIndex": {
+          "not": {
+            "type": "null"
+          }
         },
         "yieldScore": {
           "not": {
@@ -1606,26 +1531,84 @@
         "zone_id": {
           "type": "string"
         },
-        "priceCentsPerUnit": {
-          "type": "number"
-        },
-        "feedPriceCentsPerBu": {
-          "type": "number"
-        },
-        "maltingPriceCentsPerBu": {
-          "type": "number"
-        },
-        "diversion": {
-          "type": "string"
-        },
         "dry_run": {
           "type": "boolean",
           "description": "When true, preview the invocation against isolated state without mutating the farm."
         }
-      }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "fieldId"
+              ],
+              "properties": {
+                "fieldId": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "required": [
+                "field_id"
+              ],
+              "properties": {
+                "field_id": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "required": [
+                "lotId"
+              ],
+              "properties": {
+                "lotId": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "required": [
+                "lot_id"
+              ],
+              "properties": {
+                "lot_id": {
+                  "type": "string"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "anyOf": [
+            {
+              "required": [
+                "distanceM"
+              ],
+              "properties": {
+                "distanceM": {
+                  "type": "number"
+                }
+              }
+            },
+            {
+              "required": [
+                "distance"
+              ],
+              "properties": {
+                "distance": {
+                  "type": "number"
+                }
+              }
+            }
+          ]
+        }
+      ]
     },
     "outputSchema": {
-      "title": "settle_specialty_contractOutput",
+      "title": "record_isolationOutput",
       "type": "object",
       "properties": {
         "ok": {

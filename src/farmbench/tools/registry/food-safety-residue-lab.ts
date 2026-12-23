@@ -467,6 +467,11 @@ const clearHoneyResidue: OrderedToolDefinition = {
         colonyId,
         input['verified'] === true,
       );
+      // The engine decides from persisted state (disposed honey, the colony's
+      // own re-sample or a dated audit row), so a caller `verified` flag is not
+      // authority - but it must be echoed, never silently dropped.
+      const ignoredArgs =
+        input['verified'] === undefined ? {} : { ignoredArgs: ['verified'] };
       if (!cleared.cleared) {
         return {
           state,
@@ -475,6 +480,7 @@ const clearHoneyResidue: OrderedToolDefinition = {
             colonyId,
             reason:
               'no unresolved violation, or clearance requires disposal and a verified re-sample',
+            ...ignoredArgs,
           },
         };
       }
@@ -486,6 +492,7 @@ const clearHoneyResidue: OrderedToolDefinition = {
           cleared: true,
           chemicalResidueViolation: false,
           enablingTool: 'honeyTradeBlocked',
+          ...ignoredArgs,
         },
       };
     },

@@ -1,57 +1,133 @@
 [
   {
-    "name": "resolve_night_emergency",
-    "description": "Resolve a night emergency (night_calving, burst_pipe, cooler_failure) against the tick-level reserve. Covered emergencies post overtime from the bond; uncovered ones cost stock, dumped product or a repair bill.",
+    "name": "coach_worker",
+    "description": "Record one coaching session for a hand who has completed reviewed work. Requires at least one finished task for that worker. Bounded per worker and raises the rolling quality score; no free cash benefit.",
     "domain": "labor",
-    "action": "emergency",
+    "action": "coach_worker",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "resolve_night_emergencyInput",
-      "description": "Resolve a night emergency (night_calving, burst_pipe, cooler_failure) against the tick-level reserve. Covered emergencies post overtime from the bond; uncovered ones cost stock, dumped product or a repair bill.",
+      "title": "coach_workerInput",
+      "description": "Record one coaching session for a hand who has completed reviewed work. Requires at least one finished task for that worker. Bounded per worker and raises the rolling quality score; no free cash benefit.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "action": {
           "type": "string"
         },
-        "costCents": {
-          "type": "number",
-          "readOnly": true
+        "animal_id": {
+          "type": "string"
         },
-        "coverageLevel": {
+        "benchmarkRevenueCentsPerAcre": {
           "not": {
             "type": "null"
           }
         },
-        "emergency_dnr_variance": {
-          "type": "boolean"
+        "bunkCmPerHead": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "bunk_cm_per_head": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "capacityBuPerHour": {
+          "type": "number"
+        },
+        "colony_id": {
+          "type": "string"
+        },
+        "completed": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "cursor": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "dose_ml_per_head": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "drydownRatePctPerDay": {
+          "type": "number"
+        },
+        "exchangeRatePerHour": {
+          "type": "number"
+        },
+        "feeCentsPerUnit": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "field_id": {
+          "type": "string"
         },
         "from_day": {
           "type": "number"
         },
-        "inputProductId": {
+        "fuelLitresPerBu": {
+          "type": "number"
+        },
+        "herd_id": {
           "type": "string"
         },
-        "nightMove": {
+        "implement_id": {
+          "type": "string"
+        },
+        "inventoryLotId": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loan_id": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
+        "payForSandbags": {
           "not": {
             "type": "null"
           }
         },
-        "outputProductId": {
+        "policy_id": {
           "type": "string"
         },
-        "ppeStock": {
-          "type": "number",
-          "minimum": 0
-        },
-        "product": {
+        "premises_id": {
           "type": "string"
+        },
+        "priceCentsPerBu": {
+          "type": "number"
         },
         "product_id": {
           "type": "string"
         },
-        "rainNextTicks": {
+        "program_id": {
+          "type": "string"
+        },
+        "rateLbPerAc": {
           "not": {
             "type": "null"
           }
@@ -61,171 +137,49 @@
             "type": "null"
           }
         },
+        "sessionId": {
+          "type": "string"
+        },
+        "strikeCentsPerUnit": {
+          "type": "number"
+        },
+        "supplier_id": {
+          "type": "string"
+        },
+        "task": {
+          "type": "string"
+        },
+        "to_day": {
+          "type": "number"
+        },
         "verb": {
           "type": "string"
         },
-        "withdrawal_ticks": {
+        "wage_cents_per_hour": {
           "not": {
             "type": "null"
           }
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "resolve_night_emergencyOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "compile_audit_packet",
-    "description": "Compile the inspection-ready packet from records filings. With enforceInspection=true a seeded draw decides each unfiled claim (same published audit probability as Night and sale); only caught claims suspend and lose the premium. The draw result is returned. Audits are seeded by the run seed, never scheduled.",
-    "domain": "labor",
-    "action": "audit_packet",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "compile_audit_packetInput",
-      "description": "Compile the inspection-ready packet from records filings. With enforceInspection=true a seeded draw decides each unfiled claim (same published audit probability as Night and sale); only caught claims suspend and lose the premium. The draw result is returned. Audits are seeded by the run seed, never scheduled.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "advisoryOnly": {
-          "type": "boolean"
-        },
-        "claimId": {
-          "type": "string"
-        },
-        "enforceDelivery": {
-          "type": "boolean"
-        },
-        "enforceInspection": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "enforcePayback": {
-          "type": "boolean"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "incorporated_within_24h_same_date": {
-          "type": "boolean"
-        },
-        "nightMove": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "premiumChannel": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "scheduledDay": {
-          "type": "number"
-        },
-        "seed_lot_id": {
-          "type": "string"
-        },
-        "verb": {
-          "type": "string"
         },
         "weatherRecord": {
           "not": {
             "type": "null"
           }
         },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "compile_audit_packetOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
+        "work_order_id": {
           "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_worker_exposure",
-    "description": "Read PPE allocation, heat factor, fatigue/strain rate, safety incidents, reserve-adjusted crew capacity and conduct counters for a worker before a hot or repetitive shift. State-derived; no caller-supplied hazard flags.",
-    "domain": "labor",
-    "action": "get_worker_exposure",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_worker_exposureInput",
-      "description": "Read PPE allocation, heat factor, fatigue/strain rate, safety incidents, reserve-adjusted crew capacity and conduct counters for a worker before a hot or repetitive shift. State-derived; no caller-supplied hazard flags.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "fromDay": {
-          "type": "number"
-        },
-        "incident_id": {
-          "type": "string"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 500
-        },
-        "rate_card_id": {
-          "type": "string"
-        },
-        "toDay": {
-          "type": "number"
         },
         "worker_id": {
           "type": "string"
         },
-        "yearIndex": {
+        "yardageCentsPerHead": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "yieldScore": {
           "not": {
             "type": "null"
           }
@@ -240,7 +194,7 @@
       }
     },
     "outputSchema": {
-      "title": "get_worker_exposureOutput",
+      "title": "coach_workerOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -264,36 +218,457 @@
     }
   },
   {
-    "name": "schedule_safety_inspection",
-    "description": "Book a worker safety inspection with a published cash fee. Idempotent per year/day and returns the scheduled item id needed to complete it.",
+    "name": "warn_worker",
+    "description": "Record a formal warning for a hired hand. Bounded per worker and lowers the rolling quality score.",
     "domain": "labor",
-    "action": "schedule_safety_inspection",
+    "action": "warn_worker",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "schedule_safety_inspectionInput",
-      "description": "Book a worker safety inspection with a published cash fee. Idempotent per year/day and returns the scheduled item id needed to complete it.",
+      "title": "warn_workerInput",
+      "description": "Record a formal warning for a hired hand. Bounded per worker and lowers the rolling quality score.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "action": {
           "type": "string"
         },
-        "age_days": {
-          "type": "number"
-        },
-        "appealDay": {
-          "type": "number"
-        },
-        "applicationDay": {
-          "type": "number"
+        "animal_id": {
+          "type": "string"
         },
         "benchmarkRevenueCentsPerAcre": {
           "not": {
             "type": "null"
           }
         },
-        "bookCents": {
+        "bunkCmPerHead": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "bunk_cm_per_head": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "capacityBuPerHour": {
+          "type": "number"
+        },
+        "colony_id": {
+          "type": "string"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "cursor": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "dose_ml_per_head": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "drydownRatePctPerDay": {
+          "type": "number"
+        },
+        "exchangeRatePerHour": {
+          "type": "number"
+        },
+        "feeCentsPerUnit": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "field_id": {
+          "type": "string"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "fuelLitresPerBu": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "implement_id": {
+          "type": "string"
+        },
+        "inventoryLotId": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loan_id": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
+        "payForSandbags": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "policy_id": {
+          "type": "string"
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "priceCentsPerBu": {
+          "type": "number"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
+        },
+        "rateLbPerAc": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "reserveCentsPerHead": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "strikeCentsPerUnit": {
+          "type": "number"
+        },
+        "supplier_id": {
+          "type": "string"
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "verb": {
+          "type": "string"
+        },
+        "wage_cents_per_hour": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "weatherRecord": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "work_order_id": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
+        "yardageCentsPerHead": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "yieldScore": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "zone_id": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "warn_workerOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "set_autonomy_policy",
+    "description": "Set a foreman review floor (0..1) and whether that manager may self-review critical tasks at night. Requires an employed worker with the foreman role; owner supervision is never assignable.",
+    "domain": "labor",
+    "action": "set_autonomy_policy",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "set_autonomy_policyInput",
+      "description": "Set a foreman review floor (0..1) and whether that manager may self-review critical tasks at night. Requires an employed worker with the foreman role; owner supervision is never assignable.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "animal_id": {
+          "type": "string"
+        },
+        "autoVerify": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "colony_id": {
+          "type": "string"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "cursor": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "field_id": {
+          "type": "string"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "implement_id": {
+          "type": "string"
+        },
+        "inventoryLotId": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loan_id": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "nightMove": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
+        "owner_hours": {
+          "type": "number"
+        },
+        "policy_id": {
+          "type": "string"
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
+        },
+        "reviewThreshold": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "supplier_id": {
+          "type": "string"
+        },
+        "task": {
+          "type": "string"
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "verb": {
+          "type": "string"
+        },
+        "work_order_id": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "set_autonomy_policyOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_worker_performance",
+    "description": "Report a hand's rolling quality band and the farm-wide delegation quality. Read-only; no hidden state.",
+    "domain": "labor",
+    "action": "get_worker_performance",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_worker_performanceInput",
+      "description": "Report a hand's rolling quality band and the farm-wide delegation quality. Read-only; no hidden state.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cursor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "days": {
+          "type": "number"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "worker_id": {
+          "type": "string"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_worker_performanceOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "set_labour_reserve",
+    "description": "Roster the tick-level on-call reserve and fund its overtime bond. Night calvings, burst pipes and cooler failures draw on this within the tick; the bond must cover the overtime draw and the roster must name a head.",
+    "domain": "labor",
+    "action": "reserve",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "set_labour_reserveInput",
+      "description": "Roster the tick-level on-call reserve and fund its overtime bond. Night calvings, burst pipes and cooler failures draw on this within the tick; the bond must cover the overtime draw and the roster must name a head.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "animal_id": {
+          "type": "string"
+        },
+        "bond_cents": {
           "type": "number"
         },
         "bunkCmPerHead": {
@@ -306,43 +681,26 @@
             "type": "null"
           }
         },
-        "cancelFeeCents": {
+        "callPct": {
           "type": "number"
         },
-        "capacityBuPerHour": {
-          "type": "number"
+        "colony_id": {
+          "type": "string"
         },
-        "dayLengthHours": {
-          "type": "number"
+        "contract_id": {
+          "type": "string"
         },
-        "days": {
-          "type": "number"
-        },
-        "daysLate": {
+        "coverageLevel": {
           "not": {
             "type": "null"
           }
         },
-        "daysRemaining": {
+        "crop_id": {
+          "type": "string"
+        },
+        "cursor": {
           "not": {
             "type": "null"
-          }
-        },
-        "daysSinceFec": {
-          "type": "number"
-        },
-        "days_bred": {
-          "type": "number"
-        },
-        "deliveryDay": {
-          "type": "number"
-        },
-        "deliveryDays": {
-          "type": "array",
-          "items": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 365
           }
         },
         "dose_ml_per_head": {
@@ -350,115 +708,101 @@
             "type": "null"
           }
         },
-        "drydownRatePctPerDay": {
-          "type": "number"
-        },
-        "dueDay": {
-          "type": "number"
-        },
-        "dueYearIndex": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "durationDays": {
-          "type": "number"
-        },
-        "endDay": {
-          "type": "number"
-        },
-        "evidenceComplete": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "exchangeRatePerHour": {
-          "type": "number"
-        },
-        "feeCentsPerUnit": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "fromDay": {
-          "type": "number"
-        },
-        "fuelLitresPerBu": {
-          "type": "number"
-        },
-        "horizonDays": {
-          "type": "number"
-        },
-        "item": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "item_id": {
+        "field_id": {
           "type": "string"
         },
-        "loss_day": {
+        "from_day": {
           "type": "number"
         },
-        "pickup_day": {
-          "type": "number"
-        },
-        "planting_day": {
-          "type": "number"
-        },
-        "predictedFloweringDay": {
-          "type": "number"
-        },
-        "priceCentsPerBu": {
-          "type": "number"
-        },
-        "rateLbPerAc": {
+        "head": {
           "not": {
             "type": "null"
           }
         },
-        "reportedDay": {
+        "head_count": {
           "type": "number"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "implement_id": {
+          "type": "string"
+        },
+        "incorporated_within_24h_same_date": {
+          "type": "boolean"
+        },
+        "inventoryLotId": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loan_id": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "nightMove": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "on_call_head": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
+        "policy_id": {
+          "type": "string"
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
+        },
+        "rainNextTicks": {
+          "not": {
+            "type": "null"
+          }
         },
         "reserveCentsPerHead": {
           "not": {
             "type": "null"
           }
         },
-        "schedulePickup": {
-          "type": "boolean"
-        },
-        "scheduledDay": {
+        "snow_cover_cm": {
           "type": "number"
         },
-        "standstill_days": {
-          "type": "number"
+        "supplier_id": {
+          "type": "string"
         },
-        "startDay": {
-          "type": "number"
-        },
-        "strikeCentsPerUnit": {
-          "type": "number"
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "transitionDays": {
-          "type": "number"
-        },
-        "transition_days": {
+        "to_day": {
           "type": "number"
         },
         "verb": {
           "type": "string"
         },
-        "wage_cents_per_hour": {
+        "withdrawal_ticks": {
           "not": {
             "type": "null"
           }
         },
-        "windowDays": {
-          "type": "number"
+        "work_order_id": {
+          "type": "string"
         },
         "worker_id": {
           "type": "string"
@@ -468,473 +812,10 @@
             "type": "null"
           }
         },
-        "year": {
+        "year_index": {
           "type": "number"
         },
-        "yearIndex": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "schedule_safety_inspectionOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "complete_safety_inspection",
-    "description": "Complete a booked worker safety inspection by its schedule item id. Repeating a completion for the same crop year is a no-op, never a second notice or charge.",
-    "domain": "labor",
-    "action": "complete_safety_inspection",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "complete_safety_inspectionInput",
-      "description": "Complete a booked worker safety inspection by its schedule item id. Repeating a completion for the same crop year is a no-op, never a second notice or charge.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "crop": {
-          "type": "string"
-        },
-        "cropLoadPct": {
-          "type": "number"
-        },
-        "crop_id": {
-          "type": "string"
-        },
-        "crops": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": true
-          }
-        },
-        "dueYearIndex": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "evidenceComplete": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "incorporated_within_24h_same_date": {
-          "type": "boolean"
-        },
-        "item": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "item_id": {
-          "type": "string"
-        },
-        "neighbouringCrop": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "notice_id": {
-          "type": "string"
-        },
-        "payForSandbags": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "schedulePickup": {
-          "type": "boolean"
-        },
-        "storageBookedLb": {
-          "type": "number"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "year": {
-          "type": "number"
-        },
-        "yearIndex": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "complete_safety_inspectionOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "pay_payroll",
-    "description": "Pay down the accrued wage bill before the 7-day deadline. Wages post to labor and the comp premium on covered hands posts to insurance as a distinct line; overdue bills compound a nightly fines penalty in finance (never from the reserve bond).",
-    "domain": "labor",
-    "action": "pay",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "pay_payrollInput",
-      "description": "Pay down the accrued wage bill before the 7-day deadline. Wages post to labor and the comp premium on covered hands posts to insurance as a distinct line; overdue bills compound a nightly fines penalty in finance (never from the reserve bond).",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "age_days": {
-          "type": "number"
-        },
-        "appealDay": {
-          "type": "number"
-        },
-        "applicationDay": {
-          "type": "number"
-        },
-        "dayLengthHours": {
-          "type": "number"
-        },
-        "days": {
-          "type": "number"
-        },
-        "daysLate": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "daysRemaining": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "daysSinceFec": {
-          "type": "number"
-        },
-        "days_bred": {
-          "type": "number"
-        },
-        "deliveryDay": {
-          "type": "number"
-        },
-        "deliveryDays": {
-          "type": "array",
-          "items": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 365
-          }
-        },
-        "drydownRatePctPerDay": {
-          "type": "number"
-        },
-        "dueDay": {
-          "type": "number"
-        },
-        "durationDays": {
-          "type": "number"
-        },
-        "endDay": {
-          "type": "number"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "horizonDays": {
-          "type": "number"
-        },
-        "laborCents": {
-          "type": "number"
-        },
-        "lineId": {
-          "type": "string"
-        },
-        "loss_day": {
-          "type": "number"
-        },
-        "payForSandbags": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "pickup_day": {
-          "type": "number"
-        },
-        "planting_day": {
-          "type": "number"
-        },
-        "predictedFloweringDay": {
-          "type": "number"
-        },
-        "premiumChannel": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "reportedDay": {
-          "type": "number"
-        },
-        "reserveCentsPerHead": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "scheduledDay": {
-          "type": "number"
-        },
-        "standstill_days": {
-          "type": "number"
-        },
-        "startDay": {
-          "type": "number"
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "transitionDays": {
-          "type": "number"
-        },
-        "transition_days": {
-          "type": "number"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "wage_cents_per_hour": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "windowDays": {
-          "type": "number"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "pay_payrollOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "set_workers_comp",
-    "description": "Set the workers-comp coverage flag for one hired hand. Covered injuries cost the deductible; uncovered injuries bill the full claim schedule. Contractor bookings carry their own insurance and never touch this flag.",
-    "domain": "labor",
-    "action": "comp",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "set_workers_compInput",
-      "description": "Set the workers-comp coverage flag for one hired hand. Covered injuries cost the deductible; uncovered injuries bill the full claim schedule. Contractor bookings carry their own insurance and never touch this flag.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "claimId": {
-          "type": "string"
-        },
-        "costCents": {
-          "type": "number",
-          "readOnly": true
-        },
-        "coverageLevel": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "covered": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "deficiency_flags": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "payForSandbags": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "schedulePickup": {
-          "type": "boolean"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "workersCompCovered": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "workers_comp": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "set_workers_compOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "train_worker",
-    "description": "Train a hired worker: $125 cost and +0.1 skill (cap 2.0). A named certification is not granted here; it requires a paid, seeded exam through manage_workforce(action=certify) with bounded retries. Competence is earned rather than assumed at hire.",
-    "domain": "labor",
-    "action": "train",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "train_workerInput",
-      "description": "Train a hired worker: $125 cost and +0.1 skill (cap 2.0). A named certification is not granted here; it requires a paid, seeded exam through manage_workforce(action=certify) with bounded retries. Competence is earned rather than assumed at hire.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "certification": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "channelCapLb": {
-          "type": "number"
-        },
-        "costCents": {
-          "type": "number",
-          "readOnly": true
-        },
-        "licenceGranted": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "logged_actions": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "operatorSkill": {
-          "type": "number"
-        },
-        "skill": {
-          "type": "number"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "worker_id": {
+        "zone_id": {
           "type": "string"
         },
         "dry_run": {
@@ -944,7 +825,7 @@
       }
     },
     "outputSchema": {
-      "title": "train_workerOutput",
+      "title": "set_labour_reserveOutput",
       "type": "object",
       "properties": {
         "ok": {

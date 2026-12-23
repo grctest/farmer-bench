@@ -466,6 +466,7 @@ export function createHarvestWorkOrder(
       stand.cropId,
       state.clock.day,
       handLabour.crewSize,
+      field.acres,
     )
   ) {
     return {

@@ -42,6 +42,22 @@ describe('run manifest', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  test('an invariant-failing state is a failed verdict, not a throw', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'manifest-'));
+    try {
+      const state = buildStartingState(catalog);
+      await writeRunManifest(dir, 'run-1', state, catalog.hash);
+      // Every error class from the invariant validator is a verdict, so a
+      // corrupt state must read as a failed verification instead of escaping.
+      const corrupt = { ...state, schemaVersion: 2 } as unknown as typeof state;
+      expect(await verifyRunManifest(dir, 'run-1', corrupt, catalog.hash)).toBe(
+        false,
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 // Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).

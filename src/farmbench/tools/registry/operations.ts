@@ -246,6 +246,25 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
             data: { collected: false, day: state.clock.day },
           };
         }
+        const waste = state.extendedSystems?.waste;
+        // A same-day repeat is a replay, not a second collection: it must not
+        // re-charge the duty or rewrite the collection day.
+        if (
+          waste?.lastCollectionDay === state.clock.day &&
+          waste?.lastCollectionYearIndex === state.clock.yearIndex
+        ) {
+          return {
+            state,
+            code: 'OK',
+            data: {
+              collected: true,
+              alreadyCollected: true,
+              day: state.clock.day,
+              yearIndex: state.clock.yearIndex,
+              dutyCostCents: 0,
+            },
+          };
+        }
         const collected = {
           ...state,
           extendedSystems: {
@@ -262,6 +281,7 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
           collected,
           state.clock,
           'container_return',
+          `waste-collection:container_return:${state.clock.yearIndex}:${state.clock.day}`,
         );
         return {
           state: next,

@@ -1,28 +1,28 @@
 [
   {
-    "name": "record_isolation",
-    "description": "Record a measured isolation distance for an IP field (or lot) with its neighbouring crop. Absence stays failing closed: the identity gate rejects a programme lot with no recorded distance.",
+    "name": "file_specialty_document",
+    "description": "File one required paperwork row against a signed specialty contract. The document must appear in that programme’s published document list; duplicates are idempotent.",
     "domain": "markets",
-    "action": "record_isolation",
+    "action": "file_specialty_document",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "record_isolationInput",
-      "description": "Record a measured isolation distance for an IP field (or lot) with its neighbouring crop. Absence stays failing closed: the identity gate rejects a programme lot with no recorded distance.",
+      "title": "file_specialty_documentInput",
+      "description": "File one required paperwork row against a signed specialty contract. The document must appear in that programme’s published document list; duplicates are idempotent.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "field_id": {
+        "contract_id": {
           "type": "string"
         },
-        "lot_id": {
+        "document": {
           "type": "string"
         },
-        "distanceM": {
-          "type": "number"
+        "doc": {
+          "type": "string"
         },
-        "distance": {
-          "type": "number"
+        "documentId": {
+          "type": "string"
         },
         "PPE": {
           "type": "string"
@@ -289,9 +289,6 @@
             "type": "null"
           }
         },
-        "contract_id": {
-          "type": "string"
-        },
         "correlationGroup": {
           "not": {
             "type": "null"
@@ -427,20 +424,17 @@
             "type": "null"
           }
         },
+        "distance": {
+          "type": "number"
+        },
         "distanceKm": {
+          "type": "number"
+        },
+        "distanceM": {
           "type": "number"
         },
         "distanceToBloomKm": {
           "type": "number"
-        },
-        "doc": {
-          "type": "string"
-        },
-        "document": {
-          "type": "string"
-        },
-        "documentId": {
-          "type": "string"
         },
         "documentIds": {
           "type": "array",
@@ -588,6 +582,9 @@
           "not": {
             "type": "null"
           }
+        },
+        "field_id": {
+          "type": "string"
         },
         "filed": {
           "not": {
@@ -814,6 +811,9 @@
         },
         "loss_day": {
           "type": "number"
+        },
+        "lot_id": {
+          "type": "string"
         },
         "machine_id": {
           "type": "string"
@@ -1412,11 +1412,6 @@
         "variety_id": {
           "type": "string"
         },
-        "ventilationOn": {
-          "not": {
-            "type": "null"
-          }
-        },
         "ventilation_on": {
           "not": {
             "type": "null"
@@ -1546,40 +1541,20 @@
           "anyOf": [
             {
               "required": [
-                "fieldId"
+                "contractId"
               ],
               "properties": {
-                "fieldId": {
+                "contractId": {
                   "type": "string"
                 }
               }
             },
             {
               "required": [
-                "field_id"
+                "contract_id"
               ],
               "properties": {
-                "field_id": {
-                  "type": "string"
-                }
-              }
-            },
-            {
-              "required": [
-                "lotId"
-              ],
-              "properties": {
-                "lotId": {
-                  "type": "string"
-                }
-              }
-            },
-            {
-              "required": [
-                "lot_id"
-              ],
-              "properties": {
-                "lot_id": {
+                "contract_id": {
                   "type": "string"
                 }
               }
@@ -1590,21 +1565,31 @@
           "anyOf": [
             {
               "required": [
-                "distanceM"
+                "document"
               ],
               "properties": {
-                "distanceM": {
-                  "type": "number"
+                "document": {
+                  "type": "string"
                 }
               }
             },
             {
               "required": [
-                "distance"
+                "doc"
               ],
               "properties": {
-                "distance": {
-                  "type": "number"
+                "doc": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "required": [
+                "documentId"
+              ],
+              "properties": {
+                "documentId": {
+                  "type": "string"
                 }
               }
             }
@@ -1613,7 +1598,7 @@
       ]
     },
     "outputSchema": {
-      "title": "record_isolationOutput",
+      "title": "file_specialty_documentOutput",
       "type": "object",
       "properties": {
         "ok": {

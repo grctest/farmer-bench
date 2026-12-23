@@ -1,85 +1,185 @@
 [
   {
-    "name": "unload_grain",
-    "description": "Move grain from a combine tank into a bushel bin: binds the graded harvest lots still onboard to the named structure, subject to the bin free capacity, and clears the tank-full gate. An optional bushels argument moves only that amount, splitting the boundary lot so the tank and the bin stay in balance.",
+    "name": "configure_machine",
+    "description": "Attach an implement or header to a power unit (or preview the pairing): validates power, capability and header crop_scope, raising IMPLEMENT_INCOMPATIBLE on mismatch; a single-capability attachment may be configured before a work order is bound. Stamps the pairing on the machine and charges field-edge switch time to the bound active order when one exists. Factory options (no_till_coulter, precision_seed_meter, lime_spreader_kit, wheel_ballast_package, guidance_rtk_kit) add stamped weight for planting compaction plus option price; unknown or capability-mismatched options are refused, not silently fitted. implementWeightKg stamps the planting compaction input directly.",
     "domain": "machinery",
-    "action": "unload_grain",
+    "action": "configure",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "unload_grainInput",
-      "description": "Move grain from a combine tank into a bushel bin: binds the graded harvest lots still onboard to the named structure, subject to the bin free capacity, and clears the tank-full gate. An optional bushels argument moves only that amount, splitting the boundary lot so the tank and the bin stay in balance.",
+      "title": "configure_machineInput",
+      "description": "Attach an implement or header to a power unit (or preview the pairing): validates power, capability and header crop_scope, raising IMPLEMENT_INCOMPATIBLE on mismatch; a single-capability attachment may be configured before a work order is bound. Stamps the pairing on the machine and charges field-edge switch time to the bound active order when one exists. Factory options (no_till_coulter, precision_seed_meter, lime_spreader_kit, wheel_ballast_package, guidance_rtk_kit) add stamped weight for planting compaction plus option price; unknown or capability-mismatched options are refused, not silently fitted. implementWeightKg stamps the planting compaction input directly.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "action": {
           "type": "string"
         },
-        "advisoryOnly": {
-          "type": "boolean"
-        },
-        "allowCapacityRegression": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "amountCents": {
-          "type": "number"
+        "animal_id": {
+          "type": "string"
         },
         "animal_unit_capacity": {
           "type": "number"
         },
-        "bin_id": {
+        "attachmentId": {
           "type": "string"
         },
-        "bushels": {
+        "ballast_kg": {
           "type": "number"
         },
-        "capacityBuPerHour": {
-          "type": "number"
-        },
-        "clear_deficiencies": {
-          "type": "boolean"
-        },
-        "fromDay": {
-          "type": "number"
-        },
-        "grainKg": {
-          "type": "number"
-        },
-        "grainLotId": {
+        "colony_id": {
           "type": "string"
         },
-        "grainTemperatureC": {
+        "contract_id": {
+          "type": "string"
+        },
+        "crop": {
+          "type": "string"
+        },
+        "cropLoadPct": {
           "type": "number"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "crops": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "cursor": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "feeCentsPerUnit": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "field_id": {
+          "type": "string"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "headerId": {
+          "type": "string"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "implement_id": {
+          "type": "string"
+        },
+        "implement_weight_kg": {
+          "type": "number"
+        },
+        "inputProductId": {
+          "type": "string"
         },
         "inventoryLotId": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loan_id": {
           "type": "string"
         },
         "lot_id": {
           "type": "string"
         },
-        "mineralLotId": {
+        "machine_id": {
           "type": "string"
         },
-        "nightMove": {
+        "mismatchOverride": {
           "not": {
             "type": "null"
           }
         },
-        "proteinLotId": {
+        "mismatch_override": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "neighbouringCrop": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "operation": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "option_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "order_id": {
+          "type": "string"
+        },
+        "payForSandbags": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "planting_day": {
+          "type": "number"
+        },
+        "policy_id": {
+          "type": "string"
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "priceCentsPerBu": {
+          "type": "number"
+        },
+        "price_basis": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
+        },
+        "seedPlateId": {
           "type": "string"
         },
         "seed_lot_id": {
           "type": "string"
         },
-        "sourceLotId": {
+        "strikeCentsPerUnit": {
+          "type": "number"
+        },
+        "supplier_id": {
           "type": "string"
         },
-        "structure_id": {
-          "type": "string"
+        "to_day": {
+          "type": "number"
         },
-        "tankTempC": {
+        "tyre_pressure_kpa": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "unit": {
           "not": {
             "type": "null"
           }
@@ -89,7 +189,28 @@
             "type": "null"
           }
         },
+        "units": {
+          "type": "number"
+        },
         "verb": {
+          "type": "string"
+        },
+        "weight": {
+          "type": "number"
+        },
+        "weight_kg": {
+          "type": "number"
+        },
+        "work_order_id": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
           "type": "string"
         },
         "dry_run": {
@@ -99,7 +220,7 @@
       }
     },
     "outputSchema": {
-      "title": "unload_grainOutput",
+      "title": "configure_machineOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -123,36 +244,220 @@
     }
   },
   {
-    "name": "get_contractor_market",
-    "description": "Read the published regional contractor market: eight weeks of crew-day capacity, quoted rates in cents per acre (quotedRateCents/quotedRateCentsPerAcre), reputation- and booking-adjusted remaining capacity, and the next week with room for every service. Does not book or spend cash.",
+    "name": "refuel_generator",
+    "description": "Refuel an installed automatic-transfer generator from the yard diesel supply; posts the delivered fuel cost and raises the backup reserve without repurchasing the asset.",
     "domain": "machinery",
-    "action": "get_contractor_market",
-    "phase": "*",
+    "action": "refuel_generator",
+    "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_contractor_marketInput",
-      "description": "Read the published regional contractor market: eight weeks of crew-day capacity, quoted rates in cents per acre (quotedRateCents/quotedRateCentsPerAcre), reputation- and booking-adjusted remaining capacity, and the next week with room for every service. Does not book or spend cash.",
+      "title": "refuel_generatorInput",
+      "description": "Refuel an installed automatic-transfer generator from the yard diesel supply; posts the delivered fuel cost and raises the backup reserve without repurchasing the asset.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "fromDay": {
+        "litres": {
           "type": "number"
         },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 500
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "refuel_generatorOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
         },
-        "rate_card_id": {
+        "code": {
           "type": "string"
         },
-        "toDay": {
-          "type": "number"
+        "data": {},
+        "stateHash": {
+          "type": "string"
         },
-        "yearIndex": {
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "lease_machine",
+    "description": "Lease catalog equipment for 12 months: first month due now, 11 monthly payments scheduled. Large/specialist kit observes the catalog lead time before delivery. Factory options spread evenly across the 12 payments and stamp weight for planting compaction. Leased kit carries no purchase-cost equity and no buyout path: it cannot be sold or auctioned and is repossessed by the lessor at the stored expiry.",
+    "domain": "machinery",
+    "action": "lease",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "lease_machineInput",
+      "description": "Lease catalog equipment for 12 months: first month due now, 11 monthly payments scheduled. Large/specialist kit observes the catalog lead time before delivery. Factory options spread evenly across the 12 payments and stamp weight for planting compaction. Leased kit carries no purchase-cost equity and no buyout path: it cannot be sold or auctioned and is repossessed by the lessor at the stored expiry.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "animal_id": {
+          "type": "string"
+        },
+        "bidSpreadFraction": {
           "not": {
             "type": "null"
           }
+        },
+        "colony_id": {
+          "type": "string"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "costCents": {
+          "type": "number",
+          "readOnly": true
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "cursor": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "deliveryDay": {
+          "type": "number"
+        },
+        "deliveryDays": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365
+          }
+        },
+        "delivery_slot": {
+          "type": "string"
+        },
+        "dueDay": {
+          "type": "number"
+        },
+        "dueYearIndex": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "enforceDelivery": {
+          "type": "boolean"
+        },
+        "equipment_id": {
+          "type": "string"
+        },
+        "field_id": {
+          "type": "string"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "implement_id": {
+          "type": "string"
+        },
+        "inventoryLotId": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loan_id": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "monthsLate": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "option_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "order_id": {
+          "type": "string"
+        },
+        "payForSandbags": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "planting_day": {
+          "type": "number"
+        },
+        "policy_id": {
+          "type": "string"
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
+        },
+        "scheduledDay": {
+          "type": "number"
+        },
+        "spray_now_override": {
+          "type": "boolean"
+        },
+        "supplier_id": {
+          "type": "string"
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "verb": {
+          "type": "string"
+        },
+        "weight": {
+          "type": "number"
+        },
+        "weight_kg": {
+          "type": "number"
+        },
+        "work_order_id": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
+        "year_index": {
+          "type": "number"
         },
         "zone_id": {
           "type": "string"
@@ -164,7 +469,353 @@
       }
     },
     "outputSchema": {
-      "title": "get_contractor_marketOutput",
+      "title": "lease_machineOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "calibrate_equipment",
+    "description": "Calibrate equipment. kind (planter/sprayer/combine/tyres/cultivator_depth/irrigation/tmr_mixer/thermostat/milking_parlor/mower/baler/mulcher) is required: it stamps the calibration debit and consumes worker-hours through the labour path (optional workerId, default W-owner). The published worker-hour cost is accrued as pay through the labour path; no separate cash or repairs line is posted. A laid-up machine or a freezing day cannot be calibrated; retry after thaw or in the next season. Calibrating tmr_mixer clears the ration-setting debit on later mixes; calibrating thermostat restores bulk-tank cooler capacity for a bound dairy herd; calibrating milking_parlor resets vacuum/liner hours so later collects keep full component quality. Baler and mulcher routines clear their bounded bale-quality and residue-incorporation debits. This is machine maintenance calibration and is unrelated to the calibration bands and registry that validity evidence uses.",
+    "domain": "machinery",
+    "action": "calibrate",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "calibrate_equipmentInput",
+      "description": "Calibrate equipment. kind (planter/sprayer/combine/tyres/cultivator_depth/irrigation/tmr_mixer/thermostat/milking_parlor/mower/baler/mulcher) is required: it stamps the calibration debit and consumes worker-hours through the labour path (optional workerId, default W-owner). The published worker-hour cost is accrued as pay through the labour path; no separate cash or repairs line is posted. A laid-up machine or a freezing day cannot be calibrated; retry after thaw or in the next season. Calibrating tmr_mixer clears the ration-setting debit on later mixes; calibrating thermostat restores bulk-tank cooler capacity for a bound dairy herd; calibrating milking_parlor resets vacuum/liner hours so later collects keep full component quality. Baler and mulcher routines clear their bounded bale-quality and residue-incorporation debits. This is machine maintenance calibration and is unrelated to the calibration bands and registry that validity evidence uses.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "age_days": {
+          "type": "number"
+        },
+        "airflowHours": {
+          "type": "number"
+        },
+        "allowCapacityRegression": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "animal_id": {
+          "type": "string"
+        },
+        "animal_unit_capacity": {
+          "type": "number"
+        },
+        "appealDay": {
+          "type": "number"
+        },
+        "applicationDay": {
+          "type": "number"
+        },
+        "capacityBuPerHour": {
+          "type": "number"
+        },
+        "clear_deficiencies": {
+          "type": "boolean"
+        },
+        "colony_id": {
+          "type": "string"
+        },
+        "components": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "costCents": {
+          "type": "number",
+          "readOnly": true
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "cursor": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "dairyStatus": {
+          "type": "string"
+        },
+        "dairy_status": {
+          "type": "string"
+        },
+        "dayLengthHours": {
+          "type": "number"
+        },
+        "days": {
+          "type": "number"
+        },
+        "daysLate": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "daysRemaining": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "daysSinceFec": {
+          "type": "number"
+        },
+        "days_bred": {
+          "type": "number"
+        },
+        "deliveryDay": {
+          "type": "number"
+        },
+        "deliveryDays": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365
+          }
+        },
+        "depth_mm": {
+          "type": "number"
+        },
+        "drydownRatePctPerDay": {
+          "type": "number"
+        },
+        "dueDay": {
+          "type": "number"
+        },
+        "durationDays": {
+          "type": "number"
+        },
+        "endDay": {
+          "type": "number"
+        },
+        "equipment_id": {
+          "type": "string"
+        },
+        "evidence": {
+          "type": "string"
+        },
+        "evidenceComplete": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "evidenceType": {
+          "type": "string"
+        },
+        "exchangeRatePerHour": {
+          "type": "number"
+        },
+        "exposureHours": {
+          "type": "number"
+        },
+        "field_id": {
+          "type": "string"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "guardianHerdId": {
+          "type": "string"
+        },
+        "guardian_herd_id": {
+          "type": "string"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "horizonDays": {
+          "type": "number"
+        },
+        "hours": {
+          "type": "number"
+        },
+        "hours_to_incorporation": {
+          "type": "number"
+        },
+        "housing_kind": {
+          "type": "string"
+        },
+        "implement_id": {
+          "type": "string"
+        },
+        "inventoryLotId": {
+          "type": "string"
+        },
+        "kind": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "limit": {
+          "type": "number"
+        },
+        "lineId": {
+          "type": "string"
+        },
+        "loan_id": {
+          "type": "string"
+        },
+        "loss_day": {
+          "type": "number"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "offFarmHours": {
+          "type": "number"
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
+        "owner_hours": {
+          "type": "number"
+        },
+        "payForSandbags": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "pickup_day": {
+          "type": "number"
+        },
+        "planting_day": {
+          "type": "number"
+        },
+        "policy_id": {
+          "type": "string"
+        },
+        "predictedFloweringDay": {
+          "type": "number"
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
+        },
+        "rainNextTicks": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "ration_id": {
+          "type": "string"
+        },
+        "reportedDay": {
+          "type": "number"
+        },
+        "requiredDocuments": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "residueViolation": {
+          "type": "boolean"
+        },
+        "scheduledDay": {
+          "type": "number"
+        },
+        "seasonId": {
+          "type": "string"
+        },
+        "shelter_kind": {
+          "type": "string"
+        },
+        "site_kind": {
+          "type": "string"
+        },
+        "standstill_days": {
+          "type": "number"
+        },
+        "startDay": {
+          "type": "number"
+        },
+        "supplier_id": {
+          "type": "string"
+        },
+        "tankTempC": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "transitionDays": {
+          "type": "number"
+        },
+        "transition_days": {
+          "type": "number"
+        },
+        "transportHours": {
+          "type": "number"
+        },
+        "verb": {
+          "type": "string"
+        },
+        "wage_cents_per_hour": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "windowDays": {
+          "type": "number"
+        },
+        "work_order_id": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "calibrate_equipmentOutput",
       "type": "object",
       "properties": {
         "ok": {

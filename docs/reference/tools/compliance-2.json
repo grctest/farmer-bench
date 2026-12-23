@@ -1,5 +1,172 @@
 [
   {
+    "name": "buy_ppe",
+    "description": "Buy PPE stock (respirator, gloves, goggles, hearing, cut_gloves, applicator_respirator, fall_harness) that lowers the hazard rate for dangerous farm work; applicator_respirator is required to bind a spray order, and fall_harness satisfies the confined-space entry harness gate.",
+    "domain": "compliance",
+    "action": "buy_ppe",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "buy_ppeInput",
+      "description": "Buy PPE stock (respirator, gloves, goggles, hearing, cut_gloves, applicator_respirator, fall_harness) that lowers the hazard rate for dangerous farm work; applicator_respirator is required to bind a spray order, and fall_harness satisfies the confined-space entry harness gate.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "PPE": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string"
+        },
+        "cullRate": {
+          "type": "number"
+        },
+        "drydownRatePctPerDay": {
+          "type": "number"
+        },
+        "exchangeRatePerHour": {
+          "type": "number"
+        },
+        "fall_plan": {
+          "type": "object",
+          "properties": {
+            "form": {
+              "type": "string"
+            },
+            "rateLbNPerAcre": {
+              "type": "number"
+            },
+            "applicationDay": {
+              "type": "number"
+            },
+            "soilTempC": {
+              "type": "number"
+            },
+            "inhibitorUsed": {
+              "type": "boolean"
+            },
+            "springPrecipMm": {
+              "type": "number"
+            }
+          },
+          "additionalProperties": true
+        },
+        "growthRate": {
+          "type": "number"
+        },
+        "indemnity_rate": {
+          "type": "number"
+        },
+        "mortalityRate": {
+          "type": "number"
+        },
+        "offFarmHours": {
+          "type": "number"
+        },
+        "order_id": {
+          "type": "string"
+        },
+        "payForSandbags": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "ppe": {
+          "type": "string"
+        },
+        "ppeStock": {
+          "type": "number",
+          "minimum": 0
+        },
+        "ppe_id": {
+          "type": "string"
+        },
+        "quantity": {
+          "type": "number"
+        },
+        "quantityL": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "rate": {
+          "type": "number"
+        },
+        "rateCents": {
+          "type": "number"
+        },
+        "rateLbPerAc": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "rate_card_id": {
+          "type": "string"
+        },
+        "rates": {
+          "type": "array",
+          "maxItems": 6,
+          "items": {
+            "type": "object",
+            "properties": {
+              "zoneId": {
+                "type": "string"
+              },
+              "zone_id": {
+                "type": "string"
+              },
+              "factor": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 3
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        "requiredDocuments": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "spray_now_override": {
+          "type": "boolean"
+        },
+        "troughSpaces": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "verb": {
+          "type": "string"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "buy_ppeOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
     "name": "get_labour_compliance_status",
     "description": "Report filed employment records, filing deadlines and annual liability previews, PPE allocation and the current hazard multiplier.",
     "domain": "compliance",
@@ -12,13 +179,21 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "days": {
+          "type": "number"
+        },
         "fromDay": {
           "type": "number"
         },
         "limit": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 500
+          "maximum": 25
+        },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
         },
         "toDay": {
           "type": "number"

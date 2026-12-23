@@ -304,6 +304,7 @@ function canonicalArgKeys(keys: readonly string[]): string[] {
 /** Argument keys every generated read-tool schema may keep. */
 export const READ_ARG_ALLOWLIST: ReadonlySet<string> = new Set([
   'action',
+  'category',
   'collectionDay',
   'cursor',
   'days',
@@ -316,10 +317,12 @@ export const READ_ARG_ALLOWLIST: ReadonlySet<string> = new Set([
   'includeProvenanceGapReport',
   'limit',
   'mode',
+  'monthly',
   'offset',
   'query',
   'reserve_price_cents',
   'reservePriceCents',
+  'section',
   'seed',
   'status',
   'to_day',

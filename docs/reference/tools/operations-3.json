@@ -1,19 +1,24 @@
 [
   {
-    "name": "inspect_infrastructure_asset",
-    "description": "Inspect an infrastructure asset and roll a condition/overdue driven failure. Requires a run seed for deterministic risk.",
+    "name": "register_infrastructure_asset",
+    "description": "Register an infrastructure asset (ditch, culvert, lane, field_entrance, fence, gate, barn, silo, grain_bin, well, pump, generator, flower_cooler) at the published registration cost; the engine sets condition, annual due day and repair cost from the kind, so caller-supplied conditionPct, dueDay and repairCostCents are ignored and echoed in ignoredArgs. An optional fieldId must name an existing field, and the inventory is capped.",
     "domain": "operations",
-    "action": "inspect_infrastructure",
+    "action": "register_infrastructure",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "inspect_infrastructure_assetInput",
-      "description": "Inspect an infrastructure asset and roll a condition/overdue driven failure. Requires a run seed for deterministic risk.",
+      "title": "register_infrastructure_assetInput",
+      "description": "Register an infrastructure asset (ditch, culvert, lane, field_entrance, fence, gate, barn, silo, grain_bin, well, pump, generator, flower_cooler) at the published registration cost; the engine sets condition, annual due day and repair cost from the kind, so caller-supplied conditionPct, dueDay and repairCostCents are ignored and echoed in ignoredArgs. An optional fieldId must name an existing field, and the inventory is capped.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "asset_id": {
           "type": "string"
+        },
+        "kind": {
+          "not": {
+            "type": "null"
+          }
         },
         "PPE": {
           "type": "string"
@@ -242,6 +247,9 @@
             "type": "null"
           }
         },
+        "conditionPct": {
+          "type": "number"
+        },
         "conditions": {
           "type": "object",
           "properties": {
@@ -331,8 +339,9 @@
           "type": "number"
         },
         "cursor": {
-          "type": "integer",
-          "minimum": 0
+          "not": {
+            "type": "null"
+          }
         },
         "dairyStatus": {
           "type": "string"
@@ -773,11 +782,6 @@
         "item_id": {
           "type": "string"
         },
-        "kind": {
-          "not": {
-            "type": "null"
-          }
-        },
         "laborCents": {
           "type": "number"
         },
@@ -790,9 +794,7 @@
           }
         },
         "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 500
+          "type": "number"
         },
         "lineId": {
           "type": "string"
@@ -1127,6 +1129,9 @@
         "relativeHumidityPct": {
           "type": "number"
         },
+        "repairCostCents": {
+          "type": "number"
+        },
         "reportedDay": {
           "type": "number"
         },
@@ -1421,11 +1426,6 @@
         "variety_id": {
           "type": "string"
         },
-        "ventilationOn": {
-          "not": {
-            "type": "null"
-          }
-        },
         "ventilation_on": {
           "not": {
             "type": "null"
@@ -1575,11 +1575,27 @@
               }
             }
           ]
+        },
+        {
+          "anyOf": [
+            {
+              "required": [
+                "kind"
+              ],
+              "properties": {
+                "kind": {
+                  "not": {
+                    "type": "null"
+                  }
+                }
+              }
+            }
+          ]
         }
       ]
     },
     "outputSchema": {
-      "title": "inspect_infrastructure_assetOutput",
+      "title": "register_infrastructure_assetOutput",
       "type": "object",
       "properties": {
         "ok": {

@@ -1,4 +1,5 @@
 /** Owned-slice regressions: option margin disclosure and P&L, negotiation reopen, ignored-arg echoes, appeal restoration, HTA roll lock, blocked forward notices. */
+import '../../../src/farmbench/runner/tool-validation.ts';
 import { describe, expect, test } from 'bun:test';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {

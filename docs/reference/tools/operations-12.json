@@ -1,0 +1,917 @@
+[
+  {
+    "name": "investigate_security_alarm",
+    "description": "Investigate one open alarm at a real labour cost and clear its alert.",
+    "domain": "operations",
+    "action": "investigate_security_alarm",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "investigate_security_alarmInput",
+      "description": "Investigate one open alarm at a real labour cost and clear its alert.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "alarm_id": {
+          "type": "string"
+        },
+        "animal_id": {
+          "type": "string"
+        },
+        "clear_deficiencies": {
+          "type": "boolean"
+        },
+        "colony_id": {
+          "type": "string"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "costCents": {
+          "type": "number",
+          "readOnly": true
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "cursor": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "field_id": {
+          "type": "string"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "implement_id": {
+          "type": "string"
+        },
+        "inventoryLotId": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loan_id": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "openBreaches": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
+        "policy_id": {
+          "type": "string"
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
+        },
+        "supplier_id": {
+          "type": "string"
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "verb": {
+          "type": "string"
+        },
+        "work_order_id": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "investigate_security_alarmOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_security_status",
+    "description": "Report installed controls, alarms, patrol recency and the current theft deterrence factor. Read-only.",
+    "domain": "operations",
+    "action": "get_security_status",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_security_statusInput",
+      "description": "Report installed controls, alarms, patrol recency and the current theft deterrence factor. Read-only.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "days": {
+          "type": "number"
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "yearIndex": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "zone_id": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_security_statusOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "decommission_postharvest_line",
+    "description": "Decommission one installed post-harvest line so its structure can be released and sold with sell_structure. Caller ids are resolved against persisted lines only.",
+    "domain": "operations",
+    "action": "decommission_postharvest_line",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "decommission_postharvest_lineInput",
+      "description": "Decommission one installed post-harvest line so its structure can be released and sold with sell_structure. Caller ids are resolved against persisted lines only.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "advisoryOnly": {
+          "type": "boolean"
+        },
+        "animalIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "documentIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "lineId": {
+          "type": "string"
+        },
+        "structure_id": {
+          "type": "string"
+        },
+        "unitStructure": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "verb": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "decommission_postharvest_lineOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "decommission_processing_line",
+    "description": "Decommission one installed processing line so its structure can be released and sold with sell_structure. Refuses while the line still holds live batches.",
+    "domain": "operations",
+    "action": "decommission_processing_line",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "decommission_processing_lineInput",
+      "description": "Decommission one installed processing line so its structure can be released and sold with sell_structure. Refuses while the line still holds live batches.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "lineId": {
+          "type": "string"
+        },
+        "structure_id": {
+          "type": "string"
+        },
+        "unitStructure": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "verb": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "decommission_processing_lineOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "enroll_land_enterprise",
+    "description": "Enroll field acres for one year in a conservation easement (pays rent, removes cropping) or a hunting lease (pays a fee with a safety obligation).",
+    "domain": "operations",
+    "action": "enroll_land_enterprise",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "enroll_land_enterpriseInput",
+      "description": "Enroll field acres for one year in a conservation easement (pays rent, removes cropping) or a hunting lease (pays a fee with a safety obligation).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "acres": {
+          "type": "number"
+        },
+        "action": {
+          "type": "string"
+        },
+        "animal_id": {
+          "type": "string"
+        },
+        "benchmarkRevenueCentsPerAcre": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "cancelFeeCents": {
+          "type": "number"
+        },
+        "colony_id": {
+          "type": "string"
+        },
+        "conservationCompliant": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "cursor": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "dueYearIndex": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "enrollment_id": {
+          "type": "string"
+        },
+        "enterpriseId": {
+          "type": "string"
+        },
+        "feeCentsPerUnit": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "field_id": {
+          "type": "string"
+        },
+        "filed_acres": {
+          "type": "number"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "implement_id": {
+          "type": "string"
+        },
+        "insuredAcres": {
+          "type": "number"
+        },
+        "inventoryLotId": {
+          "type": "string"
+        },
+        "kind": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loan_id": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
+        "pasture_acres": {
+          "type": "number"
+        },
+        "payForSandbags": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "policy_id": {
+          "type": "string"
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
+        },
+        "supplier_id": {
+          "type": "string"
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "verb": {
+          "type": "string"
+        },
+        "work_order_id": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
+        "year": {
+          "type": "number"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "enroll_land_enterpriseOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "terminate_land_enterprise",
+    "description": "End an active land enterprise early and repay the published share of its annual payment.",
+    "domain": "operations",
+    "action": "terminate_land_enterprise",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "terminate_land_enterpriseInput",
+      "description": "End an active land enterprise early and repay the published share of its annual payment.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "animal_id": {
+          "type": "string"
+        },
+        "bonusSharePct": {
+          "type": "number"
+        },
+        "colony_id": {
+          "type": "string"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "cursor": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "endDay": {
+          "type": "number"
+        },
+        "enrollment_id": {
+          "type": "string"
+        },
+        "enterpriseId": {
+          "type": "string"
+        },
+        "field_id": {
+          "type": "string"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "implement_id": {
+          "type": "string"
+        },
+        "inventoryLotId": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loan_id": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
+        "policy_id": {
+          "type": "string"
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
+        },
+        "shares": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "supplier_id": {
+          "type": "string"
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "verb": {
+          "type": "string"
+        },
+        "work_order_id": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "terminate_land_enterpriseOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "honour_land_enterprise_duty",
+    "description": "Acknowledge a conservation-easement stewardship or hunting-lease safety duty before its due day, avoiding the clawback.",
+    "domain": "operations",
+    "action": "honour_land_enterprise_duty",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "honour_land_enterprise_dutyInput",
+      "description": "Acknowledge a conservation-easement stewardship or hunting-lease safety duty before its due day, avoiding the clawback.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "age_days": {
+          "type": "number"
+        },
+        "appealDay": {
+          "type": "number"
+        },
+        "applicationDay": {
+          "type": "number"
+        },
+        "conservationCompliant": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "dayLengthHours": {
+          "type": "number"
+        },
+        "days": {
+          "type": "number"
+        },
+        "daysLate": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "daysRemaining": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "daysSinceFec": {
+          "type": "number"
+        },
+        "days_bred": {
+          "type": "number"
+        },
+        "deliveryDay": {
+          "type": "number"
+        },
+        "deliveryDays": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365
+          }
+        },
+        "drydownRatePctPerDay": {
+          "type": "number"
+        },
+        "dueDay": {
+          "type": "number"
+        },
+        "dueYearIndex": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "durationDays": {
+          "type": "number"
+        },
+        "duty_code": {
+          "type": "string"
+        },
+        "endDay": {
+          "type": "number"
+        },
+        "enrollment_id": {
+          "type": "string"
+        },
+        "enterpriseId": {
+          "type": "string"
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "horizonDays": {
+          "type": "number"
+        },
+        "loss_day": {
+          "type": "number"
+        },
+        "pickup_day": {
+          "type": "number"
+        },
+        "planting_day": {
+          "type": "number"
+        },
+        "predictedFloweringDay": {
+          "type": "number"
+        },
+        "reportedDay": {
+          "type": "number"
+        },
+        "scheduledDay": {
+          "type": "number"
+        },
+        "standstill_days": {
+          "type": "number"
+        },
+        "startDay": {
+          "type": "number"
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "transitionDays": {
+          "type": "number"
+        },
+        "transition_days": {
+          "type": "number"
+        },
+        "verb": {
+          "type": "string"
+        },
+        "windowDays": {
+          "type": "number"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "honour_land_enterprise_dutyOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_land_enterprise_status",
+    "description": "Report active land enrollments, their cash flows and obligation alerts. Read-only.",
+    "domain": "operations",
+    "action": "get_land_enterprise_status",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_land_enterprise_statusInput",
+      "description": "Report active land enrollments, their cash flows and obligation alerts. Read-only.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "days": {
+          "type": "number"
+        },
+        "enterpriseId": {
+          "type": "string"
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "yearIndex": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "zone_id": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_land_enterprise_statusOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  }
+]

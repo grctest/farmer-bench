@@ -9,7 +9,6 @@ import {
   ancillaryIncomeCents,
   cappedAncillaryIncomeCents,
   customWorkLateLiabilityCents,
-  customWorkMarginCents,
   customWorkStandingHit,
   offFarmWageCents,
   ownerHourConflict,
@@ -668,6 +667,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               capCents: EMERGENCY_MICRO_LOAN_CAP_CENTS,
               periodRatePct: EMERGENCY_MICRO_PERIOD_PCT,
               periodDays: EMERGENCY_MICRO_PERIOD_DAYS,
+              chargedThroughYearIndex: state.clock.yearIndex,
               chargedThroughDay: state.clock.day,
               annualEquivalentPct: EMERGENCY_MICRO_ANNUAL_EQUIVALENT_PCT,
               annualEquivalentBps: EMERGENCY_MICRO_ANNUAL_EQUIVALENT_BPS,
@@ -1888,7 +1888,12 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             recoveredCents: recovery?.recoveredCents ?? 0,
             dischargedCents: recovery?.dischargedCents ?? 0,
             remainingDebtCents: recovery?.remainingDebtCents ?? 0,
-            payoutCents: settlement?.settled ? settlement.payoutCents : 0,
+            // A solvent farm gets no payout readout: the settlement figure is
+            // only meaningful once bankruptcy is the terminal basis.
+            payoutCents:
+              reason !== null && settlement?.settled
+                ? settlement.payoutCents
+                : 0,
             advisoryOnly: true,
           },
         };
@@ -2612,7 +2617,28 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Record a co-op failure event for the current crop year. The Night sweep settles it by writing co-op equity down to zero and clearing the stale coop_equity ledger asset, filing a loss notice.',
-      invoke: (state) => {
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        // The advertised year is the current one: a named year is validated,
+        // never silently ignored, because the Night settle keys on the clock.
+        const requestedYear = numberArg(
+          input,
+          'yearIndex',
+          numberArg(input, 'year', state.clock.yearIndex),
+        );
+        if (
+          !Number.isSafeInteger(requestedYear) ||
+          requestedYear !== state.clock.yearIndex
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              yearIndex: requestedYear,
+              currentYearIndex: state.clock.yearIndex,
+            },
+          };
+        }
         const coop = state.extendedSystems?.coop;
         if (coop === undefined) {
           return {
@@ -3179,14 +3205,9 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           units,
           daysLate,
         });
-        const marginCents = customWorkMarginCents({
-          rateCents: 1,
-          units: recordedCents,
-          fuelCents,
-          laborCents,
-          wearCents,
-          travelCents,
-        });
+        // Margin against the revenue actually recorded: the income cap can
+        // truncate it, so a rate x units recomputation would overstate it.
+        const marginCents = recordedCents - costCents;
         const netCents = marginCents;
         const standingHit =
           daysLate > 0 || !completed

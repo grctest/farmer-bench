@@ -1,7 +1,6 @@
 /** State-derived flower grading, vase-life, and cold-holding degradation. */
 import {
   FLOWER_GRADES,
-  type FlowerCropId,
   type FlowerGrade,
   isFlowerCropId,
 } from './flower-contract.ts';
@@ -219,16 +218,6 @@ export function isFlowerGrade(grade: string | null | undefined): boolean {
   );
 }
 
-/**
- * Converts a flower crop id and grade into a lot grade label.
- */
-export function flowerLotGrade(
-  cropId: FlowerCropId,
-  grade: FlowerGrade,
-): string {
-  return `${cropId}:${grade}`;
-}
-
 /** Resolves the sale grade for a persisted flower lot: every outlet must price
  * from the persisted grade (stamped lot grade, else the flower-quality
  * snapshot) — never a caller label or grain default — flooring to `cull`. */
@@ -238,13 +227,17 @@ export function persistedFlowerSaleGrade(lot: {
     readonly flowerQuality?: { readonly grade?: string | null } | null;
   } | null;
 }): FlowerGrade {
-  const stamped = lot.grade;
-  if (typeof stamped === 'string' && isFlowerGrade(stamped)) {
-    return stamped as FlowerGrade;
-  }
-  const snapshot = lot.storageQuality?.flowerQuality?.grade;
-  if (typeof snapshot === 'string' && isFlowerGrade(snapshot)) {
-    return snapshot as FlowerGrade;
-  }
-  return 'cull';
+  const labels = [lot.grade, lot.storageQuality?.flowerQuality?.grade].filter(
+    (grade): grade is string =>
+      typeof grade === 'string' && isFlowerGrade(grade),
+  );
+  if (labels.length === 0) return 'cull';
+  // A lot may carry both a stamped label and a decayed snapshot: the worst
+  // grade is the honest sale grade, never the best label.
+  return labels.reduce((worst, label) =>
+    GRADE_ORDER.indexOf(label as FlowerGrade) >
+    GRADE_ORDER.indexOf(worst as FlowerGrade)
+      ? (label as FlowerGrade)
+      : (worst as FlowerGrade),
+  ) as FlowerGrade;
 }

@@ -1,130 +1,163 @@
 [
   {
-    "name": "get_species_status",
-    "description": "Report species detail, due chores and collected egg units for herds. Read-only.",
+    "name": "dip_footbath",
+    "description": "Paid ruminant footbath. Writes a resettable stamp that clears the wet-weather lameness penalty for 21 days; without a recent bath sheep, beef and dairy herds take a nightly lameness health penalty. Requires an existing herd; structure/machine prerequisites are reported with an enablingTool on rejection.",
     "domain": "livestock",
-    "action": "get_species_status",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_species_statusInput",
-      "description": "Report species detail, due chores and collected egg units for herds. Read-only.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "cursor": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "guardianHerdId": {
-          "type": "string"
-        },
-        "guardian_herd_id": {
-          "type": "string"
-        },
-        "herd_id": {
-          "type": "string"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 500
-        },
-        "speciesId": {
-          "type": "string"
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_species_statusOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "dispose_contaminated_eggs",
-    "description": "Dispose of one contaminated egg lot at the posted once-keyed loss. Removes the lot and clears the consumption block; a missing or clean lot is rejected.",
-    "domain": "livestock",
-    "action": "dispose_contaminated_eggs",
+    "action": "dip_footbath",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "dispose_contaminated_eggsInput",
-      "description": "Dispose of one contaminated egg lot at the posted once-keyed loss. Removes the lot and clears the consumption block; a missing or clean lot is rejected.",
+      "title": "dip_footbathInput",
+      "description": "Paid ruminant footbath. Writes a resettable stamp that clears the wet-weather lameness penalty for 21 days; without a recent bath sheep, beef and dairy herds take a nightly lameness health penalty. Requires an existing herd; structure/machine prerequisites are reported with an enablingTool on rejection.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "action": {
+          "type": "string"
+        },
+        "age_days": {
+          "type": "number"
+        },
+        "appealDay": {
+          "type": "number"
+        },
+        "applicationDay": {
+          "type": "number"
+        },
+        "chemical": {
           "type": "string"
         },
         "clear_deficiencies": {
           "type": "boolean"
         },
-        "eggs": {
+        "dairyStatus": {
+          "type": "string"
+        },
+        "dairy_status": {
+          "type": "string"
+        },
+        "dayLengthHours": {
+          "type": "number"
+        },
+        "days": {
+          "type": "number"
+        },
+        "daysLate": {
           "not": {
             "type": "null"
           }
         },
-        "grainLotId": {
+        "daysRemaining": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "daysSinceFec": {
+          "type": "number"
+        },
+        "days_bred": {
+          "type": "number"
+        },
+        "deliveryDay": {
+          "type": "number"
+        },
+        "deliveryDays": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365
+          }
+        },
+        "drydownRatePctPerDay": {
+          "type": "number"
+        },
+        "dueDay": {
+          "type": "number"
+        },
+        "durationDays": {
+          "type": "number"
+        },
+        "endDay": {
+          "type": "number"
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "guardianHerdId": {
           "type": "string"
         },
-        "inventoryLotId": {
+        "guardian_herd_id": {
           "type": "string"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "horizonDays": {
+          "type": "number"
         },
         "loss_day": {
           "type": "number"
         },
-        "lot_id": {
+        "machine_id": {
           "type": "string"
         },
-        "mineralLotId": {
+        "payForSandbags": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "pickup_day": {
+          "type": "number"
+        },
+        "planting_day": {
+          "type": "number"
+        },
+        "predictedFloweringDay": {
+          "type": "number"
+        },
+        "product": {
           "type": "string"
         },
-        "proteinLotId": {
+        "reportedDay": {
+          "type": "number"
+        },
+        "scheduledDay": {
+          "type": "number"
+        },
+        "standstill_days": {
+          "type": "number"
+        },
+        "startDay": {
+          "type": "number"
+        },
+        "structure_id": {
           "type": "string"
         },
-        "seed_lot_id": {
-          "type": "string"
+        "toDay": {
+          "type": "number"
         },
-        "sourceLotId": {
-          "type": "string"
+        "transitionDays": {
+          "type": "number"
+        },
+        "transition_days": {
+          "type": "number"
+        },
+        "unitStructure": {
+          "not": {
+            "type": "null"
+          }
         },
         "verb": {
           "type": "string"
+        },
+        "weatherRecord": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "windowDays": {
+          "type": "number"
         },
         "dry_run": {
           "type": "boolean",
@@ -133,7 +166,7 @@
       }
     },
     "outputSchema": {
-      "title": "dispose_contaminated_eggsOutput",
+      "title": "dip_footbathOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -157,23 +190,89 @@
     }
   },
   {
-    "name": "schedule_sync_protocol",
-    "description": "Schedule a paid ovsynch, presynch or cosynch timed-AI protocol on a breedable herd. Timed AI resolves on the next Night.",
+    "name": "manage_dairy",
+    "description": "Bulk-tank cold chain and paid CIP: action=bind_tank (bind a delivered, serviceable bulk_tank machine to this herd as its cooler and 2,000 L volume gate), action=cool_tank (paid emergency cool-down to 3 C), action=service_cooler (paid cooler sized to ambient heat), action=treat_mastitis (one paid antibiotic course per phase: clears active mastitis cases and raised SCC, posts a withdrawal that blocks milk sale), action=clean_spill / action=repair_fire (one paid CIP per phase consuming persisted dairy spill/fire cleanliness debt with bounded residual history), action=get_dairy_status (tank temperature, installed and required cooler capacity, graded dump share, bound machine). Ambient heat warms the tank every tick unless the cooler removes it. Requires an existing herd; structure/machine prerequisites are reported with an enablingTool on rejection.",
     "domain": "livestock",
-    "action": "schedule_sync_protocol",
+    "action": "manage_dairy",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "schedule_sync_protocolInput",
-      "description": "Schedule a paid ovsynch, presynch or cosynch timed-AI protocol on a breedable herd. Timed AI resolves on the next Night.",
+      "title": "manage_dairyInput",
+      "description": "Bulk-tank cold chain and paid CIP: action=bind_tank (bind a delivered, serviceable bulk_tank machine to this herd as its cooler and 2,000 L volume gate), action=cool_tank (paid emergency cool-down to 3 C), action=service_cooler (paid cooler sized to ambient heat), action=treat_mastitis (one paid antibiotic course per phase: clears active mastitis cases and raised SCC, posts a withdrawal that blocks milk sale), action=clean_spill / action=repair_fire (one paid CIP per phase consuming persisted dairy spill/fire cleanliness debt with bounded residual history), action=get_dairy_status (tank temperature, installed and required cooler capacity, graded dump share, bound machine). Ambient heat warms the tank every tick unless the cooler removes it. Requires an existing herd; structure/machine prerequisites are reported with an enablingTool on rejection.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "action": {
           "type": "string"
         },
-        "donor_herd_id": {
+        "airTemperatureC": {
+          "type": "number"
+        },
+        "allowCapacityRegression": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "animal_unit_capacity": {
+          "type": "number"
+        },
+        "benchmarkRevenueCentsPerAcre": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "bonusSharePct": {
+          "type": "number"
+        },
+        "bunkCmPerHead": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "bunk_cm_per_head": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "capacityBuPerHour": {
+          "type": "number"
+        },
+        "clear_deficiencies": {
+          "type": "boolean"
+        },
+        "dairyStatus": {
           "type": "string"
+        },
+        "dairy_status": {
+          "type": "string"
+        },
+        "debtCents": {
+          "type": "number"
+        },
+        "dose_ml_per_head": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "drydownRatePctPerDay": {
+          "type": "number"
+        },
+        "emergency_dnr_variance": {
+          "type": "boolean"
+        },
+        "exchangeRatePerHour": {
+          "type": "number"
+        },
+        "feeCentsPerUnit": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "fuelLitresPerBu": {
+          "type": "number"
+        },
+        "grainTemperatureC": {
+          "type": "number"
         },
         "guardianHerdId": {
           "type": "string"
@@ -181,30 +280,91 @@
         "guardian_herd_id": {
           "type": "string"
         },
+        "heatFactor": {
+          "type": "number",
+          "minimum": 0
+        },
         "herd_id": {
           "type": "string"
         },
-        "nightMove": {
+        "logged_actions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "phase": {
           "not": {
             "type": "null"
           }
         },
-        "protocol_id": {
-          "type": "string"
+        "priceCentsPerBu": {
+          "type": "number"
         },
         "rainNextTicks": {
           "not": {
             "type": "null"
           }
         },
-        "recipient_herd_id": {
+        "rateLbPerAc": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "reportedDay": {
+          "type": "number"
+        },
+        "requiredDocuments": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "reserveCentsPerHead": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "shares": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "strikeCentsPerUnit": {
+          "type": "number"
+        },
+        "structure_id": {
           "type": "string"
         },
-        "schedulePickup": {
-          "type": "boolean"
+        "tankTempC": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "unitStructure": {
+          "not": {
+            "type": "null"
+          }
         },
         "verb": {
           "type": "string"
+        },
+        "wage_cents_per_hour": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "withdrawal_ticks": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "yardageCentsPerHead": {
+          "not": {
+            "type": "null"
+          }
         },
         "dry_run": {
           "type": "boolean",
@@ -213,7 +373,7 @@
       }
     },
     "outputSchema": {
-      "title": "schedule_sync_protocolOutput",
+      "title": "manage_dairyOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -237,31 +397,43 @@
     }
   },
   {
-    "name": "transfer_embryo",
-    "description": "Perform one paid embryo transfer between two compatible herds. Success is seeded and the recipient may become bred.",
+    "name": "register_species_detail",
+    "description": "Enable species-specific chores for a poultry, small-ruminant or guardian-dog herd. Free; repeat registration returns PRECONDITION_FAILED. Performing a chore also enables the seam.",
     "domain": "livestock",
-    "action": "transfer_embryo",
+    "action": "register_species_detail",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "transfer_embryoInput",
-      "description": "Perform one paid embryo transfer between two compatible herds. Success is seeded and the recipient may become bred.",
+      "title": "register_species_detailInput",
+      "description": "Enable species-specific chores for a poultry, small-ruminant or guardian-dog herd. Free; repeat registration returns PRECONDITION_FAILED. Performing a chore also enables the seam.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "action": {
           "type": "string"
         },
-        "bred": {
+        "animal_id": {
+          "type": "string"
+        },
+        "colony_id": {
+          "type": "string"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "cursor": {
           "not": {
             "type": "null"
           }
         },
-        "days_bred": {
-          "type": "number"
-        },
-        "donor_herd_id": {
+        "field_id": {
           "type": "string"
+        },
+        "from_day": {
+          "type": "number"
         },
         "guardianHerdId": {
           "type": "string"
@@ -272,75 +444,69 @@
         "herd_id": {
           "type": "string"
         },
-        "recipient_herd_id": {
+        "implement_id": {
           "type": "string"
         },
-        "recipient_id": {
+        "inventoryLotId": {
           "type": "string"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "transfer_embryoOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_advanced_reproduction_status",
-    "description": "Report synchronisation protocols, embryo transfers and pending timed AI. Read-only.",
-    "domain": "livestock",
-    "action": "get_advanced_reproduction_status",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_advanced_reproduction_statusInput",
-      "description": "Report synchronisation protocols, embryo transfers and pending timed AI. Read-only.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "cursor": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "from_day": {
-          "type": "number"
         },
         "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 500
+          "type": "number"
         },
-        "protocol_id": {
+        "loan_id": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
+        "payForSandbags": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "policy_id": {
+          "type": "string"
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
+        },
+        "species": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "speciesId": {
+          "type": "string"
+        },
+        "supplier_id": {
           "type": "string"
         },
         "to_day": {
           "type": "number"
+        },
+        "verb": {
+          "type": "string"
+        },
+        "work_order_id": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
         },
         "year_index": {
           "type": "number"
@@ -355,304 +521,7 @@
       }
     },
     "outputSchema": {
-      "title": "get_advanced_reproduction_statusOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "manage_poultry",
-    "description": "Poultry lifecycle: register the domain, set incubator eggs, place hatched chicks, set layer lighting, force a molt, or read hatchery status. Unregistered flocks keep head-count purchasing and daily egg accrual unchanged.",
-    "domain": "livestock",
-    "action": "manage_poultry",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "manage_poultryInput",
-      "description": "Poultry lifecycle: register the domain, set incubator eggs, place hatched chicks, set layer lighting, force a molt, or read hatchery status. Unregistered flocks keep head-count purchasing and daily egg accrual unchanged.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string",
-          "enum": [
-            "register",
-            "set_eggs",
-            "place",
-            "light",
-            "molt",
-            "status"
-          ]
-        },
-        "herd_id": {
-          "type": "string"
-        },
-        "batch_id": {
-          "type": "string"
-        },
-        "eggs": {
-          "type": "number"
-        },
-        "hours": {
-          "type": "number"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      },
-      "required": [
-        "action"
-      ],
-      "allOf": [
-        {
-          "anyOf": [
-            {
-              "properties": {
-                "action": {
-                  "const": "register"
-                },
-                "herdId": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "action",
-                "herdId"
-              ]
-            },
-            {
-              "properties": {
-                "action": {
-                  "const": "register"
-                },
-                "herd_id": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "action",
-                "herd_id"
-              ]
-            },
-            {
-              "properties": {
-                "action": {
-                  "const": "set_eggs"
-                },
-                "herdId": {
-                  "type": "string"
-                },
-                "eggs": {
-                  "type": "number"
-                }
-              },
-              "required": [
-                "action",
-                "herdId",
-                "eggs"
-              ]
-            },
-            {
-              "properties": {
-                "action": {
-                  "const": "set_eggs"
-                },
-                "herd_id": {
-                  "type": "string"
-                },
-                "eggs": {
-                  "type": "number"
-                }
-              },
-              "required": [
-                "action",
-                "herd_id",
-                "eggs"
-              ]
-            },
-            {
-              "properties": {
-                "action": {
-                  "const": "place"
-                },
-                "herdId": {
-                  "type": "string"
-                },
-                "batchId": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "action",
-                "herdId",
-                "batchId"
-              ]
-            },
-            {
-              "properties": {
-                "action": {
-                  "const": "place"
-                },
-                "herdId": {
-                  "type": "string"
-                },
-                "batch_id": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "action",
-                "herdId",
-                "batch_id"
-              ]
-            },
-            {
-              "properties": {
-                "action": {
-                  "const": "place"
-                },
-                "herd_id": {
-                  "type": "string"
-                },
-                "batchId": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "action",
-                "herd_id",
-                "batchId"
-              ]
-            },
-            {
-              "properties": {
-                "action": {
-                  "const": "place"
-                },
-                "herd_id": {
-                  "type": "string"
-                },
-                "batch_id": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "action",
-                "herd_id",
-                "batch_id"
-              ]
-            },
-            {
-              "properties": {
-                "action": {
-                  "const": "light"
-                },
-                "herdId": {
-                  "type": "string"
-                },
-                "batchId": {
-                  "type": "string"
-                },
-                "hours": {
-                  "type": "number"
-                }
-              },
-              "required": [
-                "action",
-                "herdId",
-                "hours"
-              ]
-            },
-            {
-              "properties": {
-                "action": {
-                  "const": "light"
-                },
-                "herd_id": {
-                  "type": "string"
-                },
-                "batch_id": {
-                  "type": "string"
-                },
-                "hours": {
-                  "type": "number"
-                }
-              },
-              "required": [
-                "action",
-                "herd_id",
-                "hours"
-              ]
-            },
-            {
-              "properties": {
-                "action": {
-                  "const": "molt"
-                },
-                "herdId": {
-                  "type": "string"
-                },
-                "batchId": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "action",
-                "herdId"
-              ]
-            },
-            {
-              "properties": {
-                "action": {
-                  "const": "molt"
-                },
-                "herd_id": {
-                  "type": "string"
-                },
-                "batch_id": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "action",
-                "herd_id"
-              ]
-            },
-            {
-              "properties": {
-                "action": {
-                  "const": "status"
-                }
-              },
-              "required": [
-                "action"
-              ]
-            }
-          ]
-        }
-      ]
-    },
-    "outputSchema": {
-      "title": "manage_poultryOutput",
+      "title": "register_species_detailOutput",
       "type": "object",
       "properties": {
         "ok": {

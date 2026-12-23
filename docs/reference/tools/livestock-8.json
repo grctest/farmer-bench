@@ -1,25 +1,24 @@
 [
   {
-    "name": "manage_predation",
-    "description": "Livestock predation and barn hygiene: opt a herd in, install priced controls, assign a guardian_dog herd, choose dead-stock disposal, run a paid barn-hygiene round, or read status. Valid installable controlId values: electric_fence, night_penning, lighting, trap. guardian_dog is not installable: buy it with buy_livestock, walk it with perform_species_chore, then use manage_predation action=assign_guardian. Only trap (lethal trapping) needs permit:true; the other controls need no permit. Unregistered herds keep the existing fox-raid and care-ledger behavior.",
+    "name": "perform_species_chore",
+    "description": "Perform one paid species chore: check_brooder, manage_litter, collect_eggs (counting only, no saleable lot), hoof_check, parasite_check, walk_guardian_dogs or mortality_pickup (any registered species, once per day). Rejected on incompatible species.",
     "domain": "livestock",
-    "action": "manage_predation",
+    "action": "perform_species_chore",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "manage_predationInput",
-      "description": "Livestock predation and barn hygiene: opt a herd in, install priced controls, assign a guardian_dog herd, choose dead-stock disposal, run a paid barn-hygiene round, or read status. Valid installable controlId values: electric_fence, night_penning, lighting, trap. guardian_dog is not installable: buy it with buy_livestock, walk it with perform_species_chore, then use manage_predation action=assign_guardian. Only trap (lethal trapping) needs permit:true; the other controls need no permit. Unregistered herds keep the existing fox-raid and care-ledger behavior.",
+      "title": "perform_species_choreInput",
+      "description": "Perform one paid species chore: check_brooder, manage_litter, collect_eggs (counting only, no saleable lot), hoof_check, parasite_check, walk_guardian_dogs or mortality_pickup (any registered species, once per day). Rejected on incompatible species.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "control_id": {
+        "choreId": {
           "type": "string"
         },
-        "action": {
-          "type": "string"
-        },
-        "verb": {
-          "type": "string"
+        "chore": {
+          "not": {
+            "type": "null"
+          }
         },
         "PPE": {
           "type": "string"
@@ -29,6 +28,9 @@
         },
         "acres": {
           "type": "number"
+        },
+        "action": {
+          "type": "string"
         },
         "adult": {
           "not": {
@@ -336,6 +338,11 @@
         "cullRate": {
           "type": "number"
         },
+        "cursor": {
+          "not": {
+            "type": "null"
+          }
+        },
         "dairyStatus": {
           "type": "string"
         },
@@ -629,7 +636,7 @@
         "forecastMaxTempCAtFlowering": {
           "type": "number"
         },
-        "fromDay": {
+        "from_day": {
           "type": "number"
         },
         "frostPocketOffsetC": {
@@ -797,6 +804,9 @@
         "lineId": {
           "type": "string"
         },
+        "loan_id": {
+          "type": "string"
+        },
         "locationM": {
           "type": "object",
           "properties": {
@@ -845,11 +855,6 @@
         },
         "max_pairs": {
           "type": "number"
-        },
-        "method": {
-          "not": {
-            "type": "null"
-          }
         },
         "mineralLotId": {
           "type": "string"
@@ -971,11 +976,6 @@
         "permanent_vegetated_buffer_ft": {
           "type": "number"
         },
-        "permit": {
-          "not": {
-            "type": "null"
-          }
-        },
         "phase": {
           "not": {
             "type": "null"
@@ -1014,7 +1014,7 @@
         "predictedFloweringDay": {
           "type": "number"
         },
-        "premisesId": {
+        "premises_id": {
           "type": "string"
         },
         "premiumChannel": {
@@ -1037,7 +1037,7 @@
         "program": {
           "type": "string"
         },
-        "programId": {
+        "program_id": {
           "type": "string"
         },
         "programme": {
@@ -1355,7 +1355,7 @@
             "type": "null"
           }
         },
-        "toDay": {
+        "to_day": {
           "type": "number"
         },
         "to_paddock_id": {
@@ -1428,15 +1428,13 @@
         "variety_id": {
           "type": "string"
         },
-        "ventilationOn": {
-          "not": {
-            "type": "null"
-          }
-        },
         "ventilation_on": {
           "not": {
             "type": "null"
           }
+        },
+        "verb": {
+          "type": "string"
         },
         "vernalizationFraction": {
           "type": "number"
@@ -1525,6 +1523,9 @@
             "type": "null"
           }
         },
+        "work_order_id": {
+          "type": "string"
+        },
         "worker_id": {
           "type": "string"
         },
@@ -1536,10 +1537,8 @@
         "year": {
           "type": "number"
         },
-        "yearIndex": {
-          "not": {
-            "type": "null"
-          }
+        "year_index": {
+          "type": "number"
         },
         "yieldScore": {
           "not": {
@@ -1556,67 +1555,35 @@
       },
       "allOf": [
         {
-          "if": {
-            "anyOf": [
-              {
-                "anyOf": [
-                  {
-                    "required": [
-                      "action"
-                    ],
-                    "properties": {
-                      "action": {
-                        "const": "install"
-                      }
-                    }
-                  },
-                  {
-                    "required": [
-                      "verb"
-                    ],
-                    "properties": {
-                      "verb": {
-                        "const": "install"
-                      }
-                    }
-                  }
-                ]
+          "anyOf": [
+            {
+              "required": [
+                "choreId"
+              ],
+              "properties": {
+                "choreId": {
+                  "type": "string"
+                }
               }
-            ]
-          },
-          "then": {
-            "allOf": [
-              {
-                "anyOf": [
-                  {
-                    "required": [
-                      "controlId"
-                    ],
-                    "properties": {
-                      "controlId": {
-                        "type": "string"
-                      }
-                    }
-                  },
-                  {
-                    "required": [
-                      "control_id"
-                    ],
-                    "properties": {
-                      "control_id": {
-                        "type": "string"
-                      }
-                    }
+            },
+            {
+              "required": [
+                "chore"
+              ],
+              "properties": {
+                "chore": {
+                  "not": {
+                    "type": "null"
                   }
-                ]
+                }
               }
-            ]
-          }
+            }
+          ]
         }
       ]
     },
     "outputSchema": {
-      "title": "manage_predationOutput",
+      "title": "perform_species_choreOutput",
       "type": "object",
       "properties": {
         "ok": {

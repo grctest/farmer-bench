@@ -1,14 +1,300 @@
 [
   {
+    "name": "set_worker_schedule",
+    "description": "Set a worker schedule: shiftHours (daily shift length, (0, 12]), timeOffDays (0-60 approved days off), housing (provided|none), and an optional escalationContact (night-stock call number) stored on the worker reliability seam.",
+    "domain": "labor",
+    "action": "schedule",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "set_worker_scheduleInput",
+      "description": "Set a worker schedule: shiftHours (daily shift length, (0, 12]), timeOffDays (0-60 approved days off), housing (provided|none), and an optional escalationContact (night-stock call number) stored on the worker reliability seam.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "age_days": {
+          "type": "number"
+        },
+        "airflowHours": {
+          "type": "number"
+        },
+        "animal_id": {
+          "type": "string"
+        },
+        "appealDay": {
+          "type": "number"
+        },
+        "applicationDay": {
+          "type": "number"
+        },
+        "callPct": {
+          "type": "number"
+        },
+        "capacityBuPerHour": {
+          "type": "number"
+        },
+        "colony_id": {
+          "type": "string"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "cursor": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "dayLengthHours": {
+          "type": "number"
+        },
+        "days": {
+          "type": "number"
+        },
+        "daysLate": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "daysRemaining": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "daysSinceFec": {
+          "type": "number"
+        },
+        "days_bred": {
+          "type": "number"
+        },
+        "deliveryDay": {
+          "type": "number"
+        },
+        "deliveryDays": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365
+          }
+        },
+        "drydownRatePctPerDay": {
+          "type": "number"
+        },
+        "dueDay": {
+          "type": "number"
+        },
+        "durationDays": {
+          "type": "number"
+        },
+        "endDay": {
+          "type": "number"
+        },
+        "escalation_contact": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "exchangeRatePerHour": {
+          "type": "number"
+        },
+        "exposureHours": {
+          "type": "number"
+        },
+        "field_id": {
+          "type": "string"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "horizonDays": {
+          "type": "number"
+        },
+        "hours": {
+          "type": "number"
+        },
+        "hours_to_incorporation": {
+          "type": "number"
+        },
+        "housing": {
+          "type": "string"
+        },
+        "housingId": {
+          "type": "string"
+        },
+        "housing_kind": {
+          "type": "string"
+        },
+        "implement_id": {
+          "type": "string"
+        },
+        "inventoryLotId": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loan_id": {
+          "type": "string"
+        },
+        "loss_day": {
+          "type": "number"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "nightMove": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "offFarmHours": {
+          "type": "number"
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
+        "owner_hours": {
+          "type": "number"
+        },
+        "pickup_day": {
+          "type": "number"
+        },
+        "planting_day": {
+          "type": "number"
+        },
+        "policy_id": {
+          "type": "string"
+        },
+        "ppeStock": {
+          "type": "number",
+          "minimum": 0
+        },
+        "predictedFloweringDay": {
+          "type": "number"
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
+        },
+        "reportedDay": {
+          "type": "number"
+        },
+        "schedulePickup": {
+          "type": "boolean"
+        },
+        "scheduledDay": {
+          "type": "number"
+        },
+        "shiftHours": {
+          "type": "number"
+        },
+        "standstill_days": {
+          "type": "number"
+        },
+        "startDay": {
+          "type": "number"
+        },
+        "supplier_id": {
+          "type": "string"
+        },
+        "timeOffDays": {
+          "type": "number"
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "transitionDays": {
+          "type": "number"
+        },
+        "transition_days": {
+          "type": "number"
+        },
+        "transportHours": {
+          "type": "number"
+        },
+        "verb": {
+          "type": "string"
+        },
+        "wage_cents_per_hour": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "windowDays": {
+          "type": "number"
+        },
+        "work_order_id": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "set_worker_scheduleOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
     "name": "assign_task",
-    "description": "Assign a one-off chore (night_check, lambing_watch, scouting_transect, water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, spray, spray_guard, harvest_support, fence_patrol, ditch_mowing, lane_culvert_check) with worker, duration, target and stop rule. Binds real hours, fatigue and pay; one-off chores share the worker daily 1.5x shift-hour cap with scheduled work. Vague instructions cost 1.5x hours and unsupervised night stock work fails closed. A foreman may re-delegate only allowlisted chores (water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, fence_patrol, ditch_mowing, lane_culvert_check); other chores need the owner (FOREMAN_NOT_AUTHORISED). Available only after the first hire.",
+    "description": "Assign a one-off chore (night_check, lambing_watch, scouting_transect, water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, spray, spray_guard, harvest_support, fence_patrol, ditch_mowing, lane_culvert_check) with worker, duration, target and stop rule. Pass manager_id (or managerId) to issue as a foreman; a named foreman may only direct their own standing reports (NOT_TASK_MANAGER) and the owner is exempt. Binds real hours, fatigue and pay; one-off chores share the worker daily 1.5x shift-hour cap with scheduled work. Vague instructions cost 1.5x hours and unsupervised night stock work fails closed. A foreman may re-delegate only allowlisted chores (water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, fence_patrol, ditch_mowing, lane_culvert_check); other chores need the owner (FOREMAN_NOT_AUTHORISED). Available only after the first hire.",
     "domain": "labor",
     "action": "assign",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "assign_taskInput",
-      "description": "Assign a one-off chore (night_check, lambing_watch, scouting_transect, water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, spray, spray_guard, harvest_support, fence_patrol, ditch_mowing, lane_culvert_check) with worker, duration, target and stop rule. Binds real hours, fatigue and pay; one-off chores share the worker daily 1.5x shift-hour cap with scheduled work. Vague instructions cost 1.5x hours and unsupervised night stock work fails closed. A foreman may re-delegate only allowlisted chores (water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, fence_patrol, ditch_mowing, lane_culvert_check); other chores need the owner (FOREMAN_NOT_AUTHORISED). Available only after the first hire.",
+      "description": "Assign a one-off chore (night_check, lambing_watch, scouting_transect, water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, spray, spray_guard, harvest_support, fence_patrol, ditch_mowing, lane_culvert_check) with worker, duration, target and stop rule. Pass manager_id (or managerId) to issue as a foreman; a named foreman may only direct their own standing reports (NOT_TASK_MANAGER) and the owner is exempt. Binds real hours, fatigue and pay; one-off chores share the worker daily 1.5x shift-hour cap with scheduled work. Vague instructions cost 1.5x hours and unsupervised night stock work fails closed. A foreman may re-delegate only allowlisted chores (water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, fence_patrol, ditch_mowing, lane_culvert_check); other chores need the owner (FOREMAN_NOT_AUTHORISED). Available only after the first hire.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -21,6 +307,9 @@
         "airflowHours": {
           "type": "number"
         },
+        "animal_id": {
+          "type": "string"
+        },
         "bonusSharePct": {
           "type": "number"
         },
@@ -30,9 +319,23 @@
         "channelCapLb": {
           "type": "number"
         },
+        "colony_id": {
+          "type": "string"
+        },
+        "contract_id": {
+          "type": "string"
+        },
         "costCents": {
           "type": "number",
           "readOnly": true
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "cursor": {
+          "not": {
+            "type": "null"
+          }
         },
         "dayLengthHours": {
           "type": "number"
@@ -45,14 +348,25 @@
         "durationDays": {
           "type": "number"
         },
+        "escalation_contact": {
+          "not": {
+            "type": "null"
+          }
+        },
         "exchangeRatePerHour": {
           "type": "number"
         },
         "exposureHours": {
           "type": "number"
         },
+        "field_id": {
+          "type": "string"
+        },
         "forageTarget": {
           "type": "string"
+        },
+        "from_day": {
+          "type": "number"
         },
         "gddTarget": {
           "type": "number"
@@ -62,11 +376,17 @@
             "type": "null"
           }
         },
+        "herd_id": {
+          "type": "string"
+        },
         "hours": {
           "type": "number"
         },
         "hours_to_incorporation": {
           "type": "number"
+        },
+        "implement_id": {
+          "type": "string"
         },
         "instruction": {
           "not": {
@@ -78,6 +398,29 @@
             "type": "null"
           }
         },
+        "inventoryLotId": {
+          "type": "string"
+        },
+        "kind": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loan_id": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "manager_id": {
+          "type": "string"
+        },
         "nightMove": {
           "not": {
             "type": "null"
@@ -85,6 +428,15 @@
         },
         "offFarmHours": {
           "type": "number"
+        },
+        "operator": {
+          "type": "string"
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
         },
         "owner_hours": {
           "type": "number"
@@ -94,9 +446,21 @@
             "type": "null"
           }
         },
+        "policy_id": {
+          "type": "string"
+        },
         "ppeStock": {
           "type": "number",
           "minimum": 0
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
         },
         "scheduledDay": {
           "type": "number"
@@ -135,6 +499,9 @@
             }
           ]
         },
+        "supplier_id": {
+          "type": "string"
+        },
         "targetHumidityPct": {
           "type": "number"
         },
@@ -155,6 +522,9 @@
         },
         "task": {
           "type": "string"
+        },
+        "to_day": {
+          "type": "number"
         },
         "transportHours": {
           "type": "number"
@@ -205,6 +575,12 @@
           "type": "string"
         },
         "worker_id": {
+          "type": "string"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
           "type": "string"
         },
         "dry_run": {
@@ -258,21 +634,98 @@
             "type": "null"
           }
         },
+        "animal_id": {
+          "type": "string"
+        },
         "animal_unit_capacity": {
           "type": "number"
         },
         "capacityBuPerHour": {
           "type": "number"
         },
+        "colony_id": {
+          "type": "string"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "cursor": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "field_id": {
+          "type": "string"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "implement_id": {
+          "type": "string"
+        },
+        "inventoryLotId": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loan_id": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
         "payForSandbags": {
           "not": {
             "type": "null"
           }
         },
+        "policy_id": {
+          "type": "string"
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
+        },
+        "supplier_id": {
+          "type": "string"
+        },
+        "to_day": {
+          "type": "number"
+        },
         "verb": {
           "type": "string"
         },
+        "work_order_id": {
+          "type": "string"
+        },
         "worker_id": {
+          "type": "string"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
           "type": "string"
         },
         "dry_run": {
@@ -307,18 +760,21 @@
   },
   {
     "name": "pay_bonus",
-    "description": "Pay a retention bonus and/or grant a raise: cash bonus posts to the ledger now, the raise lifts the wage, and both lift morale so good hands stay through the peak.",
+    "description": "Pay a retention bonus and/or grant a raise: cash bonus posts to the ledger now, the raise lifts the wage within the published band, and both lift morale so good hands stay through the peak.",
     "domain": "labor",
     "action": "bonus",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "pay_bonusInput",
-      "description": "Pay a retention bonus and/or grant a raise: cash bonus posts to the ledger now, the raise lifts the wage, and both lift morale so good hands stay through the peak.",
+      "description": "Pay a retention bonus and/or grant a raise: cash bonus posts to the ledger now, the raise lifts the wage within the published band, and both lift morale so good hands stay through the peak.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "action": {
+          "type": "string"
+        },
+        "animal_id": {
           "type": "string"
         },
         "bonusSharePct": {
@@ -327,10 +783,72 @@
         "bonus_cents": {
           "type": "number"
         },
+        "colony_id": {
+          "type": "string"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "cursor": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "field_id": {
+          "type": "string"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "implement_id": {
+          "type": "string"
+        },
+        "incorporated_within_24h_same_date": {
+          "type": "boolean"
+        },
+        "inventoryLotId": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loan_id": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
         "payForSandbags": {
           "not": {
             "type": "null"
           }
+        },
+        "policy_id": {
+          "type": "string"
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
         },
         "raise_pct": {
           "type": "number"
@@ -338,416 +856,22 @@
         "spray_now_override": {
           "type": "boolean"
         },
-        "verb": {
+        "supplier_id": {
           "type": "string"
         },
-        "wage_cents_per_hour": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "pay_bonusOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
+        "to_day": {
           "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "coach_worker",
-    "description": "Record one coaching session for a hand who has completed reviewed work. Requires at least one finished task for that worker. Bounded per worker and raises the rolling quality score; no free cash benefit.",
-    "domain": "labor",
-    "action": "coach_worker",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "coach_workerInput",
-      "description": "Record one coaching session for a hand who has completed reviewed work. Requires at least one finished task for that worker. Bounded per worker and raises the rolling quality score; no free cash benefit.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "benchmarkRevenueCentsPerAcre": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "bunkCmPerHead": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "bunk_cm_per_head": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "capacityBuPerHour": {
-          "type": "number"
-        },
-        "completed": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "dose_ml_per_head": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "drydownRatePctPerDay": {
-          "type": "number"
-        },
-        "exchangeRatePerHour": {
-          "type": "number"
-        },
-        "feeCentsPerUnit": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "fuelLitresPerBu": {
-          "type": "number"
-        },
-        "payForSandbags": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "priceCentsPerBu": {
-          "type": "number"
-        },
-        "rateLbPerAc": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "reserveCentsPerHead": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "sessionId": {
-          "type": "string"
-        },
-        "strikeCentsPerUnit": {
-          "type": "number"
-        },
-        "task": {
-          "type": "string"
         },
         "verb": {
           "type": "string"
         },
         "wage_cents_per_hour": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "weatherRecord": {
           "not": {
             "type": "null"
           }
         },
         "work_order_id": {
           "type": "string"
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "yardageCentsPerHead": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "yieldScore": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "coach_workerOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "warn_worker",
-    "description": "Record a formal warning for a hired hand. Bounded per worker and lowers the rolling quality score.",
-    "domain": "labor",
-    "action": "warn_worker",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "warn_workerInput",
-      "description": "Record a formal warning for a hired hand. Bounded per worker and lowers the rolling quality score.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "benchmarkRevenueCentsPerAcre": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "bunkCmPerHead": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "bunk_cm_per_head": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "capacityBuPerHour": {
-          "type": "number"
-        },
-        "dose_ml_per_head": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "drydownRatePctPerDay": {
-          "type": "number"
-        },
-        "exchangeRatePerHour": {
-          "type": "number"
-        },
-        "feeCentsPerUnit": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "fuelLitresPerBu": {
-          "type": "number"
-        },
-        "payForSandbags": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "priceCentsPerBu": {
-          "type": "number"
-        },
-        "rateLbPerAc": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "reserveCentsPerHead": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "strikeCentsPerUnit": {
-          "type": "number"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "wage_cents_per_hour": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "weatherRecord": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "yardageCentsPerHead": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "yieldScore": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "warn_workerOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "set_autonomy_policy",
-    "description": "Set a foreman review floor (0..1) and whether that manager may self-review critical tasks at night. Requires an employed worker with the foreman role; owner supervision is never assignable.",
-    "domain": "labor",
-    "action": "set_autonomy_policy",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "set_autonomy_policyInput",
-      "description": "Set a foreman review floor (0..1) and whether that manager may self-review critical tasks at night. Requires an employed worker with the foreman role; owner supervision is never assignable.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "nightMove": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "owner_hours": {
-          "type": "number"
-        },
-        "policy_id": {
-          "type": "string"
-        },
-        "reviewThreshold": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "task": {
-          "type": "string"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "set_autonomy_policyOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_worker_performance",
-    "description": "Report a hand's rolling quality band and the farm-wide delegation quality. Read-only; no hidden state.",
-    "domain": "labor",
-    "action": "get_worker_performance",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_worker_performanceInput",
-      "description": "Report a hand's rolling quality band and the farm-wide delegation quality. Read-only; no hidden state.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "cursor": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 500
-        },
-        "to_day": {
-          "type": "number"
         },
         "worker_id": {
           "type": "string"
@@ -765,126 +889,7 @@
       }
     },
     "outputSchema": {
-      "title": "get_worker_performanceOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "set_labour_reserve",
-    "description": "Roster the tick-level on-call reserve and fund its overtime bond. Night calvings, burst pipes and cooler failures draw on this within the tick; the bond must cover the overtime draw and the roster must name a head.",
-    "domain": "labor",
-    "action": "reserve",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "set_labour_reserveInput",
-      "description": "Roster the tick-level on-call reserve and fund its overtime bond. Night calvings, burst pipes and cooler failures draw on this within the tick; the bond must cover the overtime draw and the roster must name a head.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "bond_cents": {
-          "type": "number"
-        },
-        "bunkCmPerHead": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "bunk_cm_per_head": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "callPct": {
-          "type": "number"
-        },
-        "coverageLevel": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "dose_ml_per_head": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "head": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "head_count": {
-          "type": "number"
-        },
-        "incorporated_within_24h_same_date": {
-          "type": "boolean"
-        },
-        "nightMove": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "on_call_head": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "rainNextTicks": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "reserveCentsPerHead": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "snow_cover_cm": {
-          "type": "number"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "withdrawal_ticks": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "yardageCentsPerHead": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "set_labour_reserveOutput",
+      "title": "pay_bonusOutput",
       "type": "object",
       "properties": {
         "ok": {

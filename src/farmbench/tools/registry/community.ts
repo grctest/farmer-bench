@@ -513,6 +513,9 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'community',
       action: 'deliver_to_coop',
       phase: 'M/A/E',
+      // The dispatcher's isolated-state preview is safe for this tool even
+      // though the community domain is not dry-run by default.
+      acceptsDryRun: true,
       description:
         'Deliver a conforming bushel grain lot to the co-op at the graded quote plus the published trusted-member premium. Applies moisture shrink/drying dockage, food-safety, standing and capacity gates, consumes a same-day co-op delivery booking, and records conforming bushels for the annual patronage settlement.',
       invoke: (state, args, context) => {

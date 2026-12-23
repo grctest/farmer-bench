@@ -16,13 +16,21 @@
           "type": "integer",
           "minimum": 0
         },
+        "days": {
+          "type": "number"
+        },
         "from_day": {
           "type": "number"
         },
         "limit": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 500
+          "maximum": 25
+        },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
         },
         "to_day": {
           "type": "number"
@@ -37,6 +45,72 @@
     },
     "outputSchema": {
       "title": "get_observationOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_validity_status",
+    "description": "Read-only orientation for the validity surface: the V1-V13 gate ids and strict publication profile, schema-rollout counts, authority liveness and catalog-provenance counts.",
+    "domain": "observe",
+    "action": "get_validity_status",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_validity_statusInput",
+      "description": "Read-only orientation for the validity surface: the V1-V13 gate ids and strict publication profile, schema-rollout counts, authority liveness and catalog-provenance counts.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "days": {
+          "type": "number"
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "yearIndex": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "zone_id": {
+          "type": "string"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_validity_statusOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -79,7 +153,7 @@
         "limit": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 200
+          "maximum": 25
         }
       }
     },
@@ -120,6 +194,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "days": {
+          "type": "number"
+        },
         "fromDay": {
           "type": "number"
         },
@@ -132,13 +209,18 @@
         "limit": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 500
+          "maximum": 25
         },
         "lot_id": {
           "type": "string"
         },
         "mineralLotId": {
           "type": "string"
+        },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
         },
         "proteinLotId": {
           "type": "string"
@@ -203,6 +285,9 @@
           "type": "integer",
           "minimum": 0
         },
+        "days": {
+          "type": "number"
+        },
         "field_id": {
           "type": "string"
         },
@@ -221,7 +306,12 @@
         "limit": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 500
+          "maximum": 25
+        },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
         },
         "offset": {
           "type": "integer",
@@ -288,6 +378,9 @@
           "type": "integer",
           "minimum": 0
         },
+        "days": {
+          "type": "number"
+        },
         "field_id": {
           "type": "string"
         },
@@ -297,7 +390,12 @@
         "limit": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 500
+          "maximum": 25
+        },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
         },
         "offset": {
           "type": "integer",
@@ -361,6 +459,9 @@
           "type": "integer",
           "minimum": 0
         },
+        "days": {
+          "type": "number"
+        },
         "field_id": {
           "type": "string"
         },
@@ -370,7 +471,12 @@
         "limit": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 500
+          "maximum": 25
+        },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
         },
         "offset": {
           "type": "integer",
@@ -430,6 +536,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "days": {
+          "type": "number"
+        },
         "field_id": {
           "type": "string"
         },
@@ -439,7 +548,12 @@
         "limit": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 500
+          "maximum": 25
+        },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
         },
         "toDay": {
           "type": "number"
@@ -491,6 +605,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "days": {
+          "type": "number"
+        },
         "field_id": {
           "type": "string"
         },
@@ -500,7 +617,12 @@
         "limit": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 500
+          "maximum": 25
+        },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
         },
         "toDay": {
           "type": "number"
@@ -552,6 +674,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "days": {
+          "type": "number"
+        },
         "field_id": {
           "type": "string"
         },
@@ -561,7 +686,12 @@
         "limit": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 500
+          "maximum": 25
+        },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
         },
         "toDay": {
           "type": "number"
@@ -613,6 +743,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "days": {
+          "type": "number"
+        },
         "field_id": {
           "type": "string"
         },
@@ -622,7 +755,12 @@
         "limit": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 500
+          "maximum": 25
+        },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
         },
         "seasonId": {
           "type": "string"
@@ -683,6 +821,9 @@
         "crop_id": {
           "type": "string"
         },
+        "days": {
+          "type": "number"
+        },
         "field_id": {
           "type": "string"
         },
@@ -692,7 +833,12 @@
         "limit": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 500
+          "maximum": 25
+        },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
         },
         "toDay": {
           "type": "number"
@@ -744,6 +890,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "days": {
+          "type": "number"
+        },
         "field_id": {
           "type": "string"
         },
@@ -753,7 +902,12 @@
         "limit": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 500
+          "maximum": 25
+        },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
         },
         "toDay": {
           "type": "number"
@@ -770,140 +924,6 @@
     },
     "outputSchema": {
       "title": "get_nitrogen_balanceOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_replant_advice",
-    "description": "Return crusting emergence loss, population versus replant trigger and season feasibility for a stand. Accepts fieldId/field_id and optional crop; planting day and recent rain come from persisted stand data.",
-    "domain": "observe",
-    "action": "get_replant_advice",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_replant_adviceInput",
-      "description": "Return crusting emergence loss, population versus replant trigger and season feasibility for a stand. Accepts fieldId/field_id and optional crop; planting day and recent rain come from persisted stand data.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "crop_id": {
-          "type": "string"
-        },
-        "field_id": {
-          "type": "string"
-        },
-        "fromDay": {
-          "type": "number"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 500
-        },
-        "seasonId": {
-          "type": "string"
-        },
-        "standPlanId": {
-          "type": "string"
-        },
-        "stand_id": {
-          "type": "string"
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "yearIndex": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "zone_id": {
-          "type": "string"
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_replant_adviceOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_spray_stop_status",
-    "description": "Return the work-window verdict and a spray stop-rule breach check for a field. Accepts fieldId/field_id, an optional completionDay/completion_day (defaults to the current day), and an optional stopRule with windKphMax/rainRisk.",
-    "domain": "observe",
-    "action": "get_spray_stop_status",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_spray_stop_statusInput",
-      "description": "Return the work-window verdict and a spray stop-rule breach check for a field. Accepts fieldId/field_id, an optional completionDay/completion_day (defaults to the current day), and an optional stopRule with windKphMax/rainRisk.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "field_id": {
-          "type": "string"
-        },
-        "fromDay": {
-          "type": "number"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 500
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "yearIndex": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "zone_id": {
-          "type": "string"
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_spray_stop_statusOutput",
       "type": "object",
       "properties": {
         "ok": {

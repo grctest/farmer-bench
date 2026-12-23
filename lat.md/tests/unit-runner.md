@@ -62,6 +62,12 @@ Verifies partial-observability levels: levels are deterministic, read-only and k
 
 Covers [[tests/unit/runner/agent-surface.test.ts]] with 1 test.
 
+## observability nested-view parity
+
+Verifies noisy observability keeps nested views consistent: zone soil water and GDD carry their field's perturbation factor, and herd detail carries the perturbed health and feed values.
+
+Covers [[tests/unit/runner/observability-zone-parity.test.ts]] with 2 tests.
+
 ## prompt/interface perturbation
 
 Verifies prompt/interface perturbation: profiles reword and rename without changing call semantics.

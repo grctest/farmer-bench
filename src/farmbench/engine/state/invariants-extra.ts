@@ -1183,7 +1183,9 @@ export function assertHarvestLogisticsState(state: FarmState): void {
         crew.days < 1 ||
         crew.costCents < 0 ||
         crew.startDay < 1 ||
-        crew.startDay > 365,
+        crew.startDay > 365 ||
+        (crew.bookedAcres !== undefined &&
+          (!Number.isFinite(crew.bookedAcres) || crew.bookedAcres <= 0)),
     )
   ) {
     throw new TypeError('custom crew booking is invalid');

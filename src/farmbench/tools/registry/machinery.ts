@@ -5,6 +5,10 @@ import type { CropCatalog } from '../../catalog/schemas.ts';
 import { janDayOfYearFromRunDay } from '../../core/calendar.ts';
 import { nextMachineId } from '../../core/ids.ts';
 import {
+  CALIBRATION_INTERVAL_DAYS,
+  calibrationOverdue,
+} from '../../engine/calibration.ts';
+import {
   CONTRACTOR_SERVICE_LABELS,
 
   CONTRACTOR_CANCELLATION_PCT,
@@ -113,6 +117,7 @@ import {
 } from './machinery/hire-contractor.ts';
 import {
   calibrateToolEntry,
+  calibrationKindsForMachine,
   cleanImplementToolEntry,
   drawMachineFromLayupToolEntry,
   layUpToolEntry,
@@ -632,7 +637,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
       action: 'status',
       phase: '*',
       description:
-        'Return machine condition, engine hours, out-of-service status, maintenance status, hours until service, odometer km and km until the 500 km service interval, lease flag/expiry and remaining days, fuel/cold regime state including coldExposureApplicable (implements without a tank take water-freeze cold soak but no fuel-start risk), the regional contractor market quote for each service over the next eight weeks, the dealer seller-conflict flag, and pre-purchase catalog lead times and prices.',
+        'Return machine condition, engine hours, out-of-service status, maintenance status, hours until service, odometer km and km until the 500 km service interval, per-machine calibration stamps projected as due/overdue kinds with next due day and overdue days, lease flag/expiry and remaining days, fuel/cold regime state including coldExposureApplicable (implements without a tank take water-freeze cold soak but no fuel-start risk), the regional contractor market quote for each service over the next eight weeks, the dealer seller-conflict flag, and pre-purchase catalog lead times and prices.',
       invoke: (state, _args, context) => {
         const seed = context?.seed ?? 'farmbench';
         let temperatureC: number | undefined;
@@ -770,6 +775,43 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
               weatherWearDeltaPct: machine.weatherWearDeltaPct ?? 0,
               floodSafe: machine.floodSafe === true,
               calibrationDays: machine.calibrationDays ?? {},
+              // Projected calibration state: a raw stamp means nothing without
+              // the interval, so publish due/overdue for every catalog kind.
+              calibration: (() => {
+                const nowOrdinal = dayOrdinal(
+                  state.clock.yearIndex,
+                  state.clock.day,
+                );
+                const rows = (
+                  calibrationKindsForMachine(machine, context) ?? []
+                ).map((kind) => {
+                  const lastCalibratedDay =
+                    machine.calibrationDays?.[kind] ?? null;
+                  const dueDay =
+                    lastCalibratedDay === null
+                      ? null
+                      : lastCalibratedDay + CALIBRATION_INTERVAL_DAYS[kind];
+                  const overdue = calibrationOverdue(
+                    kind,
+                    lastCalibratedDay,
+                    nowOrdinal,
+                  );
+                  return {
+                    kind,
+                    lastCalibratedDay,
+                    dueDay,
+                    overdueDays:
+                      dueDay === null ? null : Math.max(0, nowOrdinal - dueDay),
+                    overdue,
+                  };
+                });
+                return {
+                  rows,
+                  overdueKinds: rows
+                    .filter((row) => row.overdue)
+                    .map((row) => row.kind),
+                };
+              })(),
               installedFieldId: machine.installedFieldId ?? null,
               applicationRateMmPerHour:
                 machine.applicationRateMmPerHour ?? null,

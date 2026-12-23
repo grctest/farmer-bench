@@ -805,7 +805,7 @@ export function sweepMmpDeadlines(
               notices: [
                 ...next.notices,
                 {
-                  id: `NOTICE-CONSTRUCTION-REVIEW-${clock.yearIndex}`,
+                  id: `NOTICE-CONSTRUCTION-REVIEW-OVERDUE-${clock.yearIndex}`,
                   day: clock.day,
                   yearIndex: clock.yearIndex,
                   phase: clock.phase,

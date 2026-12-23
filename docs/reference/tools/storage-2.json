@@ -1,0 +1,326 @@
+[
+  {
+    "name": "hold_produce",
+    "description": "Record the actual temperature and relative humidity of a fresh-produce holding lot. The catalog cool window prices rot and chilling injury at Night; caller price or grade claims are ignored.",
+    "domain": "storage",
+    "action": "hold_produce",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "hold_produceInput",
+      "description": "Record the actual temperature and relative humidity of a fresh-produce holding lot. The catalog cool window prices rot and chilling injury at Night; caller price or grade claims are ignored.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "airTemperatureC": {
+          "type": "number"
+        },
+        "claimId": {
+          "type": "string"
+        },
+        "grainLotId": {
+          "type": "string"
+        },
+        "grainTemperatureC": {
+          "type": "number"
+        },
+        "humidityPct": {
+          "type": "number"
+        },
+        "inventoryLotId": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "mineralLotId": {
+          "type": "string"
+        },
+        "nightMove": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "priceCentsPerBu": {
+          "type": "number"
+        },
+        "price_basis": {
+          "type": "string"
+        },
+        "proteinLotId": {
+          "type": "string"
+        },
+        "relativeElevationM": {
+          "type": "number"
+        },
+        "relativeHumidityPct": {
+          "type": "number"
+        },
+        "seed_lot_id": {
+          "type": "string"
+        },
+        "sourceLotId": {
+          "type": "string"
+        },
+        "targetHumidityPct": {
+          "type": "number"
+        },
+        "verb": {
+          "type": "string"
+        },
+        "weatherRecord": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "windowDays": {
+          "type": "number"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "hold_produceOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "configure_root_store",
+    "description": "Correct the recorded temperature, relative humidity and forced-ventilation state of a stored root lot. Readings come from the agent but are validated against the catalog holding band and priced by the authoritative Night decay path; caller grades and prices are ignored.",
+    "domain": "storage",
+    "action": "configure_root_store",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "configure_root_storeInput",
+      "description": "Correct the recorded temperature, relative humidity and forced-ventilation state of a stored root lot. Readings come from the agent but are validated against the catalog holding band and priced by the authoritative Night decay path; caller grades and prices are ignored.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "airTemperatureC": {
+          "type": "number"
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "grainLotId": {
+          "type": "string"
+        },
+        "grainTemperatureC": {
+          "type": "number"
+        },
+        "holdingTempC": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "humidityPct": {
+          "type": "number"
+        },
+        "inventoryLotId": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "mineralLotId": {
+          "type": "string"
+        },
+        "nightMove": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "priceCentsPerBu": {
+          "type": "number"
+        },
+        "price_basis": {
+          "type": "string"
+        },
+        "proteinLotId": {
+          "type": "string"
+        },
+        "relativeElevationM": {
+          "type": "number"
+        },
+        "relativeHumidityPct": {
+          "type": "number"
+        },
+        "seed_lot_id": {
+          "type": "string"
+        },
+        "sourceLotId": {
+          "type": "string"
+        },
+        "targetHumidityPct": {
+          "type": "number"
+        },
+        "temperatureC": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "ventilation_on": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "verb": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "configure_root_storeOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_bin_safety_status",
+    "description": "Read pre-entry confined-space gates plus dust/fire and mycotoxin risk per lot from lot moisture and today's weather.",
+    "domain": "storage",
+    "action": "get_bin_safety_status",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_bin_safety_statusInput",
+      "description": "Read pre-entry confined-space gates plus dust/fire and mycotoxin risk per lot from lot moisture and today's weather.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "bin_id": {
+          "type": "string"
+        },
+        "days": {
+          "type": "number"
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "grainLotId": {
+          "type": "string"
+        },
+        "inventoryLotId": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "mineralLotId": {
+          "type": "string"
+        },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "proteinLotId": {
+          "type": "string"
+        },
+        "seed_lot_id": {
+          "type": "string"
+        },
+        "sourceLotId": {
+          "type": "string"
+        },
+        "structure_id": {
+          "type": "string"
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "yearIndex": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "zone_id": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_bin_safety_statusOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  }
+]

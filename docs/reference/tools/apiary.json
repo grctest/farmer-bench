@@ -68,6 +68,9 @@
         "colony_id": {
           "type": "string"
         },
+        "days": {
+          "type": "number"
+        },
         "fromDay": {
           "type": "number"
         },
@@ -83,7 +86,12 @@
         "limit": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 500
+          "maximum": 25
+        },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
         },
         "siteId": {
           "type": "string"
@@ -131,46 +139,190 @@
   },
   {
     "name": "manage_bees",
-    "description": "Inspect or establish colonies, place, split, feed, treat, requeen, harvest honey, clean_storage (ventilate smoke-tainted supers), grade from state, or list, accept and cancel_contract seasonal pollination offers.",
+    "description": "Manage the apiary. Actions: inspect, establish, place, reposition, split, feed, water, treat, requeen, harvest, extraction (quote), storage, clean_storage, grade, forage_report, standing, plan_move, stand_upkeep, dispose_colony, sell_hive, contracts (offers, accept_contract, cancel_contract, inspect_contracts). Honey sells through sell_product.",
     "domain": "apiary",
     "action": "manage",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "manage_beesInput",
-      "description": "Inspect or establish colonies, place, split, feed, treat, requeen, harvest honey, clean_storage (ventilate smoke-tainted supers), grade from state, or list, accept and cancel_contract seasonal pollination offers.",
+      "description": "Manage the apiary. Actions: inspect, establish, place, reposition, split, feed, water, treat, requeen, harvest, extraction (quote), storage, clean_storage, grade, forage_report, standing, plan_move, stand_upkeep, dispose_colony, sell_hive, contracts (offers, accept_contract, cancel_contract, inspect_contracts). Honey sells through sell_product.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "action": {
           "type": "string"
         },
+        "animal_id": {
+          "type": "string"
+        },
+        "blooming": {
+          "type": "boolean"
+        },
         "cancelFeeCents": {
+          "type": "number"
+        },
+        "channelCapLb": {
           "type": "number"
         },
         "colonies_foraging": {
           "type": "boolean"
         },
+        "colony_id": {
+          "type": "string"
+        },
         "contract_id": {
           "type": "string"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "crystallized": {
+          "type": "boolean"
+        },
+        "cursor": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "distanceToBloomKm": {
+          "type": "number"
+        },
+        "extraExtractionKg": {
+          "type": "number"
         },
         "extraStorageKg": {
           "type": "number"
         },
+        "fall_plan": {
+          "type": "object",
+          "properties": {
+            "form": {
+              "type": "string"
+            },
+            "rateLbNPerAcre": {
+              "type": "number"
+            },
+            "applicationDay": {
+              "type": "number"
+            },
+            "soilTempC": {
+              "type": "number"
+            },
+            "inhibitorUsed": {
+              "type": "boolean"
+            },
+            "springPrecipMm": {
+              "type": "number"
+            }
+          },
+          "additionalProperties": true
+        },
+        "field_id": {
+          "type": "string"
+        },
+        "floralPurityPct": {
+          "type": "number"
+        },
+        "forageTarget": {
+          "type": "string"
+        },
         "from_day": {
           "type": "number"
+        },
+        "heatedWater": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "hiveCount": {
+          "type": "number"
+        },
+        "humidityPct": {
+          "type": "number"
+        },
+        "implement_id": {
+          "type": "string"
+        },
+        "inputProductId": {
+          "type": "string"
         },
         "inspect": {
           "type": "boolean"
         },
+        "inventoryLotId": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loan_id": {
+          "type": "string"
+        },
+        "logged_actions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "nightMove": {
+          "not": {
+            "type": "null"
+          }
+        },
         "offerId": {
           "type": "string"
         },
-        "smokeIndex": {
+        "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
+        "outputProductId": {
+          "type": "string"
+        },
+        "policy_id": {
+          "type": "string"
+        },
+        "precipMm": {
           "type": "number"
         },
-        "smokeTaintPct": {
+        "premises_id": {
+          "type": "string"
+        },
+        "product": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
+        },
+        "residueViolation": {
+          "type": "boolean"
+        },
+        "shadePct": {
           "type": "number"
+        },
+        "site_kind": {
+          "type": "string"
+        },
+        "standPlanId": {
+          "type": "string"
+        },
+        "stand_id": {
+          "type": "string"
         },
         "storageBookedLb": {
           "type": "number"
@@ -178,7 +330,77 @@
         "supers_on": {
           "type": "boolean"
         },
+        "supplier_id": {
+          "type": "string"
+        },
+        "tMaxC": {
+          "type": "number"
+        },
+        "tMinC": {
+          "type": "number"
+        },
+        "tempC": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "unsoldLb": {
+          "type": "number"
+        },
         "verb": {
+          "type": "string"
+        },
+        "waterCheckPassed": {
+          "type": "boolean"
+        },
+        "waterDistanceKm": {
+          "type": "number"
+        },
+        "waterHeated": {
+          "type": "boolean"
+        },
+        "waterRights": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "water_class": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "water_right": {
+          "type": "string"
+        },
+        "water_rights": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "weeksCarried": {
+          "type": "number"
+        },
+        "windMs": {
+          "type": "number"
+        },
+        "windbreak": {
+          "type": "string"
+        },
+        "work_order_id": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
           "type": "string"
         },
         "dry_run": {
@@ -231,13 +453,24 @@
           "type": "integer",
           "minimum": 0
         },
+        "days": {
+          "type": "number"
+        },
         "from_day": {
           "type": "number"
         },
         "limit": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 500
+          "maximum": 25
+        },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "site_kind": {
+          "type": "string"
         },
         "to_day": {
           "type": "number"

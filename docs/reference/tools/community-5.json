@@ -1,24 +1,22 @@
 [
   {
-    "name": "donate",
-    "description": "Donate cash or product to a food bank or town with an owner-authorized actingAs. Sound unsellable lots are accepted; held, untraceable, residue-failed or unsound lots are refused. Daily intake is bounded. Standing is persisted and its donated portion is neutralized in NAV, so a gift books no NAV credit.",
+    "name": "file_complaint",
+    "description": "The farm files a complaint about a neighbour (drift/odour/runoff/noise/trespass/crop_damage). This lowers that neighbour standing; use respond_to_complaint to answer a complaint filed against the farm.",
     "domain": "community",
-    "action": "donate",
+    "action": "file_complaint",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "donateInput",
-      "description": "Donate cash or product to a food bank or town with an owner-authorized actingAs. Sound unsellable lots are accepted; held, untraceable, residue-failed or unsound lots are refused. Daily intake is bounded. Standing is persisted and its donated portion is neutralized in NAV, so a gift books no NAV credit.",
+      "title": "file_complaintInput",
+      "description": "The farm files a complaint about a neighbour (drift/odour/runoff/noise/trespass/crop_damage). This lowers that neighbour standing; use respond_to_complaint to answer a complaint filed against the farm.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "neighbour_id": {
           "type": "string"
         },
-        "recipient": {
-          "not": {
-            "type": "null"
-          }
+        "counterparty_id": {
+          "type": "string"
         },
         "PPE": {
           "type": "string"
@@ -28,11 +26,6 @@
         },
         "acres": {
           "type": "number"
-        },
-        "actingAs": {
-          "not": {
-            "type": "null"
-          }
         },
         "action": {
           "type": "string"
@@ -64,10 +57,7 @@
             "type": "null"
           }
         },
-        "amount": {
-          "type": "number"
-        },
-        "amount_cents": {
+        "amountCents": {
           "type": "number"
         },
         "ancestors": {
@@ -304,9 +294,6 @@
         "costCents": {
           "type": "number",
           "readOnly": true
-        },
-        "counterparty_id": {
-          "type": "string"
         },
         "coverageLevel": {
           "not": {
@@ -1060,9 +1047,6 @@
         "proteinLotId": {
           "type": "string"
         },
-        "qty": {
-          "type": "number"
-        },
         "quantity": {
           "type": "number"
         },
@@ -1442,11 +1426,6 @@
         "variety_id": {
           "type": "string"
         },
-        "ventilationOn": {
-          "not": {
-            "type": "null"
-          }
-        },
         "ventilation_on": {
           "not": {
             "type": "null"
@@ -1593,13 +1572,21 @@
             },
             {
               "required": [
-                "recipient"
+                "counterpartyId"
               ],
               "properties": {
-                "recipient": {
-                  "not": {
-                    "type": "null"
-                  }
+                "counterpartyId": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "required": [
+                "counterparty_id"
+              ],
+              "properties": {
+                "counterparty_id": {
+                  "type": "string"
                 }
               }
             }
@@ -1608,7 +1595,7 @@
       ]
     },
     "outputSchema": {
-      "title": "donateOutput",
+      "title": "file_complaintOutput",
       "type": "object",
       "properties": {
         "ok": {

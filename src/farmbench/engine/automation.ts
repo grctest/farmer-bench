@@ -287,7 +287,9 @@ function chargeAutomationLabourNight(
     clock,
     'Automation labour upkeep',
     [
-      { accountId: 'custom_work', direction: 'debit', amountCents: costCents },
+      // Direct labour is an expense: debit the labour account, never the
+      // custom-work income account that this upkeep does not earn.
+      { accountId: 'labor', direction: 'debit', amountCents: costCents },
       { accountId: 'cash', direction: 'credit', amountCents: costCents },
     ],
   );

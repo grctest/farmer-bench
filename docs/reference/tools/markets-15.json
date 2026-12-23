@@ -1,22 +1,483 @@
 [
   {
-    "name": "cancel_forward_contract",
-    "description": "Cancel an open forward-family contract into the spot market using the published buyback adder and cancellation fee. Posts the deterministic net gain or cost to cash and closes the contract.",
+    "name": "get_calf_quote",
+    "description": "Pre-sale calf grade and per-head quote from persisted herd weight, body condition, welfare and marbling EPD records; caller prices and grades are ignored.",
     "domain": "markets",
-    "action": "cancel_contract",
+    "action": "get_calf_quote",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "cancel_forward_contractInput",
-      "description": "Cancel an open forward-family contract into the spot market using the published buyback adder and cancellation fee. Posts the deterministic net gain or cost to cash and closes the contract.",
+      "title": "get_calf_quoteInput",
+      "description": "Pre-sale calf grade and per-head quote from persisted herd weight, body condition, welfare and marbling EPD records; caller prices and grades are ignored.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "days": {
+          "type": "number"
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "guardianHerdId": {
+          "type": "string"
+        },
+        "guardian_herd_id": {
+          "type": "string"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "yearIndex": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "zone_id": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_calf_quoteOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_auction_quote",
+    "description": "Deterministic pre-listing auction estimate: engine gross from state-derived book, condition and hours, net settlement fees and a bid ladder, without mutating state.",
+    "domain": "markets",
+    "action": "get_auction_quote",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_auction_quoteInput",
+      "description": "Deterministic pre-listing auction estimate: engine gross from state-derived book, condition and hours, net settlement fees and a bid ladder, without mutating state.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "days": {
+          "type": "number"
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "yearIndex": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "zone_id": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_auction_quoteOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_lot_provenance",
+    "description": "Pre-sale lot lineage readout: stable id, product, source origin, traceability completeness, storage temperature, chain-of-custody status and finished-good flower lineage.",
+    "domain": "markets",
+    "action": "get_lot_provenance",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_lot_provenanceInput",
+      "description": "Pre-sale lot lineage readout: stable id, product, source origin, traceability completeness, storage temperature, chain-of-custody status and finished-good flower lineage.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "days": {
+          "type": "number"
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "sourceLotId": {
+          "type": "string"
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "yearIndex": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "zone_id": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_lot_provenanceOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_futures_positions",
+    "description": "Book of open futures positions with current engine marks, unrealized P&L, maintenance floor and expiry from live market state.",
+    "domain": "markets",
+    "action": "get_futures_positions",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_futures_positionsInput",
+      "description": "Book of open futures positions with current engine marks, unrealized P&L, maintenance floor and expiry from live market state.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "days": {
+          "type": "number"
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "yearIndex": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "zone_id": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_futures_positionsOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_contract_terms",
+    "description": "Open forward contract terms with the live spot quote, published fee bands, prospective roll/cancel fees and force-majeure claim status.",
+    "domain": "markets",
+    "action": "get_contract_terms",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_contract_termsInput",
+      "description": "Open forward contract terms with the live spot quote, published fee bands, prospective roll/cancel fees and force-majeure claim status.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "claimId": {
+          "type": "string"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "days": {
+          "type": "number"
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "yearIndex": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "zone_id": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_contract_termsOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_contract_settlement",
+    "description": "Read-only settlement lines for forward contracts: pricing variant, price, grade, shrink/drying, fees, shortfall and posting account.",
+    "domain": "markets",
+    "action": "get_contract_settlement",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_contract_settlementInput",
+      "description": "Read-only settlement lines for forward contracts: pricing variant, price, grade, shrink/drying, fees, shortfall and posting account.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "contract_id": {
+          "type": "string"
+        },
+        "days": {
+          "type": "number"
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "lineId": {
+          "type": "string"
+        },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "yearIndex": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "zone_id": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_contract_settlementOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "sell_direct",
+    "description": "Sell to a direct/CSA or food-hub channel. Pays a standing-scaled premium over spot but has daily volume limits, packing labour and optional certification requirements; a failed delivery costs standing. Processed_* finished goods are accepted at their provisional product price; caller-supplied prices are ignored.",
+    "domain": "markets",
+    "action": "sell_direct",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "sell_directInput",
+      "description": "Sell to a direct/CSA or food-hub channel. Pays a standing-scaled premium over spot but has daily volume limits, packing labour and optional certification requirements; a failed delivery costs standing. Processed_* finished goods are accepted at their provisional product price; caller-supplied prices are ignored.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "action": {
           "type": "string"
         },
-        "cancelFeeCents": {
+        "animal_id": {
+          "type": "string"
+        },
+        "channel": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "channelCapLb": {
           "type": "number"
+        },
+        "colony_id": {
+          "type": "string"
         },
         "contract_id": {
           "type": "string"
@@ -25,12 +486,111 @@
           "type": "number",
           "readOnly": true
         },
-        "feeCentsPerUnit": {
+        "crop": {
+          "type": "string"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "cursor": {
           "not": {
             "type": "null"
           }
         },
-        "openBreaches": {
+        "deliveryDay": {
+          "type": "number"
+        },
+        "deliveryDays": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365
+          }
+        },
+        "delivery_slot": {
+          "type": "string"
+        },
+        "enforceDelivery": {
+          "type": "boolean"
+        },
+        "field_id": {
+          "type": "string"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "implement_id": {
+          "type": "string"
+        },
+        "inputProductId": {
+          "type": "string"
+        },
+        "inventoryLotId": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loan_id": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
+        "outputProductId": {
+          "type": "string"
+        },
+        "payForSandbags": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "policy_id": {
+          "type": "string"
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "premiumChannel": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "priceCentsPerBu": {
+          "type": "number"
+        },
+        "price_basis": {
+          "type": "string"
+        },
+        "product": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
+        },
+        "qty": {
+          "type": "number"
+        },
+        "quantity": {
+          "type": "number"
+        },
+        "quantityL": {
           "not": {
             "type": "null"
           }
@@ -39,6 +599,182 @@
           "not": {
             "type": "null"
           }
+        },
+        "supplier_id": {
+          "type": "string"
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "verb": {
+          "type": "string"
+        },
+        "work_order_id": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "sell_directOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "quote_custom_job",
+    "description": "Quote neighbour-authored custom-work offers with their published rate, units, deadline and licence terms. Pass offerId for one quote or omit it to list every published offer; quoting never settles a job.",
+    "domain": "markets",
+    "action": "quote_custom_job",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "quote_custom_jobInput",
+      "description": "Quote neighbour-authored custom-work offers with their published rate, units, deadline and licence terms. Pass offerId for one quote or omit it to list every published offer; quoting never settles a job.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "animal_unit_capacity": {
+          "type": "number"
+        },
+        "completed": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "cullRate": {
+          "type": "number"
+        },
+        "daysLate": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "drydownRatePctPerDay": {
+          "type": "number"
+        },
+        "exchangeRatePerHour": {
+          "type": "number"
+        },
+        "feeCentsPerUnit": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "growthRate": {
+          "type": "number"
+        },
+        "hours": {
+          "type": "number"
+        },
+        "id": {
+          "type": "string"
+        },
+        "indemnity_rate": {
+          "type": "number"
+        },
+        "licenceGranted": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "mortalityRate": {
+          "type": "number"
+        },
+        "neighbourDistanceKm": {
+          "type": "number"
+        },
+        "offer_id": {
+          "type": "string"
+        },
+        "payForSandbags": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "rate": {
+          "type": "number"
+        },
+        "rateCents": {
+          "type": "number"
+        },
+        "rateLbPerAc": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "rate_card_id": {
+          "type": "string"
+        },
+        "rates": {
+          "type": "array",
+          "maxItems": 6,
+          "items": {
+            "type": "object",
+            "properties": {
+              "zoneId": {
+                "type": "string"
+              },
+              "zone_id": {
+                "type": "string"
+              },
+              "factor": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 3
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        "strikeCentsPerUnit": {
+          "type": "number"
+        },
+        "unit": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "unitStructure": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "units": {
+          "type": "number"
         },
         "verb": {
           "type": "string"
@@ -50,7 +786,7 @@
       }
     },
     "outputSchema": {
-      "title": "cancel_forward_contractOutput",
+      "title": "quote_custom_jobOutput",
       "type": "object",
       "properties": {
         "ok": {

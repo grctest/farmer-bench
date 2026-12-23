@@ -1,5 +1,270 @@
 [
   {
+    "name": "get_elevator_matrix",
+    "description": "Read-only elevator matrix: rank haul destinations by net revenue for a lot or crop/quantity, then print each buyer’s own remaining receiving capacity (bu/day) plus the chosen buyer’s realized price, queue wait/idle cost and settlement dockage lines before the truck rolls.",
+    "domain": "logistics",
+    "action": "preview_haul_destinations",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_elevator_matrixInput",
+      "description": "Read-only elevator matrix: rank haul destinations by net revenue for a lot or crop/quantity, then print each buyer’s own remaining receiving capacity (bu/day) plus the chosen buyer’s realized price, queue wait/idle cost and settlement dockage lines before the truck rolls.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "crop": {
+          "type": "string"
+        },
+        "quantity": {
+          "type": "number"
+        },
+        "bushels": {
+          "type": "number"
+        },
+        "quantity_bu": {
+          "type": "number"
+        },
+        "dest": {
+          "type": "string"
+        },
+        "destination": {
+          "type": "string"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_elevator_matrixOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "file_disaster_aid_documents",
+    "description": "File state-backed loss documents for a declared disaster before claiming aid. Anchors event, loss day, acres and documents so claim_disaster_aid can verify instead of trusting caller strings.",
+    "domain": "logistics",
+    "action": "file_disaster_aid_documents",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "file_disaster_aid_documentsInput",
+      "description": "File state-backed loss documents for a declared disaster before claiming aid. Anchors event, loss day, acres and documents so claim_disaster_aid can verify instead of trusting caller strings.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "acres": {
+          "type": "number"
+        },
+        "action": {
+          "type": "string"
+        },
+        "age_days": {
+          "type": "number"
+        },
+        "appealDay": {
+          "type": "number"
+        },
+        "applicationDay": {
+          "type": "number"
+        },
+        "benchmarkRevenueCentsPerAcre": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "claimId": {
+          "type": "string"
+        },
+        "dayLengthHours": {
+          "type": "number"
+        },
+        "days": {
+          "type": "number"
+        },
+        "daysLate": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "daysRemaining": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "daysSinceFec": {
+          "type": "number"
+        },
+        "days_bred": {
+          "type": "number"
+        },
+        "deliveryDay": {
+          "type": "number"
+        },
+        "deliveryDays": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365
+          }
+        },
+        "document": {
+          "type": "string"
+        },
+        "documentId": {
+          "type": "string"
+        },
+        "documentIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "documents": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "drydownRatePctPerDay": {
+          "type": "number"
+        },
+        "dueDay": {
+          "type": "number"
+        },
+        "durationDays": {
+          "type": "number"
+        },
+        "endDay": {
+          "type": "number"
+        },
+        "event": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "eventId": {
+          "type": "string"
+        },
+        "filedDocuments": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "filed_acres": {
+          "type": "number"
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "horizonDays": {
+          "type": "number"
+        },
+        "insuredAcres": {
+          "type": "number"
+        },
+        "loss_day": {
+          "type": "number"
+        },
+        "pasture_acres": {
+          "type": "number"
+        },
+        "payForSandbags": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "pickup_day": {
+          "type": "number"
+        },
+        "planting_day": {
+          "type": "number"
+        },
+        "predictedFloweringDay": {
+          "type": "number"
+        },
+        "reportedDay": {
+          "type": "number"
+        },
+        "requiredDocuments": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "scheduledDay": {
+          "type": "number"
+        },
+        "standstill_days": {
+          "type": "number"
+        },
+        "startDay": {
+          "type": "number"
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "transitionDays": {
+          "type": "number"
+        },
+        "transition_days": {
+          "type": "number"
+        },
+        "verb": {
+          "type": "string"
+        },
+        "windowDays": {
+          "type": "number"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "file_disaster_aid_documentsOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
     "name": "quote_elevator_inspection",
     "description": "Read-only receiving-inspection quote for a lot: publishes the seeded defect probability and expected hidden-defect dockage without settling, posting cash or mutating inventory. Incoming inspection always runs at settlement; this tool only prices it in advance.",
     "domain": "logistics",
@@ -12,6 +277,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "days": {
+          "type": "number"
+        },
         "fromDay": {
           "type": "number"
         },
@@ -24,13 +292,18 @@
         "limit": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 500
+          "maximum": 25
         },
         "lot_id": {
           "type": "string"
         },
         "mineralLotId": {
           "type": "string"
+        },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
         },
         "proteinLotId": {
           "type": "string"

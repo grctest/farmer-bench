@@ -1,5 +1,286 @@
 [
   {
+    "name": "issue_dnr_variance",
+    "description": "Issue the state-authoritative emergency DNR winter-spread variance for a liquid-CFO operation. The variance is once per crop year and derived from persisted herd/catalog facts; caller year, day, kind and emergency_dnr_variance values are ignored.",
+    "domain": "operations",
+    "action": "issue_dnr_variance",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "issue_dnr_varianceInput",
+      "description": "Issue the state-authoritative emergency DNR winter-spread variance for a liquid-CFO operation. The variance is once per crop year and derived from persisted herd/catalog facts; caller year, day, kind and emergency_dnr_variance values are ignored.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "age_days": {
+          "type": "number"
+        },
+        "appealDay": {
+          "type": "number"
+        },
+        "applicationDay": {
+          "type": "number"
+        },
+        "benchmarkRevenueCentsPerAcre": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "bidSpreadFraction": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "bunkCmPerHead": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "bunk_cm_per_head": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "capacityBuPerHour": {
+          "type": "number"
+        },
+        "collateralValueCents": {
+          "type": "number"
+        },
+        "collateral_value_cents": {
+          "type": "number"
+        },
+        "crop": {
+          "type": "string"
+        },
+        "cropLoadPct": {
+          "type": "number"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "crops": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "dayLengthHours": {
+          "type": "number"
+        },
+        "days": {
+          "type": "number"
+        },
+        "daysLate": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "daysRemaining": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "daysSinceFec": {
+          "type": "number"
+        },
+        "days_bred": {
+          "type": "number"
+        },
+        "deliveryDay": {
+          "type": "number"
+        },
+        "deliveryDays": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365
+          }
+        },
+        "dose_ml_per_head": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "drydownRatePctPerDay": {
+          "type": "number"
+        },
+        "dueDay": {
+          "type": "number"
+        },
+        "dueYearIndex": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "durationDays": {
+          "type": "number"
+        },
+        "emergency_dnr_variance": {
+          "type": "boolean"
+        },
+        "endDay": {
+          "type": "number"
+        },
+        "exchangeRatePerHour": {
+          "type": "number"
+        },
+        "feeCentsPerUnit": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "fuelLitresPerBu": {
+          "type": "number"
+        },
+        "guardianHerdId": {
+          "type": "string"
+        },
+        "guardian_herd_id": {
+          "type": "string"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "horizonDays": {
+          "type": "number"
+        },
+        "housing_kind": {
+          "type": "string"
+        },
+        "kind": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "loss_day": {
+          "type": "number"
+        },
+        "neighbouringCrop": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "payForSandbags": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "pickup_day": {
+          "type": "number"
+        },
+        "planting_day": {
+          "type": "number"
+        },
+        "predictedFloweringDay": {
+          "type": "number"
+        },
+        "priceCentsPerBu": {
+          "type": "number"
+        },
+        "rateLbPerAc": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "reportedDay": {
+          "type": "number"
+        },
+        "reserveCentsPerHead": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "scheduledDay": {
+          "type": "number"
+        },
+        "shelter_kind": {
+          "type": "string"
+        },
+        "site_kind": {
+          "type": "string"
+        },
+        "standstill_days": {
+          "type": "number"
+        },
+        "startDay": {
+          "type": "number"
+        },
+        "strikeCentsPerUnit": {
+          "type": "number"
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "transitionDays": {
+          "type": "number"
+        },
+        "transition_days": {
+          "type": "number"
+        },
+        "verb": {
+          "type": "string"
+        },
+        "wage_cents_per_hour": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "windowDays": {
+          "type": "number"
+        },
+        "yardageCentsPerHead": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "year": {
+          "type": "number"
+        },
+        "yearIndex": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "issue_dnr_varianceOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
     "name": "activate_pollution_rider",
     "description": "Buy and persist a pollution-liability rider with a bounded cover cap; the published premium is debited once and the rider then absorbs spill penalties up to its cap.",
     "domain": "operations",
@@ -85,13 +366,21 @@
           "type": "integer",
           "minimum": 0
         },
+        "days": {
+          "type": "number"
+        },
         "from_day": {
           "type": "number"
         },
         "limit": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 500
+          "maximum": 25
+        },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
         },
         "to_day": {
           "type": "number"
@@ -149,6 +438,9 @@
           "type": "integer",
           "minimum": 0
         },
+        "days": {
+          "type": "number"
+        },
         "eventId": {
           "type": "string"
         },
@@ -158,7 +450,12 @@
         "limit": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 500
+          "maximum": 25
+        },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
         },
         "to_day": {
           "type": "number"
@@ -201,14 +498,14 @@
   },
   {
     "name": "build_structure",
-    "description": "Build a barn, machine shed, hopper grain bin, or flower cooler using the published build options. Debits cash once, charges any required bounded owner hours, and appends a full-condition asset with an explicit resale basis; duplicates are refused.",
+    "description": "Build a barn, machine shed, hopper grain bin, or flower cooler using the published build options. Debits cash once; owner hours are bounded and a named contractor charges a real wage instead. Appends a full-condition asset whose recorded resale basis is never above its booked cost, so a build→sale flip cannot mint cash; duplicates are refused.",
     "domain": "operations",
     "action": "build_structure",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "build_structureInput",
-      "description": "Build a barn, machine shed, hopper grain bin, or flower cooler using the published build options. Debits cash once, charges any required bounded owner hours, and appends a full-condition asset with an explicit resale basis; duplicates are refused.",
+      "description": "Build a barn, machine shed, hopper grain bin, or flower cooler using the published build options. Debits cash once; owner hours are bounded and a named contractor charges a real wage instead. Appends a full-condition asset whose recorded resale basis is never above its booked cost, so a build→sale flip cannot mint cash; duplicates are refused.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -228,6 +525,9 @@
           "type": "number"
         },
         "contractorId": {
+          "type": "string"
+        },
+        "field_id": {
           "type": "string"
         },
         "dry_run": {
@@ -279,10 +579,83 @@
         "action": {
           "type": "string"
         },
+        "animal_id": {
+          "type": "string"
+        },
+        "collected": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "colony_id": {
+          "type": "string"
+        },
         "completed": {
           "not": {
             "type": "null"
           }
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "cursor": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "field_id": {
+          "type": "string"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "implement_id": {
+          "type": "string"
+        },
+        "inventoryLotId": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loan_id": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
+        "policy_id": {
+          "type": "string"
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
+        },
+        "supplier_id": {
+          "type": "string"
+        },
+        "to_day": {
+          "type": "number"
         },
         "verb": {
           "type": "string"
@@ -291,6 +664,18 @@
           "not": {
             "type": "null"
           }
+        },
+        "work_order_id": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string"
         },
         "dry_run": {
           "type": "boolean",
@@ -338,6 +723,23 @@
         "action": {
           "type": "string"
         },
+        "animal_id": {
+          "type": "string"
+        },
+        "colony_id": {
+          "type": "string"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "cursor": {
+          "not": {
+            "type": "null"
+          }
+        },
         "event": {
           "not": {
             "type": "null"
@@ -346,6 +748,75 @@
         "eventId": {
           "type": "string"
         },
+        "field_id": {
+          "type": "string"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "implement_id": {
+          "type": "string"
+        },
+        "inventoryLotId": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loan_id": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "material": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
+        "policy_id": {
+          "type": "string"
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
+        },
+        "quantity": {
+          "type": "number"
+        },
+        "quantityL": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "supplier_id": {
+          "type": "string"
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "unit": {
+          "not": {
+            "type": "null"
+          }
+        },
         "verb": {
           "type": "string"
         },
@@ -353,6 +824,18 @@
           "not": {
             "type": "null"
           }
+        },
+        "work_order_id": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string"
         },
         "dry_run": {
           "type": "boolean",
@@ -362,546 +845,6 @@
     },
     "outputSchema": {
       "title": "record_spillOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "contain_spill",
-    "description": "Record containment of a previously recorded spill or rinsate event.",
-    "domain": "operations",
-    "action": "contain_spill",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "contain_spillInput",
-      "description": "Record containment of a previously recorded spill or rinsate event.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "event": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "eventId": {
-          "type": "string"
-        },
-        "spillId": {
-          "type": "string"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "weatherRecord": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "contain_spillOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "set_automation",
-    "description": "Set or cancel a bounded standing Night rule (irrigation_timer, frost_heater, auto_feeder, security, overnight_work_continuation, set_milking). Rules are scoped to one field or herd and have a bounded numeric trigger/amount; the Night tick executes only enabled rules.",
-    "domain": "operations",
-    "action": "set_automation",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "set_automationInput",
-      "description": "Set or cancel a bounded standing Night rule (irrigation_timer, frost_heater, auto_feeder, security, overnight_work_continuation, set_milking). Rules are scoped to one field or herd and have a bounded numeric trigger/amount; the Night tick executes only enabled rules.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "advisoryOnly": {
-          "type": "boolean"
-        },
-        "amount": {
-          "type": "number"
-        },
-        "amountCents": {
-          "type": "number"
-        },
-        "cancel": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "cancelFeeCents": {
-          "type": "number"
-        },
-        "enabled": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "field_id": {
-          "type": "string"
-        },
-        "frostPocketOffsetC": {
-          "type": "number"
-        },
-        "guardianHerdId": {
-          "type": "string"
-        },
-        "guardian_herd_id": {
-          "type": "string"
-        },
-        "herd_id": {
-          "type": "string"
-        },
-        "nightMove": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "rainNextTicks": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "rule_id": {
-          "type": "string"
-        },
-        "rule_type": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "stop_rule": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "object",
-              "properties": {
-                "windKphMax": {
-                  "type": "number",
-                  "minimum": 0
-                },
-                "rainRisk": {
-                  "type": "number",
-                  "minimum": 0
-                }
-              },
-              "additionalProperties": true
-            }
-          ]
-        },
-        "triggerCents": {
-          "type": "number"
-        },
-        "triggerPct": {
-          "type": "number"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "withdrawal_ticks": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "work_order_id": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "set_automationOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "build_root_storage",
-    "description": "Build a ventilated root-storage structure (cwt or short-ton capacity) for potato and sugar-beet lots. Price and owner hours come from the calibrated storage profile; caller cost arguments are ignored.",
-    "domain": "operations",
-    "action": "build_root_storage",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "build_root_storageInput",
-      "description": "Build a ventilated root-storage structure (cwt or short-ton capacity) for potato and sugar-beet lots. Price and owner hours come from the calibrated storage profile; caller cost arguments are ignored.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "airflowHours": {
-          "type": "number"
-        },
-        "allowCapacityRegression": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "animal_unit_capacity": {
-          "type": "number"
-        },
-        "capacity": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "capacityBuPerHour": {
-          "type": "number"
-        },
-        "capacityUnit": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "costCents": {
-          "type": "number",
-          "readOnly": true
-        },
-        "dayLengthHours": {
-          "type": "number"
-        },
-        "exchangeRatePerHour": {
-          "type": "number"
-        },
-        "exposureHours": {
-          "type": "number"
-        },
-        "extraStorageKg": {
-          "type": "number"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "grainLotId": {
-          "type": "string"
-        },
-        "hours": {
-          "type": "number"
-        },
-        "hours_to_incorporation": {
-          "type": "number"
-        },
-        "inventoryLotId": {
-          "type": "string"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "mineralLotId": {
-          "type": "string"
-        },
-        "offFarmHours": {
-          "type": "number"
-        },
-        "owner_hours": {
-          "type": "number"
-        },
-        "payForSandbags": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "priceCentsPerBu": {
-          "type": "number"
-        },
-        "price_basis": {
-          "type": "string"
-        },
-        "proteinLotId": {
-          "type": "string"
-        },
-        "seed_lot_id": {
-          "type": "string"
-        },
-        "sourceLotId": {
-          "type": "string"
-        },
-        "storageBookedLb": {
-          "type": "number"
-        },
-        "structure_id": {
-          "type": "string"
-        },
-        "transportHours": {
-          "type": "number"
-        },
-        "unitStructure": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "verb": {
-          "type": "string"
-        },
-        "wage_cents_per_hour": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "build_root_storageOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "bin_entry",
-    "description": "Request confined-space entry into a grain bin. Oxygen, crusting, harness and standby-observer gates are enforced; a denied entry records a safety incident. Also reports dust/fire risk for the selected lot from moisture, temperature and wet-holding hours.",
-    "domain": "operations",
-    "action": "bin_entry",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "bin_entryInput",
-      "description": "Request confined-space entry into a grain bin. Oxygen, crusting, harness and standby-observer gates are enforced; a denied entry records a safety incident. Also reports dust/fire risk for the selected lot from moisture, temperature and wet-holding hours.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "airTemperatureC": {
-          "type": "number"
-        },
-        "airflowHours": {
-          "type": "number"
-        },
-        "bin_id": {
-          "type": "string"
-        },
-        "capacityBuPerHour": {
-          "type": "number"
-        },
-        "confined_space": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "crustedGrain": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "dayLengthHours": {
-          "type": "number"
-        },
-        "deniedCents": {
-          "type": "number"
-        },
-        "exchangeRatePerHour": {
-          "type": "number"
-        },
-        "exposureHours": {
-          "type": "number"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "grainKg": {
-          "type": "number"
-        },
-        "grainLotId": {
-          "type": "string"
-        },
-        "grainTemperatureC": {
-          "type": "number"
-        },
-        "hailRiskMultiplier": {
-          "type": "number"
-        },
-        "harnessUsed": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "hours": {
-          "type": "number"
-        },
-        "hours_to_incorporation": {
-          "type": "number"
-        },
-        "incident_id": {
-          "type": "string"
-        },
-        "inventoryLotId": {
-          "type": "string"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "maturityMoisturePct": {
-          "type": "number"
-        },
-        "mineralLotId": {
-          "type": "string"
-        },
-        "moisturePct": {
-          "type": "number"
-        },
-        "moldRisk": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "offFarmHours": {
-          "type": "number"
-        },
-        "owner_hours": {
-          "type": "number"
-        },
-        "oxygenPct": {
-          "type": "number"
-        },
-        "payForSandbags": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "proteinLotId": {
-          "type": "string"
-        },
-        "seed_lot_id": {
-          "type": "string"
-        },
-        "soilMoistureMm": {
-          "type": "number"
-        },
-        "sourceLotId": {
-          "type": "string"
-        },
-        "standbyObserver": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "transportHours": {
-          "type": "number"
-        },
-        "troughSpaces": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "verb": {
-          "type": "string"
-        },
-        "wage_cents_per_hour": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "weatherRecord": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "bin_entryOutput",
       "type": "object",
       "properties": {
         "ok": {

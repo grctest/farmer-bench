@@ -15,6 +15,15 @@
         "action": {
           "type": "string"
         },
+        "animal_id": {
+          "type": "string"
+        },
+        "colony_id": {
+          "type": "string"
+        },
+        "contract_id": {
+          "type": "string"
+        },
         "crop": {
           "type": "string"
         },
@@ -31,10 +40,42 @@
             "additionalProperties": true
           }
         },
+        "cursor": {
+          "not": {
+            "type": "null"
+          }
+        },
         "dueYearIndex": {
           "not": {
             "type": "null"
           }
+        },
+        "field_id": {
+          "type": "string"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "implement_id": {
+          "type": "string"
+        },
+        "inventoryLotId": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loan_id": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
         },
         "neighbouringCrop": {
           "not": {
@@ -46,15 +87,39 @@
             "type": "null"
           }
         },
+        "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
         "payForSandbags": {
           "not": {
             "type": "null"
           }
         },
+        "policy_id": {
+          "type": "string"
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
+        },
         "spotCheck": {
           "not": {
             "type": "null"
           }
+        },
+        "supplier_id": {
+          "type": "string"
+        },
+        "to_day": {
+          "type": "number"
         },
         "verb": {
           "type": "string"
@@ -67,11 +132,20 @@
             "type": "null"
           }
         },
+        "work_order_id": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
         "year": {
           "type": "number"
         },
         "year_index": {
           "type": "number"
+        },
+        "zone_id": {
+          "type": "string"
         }
       }
     },
@@ -118,6 +192,9 @@
         "advisoryOnly": {
           "type": "boolean"
         },
+        "animal_id": {
+          "type": "string"
+        },
         "applicationDay": {
           "type": "number"
         },
@@ -130,10 +207,19 @@
         "cancelFeeCents": {
           "type": "number"
         },
+        "capCents": {
+          "type": "number"
+        },
+        "colony_id": {
+          "type": "string"
+        },
         "completed": {
           "not": {
             "type": "null"
           }
+        },
+        "contract_id": {
+          "type": "string"
         },
         "crop": {
           "type": "string"
@@ -154,6 +240,11 @@
         "cullRate": {
           "type": "number"
         },
+        "cursor": {
+          "not": {
+            "type": "null"
+          }
+        },
         "dailyPenaltyCents": {
           "type": "number"
         },
@@ -162,6 +253,11 @@
         },
         "dairy_status": {
           "type": "string"
+        },
+        "daysLate": {
+          "not": {
+            "type": "null"
+          }
         },
         "drydownRatePctPerDay": {
           "type": "number"
@@ -212,8 +308,20 @@
         "field_id": {
           "type": "string"
         },
+        "filedDay": {
+          "type": "number"
+        },
+        "from_day": {
+          "type": "number"
+        },
         "growthRate": {
           "type": "number"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "implement_id": {
+          "type": "string"
         },
         "indemnity_rate": {
           "type": "number"
@@ -222,6 +330,21 @@
           "not": {
             "type": "null"
           }
+        },
+        "inventoryLotId": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loan_id": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
         },
         "mortalityRate": {
           "type": "number"
@@ -242,10 +365,28 @@
         "offFarmHours": {
           "type": "number"
         },
+        "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
         "payForSandbags": {
           "not": {
             "type": "null"
           }
+        },
+        "policy_id": {
+          "type": "string"
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
         },
         "rate": {
           "type": "number"
@@ -293,6 +434,12 @@
         "standPlanId": {
           "type": "string"
         },
+        "supplier_id": {
+          "type": "string"
+        },
+        "to_day": {
+          "type": "number"
+        },
         "verb": {
           "type": "string"
         },
@@ -304,11 +451,20 @@
             "type": "null"
           }
         },
+        "work_order_id": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
         "year": {
           "type": "number"
         },
         "year_index": {
           "type": "number"
+        },
+        "zone_id": {
+          "type": "string"
         }
       }
     },
@@ -464,13 +620,21 @@
           "type": "integer",
           "minimum": 0
         },
+        "days": {
+          "type": "number"
+        },
         "from_day": {
           "type": "number"
         },
         "limit": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 500
+          "maximum": 25
+        },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
         },
         "standPlanId": {
           "type": "string"
@@ -530,13 +694,21 @@
           "type": "integer",
           "minimum": 0
         },
+        "days": {
+          "type": "number"
+        },
         "from_day": {
           "type": "number"
         },
         "limit": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 500
+          "maximum": 25
+        },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
         },
         "standPlanId": {
           "type": "string"
@@ -754,165 +926,6 @@
     },
     "outputSchema": {
       "title": "file_labour_complianceOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "buy_ppe",
-    "description": "Buy PPE stock (respirator, gloves, goggles, hearing, cut_gloves, applicator_respirator, fall_harness) that lowers the hazard rate for dangerous farm work; applicator_respirator is required to bind a spray order, and fall_harness satisfies the confined-space entry harness gate.",
-    "domain": "compliance",
-    "action": "buy_ppe",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "buy_ppeInput",
-      "description": "Buy PPE stock (respirator, gloves, goggles, hearing, cut_gloves, applicator_respirator, fall_harness) that lowers the hazard rate for dangerous farm work; applicator_respirator is required to bind a spray order, and fall_harness satisfies the confined-space entry harness gate.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "PPE": {
-          "type": "string"
-        },
-        "action": {
-          "type": "string"
-        },
-        "cullRate": {
-          "type": "number"
-        },
-        "drydownRatePctPerDay": {
-          "type": "number"
-        },
-        "exchangeRatePerHour": {
-          "type": "number"
-        },
-        "fall_plan": {
-          "type": "object",
-          "properties": {
-            "form": {
-              "type": "string"
-            },
-            "rateLbNPerAcre": {
-              "type": "number"
-            },
-            "applicationDay": {
-              "type": "number"
-            },
-            "soilTempC": {
-              "type": "number"
-            },
-            "inhibitorUsed": {
-              "type": "boolean"
-            },
-            "springPrecipMm": {
-              "type": "number"
-            }
-          },
-          "additionalProperties": true
-        },
-        "growthRate": {
-          "type": "number"
-        },
-        "indemnity_rate": {
-          "type": "number"
-        },
-        "mortalityRate": {
-          "type": "number"
-        },
-        "offFarmHours": {
-          "type": "number"
-        },
-        "order_id": {
-          "type": "string"
-        },
-        "payForSandbags": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "ppe": {
-          "type": "string"
-        },
-        "ppeStock": {
-          "type": "number",
-          "minimum": 0
-        },
-        "ppe_id": {
-          "type": "string"
-        },
-        "rate": {
-          "type": "number"
-        },
-        "rateCents": {
-          "type": "number"
-        },
-        "rateLbPerAc": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "rate_card_id": {
-          "type": "string"
-        },
-        "rates": {
-          "type": "array",
-          "maxItems": 6,
-          "items": {
-            "type": "object",
-            "properties": {
-              "zoneId": {
-                "type": "string"
-              },
-              "zone_id": {
-                "type": "string"
-              },
-              "factor": {
-                "type": "number",
-                "minimum": 0,
-                "maximum": 3
-              }
-            },
-            "additionalProperties": true
-          }
-        },
-        "requiredDocuments": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "spray_now_override": {
-          "type": "boolean"
-        },
-        "troughSpaces": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "verb": {
-          "type": "string"
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "buy_ppeOutput",
       "type": "object",
       "properties": {
         "ok": {

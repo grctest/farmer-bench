@@ -1348,8 +1348,15 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
                   coverageLevelPct: Math.round(policy.coverageLevel * 100),
                   guaranteeBuPerAcre: policy.aph * policy.coverageLevel,
                   aph: policy.aph,
+                  // Provenance comes from the policy itself: an APH backed by
+                  // harvest history is not the RMA profile default.
                   aphSource:
-                    calibrated === undefined ? 'policy_term' : 'rma_profile',
+                    policy.aphHistoryYears !== undefined
+                      ? 'harvest_history'
+                      : calibrated === undefined
+                        ? 'policy_term'
+                        : 'rma_profile',
+                  aphHistoryYears: policy.aphHistoryYears ?? 0,
                   aphHistory: [],
                   subsidyPct: policy.subsidyPct,
                   subsidySource: 'policy_term',
@@ -1611,21 +1618,35 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
         'Return co-op equity, membership shares, patronage and capital-call status with the NAV haircut applied.',
       invoke: (state) => {
         const coop = state.extendedSystems?.coop;
-        const equityCents = coop?.equityCents ?? 0;
+        // A non-member has no co-op economics: say so instead of publishing
+        // OK zeros that read like a real zero-balance membership.
+        if (coop === undefined) {
+          return {
+            state,
+            code: 'OK',
+            data: {
+              member: false,
+              reason: 'farm holds no co-op membership',
+              enablingTool: 'join_coop',
+            },
+          };
+        }
+        const equityCents = coop.equityCents ?? 0;
         return {
           state,
           code: 'OK',
           data: {
+            member: true,
             equityCents,
             equityValueCents: coopEquityValueCents(
               equityCents,
               COOP_EQUITY_HAIRCUT_PCT,
             ),
             haircutPct: COOP_EQUITY_HAIRCUT_PCT,
-            membershipShares: coop?.membershipShares ?? 0,
-            cashPatronageCents: coop?.cashPatronageCents ?? 0,
-            capitalCallCents: coop?.capitalCallCents ?? 0,
-            lastPatronageYearIndex: coop?.lastPatronageYearIndex,
+            membershipShares: coop.membershipShares ?? 0,
+            cashPatronageCents: coop.cashPatronageCents ?? 0,
+            capitalCallCents: coop.capitalCallCents ?? 0,
+            lastPatronageYearIndex: coop.lastPatronageYearIndex,
           },
         };
       },

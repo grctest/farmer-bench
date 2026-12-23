@@ -12,38 +12,29 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "cursor": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "guardianHerdId": {
-          "type": "string"
-        },
-        "guardian_herd_id": {
+        "action": {
           "type": "string"
         },
         "herd_id": {
           "type": "string"
         },
+        "sires": {
+          "type": "number"
+        },
+        "dams": {
+          "type": "number"
+        },
+        "epds": {
+          "type": "boolean"
+        },
+        "ancestors": {
+          "type": "boolean"
+        },
+        "maxPairs": {
+          "type": "number"
+        },
         "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 500
-        },
-        "structure_id": {
-          "type": "string"
-        },
-        "to_day": {
           "type": "number"
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
         }
       }
     },

@@ -567,13 +567,12 @@ export function calculateManureNutrients(input: {
   const totalNitrogenLb = profileQuantity * profile.nitrogenLb;
   const yearOneAvailableNitrogenLb =
     totalNitrogenLb * profile.yearOneNitrogenAvailability;
-  const volatilizationFraction =
-    input.hoursToIncorporation === undefined
-      ? NITROGEN_VOLATILIZATION_FRACTION[input.applicationMethod]
-      : manureVolatilizationLossFraction(
-          input.applicationMethod,
-          input.hoursToIncorporation,
-        );
+  // One authority for the loss band: the calibrated table keyed by named test,
+  // so the default and the hours-explicit paths cannot disagree.
+  const volatilizationFraction = manureVolatilizationLossFraction(
+    input.applicationMethod,
+    input.hoursToIncorporation,
+  );
   const volatilizedNitrogenLb =
     yearOneAvailableNitrogenLb * volatilizationFraction;
   const appliedNitrogenLb = yearOneAvailableNitrogenLb - volatilizedNitrogenLb;

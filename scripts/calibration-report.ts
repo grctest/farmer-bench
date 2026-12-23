@@ -336,7 +336,9 @@ export function collectCalibrationClaims(root: string = ROOT): EvidenceClaim[] {
           confidenceRaw === 'medium' || confidenceRaw === 'high'
             ? confidenceRaw
             : 'low';
-        const source = optionalString(sourceRecord, 'source') ?? 'unknown';
+        // A missing provenance source stays empty so the claim blocker fires
+        // (`missing-source`); the report groups it under a display label.
+        const source = optionalString(sourceRecord, 'source') ?? '';
         const unit =
           optionalString(record, 'unit') ??
           optionalString(sourceRecord, 'unit');

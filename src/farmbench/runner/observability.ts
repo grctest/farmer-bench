@@ -94,21 +94,42 @@ function transformFields(
   observation: Observation,
   baseKey: string,
 ): readonly FieldObservation[] {
-  return observation.fields.map((field) => ({
-    ...field,
-    soilWaterMm: scaled(
-      field.soilWaterMm,
-      `${baseKey}:water:${field.id}`,
-      0.08,
-    ),
-    soilTemperatureC:
-      Math.round(
-        (field.soilTemperatureC +
-          noise(`${baseKey}:temperature:${field.id}`, 1)) *
-          10,
-      ) / 10,
-    gddAccrued: scaled(field.gddAccrued, `${baseKey}:gdd:${field.id}`, 0.03),
-  }));
+  return observation.fields.map((field) => {
+    // One draw per field, shared with its zone copies, so a zoned field never
+    // publishes two different values for the same soil water or GDD.
+    const waterFactor = 1 + noise(`${baseKey}:water:${field.id}`, 0.08);
+    const gddFactor = 1 + noise(`${baseKey}:gdd:${field.id}`, 0.03);
+    return {
+      ...field,
+      soilWaterMm: Math.round(field.soilWaterMm * waterFactor * 100) / 100,
+      soilTemperatureC:
+        Math.round(
+          (field.soilTemperatureC +
+            noise(`${baseKey}:temperature:${field.id}`, 1)) *
+            10,
+        ) / 10,
+      gddAccrued: Math.round(field.gddAccrued * gddFactor * 100) / 100,
+      ...(field.zones === undefined
+        ? {}
+        : {
+            zones: field.zones.map((zone) => ({
+              ...zone,
+              ...(zone.soilWaterMm === undefined
+                ? {}
+                : {
+                    soilWaterMm:
+                      Math.round(zone.soilWaterMm * waterFactor * 100) / 100,
+                  }),
+              ...(zone.gddAccrued === undefined
+                ? {}
+                : {
+                    gddAccrued:
+                      Math.round(zone.gddAccrued * gddFactor * 100) / 100,
+                  }),
+            })),
+          }),
+    };
+  });
 }
 
 /** Transform herds. */
@@ -117,31 +138,47 @@ function transformHerds(
   baseKey: string,
   seed: string,
 ): readonly HerdObservation[] {
-  return observation.herds.map((herd) => ({
-    ...herd,
-    ...(herd.healthPct === undefined
-      ? {}
-      : {
-          healthPct:
-            Math.round(
-              (herd.healthPct +
-                noise(`${baseKey}:${seed}:health:${herd.id}`, 3)) *
-                10,
-            ) / 10,
-        }),
-    ...(herd.feedReserveKg === undefined
-      ? {}
-      : {
-          feedReserveKg: Math.max(
+  return observation.herds.map((herd) => {
+    const healthPct =
+      herd.healthPct === undefined
+        ? undefined
+        : Math.round(
+            (herd.healthPct + noise(`${baseKey}:${seed}:health:${herd.id}`, 3)) *
+              10,
+          ) / 10;
+    const feedReserveKg =
+      herd.feedReserveKg === undefined
+        ? undefined
+        : Math.max(
             0,
             scaled(
               herd.feedReserveKg,
               `${baseKey}:${seed}:feed:${herd.id}`,
               0.05,
             ),
-          ),
-        }),
-  }));
+          );
+    return {
+      ...herd,
+      ...(healthPct === undefined ? {} : { healthPct }),
+      ...(feedReserveKg === undefined ? {} : { feedReserveKg }),
+      // The animals desk reads `detail`, a pick of this same observation: it
+      // must carry the perturbed values, never the unperturbed originals.
+      ...(herd.detail === undefined
+        ? {}
+        : {
+            detail: {
+              ...herd.detail,
+              ...(herd.detail.healthPct === undefined || healthPct === undefined
+                ? {}
+                : { healthPct }),
+              ...(herd.detail.feedReserveKg === undefined ||
+              feedReserveKg === undefined
+                ? {}
+                : { feedReserveKg }),
+            },
+          }),
+    };
+  });
 }
 
 function withoutRecord<T extends { readonly id: string }>(

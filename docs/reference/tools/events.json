@@ -16,6 +16,9 @@
           "type": "integer",
           "minimum": 0
         },
+        "days": {
+          "type": "number"
+        },
         "eventId": {
           "type": "string"
         },
@@ -25,7 +28,12 @@
         "limit": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 500
+          "maximum": 25
+        },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
         },
         "to_day": {
           "type": "number"
@@ -75,13 +83,21 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "days": {
+          "type": "number"
+        },
         "fromDay": {
           "type": "number"
         },
         "limit": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 500
+          "maximum": 25
+        },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
         },
         "toDay": {
           "type": "number"
@@ -136,13 +152,21 @@
         "campaignId": {
           "type": "string"
         },
+        "days": {
+          "type": "number"
+        },
         "fromDay": {
           "type": "number"
         },
         "limit": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 500
+          "maximum": 25
+        },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
         },
         "toDay": {
           "type": "number"
@@ -408,6 +432,9 @@
           "type": "integer",
           "minimum": 0
         },
+        "days": {
+          "type": "number"
+        },
         "eventId": {
           "type": "string"
         },
@@ -417,7 +444,12 @@
         "limit": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 500
+          "maximum": 25
+        },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
         },
         "to_day": {
           "type": "number"

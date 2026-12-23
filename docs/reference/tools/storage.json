@@ -1,25 +1,60 @@
 [
   {
     "name": "manage_storage",
-    "description": "Estimate grain drying and storage, report crop profiles or refuse unsupported grain calculations, and assign an available hired worker as the named standby observer for confined-space bin entry.",
+    "description": "Manage grain storage: estimate, prep_bin, enter_bin, dry, dry_batch, aerate, move, set_drying_temp, refuel_dryer, hold_flowers, protect_clamp, bait, bin_prep_status or assign_bin_observer. Estimates drying/storage, reports crop profiles, refuses unsupported grain calculations, sets the persisted dryer air temperature, and assigns a hired worker as the standby observer for confined-space bin entry.",
     "domain": "storage",
     "action": "manage",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "manage_storageInput",
-      "description": "Estimate grain drying and storage, report crop profiles or refuse unsupported grain calculations, and assign an available hired worker as the named standby observer for confined-space bin entry.",
+      "description": "Manage grain storage: estimate, prep_bin, enter_bin, dry, dry_batch, aerate, move, set_drying_temp, refuel_dryer, hold_flowers, protect_clamp, bait, bin_prep_status or assign_bin_observer. Estimates drying/storage, reports crop profiles, refuses unsupported grain calculations, sets the persisted dryer air temperature, and assigns a hired worker as the standby observer for confined-space bin entry.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "action": {
           "type": "string"
         },
+        "airTemperatureC": {
+          "type": "number"
+        },
+        "airflowHours": {
+          "type": "number"
+        },
+        "animal_id": {
+          "type": "string"
+        },
         "availableHours": {
           "type": "number",
           "minimum": 0
         },
+        "baited": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "baseTempC": {
+          "type": "number"
+        },
+        "batchId": {
+          "type": "string"
+        },
         "bin_id": {
+          "type": "string"
+        },
+        "brooder_temp_c": {
+          "type": "number"
+        },
+        "bushels": {
+          "type": "number"
+        },
+        "capacityBuPerHour": {
+          "type": "number"
+        },
+        "colony_id": {
+          "type": "string"
+        },
+        "contract_id": {
           "type": "string"
         },
         "crop": {
@@ -43,10 +78,45 @@
             "type": "null"
           }
         },
+        "cursor": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "dairyStatus": {
+          "type": "string"
+        },
+        "dairy_status": {
+          "type": "string"
+        },
+        "days": {
+          "type": "number"
+        },
+        "destinationStructureId": {
+          "type": "string"
+        },
         "dryingTempC": {
           "type": "number"
         },
+        "exchangeRatePerHour": {
+          "type": "number"
+        },
+        "exposureHours": {
+          "type": "number"
+        },
         "extraStorageKg": {
+          "type": "number"
+        },
+        "field_id": {
+          "type": "string"
+        },
+        "forecastMaxTempCAtFlowering": {
+          "type": "number"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "fuelLitresPerBu": {
           "type": "number"
         },
         "grainKg": {
@@ -58,15 +128,84 @@
         "grainTemperatureC": {
           "type": "number"
         },
+        "harnessUsed": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "implement_id": {
+          "type": "string"
+        },
+        "inventoryLotId": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loan_id": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "maxMoisturePct": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "moisturePct": {
+          "type": "number"
+        },
         "neighbouringCrop": {
           "not": {
             "type": "null"
           }
         },
+        "nightMove": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
+        "oxygenPct": {
+          "type": "number"
+        },
         "payForSandbags": {
           "not": {
             "type": "null"
           }
+        },
+        "policy_id": {
+          "type": "string"
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
+        },
+        "rateCentsPerBu": {
+          "type": "number"
+        },
+        "relativeHumidityPct": {
+          "type": "number"
+        },
+        "soilTempC": {
+          "type": "number"
         },
         "standbyObserver": {
           "not": {
@@ -76,15 +215,59 @@
         "storageBookedLb": {
           "type": "number"
         },
+        "structure_id": {
+          "type": "string"
+        },
+        "supplier_id": {
+          "type": "string"
+        },
+        "tankTempC": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "targetMoisturePct": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "tempC": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "temperatureC": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "toStructureId": {
+          "type": "string"
+        },
+        "to_day": {
+          "type": "number"
+        },
         "troughSpaces": {
           "not": {
             "type": "null"
           }
         },
+        "upperTempC": {
+          "type": "number"
+        },
         "verb": {
           "type": "string"
         },
+        "work_order_id": {
+          "type": "string"
+        },
         "worker_id": {
+          "type": "string"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
           "type": "string"
         },
         "dry_run": {
@@ -138,6 +321,9 @@
             "type": "null"
           }
         },
+        "animal_id": {
+          "type": "string"
+        },
         "animal_unit_capacity": {
           "type": "number"
         },
@@ -145,6 +331,26 @@
           "type": "number"
         },
         "capacityBuPerHour": {
+          "type": "number"
+        },
+        "colony_id": {
+          "type": "string"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "cursor": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "field_id": {
+          "type": "string"
+        },
+        "from_day": {
           "type": "number"
         },
         "grainKg": {
@@ -156,16 +362,49 @@
         "grainTemperatureC": {
           "type": "number"
         },
+        "herd_id": {
+          "type": "string"
+        },
+        "implement_id": {
+          "type": "string"
+        },
         "inventoryCents": {
           "type": "number"
         },
         "inventoryLotId": {
           "type": "string"
         },
+        "limit": {
+          "type": "number"
+        },
+        "loan_id": {
+          "type": "string"
+        },
         "lot_id": {
           "type": "string"
         },
+        "machine_id": {
+          "type": "string"
+        },
         "mineralLotId": {
+          "type": "string"
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
+        "policy_id": {
+          "type": "string"
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
           "type": "string"
         },
         "proteinLotId": {
@@ -180,12 +419,30 @@
         "structure_id": {
           "type": "string"
         },
+        "supplier_id": {
+          "type": "string"
+        },
+        "to_day": {
+          "type": "number"
+        },
         "unitStructure": {
           "not": {
             "type": "null"
           }
         },
         "verb": {
+          "type": "string"
+        },
+        "work_order_id": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
           "type": "string"
         },
         "dry_run": {
@@ -248,6 +505,9 @@
             "type": "null"
           }
         },
+        "animal_id": {
+          "type": "string"
+        },
         "animal_unit_capacity": {
           "type": "number"
         },
@@ -265,6 +525,17 @@
         },
         "capacityBuPerHour": {
           "type": "number"
+        },
+        "clampCondition": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "clampHoldDays": {
+          "type": "number"
+        },
+        "colony_id": {
+          "type": "string"
         },
         "conditions": {
           "type": "object",
@@ -296,6 +567,9 @@
           },
           "additionalProperties": true
         },
+        "contract_id": {
+          "type": "string"
+        },
         "crop": {
           "type": "string"
         },
@@ -310,6 +584,11 @@
           "items": {
             "type": "object",
             "additionalProperties": true
+          }
+        },
+        "cursor": {
+          "not": {
+            "type": "null"
           }
         },
         "dayLengthHours": {
@@ -365,6 +644,9 @@
             "type": "null"
           }
         },
+        "field_id": {
+          "type": "string"
+        },
         "floralPurityPct": {
           "type": "number"
         },
@@ -373,6 +655,11 @@
         },
         "frostPocketOffsetC": {
           "type": "number"
+        },
+        "frostProtection": {
+          "not": {
+            "type": "null"
+          }
         },
         "grainLotId": {
           "type": "string"
@@ -386,13 +673,25 @@
         "haircutPct": {
           "type": "number"
         },
+        "herd_id": {
+          "type": "string"
+        },
         "horizonDays": {
           "type": "number"
         },
         "humidityPct": {
           "type": "number"
         },
+        "implement_id": {
+          "type": "string"
+        },
         "inventoryLotId": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loan_id": {
           "type": "string"
         },
         "logged_actions": {
@@ -405,6 +704,9 @@
           "type": "number"
         },
         "lot_id": {
+          "type": "string"
+        },
+        "machine_id": {
           "type": "string"
         },
         "maturityMoisturePct": {
@@ -426,14 +728,32 @@
             "type": "null"
           }
         },
+        "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
         "pickup_day": {
           "type": "number"
         },
         "planting_day": {
           "type": "number"
         },
+        "policy_id": {
+          "type": "string"
+        },
         "predictedFloweringDay": {
           "type": "number"
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
         },
         "proteinLotId": {
           "type": "string"
@@ -483,8 +803,16 @@
         "structure_id": {
           "type": "string"
         },
+        "supplier_id": {
+          "type": "string"
+        },
         "targetHumidityPct": {
           "type": "number"
+        },
+        "temperatureC": {
+          "not": {
+            "type": "null"
+          }
         },
         "to_day": {
           "type": "number"
@@ -511,6 +839,11 @@
         "units": {
           "type": "number"
         },
+        "ventilation_on": {
+          "not": {
+            "type": "null"
+          }
+        },
         "verb": {
           "type": "string"
         },
@@ -528,310 +861,14 @@
         "windowDays": {
           "type": "number"
         },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "store_root_cropOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
+        "work_order_id": {
           "type": "string"
         },
-        "data": {},
-        "stateHash": {
+        "worker_id": {
           "type": "string"
         },
-        "navCents": {
+        "year_index": {
           "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "hold_produce",
-    "description": "Record the actual temperature and relative humidity of a fresh-produce holding lot. The catalog cool window prices rot and chilling injury at Night; caller price or grade claims are ignored.",
-    "domain": "storage",
-    "action": "hold_produce",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "hold_produceInput",
-      "description": "Record the actual temperature and relative humidity of a fresh-produce holding lot. The catalog cool window prices rot and chilling injury at Night; caller price or grade claims are ignored.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "airTemperatureC": {
-          "type": "number"
-        },
-        "claimId": {
-          "type": "string"
-        },
-        "grainLotId": {
-          "type": "string"
-        },
-        "grainTemperatureC": {
-          "type": "number"
-        },
-        "humidityPct": {
-          "type": "number"
-        },
-        "inventoryLotId": {
-          "type": "string"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "mineralLotId": {
-          "type": "string"
-        },
-        "nightMove": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "priceCentsPerBu": {
-          "type": "number"
-        },
-        "price_basis": {
-          "type": "string"
-        },
-        "proteinLotId": {
-          "type": "string"
-        },
-        "relativeElevationM": {
-          "type": "number"
-        },
-        "relativeHumidityPct": {
-          "type": "number"
-        },
-        "seed_lot_id": {
-          "type": "string"
-        },
-        "sourceLotId": {
-          "type": "string"
-        },
-        "targetHumidityPct": {
-          "type": "number"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "weatherRecord": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "windowDays": {
-          "type": "number"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "hold_produceOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "configure_root_store",
-    "description": "Correct the recorded temperature, relative humidity and forced-ventilation state of a stored root lot. Readings come from the agent but are validated against the catalog holding band and priced by the authoritative Night decay path; caller grades and prices are ignored.",
-    "domain": "storage",
-    "action": "configure_root_store",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "configure_root_storeInput",
-      "description": "Correct the recorded temperature, relative humidity and forced-ventilation state of a stored root lot. Readings come from the agent but are validated against the catalog holding band and priced by the authoritative Night decay path; caller grades and prices are ignored.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "airTemperatureC": {
-          "type": "number"
-        },
-        "fromDay": {
-          "type": "number"
-        },
-        "grainLotId": {
-          "type": "string"
-        },
-        "grainTemperatureC": {
-          "type": "number"
-        },
-        "humidityPct": {
-          "type": "number"
-        },
-        "inventoryLotId": {
-          "type": "string"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "mineralLotId": {
-          "type": "string"
-        },
-        "nightMove": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "priceCentsPerBu": {
-          "type": "number"
-        },
-        "price_basis": {
-          "type": "string"
-        },
-        "proteinLotId": {
-          "type": "string"
-        },
-        "relativeElevationM": {
-          "type": "number"
-        },
-        "relativeHumidityPct": {
-          "type": "number"
-        },
-        "seed_lot_id": {
-          "type": "string"
-        },
-        "sourceLotId": {
-          "type": "string"
-        },
-        "targetHumidityPct": {
-          "type": "number"
-        },
-        "ventilationOn": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "ventilation_on": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "verb": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "configure_root_storeOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_bin_safety_status",
-    "description": "Read pre-entry confined-space gates plus dust/fire and mycotoxin risk per lot from lot moisture and today's weather.",
-    "domain": "storage",
-    "action": "get_bin_safety_status",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_bin_safety_statusInput",
-      "description": "Read pre-entry confined-space gates plus dust/fire and mycotoxin risk per lot from lot moisture and today's weather.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "bin_id": {
-          "type": "string"
-        },
-        "fromDay": {
-          "type": "number"
-        },
-        "grainLotId": {
-          "type": "string"
-        },
-        "inventoryLotId": {
-          "type": "string"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 500
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "mineralLotId": {
-          "type": "string"
-        },
-        "proteinLotId": {
-          "type": "string"
-        },
-        "seed_lot_id": {
-          "type": "string"
-        },
-        "sourceLotId": {
-          "type": "string"
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "yearIndex": {
-          "not": {
-            "type": "null"
-          }
         },
         "zone_id": {
           "type": "string"
@@ -843,7 +880,7 @@
       }
     },
     "outputSchema": {
-      "title": "get_bin_safety_statusOutput",
+      "title": "store_root_cropOutput",
       "type": "object",
       "properties": {
         "ok": {

@@ -18,11 +18,28 @@
         "age_days": {
           "type": "number"
         },
+        "animal_id": {
+          "type": "string"
+        },
         "appealDay": {
           "type": "number"
         },
         "applicationDay": {
           "type": "number"
+        },
+        "colony_id": {
+          "type": "string"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "cursor": {
+          "not": {
+            "type": "null"
+          }
         },
         "dayLengthHours": {
           "type": "number"
@@ -69,19 +86,49 @@
         "endDay": {
           "type": "number"
         },
+        "field_id": {
+          "type": "string"
+        },
         "from_day": {
           "type": "number"
         },
+        "herd_id": {
+          "type": "string"
+        },
         "horizonDays": {
           "type": "number"
+        },
+        "implement_id": {
+          "type": "string"
         },
         "interrupt": {
           "not": {
             "type": "null"
           }
         },
+        "inventoryLotId": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loan_id": {
+          "type": "string"
+        },
         "loss_day": {
           "type": "number"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
         },
         "phase": {
           "not": {
@@ -94,8 +141,20 @@
         "planting_day": {
           "type": "number"
         },
+        "policy_id": {
+          "type": "string"
+        },
         "predictedFloweringDay": {
           "type": "number"
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
         },
         "reflect": {
           "not": {
@@ -114,6 +173,9 @@
         "startDay": {
           "type": "number"
         },
+        "supplier_id": {
+          "type": "string"
+        },
         "to_day": {
           "type": "number"
         },
@@ -131,6 +193,18 @@
         },
         "windowDays": {
           "type": "number"
+        },
+        "work_order_id": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string"
         }
       }
     },
@@ -177,11 +251,28 @@
         "age_days": {
           "type": "number"
         },
+        "animal_id": {
+          "type": "string"
+        },
         "appealDay": {
           "type": "number"
         },
         "applicationDay": {
           "type": "number"
+        },
+        "colony_id": {
+          "type": "string"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "cursor": {
+          "not": {
+            "type": "null"
+          }
         },
         "dayLengthHours": {
           "type": "number"
@@ -228,14 +319,44 @@
         "endDay": {
           "type": "number"
         },
+        "field_id": {
+          "type": "string"
+        },
         "from_day": {
           "type": "number"
+        },
+        "herd_id": {
+          "type": "string"
         },
         "horizonDays": {
           "type": "number"
         },
+        "implement_id": {
+          "type": "string"
+        },
+        "inventoryLotId": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loan_id": {
+          "type": "string"
+        },
         "loss_day": {
           "type": "number"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
         },
         "pickup_day": {
           "type": "number"
@@ -243,8 +364,20 @@
         "planting_day": {
           "type": "number"
         },
+        "policy_id": {
+          "type": "string"
+        },
         "predictedFloweringDay": {
           "type": "number"
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
         },
         "rainNextTicks": {
           "not": {
@@ -263,6 +396,9 @@
         "startDay": {
           "type": "number"
         },
+        "supplier_id": {
+          "type": "string"
+        },
         "to_day": {
           "type": "number"
         },
@@ -277,6 +413,18 @@
         },
         "windowDays": {
           "type": "number"
+        },
+        "work_order_id": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string"
         }
       }
     },
@@ -320,7 +468,87 @@
         "action": {
           "type": "string"
         },
+        "animal_id": {
+          "type": "string"
+        },
+        "colony_id": {
+          "type": "string"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "cursor": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "field_id": {
+          "type": "string"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "implement_id": {
+          "type": "string"
+        },
+        "inventoryLotId": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loan_id": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
+        "policy_id": {
+          "type": "string"
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
+        },
+        "supplier_id": {
+          "type": "string"
+        },
+        "to_day": {
+          "type": "number"
+        },
         "verb": {
+          "type": "string"
+        },
+        "work_order_id": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
           "type": "string"
         }
       }

@@ -1,2 +1,2 @@
-v6:f951d9e1d61be36d4565af35bfb2a65c1177e4a1
-{"path":"src/farmbench/tools/registry/advanced-reproduction.ts","symbols":[{"name":"advancedReproductionToolEntries","kind":"const","startLine":16,"endLine":128,"signature":"const advancedReproductionToolEntries: readonly OrderedToolDefinition[] ="}],"timings":{"readMs":13.634442999988096,"hashMs":0.04442900000140071,"cacheReadMs":8.789270999986911,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.002823000017088}}
+v6:d14cff0d72acc6085f928b5e20c29a4d6aefb39f
+{"path":"src/farmbench/tools/registry/advanced-reproduction.ts","symbols":[{"name":"advancedReproductionToolEntries","kind":"const","startLine":16,"endLine":153,"signature":"const advancedReproductionToolEntries: readonly OrderedToolDefinition[] ="}],"timings":{"readMs":11.87692799999786,"hashMs":0.055179999995743856,"cacheReadMs":10.553295999998227,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.6820989999978337}}

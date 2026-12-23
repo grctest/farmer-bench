@@ -478,6 +478,15 @@ export function verifyTask(
 }
 
 /**
+ * Whether a persisted review state is still pending. `'unreviewed'` is a
+ * legacy/noise label no writer sets, so it must behave exactly like `undefined`
+ * or it silently defeats the Night fail-closed.
+ */
+function reviewPending(task: TaskAssignmentState): boolean {
+  return task.reviewState === undefined || task.reviewState === 'unreviewed';
+}
+
+/**
  * Whether the Night pass would auto-verify one unreviewed critical task under
  * its manager's autonomy policy. Purpose: the policy preview and the Night
  * settlement share one authority, so a projected count can never promise a
@@ -489,7 +498,7 @@ export function nightAutoVerify(
   task: TaskAssignmentState,
 ): boolean {
   if (TASK_KIND_SPECS[task.kind]?.critical !== true) return false;
-  if (task.reviewState !== undefined) return false;
+  if (!reviewPending(task)) return false;
   const managerId = task.managerId ?? ORG_OWNER_ID;
   if (managerId === ORG_OWNER_ID) return false;
   const managerSeam = state.workerSeams?.find(
@@ -548,7 +557,7 @@ export function delegationPolicyObservations(
           task.status !== 'verified' &&
           task.status !== 'failed' &&
           TASK_KIND_SPECS[task.kind]?.critical === true &&
-          task.reviewState === undefined &&
+          reviewPending(task) &&
           (task.yearIndex < state.clock.yearIndex ||
             (task.yearIndex === state.clock.yearIndex &&
               task.day < state.clock.day)),
@@ -556,7 +565,7 @@ export function delegationPolicyObservations(
       const projectedAutoVerified = overduePending.filter((task) =>
         nightAutoVerify(state, task),
       ).length;
-      const settled = managed.filter((task) => task.reviewState !== undefined);
+      const settled = managed.filter((task) => !reviewPending(task));
       return {
         managerId: foreman.id,
         reviewThreshold: seam?.reviewThreshold ?? null,
@@ -617,7 +626,7 @@ export function advanceDelegationNight(
     changed = true;
     const critical = TASK_KIND_SPECS[task.kind]?.critical === true;
     const autoVerified = critical && nightAutoVerify(retired, task);
-    const failed = critical && task.reviewState === undefined && !autoVerified;
+    const failed = critical && reviewPending(task) && !autoVerified;
     return {
       ...task,
       status: (failed ? 'failed' : autoVerified ? 'verified' : 'done') as

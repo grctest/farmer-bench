@@ -5,7 +5,7 @@
  * state and hashes. The log records what an operator actually filed, so an
  * inspection can sample the agent's own evidence rather than a background flag.
  */
-import type { SimClock } from './clock.ts';
+import { clockAtTick, type SimClock } from './clock.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
 import type { FarmState } from './state/types.ts';
 
@@ -90,7 +90,6 @@ export function appendOperationsLogEntry(
  * carried so a completion can be deduplicated against an existing entry.
  */
 function autoLogEntryForWorkOrder(
-  state: FarmState,
   order: WorkOrderState,
 ): OperationsLogEntryState | null {
   if (
@@ -99,11 +98,16 @@ function autoLogEntryForWorkOrder(
   ) {
     return null;
   }
+  // The entry describes the work, so it is dated at the work's completion
+  // tick, not at the later read/verify day that materialises it.
+  const completedClock = clockAtTick(
+    order.lastProgressTick ?? order.createdTick,
+  );
   return {
-    id: `LOG-${state.clock.yearIndex}-${state.clock.day}-${order.id}`,
-    yearIndex: state.clock.yearIndex,
-    day: state.clock.day,
-    phase: state.clock.phase,
+    id: `LOG-${completedClock.yearIndex}-${completedClock.day}-${order.id}`,
+    yearIndex: completedClock.yearIndex,
+    day: completedClock.day,
+    phase: completedClock.phase,
     actor: 'owner',
     action: order.operation,
     ...(order.fieldId.length === 0 ? {} : { targetId: order.fieldId }),
@@ -133,7 +137,7 @@ export function autoLoggedEntries(
   return state.workOrders
     .filter((order) => !present.has(order.id))
     .flatMap((order) => {
-      const entry = autoLogEntryForWorkOrder(state, order);
+      const entry = autoLogEntryForWorkOrder(order);
       return entry === null ? [] : [entry];
     });
 }
@@ -154,7 +158,7 @@ export function recordCompletedWorkOrder(
   state: FarmState,
   order: WorkOrderState,
 ): FarmState {
-  const entry = autoLogEntryForWorkOrder(state, order);
+  const entry = autoLogEntryForWorkOrder(order);
   if (entry === null) return state;
   const already = (state.extendedSystems?.operationsLog ?? []).some(
     (existing) =>
@@ -215,7 +219,11 @@ export function fileOperationsLog(
   if (recordable && workOrderId.length === 0) {
     return { ok: false, code: 'NO_WORK_EVIDENCE' };
   }
-  let boundActor = 'owner';
+  let boundActor = input.actor?.trim() ?? '';
+  if (boundActor.length > 64) {
+    return { ok: false, code: 'VALIDATION_ERROR' };
+  }
+  if (boundActor.length === 0) boundActor = 'owner';
   if (workOrderId.length > 0) {
     const order = state.workOrders.find(
       (candidate) => candidate.id === workOrderId,
@@ -234,7 +242,17 @@ export function fileOperationsLog(
     ) {
       return { ok: false, code: 'VALIDATION_ERROR' };
     }
-    boundActor = order.operatorId ?? 'owner';
+    const orderActor = order.operatorId ?? 'owner';
+    // A bound order's operator is the evidence-backed actor: a caller label
+    // may agree with it, never override it.
+    if (
+      input.actor !== undefined &&
+      input.actor.trim().length > 0 &&
+      input.actor.trim() !== orderActor
+    ) {
+      return { ok: false, code: 'VALIDATION_ERROR' };
+    }
+    boundActor = orderActor;
     if (log.some((existing) => existing.workOrderId === workOrderId)) {
       return { ok: false, code: 'ALREADY_FILED' };
     }

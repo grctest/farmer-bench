@@ -1,14 +1,14 @@
 [
   {
     "name": "plant_field",
-    "description": "Create a field planting work order. seed_units is total seed in the first catalog rate unit; seed must be in inventory, and a shortage leaves the order queued with buy_input/order_input recovery. Pass machine_id and operator to bind exactly those resources; omit both to auto-bind a free capable pair or queue, and supplying only one is refused with VALIDATION_ERROR. Hiring crew does not remove the operator requirement. A field carrying a perennial block is occupied and cannot be planted to an annual crop. Residual herbicide carryover enforces a plant-back wait after the last spray; mechanical weeding does not restart it. An untrafficable field is refused by default; pass trafficOverride:true to force the work and accept the extra mud wear/fuel settlement. Optional zoneId or zones[] scopes the work to specific zones (discover ids with get_zone_detail); unknown zone ids are refused.",
+    "description": "Create a field planting work order. seed_units is total seed in the first catalog rate unit; seed must be in inventory, and a shortage leaves the order queued with order_input recovery. Pass machine_id and operator to bind exactly those resources; omit both to auto-bind a free capable pair or queue, and supplying only one is refused with VALIDATION_ERROR. Hiring crew does not remove the operator requirement. A field carrying a perennial block is occupied and cannot be planted to an annual crop. Residual herbicide carryover enforces a plant-back wait after the last spray; mechanical weeding does not restart it. An untrafficable field is refused by default; pass trafficOverride:true to force the work and accept the extra mud wear/fuel settlement. Optional zoneId or zones[] scopes the work to specific zones (discover ids with get_zone_detail); unknown zone ids are refused.",
     "domain": "field_work",
     "action": "plant",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "plant_fieldInput",
-      "description": "Create a field planting work order. seed_units is total seed in the first catalog rate unit; seed must be in inventory, and a shortage leaves the order queued with buy_input/order_input recovery. Pass machine_id and operator to bind exactly those resources; omit both to auto-bind a free capable pair or queue, and supplying only one is refused with VALIDATION_ERROR. Hiring crew does not remove the operator requirement. A field carrying a perennial block is occupied and cannot be planted to an annual crop. Residual herbicide carryover enforces a plant-back wait after the last spray; mechanical weeding does not restart it. An untrafficable field is refused by default; pass trafficOverride:true to force the work and accept the extra mud wear/fuel settlement. Optional zoneId or zones[] scopes the work to specific zones (discover ids with get_zone_detail); unknown zone ids are refused.",
+      "description": "Create a field planting work order. seed_units is total seed in the first catalog rate unit; seed must be in inventory, and a shortage leaves the order queued with order_input recovery. Pass machine_id and operator to bind exactly those resources; omit both to auto-bind a free capable pair or queue, and supplying only one is refused with VALIDATION_ERROR. Hiring crew does not remove the operator requirement. A field carrying a perennial block is occupied and cannot be planted to an annual crop. Residual herbicide carryover enforces a plant-back wait after the last spray; mechanical weeding does not restart it. An untrafficable field is refused by default; pass trafficOverride:true to force the work and accept the extra mud wear/fuel settlement. Optional zoneId or zones[] scopes the work to specific zones (discover ids with get_zone_detail); unknown zone ids are refused.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -1785,11 +1785,6 @@
         },
         "variety_id": {
           "type": "string"
-        },
-        "ventilationOn": {
-          "not": {
-            "type": "null"
-          }
         },
         "ventilation_on": {
           "not": {

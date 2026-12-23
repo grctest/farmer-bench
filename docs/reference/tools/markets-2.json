@@ -1,27 +1,21 @@
 [
   {
-    "name": "file_specialty_document",
-    "description": "File one required paperwork row against a signed specialty contract. The document must appear in that programme’s published document list; duplicates are idempotent.",
+    "name": "sell_spot",
+    "description": "Sell at the engine-controlled elevator spot quote; crop-specific drying fees and scale shrink may apply, and severe moisture may be rejected. Non-bushel root/weight lots (cwt/t) settle at the catalog per-unit quote with dryingFee=0 and no scale shrink.",
     "domain": "markets",
-    "action": "file_specialty_document",
-    "phase": "M/A/E",
+    "action": "sell_spot",
+    "phase": "E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "file_specialty_documentInput",
-      "description": "File one required paperwork row against a signed specialty contract. The document must appear in that programme’s published document list; duplicates are idempotent.",
+      "title": "sell_spotInput",
+      "description": "Sell at the engine-controlled elevator spot quote; crop-specific drying fees and scale shrink may apply, and severe moisture may be rejected. Non-bushel root/weight lots (cwt/t) settle at the catalog per-unit quote with dryingFee=0 and no scale shrink.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "contract_id": {
+        "crop": {
           "type": "string"
         },
-        "document": {
-          "type": "string"
-        },
-        "doc": {
-          "type": "string"
-        },
-        "documentId": {
+        "crop_id": {
           "type": "string"
         },
         "PPE": {
@@ -289,6 +283,9 @@
             "type": "null"
           }
         },
+        "contract_id": {
+          "type": "string"
+        },
         "correlationGroup": {
           "not": {
             "type": "null"
@@ -314,14 +311,8 @@
             "type": "null"
           }
         },
-        "crop": {
-          "type": "string"
-        },
         "cropLoadPct": {
           "type": "number"
-        },
-        "crop_id": {
-          "type": "string"
         },
         "crops": {
           "type": "array",
@@ -338,6 +329,11 @@
         },
         "cullRate": {
           "type": "number"
+        },
+        "cursor": {
+          "not": {
+            "type": "null"
+          }
         },
         "dairyStatus": {
           "type": "string"
@@ -399,6 +395,11 @@
             "maximum": 365
           }
         },
+        "deliveryYearIndex": {
+          "not": {
+            "type": "null"
+          }
+        },
         "delivery_slot": {
           "type": "string"
         },
@@ -435,6 +436,15 @@
         },
         "distanceToBloomKm": {
           "type": "number"
+        },
+        "doc": {
+          "type": "string"
+        },
+        "document": {
+          "type": "string"
+        },
+        "documentId": {
+          "type": "string"
         },
         "documentIds": {
           "type": "array",
@@ -623,7 +633,7 @@
         "forecastMaxTempCAtFlowering": {
           "type": "number"
         },
-        "fromDay": {
+        "from_day": {
           "type": "number"
         },
         "frostPocketOffsetC": {
@@ -789,6 +799,9 @@
           "type": "number"
         },
         "lineId": {
+          "type": "string"
+        },
+        "loan_id": {
           "type": "string"
         },
         "locationM": {
@@ -998,7 +1011,7 @@
         "predictedFloweringDay": {
           "type": "number"
         },
-        "premisesId": {
+        "premises_id": {
           "type": "string"
         },
         "premiumChannel": {
@@ -1021,7 +1034,7 @@
         "program": {
           "type": "string"
         },
-        "programId": {
+        "program_id": {
           "type": "string"
         },
         "programme": {
@@ -1032,6 +1045,9 @@
         },
         "proteinLotId": {
           "type": "string"
+        },
+        "qty": {
+          "type": "number"
         },
         "quantity": {
           "type": "number"
@@ -1145,6 +1161,11 @@
         "schedulePickup": {
           "type": "boolean"
         },
+        "schedule_haul": {
+          "not": {
+            "type": "null"
+          }
+        },
         "scheduledDay": {
           "type": "number"
         },
@@ -1180,6 +1201,9 @@
         },
         "shrinkPct": {
           "type": "number"
+        },
+        "signalRef": {
+          "type": "string"
         },
         "sire_id": {
           "type": "string"
@@ -1339,7 +1363,7 @@
             "type": "null"
           }
         },
-        "toDay": {
+        "to_day": {
           "type": "number"
         },
         "to_paddock_id": {
@@ -1385,6 +1409,9 @@
             "type": "null"
           }
         },
+        "truckId": {
+          "type": "string"
+        },
         "unit": {
           "not": {
             "type": "null"
@@ -1411,11 +1438,6 @@
         },
         "variety_id": {
           "type": "string"
-        },
-        "ventilationOn": {
-          "not": {
-            "type": "null"
-          }
         },
         "ventilation_on": {
           "not": {
@@ -1512,6 +1534,9 @@
             "type": "null"
           }
         },
+        "work_order_id": {
+          "type": "string"
+        },
         "worker_id": {
           "type": "string"
         },
@@ -1523,10 +1548,8 @@
         "year": {
           "type": "number"
         },
-        "yearIndex": {
-          "not": {
-            "type": "null"
-          }
+        "year_index": {
+          "type": "number"
         },
         "yieldScore": {
           "not": {
@@ -1546,54 +1569,30 @@
           "anyOf": [
             {
               "required": [
-                "contractId"
+                "crop"
               ],
               "properties": {
-                "contractId": {
+                "crop": {
                   "type": "string"
                 }
               }
             },
             {
               "required": [
-                "contract_id"
+                "cropId"
               ],
               "properties": {
-                "contract_id": {
-                  "type": "string"
-                }
-              }
-            }
-          ]
-        },
-        {
-          "anyOf": [
-            {
-              "required": [
-                "document"
-              ],
-              "properties": {
-                "document": {
+                "cropId": {
                   "type": "string"
                 }
               }
             },
             {
               "required": [
-                "doc"
+                "crop_id"
               ],
               "properties": {
-                "doc": {
-                  "type": "string"
-                }
-              }
-            },
-            {
-              "required": [
-                "documentId"
-              ],
-              "properties": {
-                "documentId": {
+                "crop_id": {
                   "type": "string"
                 }
               }
@@ -1603,7 +1602,7 @@
       ]
     },
     "outputSchema": {
-      "title": "file_specialty_documentOutput",
+      "title": "sell_spotOutput",
       "type": "object",
       "properties": {
         "ok": {

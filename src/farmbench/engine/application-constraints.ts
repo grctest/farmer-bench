@@ -318,6 +318,25 @@ export function harvestAllowed(
   return harvestDay >= phiUntilDay(applicationDay, phiDays);
 }
 
+/**
+ * Ordinal-day variant of {@link harvestAllowed} for windows that can cross a
+ * crop-year boundary: the comparison uses absolute days instead of bare
+ * day-of-year, so one authority serves both the plain and the rolled clock.
+ */
+export function harvestAllowedOrdinal(
+  applicationOrdinal: number,
+  phiDays: number,
+  harvestOrdinal: number,
+): boolean {
+  assertInteger(applicationOrdinal, 'application ordinal');
+  assertInteger(harvestOrdinal, 'harvest ordinal');
+  assertInteger(phiDays, 'PHI days');
+  if (phiDays < 0) {
+    throw new RangeError('PHI days must be non-negative');
+  }
+  return harvestOrdinal >= applicationOrdinal + phiDays;
+}
+
 /** Whether re-entry is allowed after the re-entry interval has elapsed. */
 export function reentryAllowed(
   hoursSinceApplication: number,

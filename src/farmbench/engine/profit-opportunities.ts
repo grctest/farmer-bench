@@ -663,7 +663,11 @@ function opportunityAvailable(
           (lot) =>
             lot.seedLotId !== undefined ||
             lot.productId.startsWith('BYPRODUCT-') ||
-            lot.productId.startsWith('SEED-'),
+            lot.productId.startsWith('SEED-') ||
+            // Baled hay and silage are forage byproducts too: a stored lot with
+            // no stand left must still make the sale lever discoverable.
+            lot.productId === 'hay' ||
+            lot.productId === 'silage',
         )
       );
     case 'sell_specialty_ip':

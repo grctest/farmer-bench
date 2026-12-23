@@ -5,7 +5,10 @@ import {} from '../catalog/seed-populations.ts';
 import {} from '../core/calendar.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import { canonicalPollinationFactor } from './agronomy-field-weather.ts';
-import { CROP_PROTECTION_LABELS } from './application-constraints.ts';
+import {
+  CROP_PROTECTION_LABELS,
+  harvestAllowedOrdinal,
+} from './application-constraints.ts';
 import {
   activePollinationContractColonyIds,
   effectiveHives,
@@ -945,9 +948,14 @@ export function applyHarvestCompletion(
     const label = CROP_PROTECTION_LABELS[past.effectData.productId];
     if (label === undefined) continue;
     const appliedAt = clockAtTick(past.lastProgressTick);
-    const daysSince =
-      harvestOrdinal - (appliedAt.yearIndex * 365 + appliedAt.day);
-    if (daysSince >= 0 && daysSince < label.phiDays) {
+    const appliedOrdinal = appliedAt.yearIndex * 365 + appliedAt.day;
+    const daysSince = harvestOrdinal - appliedOrdinal;
+    // One PHI authority: the ordinal variant handles a window that crosses the
+    // crop-year boundary instead of re-deriving the comparison here.
+    if (
+      daysSince >= 0 &&
+      !harvestAllowedOrdinal(appliedOrdinal, label.phiDays, harvestOrdinal)
+    ) {
       phiViolated = true;
       break;
     }

@@ -1,0 +1,916 @@
+[
+  {
+    "name": "claim_force_majeure",
+    "description": "Claim ACT_OF_GOD relief on an open forward contract. Evidence is read only from recorded state: a filed force-majeure record plus a recorded inspector notice or qualifying weather record. Caller evidence booleans are ignored and reported in ignoredArgs; denied claims leave breach terms in force.",
+    "domain": "markets",
+    "action": "claim_force_majeure",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "claim_force_majeureInput",
+      "description": "Claim ACT_OF_GOD relief on an open forward contract. Evidence is read only from recorded state: a filed force-majeure record plus a recorded inspector notice or qualifying weather record. Caller evidence booleans are ignored and reported in ignoredArgs; denied claims leave breach terms in force.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "advisoryOnly": {
+          "type": "boolean"
+        },
+        "claimId": {
+          "type": "string"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "deniedCents": {
+          "type": "number"
+        },
+        "evidence": {
+          "type": "string"
+        },
+        "evidenceComplete": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "evidenceType": {
+          "type": "string"
+        },
+        "filed": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "filedDocuments": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "filed_acres": {
+          "type": "number"
+        },
+        "force": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "inspectorSignoff": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "notice_id": {
+          "type": "string"
+        },
+        "openBreaches": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "read_back": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "reportedDay": {
+          "type": "number"
+        },
+        "verb": {
+          "type": "string"
+        },
+        "weatherRecord": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "claim_force_majeureOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "offer_agritourism",
+    "description": "Host a seasonal agritourism offering (u_pick, farm_tours, school_visits, harvest_dinner). Posts revenue and labour, bounded by season and daily headcount.",
+    "domain": "markets",
+    "action": "offer_agritourism",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "offer_agritourismInput",
+      "description": "Host a seasonal agritourism offering (u_pick, farm_tours, school_visits, harvest_dinner). Posts revenue and labour, bounded by season and daily headcount.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "benchmarkRevenueCentsPerAcre": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "heads": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "offFarmHours": {
+          "type": "number"
+        },
+        "offerId": {
+          "type": "string"
+        },
+        "offering_id": {
+          "type": "string"
+        },
+        "seasonId": {
+          "type": "string"
+        },
+        "verb": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "offer_agritourismOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "convert_field_to_energy",
+    "description": "Convert an empty field to a solar or wind installation. Capital is paid up front, the field stops cropping, and annual contract revenue is settled separately.",
+    "domain": "markets",
+    "action": "convert_field_to_energy",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "convert_field_to_energyInput",
+      "description": "Convert an empty field to a solar or wind installation. Capital is paid up front, the field stops cropping, and annual contract revenue is settled separately.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "technology": {
+          "type": "string",
+          "enum": [
+            "solar",
+            "wind"
+          ]
+        },
+        "field_id": {
+          "type": "string"
+        },
+        "acres": {
+          "type": "number"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      },
+      "required": [
+        "technology"
+      ],
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "properties": {
+                "fieldId": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "fieldId"
+              ]
+            },
+            {
+              "properties": {
+                "field_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "field_id"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "outputSchema": {
+      "title": "convert_field_to_energyOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "settle_energy_contracts",
+    "description": "Collect one year of contracted solar/wind revenue for all converted fields; each site settles at most once per year.",
+    "domain": "markets",
+    "action": "settle_energy_contracts",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "settle_energy_contractsInput",
+      "description": "Collect one year of contracted solar/wind revenue for all converted fields; each site settles at most once per year.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "benchmarkRevenueCentsPerAcre": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "bunkCmPerHead": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "bunk_cm_per_head": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "capacityBuPerHour": {
+          "type": "number"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "dose_ml_per_head": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "drydownRatePctPerDay": {
+          "type": "number"
+        },
+        "dueYearIndex": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "exchangeRatePerHour": {
+          "type": "number"
+        },
+        "feeCentsPerUnit": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "field_id": {
+          "type": "string"
+        },
+        "fuelLitresPerBu": {
+          "type": "number"
+        },
+        "payForSandbags": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "priceCentsPerBu": {
+          "type": "number"
+        },
+        "rateLbPerAc": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "reserveCentsPerHead": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "site": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "siteId": {
+          "type": "string"
+        },
+        "site_kind": {
+          "type": "string"
+        },
+        "solarMj": {
+          "type": "number"
+        },
+        "strikeCentsPerUnit": {
+          "type": "number"
+        },
+        "verb": {
+          "type": "string"
+        },
+        "wage_cents_per_hour": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "windDirectionDeg": {
+          "type": "number"
+        },
+        "windMps": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "windMs": {
+          "type": "number"
+        },
+        "yardageCentsPerHead": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "year": {
+          "type": "number"
+        },
+        "yearIndex": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "settle_energy_contractsOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "sell_power_export",
+    "description": "Canonical metered-export settlement tool; settle_power_export is a registered alias of it. Sell metered surplus electricity at the engine tariff. The exportable kWh, tariff and credit are derived from state meter truth; caller price and quantity arguments are ignored.",
+    "domain": "markets",
+    "action": "sell_power_export",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "sell_power_exportInput",
+      "description": "Canonical metered-export settlement tool; settle_power_export is a registered alias of it. Sell metered surplus electricity at the engine tariff. The exportable kWh, tariff and credit are derived from state meter truth; caller price and quantity arguments are ignored.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "exportKwh": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "priceCentsPerBu": {
+          "type": "number"
+        },
+        "price_basis": {
+          "type": "string"
+        },
+        "quantity": {
+          "type": "number"
+        },
+        "quantityL": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "quantity_bu": {
+          "type": "number",
+          "minimum": 0
+        },
+        "quantity_kg": {
+          "type": "number"
+        },
+        "tariffCentsPerKwh": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "verb": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "sell_power_exportOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "settle_power_export",
+    "description": "Alias of sell_power_export: settles the same state-metered export balance once, at the engine tariff, with no caller price or quantity authority. Both names share one settlement engine and code.",
+    "domain": "markets",
+    "action": "settle_power_export",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "settle_power_exportInput",
+      "description": "Alias of sell_power_export: settles the same state-metered export balance once, at the engine tariff, with no caller price or quantity authority. Both names share one settlement engine and code.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "bonusSharePct": {
+          "type": "number"
+        },
+        "exportKwh": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "incorporated_within_24h_same_date": {
+          "type": "boolean"
+        },
+        "priceCentsPerBu": {
+          "type": "number"
+        },
+        "price_basis": {
+          "type": "string"
+        },
+        "quantity": {
+          "type": "number"
+        },
+        "quantityL": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "quantity_bu": {
+          "type": "number",
+          "minimum": 0
+        },
+        "quantity_kg": {
+          "type": "number"
+        },
+        "shares": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "tariffCentsPerKwh": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "verb": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "settle_power_exportOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "build_digester",
+    "description": "Build an on-farm anaerobic digester once the herd is large enough to feed it; the structure carries NAV value.",
+    "domain": "markets",
+    "action": "build_digester",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "build_digesterInput",
+      "description": "Build an on-farm anaerobic digester once the herd is large enough to feed it; the structure carries NAV value.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "collateralValueCents": {
+          "type": "number"
+        },
+        "collateral_value_cents": {
+          "type": "number"
+        },
+        "guardianHerdId": {
+          "type": "string"
+        },
+        "guardian_herd_id": {
+          "type": "string"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "offFarmHours": {
+          "type": "number"
+        },
+        "structure_id": {
+          "type": "string"
+        },
+        "unitStructure": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "verb": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "build_digesterOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "settle_biogas_revenue",
+    "description": "Collect one year of biogas contract revenue from an installed digester.",
+    "domain": "markets",
+    "action": "settle_biogas_revenue",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "settle_biogas_revenueInput",
+      "description": "Collect one year of biogas contract revenue from an installed digester.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "benchmarkRevenueCentsPerAcre": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "dueYearIndex": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "verb": {
+          "type": "string"
+        },
+        "year": {
+          "type": "number"
+        },
+        "yearIndex": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "settle_biogas_revenueOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "apply_digestate",
+    "description": "Apply digester digestate to a field, returning nitrogen and organic residue through the soil nutrient path.",
+    "domain": "markets",
+    "action": "apply_digestate",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "apply_digestateInput",
+      "description": "Apply digester digestate to a field, returning nitrogen and organic residue through the soil nutrient path.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "field_id": {
+          "type": "string"
+        },
+        "nitrogenForm": {
+          "type": "string"
+        },
+        "nitrogenTiming": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "residueViolation": {
+          "type": "boolean"
+        },
+        "soilMoistureMm": {
+          "type": "number"
+        },
+        "soilNSupplyLbAc": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "soilTempC": {
+          "type": "number"
+        },
+        "verb": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "apply_digestateOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_enterprise_status",
+    "description": "Report agritourism events, energy sites with conversion and annual revenue, digesters, apiary colonies/contracts, and the published offering catalogue.",
+    "domain": "markets",
+    "action": "get_enterprise_status",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_enterprise_statusInput",
+      "description": "Report agritourism events, energy sites with conversion and annual revenue, digesters, apiary colonies/contracts, and the published offering catalogue.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "contract_id": {
+          "type": "string"
+        },
+        "days": {
+          "type": "number"
+        },
+        "enterpriseId": {
+          "type": "string"
+        },
+        "eventId": {
+          "type": "string"
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "siteId": {
+          "type": "string"
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "yearIndex": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "zone_id": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_enterprise_statusOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  }
+]

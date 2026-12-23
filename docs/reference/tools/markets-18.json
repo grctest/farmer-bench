@@ -1,47 +1,50 @@
 [
   {
-    "name": "settle_florist_demand",
-    "description": "Settle held flower bunches to the florist within the seed-derived annual demand headroom; a request above headroom is refused with CAPACITY_EXCEEDED and unsold supply is culled by the state-derived fallback. Caller headroom, capacity and price arguments are ignored.",
+    "name": "get_market_standing",
+    "description": "Read per-buyer contract standing, blacklist and direct-channel sales.",
     "domain": "markets",
-    "action": "settle_florist_demand",
-    "phase": "M/A/E",
+    "action": "get_market_standing",
+    "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "settle_florist_demandInput",
-      "description": "Settle held flower bunches to the florist within the seed-derived annual demand headroom; a request above headroom is refused with CAPACITY_EXCEEDED and unsold supply is culled by the state-derived fallback. Caller headroom, capacity and price arguments are ignored.",
+      "title": "get_market_standingInput",
+      "description": "Read per-buyer contract standing, blacklist and direct-channel sales.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "action": {
+        "buyerId": {
           "type": "string"
         },
-        "allowCapacityRegression": {
+        "contract_id": {
+          "type": "string"
+        },
+        "cursor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "days": {
+          "type": "number"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "mode": {
           "not": {
             "type": "null"
           }
         },
-        "animal_unit_capacity": {
+        "to_day": {
           "type": "number"
         },
-        "capacityBuPerHour": {
+        "year_index": {
           "type": "number"
         },
-        "incorporated_within_24h_same_date": {
-          "type": "boolean"
-        },
-        "priceCentsPerBu": {
-          "type": "number"
-        },
-        "price_basis": {
-          "type": "string"
-        },
-        "seed_lot_id": {
-          "type": "string"
-        },
-        "unsoldLb": {
-          "type": "number"
-        },
-        "verb": {
+        "zone_id": {
           "type": "string"
         },
         "dry_run": {
@@ -51,7 +54,7 @@
       }
     },
     "outputSchema": {
-      "title": "settle_florist_demandOutput",
+      "title": "get_market_standingOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -75,98 +78,121 @@
     }
   },
   {
-    "name": "retire_enterprise",
-    "description": "Divest one enterprise (livestock, apiary, energy or digester) so a two-enterprise farm can drop a seeded third line; removes its assets and records.",
+    "name": "manage_markets",
+    "description": "Market rhythm: opt into scheduled report days, read the report calendar, read a noisy daily cash bid (optionally for a specific sale lot), or assess a live animal by species or persisted herd weight.",
     "domain": "markets",
-    "action": "retire_enterprise",
+    "action": "manage_markets",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "retire_enterpriseInput",
-      "description": "Divest one enterprise (livestock, apiary, energy or digester) so a two-enterprise farm can drop a seeded third line; removes its assets and records.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "target": {
-          "type": "string"
-        },
-        "enterpriseId": {
-          "type": "string"
-        },
-        "enterprise": {
-          "type": "string"
-        },
-        "id": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "retire_enterpriseOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "dispose_expired_finished_good",
-    "description": "Dispose of one expired processed or post-harvest graded lot. Writes off its remaining book value and posts the standard disposal charge; processed-lot disposal also frees its finished-batch record.",
-    "domain": "markets",
-    "action": "dispose_expired_finished_good",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "dispose_expired_finished_goodInput",
-      "description": "Dispose of one expired processed or post-harvest graded lot. Writes off its remaining book value and posts the standard disposal charge; processed-lot disposal also frees its finished-batch record.",
+      "title": "manage_marketsInput",
+      "description": "Market rhythm: opt into scheduled report days, read the report calendar, read a noisy daily cash bid (optionally for a specific sale lot), or assess a live animal by species or persisted herd weight.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "action": {
           "type": "string"
         },
-        "batchId": {
+        "age_days": {
+          "type": "number"
+        },
+        "animalIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "animal_id": {
           "type": "string"
         },
-        "bookCents": {
+        "animal_unit_capacity": {
           "type": "number"
         },
-        "collateralValueCents": {
+        "appealDay": {
           "type": "number"
         },
-        "collateral_value_cents": {
+        "applicationDay": {
           "type": "number"
+        },
+        "bidSpreadFraction": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "crop": {
+          "type": "string"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "dayLengthHours": {
+          "type": "number"
+        },
+        "days": {
+          "type": "number"
+        },
+        "daysLate": {
+          "not": {
+            "type": "null"
+          }
         },
         "daysRemaining": {
           "not": {
             "type": "null"
           }
         },
+        "daysSinceFec": {
+          "type": "number"
+        },
+        "days_bred": {
+          "type": "number"
+        },
+        "deliveryDay": {
+          "type": "number"
+        },
+        "deliveryDays": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365
+          }
+        },
+        "drydownRatePctPerDay": {
+          "type": "number"
+        },
+        "dueDay": {
+          "type": "number"
+        },
+        "durationDays": {
+          "type": "number"
+        },
+        "endDay": {
+          "type": "number"
+        },
+        "fromDay": {
+          "type": "number"
+        },
         "grainLotId": {
           "type": "string"
         },
+        "guardianHerdId": {
+          "type": "string"
+        },
+        "guardian_herd_id": {
+          "type": "string"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "horizonDays": {
+          "type": "number"
+        },
         "inventoryLotId": {
           "type": "string"
+        },
+        "loss_day": {
+          "type": "number"
         },
         "lot_id": {
           "type": "string"
@@ -174,11 +200,33 @@
         "mineralLotId": {
           "type": "string"
         },
-        "offFarmHours": {
+        "payForSandbags": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "pickup_day": {
+          "type": "number"
+        },
+        "planting_day": {
+          "type": "number"
+        },
+        "predictedFloweringDay": {
           "type": "number"
         },
         "proteinLotId": {
           "type": "string"
+        },
+        "read_back": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "reportedDay": {
+          "type": "number"
+        },
+        "scheduledDay": {
+          "type": "number"
         },
         "seed_lot_id": {
           "type": "string"
@@ -186,13 +234,40 @@
         "sourceLotId": {
           "type": "string"
         },
-        "verb": {
-          "type": "string"
-        },
-        "weatherRecord": {
+        "species": {
           "not": {
             "type": "null"
           }
+        },
+        "speciesId": {
+          "type": "string"
+        },
+        "standstill_days": {
+          "type": "number"
+        },
+        "startDay": {
+          "type": "number"
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "transitionDays": {
+          "type": "number"
+        },
+        "transition_days": {
+          "type": "number"
+        },
+        "verb": {
+          "type": "string"
+        },
+        "weight": {
+          "type": "number"
+        },
+        "weight_kg": {
+          "type": "number"
+        },
+        "windowDays": {
+          "type": "number"
         },
         "dry_run": {
           "type": "boolean",
@@ -201,105 +276,7 @@
       }
     },
     "outputSchema": {
-      "title": "dispose_expired_finished_goodOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "sell_fish",
-    "description": "Sell fish lots at the published provisional price. Sole lawful fish outlet; no catalog fish buyer lane exists and buyerChannelGate stays honey-only.",
-    "domain": "markets",
-    "action": "sell_fish",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "sell_fishInput",
-      "description": "Sell fish lots at the published provisional price. Sole lawful fish outlet; no catalog fish buyer lane exists and buyerChannelGate stays honey-only.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "advisoryOnly": {
-          "type": "boolean"
-        },
-        "buyer": {
-          "type": "string"
-        },
-        "buyerId": {
-          "type": "string"
-        },
-        "channel": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "channelCapLb": {
-          "type": "number"
-        },
-        "grainLotId": {
-          "type": "string"
-        },
-        "inventoryLotId": {
-          "type": "string"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "mineralLotId": {
-          "type": "string"
-        },
-        "premiumChannel": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "priceCentsPerBu": {
-          "type": "number"
-        },
-        "price_basis": {
-          "type": "string"
-        },
-        "proteinLotId": {
-          "type": "string"
-        },
-        "seed_lot_id": {
-          "type": "string"
-        },
-        "sourceLotId": {
-          "type": "string"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "sell_fishOutput",
+      "title": "manage_marketsOutput",
       "type": "object",
       "properties": {
         "ok": {

@@ -1,4 +1,5 @@
 /** P0 machinery integrity: one condition application, real book basis, wired helpers, age and reserve. */
+import '../../../src/farmbench/runner/tool-validation.ts';
 import { describe, expect, test } from 'bun:test';
 import {
   buyMachine,

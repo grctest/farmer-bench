@@ -1,4 +1,5 @@
 /** Ecosystem markets and supply shocks: carbon enrollment, verification, credits, shock pricing and rationing. */
+import '../../../src/farmbench/runner/tool-validation.ts';
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadEcosystemMarketCatalog } from '../../../src/farmbench/catalog/ecosystem-markets.ts';
@@ -86,7 +87,9 @@ describe('carbon and ecosystem markets', () => {
     expect(
       ecosystemCreditPaymentCents(carbon, verified.creditsIssued ?? 0),
     ).toBe(283_500);
-    expect(ecosystemNavCents(verified, carbon)).toBe(248_500);
+    // The registry fee was already paid in cash at enrollment, so NAV carries
+    // the credit value itself, not a second fee deduction (EC-05).
+    expect(ecosystemNavCents(verified, carbon)).toBe(283_500);
     expect(
       ecosystemPermanenceClawback({
         record: verified,
@@ -128,7 +131,7 @@ describe('carbon and ecosystem markets', () => {
       { catalog: run.catalog },
     );
     expect(result.data).toMatchObject({
-      totalNavCents: 248_500,
+      totalNavCents: 283_500,
       records: [expect.objectContaining({ id: 'ECO-1', status: 'verified' })],
     });
   });

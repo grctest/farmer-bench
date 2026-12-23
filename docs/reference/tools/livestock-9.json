@@ -1,24 +1,26 @@
 [
   {
-    "name": "manage_herd_work",
-    "description": "Mustered herd work: schedule a trim/weigh/drench session, complete a trim, weigh or drench decision (drench reports withdrawal ticks and residue-tested products it gates), or read sessions, resistance and vaccine efficacy.",
+    "name": "get_species_status",
+    "description": "Report species detail, due chores and collected egg units for herds. Read-only.",
     "domain": "livestock",
-    "action": "manage_herd_work",
-    "phase": "M/A/E",
+    "action": "get_species_status",
+    "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "manage_herd_workInput",
-      "description": "Mustered herd work: schedule a trim/weigh/drench session, complete a trim, weigh or drench decision (drench reports withdrawal ticks and residue-tested products it gates), or read sessions, resistance and vaccine efficacy.",
+      "title": "get_species_statusInput",
+      "description": "Report species detail, due chores and collected egg units for herds. Read-only.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "action": {
-          "type": "string"
+        "cursor": {
+          "type": "integer",
+          "minimum": 0
         },
-        "evidenceComplete": {
-          "not": {
-            "type": "null"
-          }
+        "days": {
+          "type": "number"
+        },
+        "from_day": {
+          "type": "number"
         },
         "guardianHerdId": {
           "type": "string"
@@ -29,16 +31,235 @@
         "herd_id": {
           "type": "string"
         },
-        "inputProductId": {
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "speciesId": {
           "type": "string"
         },
-        "outputProductId": {
+        "to_day": {
+          "type": "number"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
           "type": "string"
         },
-        "product": {
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_species_statusOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "dispose_contaminated_eggs",
+    "description": "Dispose of one contaminated egg lot at the posted once-keyed loss. Removes the lot and clears the consumption block; a missing or clean lot is rejected.",
+    "domain": "livestock",
+    "action": "dispose_contaminated_eggs",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "dispose_contaminated_eggsInput",
+      "description": "Dispose of one contaminated egg lot at the posted once-keyed loss. Removes the lot and clears the consumption block; a missing or clean lot is rejected.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "clear_deficiencies": {
+          "type": "boolean"
+        },
+        "eggs": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "grainLotId": {
+          "type": "string"
+        },
+        "inventoryLotId": {
+          "type": "string"
+        },
+        "loss_day": {
+          "type": "number"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "mineralLotId": {
+          "type": "string"
+        },
+        "proteinLotId": {
+          "type": "string"
+        },
+        "seed_lot_id": {
+          "type": "string"
+        },
+        "sourceLotId": {
+          "type": "string"
+        },
+        "verb": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "dispose_contaminated_eggsOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "schedule_sync_protocol",
+    "description": "Schedule a paid ovsynch, presynch or cosynch timed-AI protocol on a breedable herd. Timed AI resolves on the next Night.",
+    "domain": "livestock",
+    "action": "schedule_sync_protocol",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "schedule_sync_protocolInput",
+      "description": "Schedule a paid ovsynch, presynch or cosynch timed-AI protocol on a breedable herd. Timed AI resolves on the next Night.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "animal_id": {
+          "type": "string"
+        },
+        "colony_id": {
+          "type": "string"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "cursor": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "donor_herd_id": {
+          "type": "string"
+        },
+        "donor_id": {
+          "type": "string"
+        },
+        "field_id": {
+          "type": "string"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "guardianHerdId": {
+          "type": "string"
+        },
+        "guardian_herd_id": {
+          "type": "string"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "implement_id": {
+          "type": "string"
+        },
+        "inventoryLotId": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loan_id": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "nightMove": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
+        "policy_id": {
+          "type": "string"
+        },
+        "premises_id": {
           "type": "string"
         },
         "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
+        },
+        "protocol_id": {
           "type": "string"
         },
         "rainNextTicks": {
@@ -46,168 +267,33 @@
             "type": "null"
           }
         },
-        "read_back": {
-          "not": {
-            "type": "null"
-          }
+        "recipient_herd_id": {
+          "type": "string"
         },
-        "residueViolation": {
-          "type": "boolean"
+        "recipient_id": {
+          "type": "string"
         },
         "schedulePickup": {
           "type": "boolean"
         },
-        "session_id": {
-          "type": "string"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "withdrawal_ticks": {
+        "semen_sku": {
           "not": {
             "type": "null"
           }
         },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "manage_herd_workOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_herd_status",
-    "description": "Return herd condition, feed/water reserves and cover days, frozen waterers, BCS trend, housing grade and bunk space, drench resistance, vaccine-fridge and dam-side calving risk, care-duty coverage, premises, colostrum, mineral, withdrawal/treatment and standstill status plus actionable alerts. detail=herd|cohort|individual with cursor/limit (detail pages capped at 25). Thresholds: pen health warn <70 / critical <40; withdrawal blocks sale (WITHDRAWAL_ACTIVE / COHORT_MIXED_WITHDRAWAL); SCC discount tiers 200k/400k.",
-    "domain": "livestock",
-    "action": "get_status",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_herd_statusInput",
-      "description": "Return herd condition, feed/water reserves and cover days, frozen waterers, BCS trend, housing grade and bunk space, drench resistance, vaccine-fridge and dam-side calving risk, care-duty coverage, premises, colostrum, mineral, withdrawal/treatment and standstill status plus actionable alerts. detail=herd|cohort|individual with cursor/limit (detail pages capped at 25). Thresholds: pen health warn <70 / critical <40; withdrawal blocks sale (WITHDRAWAL_ACTIVE / COHORT_MIXED_WITHDRAWAL); SCC discount tiers 200k/400k.",
-      "type": "object",
-      "properties": {
-        "herd_id": {
-          "type": "string",
-          "description": "Herd id; omit to read every herd."
-        },
-        "detail": {
-          "type": "string",
-          "enum": [
-            "herd",
-            "cohort",
-            "individual"
-          ],
-          "default": "herd",
-          "description": "Detail level for the response."
-        },
-        "cursor": {
-          "type": "integer",
-          "minimum": 0,
-          "default": 0,
-          "description": "Paging cursor for detail views."
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25,
-          "default": 25,
-          "description": "Rows per detail page (capped at 25)."
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_herd_statusOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_livestock_movements",
-    "description": "Return premises-ID movement records, certificates and standstill orders.",
-    "domain": "livestock",
-    "action": "get_movements",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_livestock_movementsInput",
-      "description": "Return premises-ID movement records, certificates and standstill orders.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "certificate_id": {
-          "type": "string"
-        },
-        "cursor": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 500
-        },
-        "order_id": {
-          "type": "string"
-        },
-        "premises_id": {
+        "supplier_id": {
           "type": "string"
         },
         "to_day": {
           "type": "number"
         },
-        "to_premises_id": {
+        "verb": {
           "type": "string"
         },
         "work_order_id": {
+          "type": "string"
+        },
+        "worker_id": {
           "type": "string"
         },
         "year_index": {
@@ -223,7 +309,7 @@
       }
     },
     "outputSchema": {
-      "title": "get_livestock_movementsOutput",
+      "title": "schedule_sync_protocolOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -247,103 +333,57 @@
     }
   },
   {
-    "name": "give_colostrum",
-    "description": "Feed colostrum to newborn stock within the species window and record fed/missed calves.",
+    "name": "transfer_embryo",
+    "description": "Perform one paid embryo transfer between two compatible herds. Success is seeded and the recipient may become bred.",
     "domain": "livestock",
-    "action": "colostrum",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "give_colostrumInput",
-      "description": "Feed colostrum to newborn stock within the species window and record fed/missed calves.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "calves": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "incorporated_within_24h_same_date": {
-          "type": "boolean"
-        },
-        "ppeStock": {
-          "type": "number",
-          "minimum": 0
-        },
-        "species": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "speciesId": {
-          "type": "string"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "weatherRecord": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "windowDays": {
-          "type": "number"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "give_colostrumOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "shear_wool",
-    "description": "Take the annual wool clip from a herd, creating a saleable wool lot.",
-    "domain": "livestock",
-    "action": "shear_wool",
+    "action": "transfer_embryo",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "shear_woolInput",
-      "description": "Take the annual wool clip from a herd, creating a saleable wool lot.",
+      "title": "transfer_embryoInput",
+      "description": "Perform one paid embryo transfer between two compatible herds. Success is seeded and the recipient may become bred.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "action": {
           "type": "string"
         },
-        "fromDay": {
+        "animal_id": {
+          "type": "string"
+        },
+        "bred": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "colony_id": {
+          "type": "string"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "cursor": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "days_bred": {
           "type": "number"
         },
-        "grainLotId": {
+        "donor_herd_id": {
           "type": "string"
+        },
+        "donor_id": {
+          "type": "string"
+        },
+        "field_id": {
+          "type": "string"
+        },
+        "from_day": {
+          "type": "number"
         },
         "guardianHerdId": {
           "type": "string"
@@ -354,182 +394,23 @@
         "herd_id": {
           "type": "string"
         },
+        "implement_id": {
+          "type": "string"
+        },
         "inventoryLotId": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loan_id": {
           "type": "string"
         },
         "lot_id": {
           "type": "string"
         },
-        "mineralLotId": {
-          "type": "string"
-        },
-        "proteinLotId": {
-          "type": "string"
-        },
-        "seed_lot_id": {
-          "type": "string"
-        },
-        "sourceLotId": {
-          "type": "string"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "shear_woolOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "build_fish_pond",
-    "description": "Build a fish pond on an owned, unoccupied field. Requires fieldId and acres equal to the full field acreage because ponds reserve the entire field from crop development.",
-    "domain": "livestock",
-    "action": "build_fish_pond",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "build_fish_pondInput",
-      "description": "Build a fish pond on an owned, unoccupied field. Requires fieldId and acres equal to the full field acreage because ponds reserve the entire field from crop development.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "acres": {
-          "type": "number"
-        },
-        "action": {
-          "type": "string"
-        },
-        "benchmarkRevenueCentsPerAcre": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "crop": {
-          "type": "string"
-        },
-        "cropLoadPct": {
-          "type": "number"
-        },
-        "crop_id": {
-          "type": "string"
-        },
-        "crops": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": true
-          }
-        },
-        "field_id": {
-          "type": "string"
-        },
-        "filed_acres": {
-          "type": "number"
-        },
-        "fromDay": {
-          "type": "number"
-        },
-        "insuredAcres": {
-          "type": "number"
-        },
-        "neighbouringCrop": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "pasture_acres": {
-          "type": "number"
-        },
-        "reserveCentsPerHead": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "verb": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "build_fish_pondOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "create_fish_harvest_work_order",
-    "description": "Book a proposed fish-harvest work order for a pond. Activate it with a machine and qualified operator before harvesting.",
-    "domain": "livestock",
-    "action": "create_fish_harvest_work_order",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "create_fish_harvest_work_orderInput",
-      "description": "Book a proposed fish-harvest work order for a pond. Activate it with a machine and qualified operator before harvesting.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "bookCents": {
-          "type": "number"
-        },
         "machine_id": {
           "type": "string"
-        },
-        "operator": {
-          "type": "string"
-        },
-        "operatorSkill": {
-          "type": "number"
         },
         "operator_id": {
           "type": "string"
@@ -537,153 +418,32 @@
         "order_id": {
           "type": "string"
         },
-        "payForSandbags": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "pondId": {
+        "policy_id": {
           "type": "string"
         },
-        "verb": {
+        "premises_id": {
           "type": "string"
         },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "create_fish_harvest_work_orderOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
+        "product_id": {
           "type": "string"
         },
-        "data": {},
-        "stateHash": {
+        "program_id": {
           "type": "string"
         },
-        "navCents": {
+        "protocol_id": {
+          "type": "string"
+        },
+        "recipient_herd_id": {
+          "type": "string"
+        },
+        "recipient_id": {
+          "type": "string"
+        },
+        "supplier_id": {
+          "type": "string"
+        },
+        "to_day": {
           "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "stock_fish_pond",
-    "description": "Stock a pond with fingerlings and feed.",
-    "domain": "livestock",
-    "action": "stock_fish_pond",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "stock_fish_pondInput",
-      "description": "Stock a pond with fingerlings and feed.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "fingerlings": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "pondId": {
-          "type": "string"
-        },
-        "ppeStock": {
-          "type": "number",
-          "minimum": 0
-        },
-        "verb": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "stock_fish_pondOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "harvest_fish_pond",
-    "description": "Harvest a stocked pond into a saleable fish lot against an active harvest work order. Early harvest yields less and grades lower. Books a proposed order when none is supplied; activate it before completing.",
-    "domain": "livestock",
-    "action": "harvest_fish_pond",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "harvest_fish_pondInput",
-      "description": "Harvest a stocked pond into a saleable fish lot against an active harvest work order. Early harvest yields less and grades lower. Books a proposed order when none is supplied; activate it before completing.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "bookCents": {
-          "type": "number"
-        },
-        "grainLotId": {
-          "type": "string"
-        },
-        "inventoryLotId": {
-          "type": "string"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "mineralLotId": {
-          "type": "string"
-        },
-        "order_id": {
-          "type": "string"
-        },
-        "pondId": {
-          "type": "string"
-        },
-        "proteinLotId": {
-          "type": "string"
-        },
-        "seed_lot_id": {
-          "type": "string"
-        },
-        "sourceLotId": {
-          "type": "string"
         },
         "verb": {
           "type": "string"
@@ -691,69 +451,11 @@
         "work_order_id": {
           "type": "string"
         },
-        "yieldScore": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "harvest_fish_pondOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
+        "worker_id": {
           "type": "string"
         },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
+        "year_index": {
           "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_fish_pond_status",
-    "description": "Report fish ponds with grow-out and late-harvest days, survival, health, condition, harvest readiness and published provisional economics.",
-    "domain": "livestock",
-    "action": "get_fish_pond_status",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_fish_pond_statusInput",
-      "description": "Report fish ponds with grow-out and late-harvest days, survival, health, condition, harvest readiness and published provisional economics.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "fromDay": {
-          "type": "number"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 500
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "yearIndex": {
-          "not": {
-            "type": "null"
-          }
         },
         "zone_id": {
           "type": "string"
@@ -765,7 +467,7 @@
       }
     },
     "outputSchema": {
-      "title": "get_fish_pond_statusOutput",
+      "title": "transfer_embryoOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -789,129 +491,64 @@
     }
   },
   {
-    "name": "manage_fish_pond",
-    "description": "Feed, water and inspect a stocked pond (action=care, default). Paid actions: aerate restores oxygen, treat cuts disease pressure, repair restores pond-structure condition. Care raises recorded health and buffers nightly mortality.",
+    "name": "get_advanced_reproduction_status",
+    "description": "Report synchronisation protocols, embryo transfers and pending timed AI. Optional herdId filters to one herd; cursor/limit page the herd list. Read-only.",
     "domain": "livestock",
-    "action": "manage_fish_pond",
-    "phase": "M/A/E",
+    "action": "get_advanced_reproduction_status",
+    "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "manage_fish_pondInput",
-      "description": "Feed, water and inspect a stocked pond (action=care, default). Paid actions: aerate restores oxygen, treat cuts disease pressure, repair restores pond-structure condition. Care raises recorded health and buffers nightly mortality.",
+      "title": "get_advanced_reproduction_statusInput",
+      "description": "Report synchronisation protocols, embryo transfers and pending timed AI. Optional herdId filters to one herd; cursor/limit page the herd list. Read-only.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "action": {
-          "type": "string"
+        "cursor": {
+          "type": "integer",
+          "minimum": 0
         },
-        "buffer": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "bufferPh": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "buffer_m": {
+        "days": {
           "type": "number"
         },
-        "conditions": {
-          "type": "object",
-          "properties": {
-            "min_soil_temp": {
-              "type": "number"
-            },
-            "max_soil_moisture": {
-              "type": "number"
-            },
-            "wind_below": {
-              "type": "number"
-            },
-            "no_rain_next_ticks": {
-              "type": "number"
-            },
-            "minSoilTemp": {
-              "type": "number"
-            },
-            "maxSoilMoisture": {
-              "type": "number"
-            },
-            "windBelow": {
-              "type": "number"
-            },
-            "noRainNextTicks": {
-              "type": "number"
-            }
-          },
-          "additionalProperties": true
+        "donor_herd_id": {
+          "type": "string"
         },
-        "heatedWater": {
+        "from_day": {
+          "type": "number"
+        },
+        "guardianHerdId": {
+          "type": "string"
+        },
+        "guardian_herd_id": {
+          "type": "string"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "mode": {
           "not": {
             "type": "null"
           }
         },
-        "inspect": {
-          "type": "boolean"
+        "protocol_id": {
+          "type": "string"
         },
-        "logged_actions": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
+        "recipient_herd_id": {
+          "type": "string"
         },
-        "mortalityRate": {
+        "to_day": {
           "type": "number"
         },
-        "permanent_vegetated_buffer_ft": {
+        "year_index": {
           "type": "number"
         },
-        "pondId": {
+        "zone_id": {
           "type": "string"
-        },
-        "structure_id": {
-          "type": "string"
-        },
-        "transportCondition": {
-          "type": "string"
-        },
-        "unitStructure": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "verb": {
-          "type": "string"
-        },
-        "waterCheckPassed": {
-          "type": "boolean"
-        },
-        "waterDistanceKm": {
-          "type": "number"
-        },
-        "waterHeated": {
-          "type": "boolean"
-        },
-        "waterRights": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "water_class": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "water_right": {
-          "type": "string"
-        },
-        "water_rights": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
         },
         "dry_run": {
           "type": "boolean",
@@ -920,7 +557,304 @@
       }
     },
     "outputSchema": {
-      "title": "manage_fish_pondOutput",
+      "title": "get_advanced_reproduction_statusOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "manage_poultry",
+    "description": "Poultry lifecycle: register the domain, set incubator eggs, place hatched chicks, set layer lighting, force a molt, or read hatchery status. Unregistered flocks keep head-count purchasing and daily egg accrual unchanged.",
+    "domain": "livestock",
+    "action": "manage_poultry",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "manage_poultryInput",
+      "description": "Poultry lifecycle: register the domain, set incubator eggs, place hatched chicks, set layer lighting, force a molt, or read hatchery status. Unregistered flocks keep head-count purchasing and daily egg accrual unchanged.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "register",
+            "set_eggs",
+            "place",
+            "light",
+            "molt",
+            "status"
+          ]
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "batch_id": {
+          "type": "string"
+        },
+        "eggs": {
+          "type": "number"
+        },
+        "hours": {
+          "type": "number"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "properties": {
+                "action": {
+                  "const": "register"
+                },
+                "herdId": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "action",
+                "herdId"
+              ]
+            },
+            {
+              "properties": {
+                "action": {
+                  "const": "register"
+                },
+                "herd_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "action",
+                "herd_id"
+              ]
+            },
+            {
+              "properties": {
+                "action": {
+                  "const": "set_eggs"
+                },
+                "herdId": {
+                  "type": "string"
+                },
+                "eggs": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "action",
+                "herdId",
+                "eggs"
+              ]
+            },
+            {
+              "properties": {
+                "action": {
+                  "const": "set_eggs"
+                },
+                "herd_id": {
+                  "type": "string"
+                },
+                "eggs": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "action",
+                "herd_id",
+                "eggs"
+              ]
+            },
+            {
+              "properties": {
+                "action": {
+                  "const": "place"
+                },
+                "herdId": {
+                  "type": "string"
+                },
+                "batchId": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "action",
+                "herdId",
+                "batchId"
+              ]
+            },
+            {
+              "properties": {
+                "action": {
+                  "const": "place"
+                },
+                "herdId": {
+                  "type": "string"
+                },
+                "batch_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "action",
+                "herdId",
+                "batch_id"
+              ]
+            },
+            {
+              "properties": {
+                "action": {
+                  "const": "place"
+                },
+                "herd_id": {
+                  "type": "string"
+                },
+                "batchId": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "action",
+                "herd_id",
+                "batchId"
+              ]
+            },
+            {
+              "properties": {
+                "action": {
+                  "const": "place"
+                },
+                "herd_id": {
+                  "type": "string"
+                },
+                "batch_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "action",
+                "herd_id",
+                "batch_id"
+              ]
+            },
+            {
+              "properties": {
+                "action": {
+                  "const": "light"
+                },
+                "herdId": {
+                  "type": "string"
+                },
+                "batchId": {
+                  "type": "string"
+                },
+                "hours": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "action",
+                "herdId",
+                "hours"
+              ]
+            },
+            {
+              "properties": {
+                "action": {
+                  "const": "light"
+                },
+                "herd_id": {
+                  "type": "string"
+                },
+                "batch_id": {
+                  "type": "string"
+                },
+                "hours": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "action",
+                "herd_id",
+                "hours"
+              ]
+            },
+            {
+              "properties": {
+                "action": {
+                  "const": "molt"
+                },
+                "herdId": {
+                  "type": "string"
+                },
+                "batchId": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "action",
+                "herdId"
+              ]
+            },
+            {
+              "properties": {
+                "action": {
+                  "const": "molt"
+                },
+                "herd_id": {
+                  "type": "string"
+                },
+                "batch_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "action",
+                "herd_id"
+              ]
+            },
+            {
+              "properties": {
+                "action": {
+                  "const": "status"
+                }
+              },
+              "required": [
+                "action"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "outputSchema": {
+      "title": "manage_poultryOutput",
       "type": "object",
       "properties": {
         "ok": {

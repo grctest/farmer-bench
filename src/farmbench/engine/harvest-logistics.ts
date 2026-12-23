@@ -37,6 +37,8 @@ export interface CustomCrewBooking {
   readonly crewSize?: number;
   readonly hoursPerAcre?: number;
   readonly costCentsPerAcre?: number;
+  /** Acres this booking was priced for; coverage requires it to cover the field. */
+  readonly bookedAcres?: number;
 }
 
 /** Optional harvest-logistics seam. */
@@ -177,6 +179,7 @@ export function bookCustomCrew(
     startDay,
     days: bookingDays,
     costCents,
+    bookedAcres,
     ...(requirement === undefined || requirement === null
       ? {}
       : {
@@ -229,14 +232,37 @@ export function harvestLogisticsAlerts(state: FarmState): readonly {
   readonly kind: 'event';
   readonly message: string;
   readonly severity: 'low' | 'medium' | 'high';
+  readonly enablingTool?: string;
 }[] {
   const current = logisticsFor(state);
-  return current.carts
+  const cartAlerts = current.carts
     .filter((cart) => cart.starvationRisk > 0.5)
     .map((cart) => ({
       id: `harvestlog:${cart.id}`,
       kind: 'event' as const,
       message: `Cart ${cart.cartId} may starve the combine`,
       severity: 'medium' as const,
+      enablingTool: 'manage_harvest',
     }));
+  const crewAlerts = current.crews.flatMap((crew, index) =>
+    current.crews.slice(index + 1).flatMap((other) => {
+      const overlaps =
+        crew.startDay < other.startDay + other.days &&
+        other.startDay < crew.startDay + crew.days;
+      if (!overlaps) return [];
+      const [first, second] = [crew, other].sort((left, right) =>
+        left.id.localeCompare(right.id),
+      ) as [CustomCrewBooking, CustomCrewBooking];
+      return [
+        {
+          id: `harvestlog:crew-overlap:${first.id}:${second.id}`,
+          kind: 'event' as const,
+          message: `Crew windows overlap: ${first.crewId} and ${second.crewId}`,
+          severity: 'low' as const,
+          enablingTool: 'manage_harvest',
+        },
+      ];
+    }),
+  );
+  return [...cartAlerts, ...crewAlerts];
 }

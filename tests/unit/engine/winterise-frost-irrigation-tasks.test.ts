@@ -1,4 +1,5 @@
 /** Winterise completion, frost harvest gates, irrigation allocation violations and task-kind odds. */
+import '../../../src/farmbench/runner/tool-validation.ts';
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';

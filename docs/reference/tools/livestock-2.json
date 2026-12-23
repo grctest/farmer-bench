@@ -1,5 +1,241 @@
 [
   {
+    "name": "quarantine_herd",
+    "description": "Place a bought-in herd in a bounded quarantine that blocks every sale outlet until the persisted quarantine day passes. Days are clamped by the published cap and an existing deadline is never shortened.",
+    "domain": "livestock",
+    "action": "quarantine",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "quarantine_herdInput",
+      "description": "Place a bought-in herd in a bounded quarantine that blocks every sale outlet until the persisted quarantine day passes. Days are clamped by the published cap and an existing deadline is never shortened.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "age_days": {
+          "type": "number"
+        },
+        "appealDay": {
+          "type": "number"
+        },
+        "applicationDay": {
+          "type": "number"
+        },
+        "channelCapLb": {
+          "type": "number"
+        },
+        "dayLengthHours": {
+          "type": "number"
+        },
+        "days": {
+          "type": "number"
+        },
+        "daysLate": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "daysRemaining": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "daysSinceFec": {
+          "type": "number"
+        },
+        "days_bred": {
+          "type": "number"
+        },
+        "deliveryDay": {
+          "type": "number"
+        },
+        "deliveryDays": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365
+          }
+        },
+        "drydownRatePctPerDay": {
+          "type": "number"
+        },
+        "dueDay": {
+          "type": "number"
+        },
+        "durationDays": {
+          "type": "number"
+        },
+        "endDay": {
+          "type": "number"
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "guardianHerdId": {
+          "type": "string"
+        },
+        "guardian_herd_id": {
+          "type": "string"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "horizonDays": {
+          "type": "number"
+        },
+        "loss_day": {
+          "type": "number"
+        },
+        "pickup_day": {
+          "type": "number"
+        },
+        "planting_day": {
+          "type": "number"
+        },
+        "predictedFloweringDay": {
+          "type": "number"
+        },
+        "reportedDay": {
+          "type": "number"
+        },
+        "scheduledDay": {
+          "type": "number"
+        },
+        "standstill_days": {
+          "type": "number"
+        },
+        "startDay": {
+          "type": "number"
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "transitionDays": {
+          "type": "number"
+        },
+        "transition_days": {
+          "type": "number"
+        },
+        "verb": {
+          "type": "string"
+        },
+        "windowDays": {
+          "type": "number"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "quarantine_herdOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_livestock_guide",
+    "description": "Read the dairy cycle, TMR components and hard prerequisites from the catalog and live weather before buying a herd. Canonical live reads are get_herd_status and manage_dairy action=get_dairy_status.",
+    "domain": "livestock",
+    "action": "guide",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_livestock_guideInput",
+      "description": "Read the dairy cycle, TMR components and hard prerequisites from the catalog and live weather before buying a herd. Canonical live reads are get_herd_status and manage_dairy action=get_dairy_status.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "days": {
+          "type": "number"
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "guardianHerdId": {
+          "type": "string"
+        },
+        "guardian_herd_id": {
+          "type": "string"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "yearIndex": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "zone_id": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_livestock_guideOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
     "name": "manage_water",
     "description": "Manage livestock water: fill reserves up to current-day need (1.5x during drought), thaw frozen waterers, test quality, treat unsafe water or repair a failed water system. Fill checks the operating source; other actions report their published costs and status.",
     "domain": "livestock",
@@ -79,6 +315,12 @@
         "endDay": {
           "type": "number"
         },
+        "feeCents": {
+          "type": "number"
+        },
+        "field_id": {
+          "type": "string"
+        },
         "fromDay": {
           "type": "number"
         },
@@ -90,7 +332,13 @@
             "type": "null"
           }
         },
+        "herd_id": {
+          "type": "string"
+        },
         "horizonDays": {
+          "type": "number"
+        },
+        "hours": {
           "type": "number"
         },
         "logged_actions": {
@@ -102,6 +350,16 @@
         "loss_day": {
           "type": "number"
         },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "nitratePpm": {
+          "not": {
+            "type": "null"
+          }
+        },
         "pickup_day": {
           "type": "number"
         },
@@ -111,10 +369,20 @@
         "predictedFloweringDay": {
           "type": "number"
         },
+        "quantityL": {
+          "not": {
+            "type": "null"
+          }
+        },
         "reportedDay": {
           "type": "number"
         },
         "reserveCentsPerHead": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "salinityPpt": {
           "not": {
             "type": "null"
           }
@@ -134,6 +402,9 @@
           "type": "number"
         },
         "startDay": {
+          "type": "number"
+        },
+        "tMinC": {
           "type": "number"
         },
         "toDay": {
@@ -244,6 +515,9 @@
             "type": "null"
           }
         },
+        "animal_id": {
+          "type": "string"
+        },
         "animal_unit_capacity": {
           "type": "number"
         },
@@ -257,6 +531,9 @@
         },
         "capacityBuPerHour": {
           "type": "number"
+        },
+        "colony_id": {
+          "type": "string"
         },
         "conditions": {
           "type": "object",
@@ -288,8 +565,28 @@
           },
           "additionalProperties": true
         },
+        "contract_id": {
+          "type": "string"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "cursor": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "field_id": {
+          "type": "string"
+        },
         "filed_acres": {
           "type": "number"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string"
         },
         "housing": {
           "type": "string"
@@ -300,19 +597,56 @@
         "housing_kind": {
           "type": "string"
         },
+        "implement_id": {
+          "type": "string"
+        },
         "insuredAcres": {
           "type": "number"
+        },
+        "inventoryLotId": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loan_id": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
         },
         "pasture_acres": {
           "type": "number"
         },
-        "transportCondition": {
+        "policy_id": {
           "type": "string"
         },
-        "ventilationOn": {
-          "not": {
-            "type": "null"
-          }
+        "premises_id": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
+        },
+        "supplier_id": {
+          "type": "string"
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "transportCondition": {
+          "type": "string"
         },
         "ventilation_on": {
           "not": {
@@ -320,6 +654,18 @@
           }
         },
         "verb": {
+          "type": "string"
+        },
+        "work_order_id": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
           "type": "string"
         },
         "dry_run": {
@@ -373,367 +719,30 @@
             "type": "null"
           }
         },
+        "animal_id": {
+          "type": "string"
+        },
         "animal_unit_capacity": {
           "type": "number"
         },
         "capacityBuPerHour": {
           "type": "number"
         },
-        "guardianHerdId": {
+        "colony_id": {
           "type": "string"
         },
-        "guardian_herd_id": {
+        "contract_id": {
           "type": "string"
         },
-        "herd_id": {
+        "crop_id": {
           "type": "string"
         },
-        "housing": {
-          "type": "string"
-        },
-        "housingId": {
-          "type": "string"
-        },
-        "housing_kind": {
-          "type": "string"
-        },
-        "nightMove": {
+        "cursor": {
           "not": {
             "type": "null"
           }
         },
-        "paddock_id": {
-          "type": "string"
-        },
-        "to_paddock_id": {
-          "type": "string"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "move_herdOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "milk_test",
-    "description": "Lab milk quality per cow plus tank aggregate: fat, protein, SCC, residue. Treated/withdrawal cows are reported dumped per head; tank sums saleable cows only.",
-    "domain": "livestock",
-    "action": "milk_test",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "milk_testInput",
-      "description": "Lab milk quality per cow plus tank aggregate: fat, protein, SCC, residue. Treated/withdrawal cows are reported dumped per head; tank sums saleable cows only.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "advisoryOnly": {
-          "type": "boolean"
-        },
-        "benchmarkRevenueCentsPerAcre": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "bunkCmPerHead": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "bunk_cm_per_head": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "capacityBuPerHour": {
-          "type": "number"
-        },
-        "dose_ml_per_head": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "drydownRatePctPerDay": {
-          "type": "number"
-        },
-        "exchangeRatePerHour": {
-          "type": "number"
-        },
-        "feeCentsPerUnit": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "fuelLitresPerBu": {
-          "type": "number"
-        },
-        "head": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "head_count": {
-          "type": "number"
-        },
-        "priceCentsPerBu": {
-          "type": "number"
-        },
-        "proteinLotId": {
-          "type": "string"
-        },
-        "rateLbPerAc": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "reportedDay": {
-          "type": "number"
-        },
-        "reserveCentsPerHead": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "residueViolation": {
-          "type": "boolean"
-        },
-        "strikeCentsPerUnit": {
-          "type": "number"
-        },
-        "tankTempC": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "verb": {
-          "type": "string"
-        },
-        "wage_cents_per_hour": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "withdrawal_ticks": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "yardageCentsPerHead": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "milk_testOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "fence_check",
-    "description": "Inspect a paddock fence (FENCE_DOWN when broken); pass repair:true to mend it.",
-    "domain": "livestock",
-    "action": "fence_check",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "fence_checkInput",
-      "description": "Inspect a paddock fence (FENCE_DOWN when broken); pass repair:true to mend it.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "inspect": {
-          "type": "boolean"
-        },
-        "paddock_id": {
-          "type": "string"
-        },
-        "spotCheck": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "to_paddock_id": {
-          "type": "string"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "waterCheckPassed": {
-          "type": "boolean"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "fence_checkOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "rotate_pasture",
-    "description": "Rotate a herd onto a rested paddock (optional housing move). Gates destination fence, capacity, water and the 21-day rest (PASTURE_REST_REQUIRED); grazes down destination forage and rests the vacated paddock.",
-    "domain": "livestock",
-    "action": "rotate",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "rotate_pastureInput",
-      "description": "Rotate a herd onto a rested paddock (optional housing move). Gates destination fence, capacity, water and the 21-day rest (PASTURE_REST_REQUIRED); grazes down destination forage and rests the vacated paddock.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "age_days": {
-          "type": "number"
-        },
-        "allowCapacityRegression": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "animal_unit_capacity": {
-          "type": "number"
-        },
-        "appealDay": {
-          "type": "number"
-        },
-        "applicationDay": {
-          "type": "number"
-        },
-        "capacityBuPerHour": {
-          "type": "number"
-        },
-        "dayLengthHours": {
-          "type": "number"
-        },
-        "days": {
-          "type": "number"
-        },
-        "daysLate": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "daysRemaining": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "daysSinceFec": {
-          "type": "number"
-        },
-        "days_bred": {
-          "type": "number"
-        },
-        "deliveryDay": {
-          "type": "number"
-        },
-        "deliveryDays": {
-          "type": "array",
-          "items": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 365
-          }
-        },
-        "destination": {
-          "type": "string"
-        },
-        "drydownRatePctPerDay": {
-          "type": "number"
-        },
-        "dueDay": {
-          "type": "number"
-        },
-        "durationDays": {
-          "type": "number"
-        },
-        "endDay": {
-          "type": "number"
-        },
-        "forageTarget": {
+        "field_id": {
           "type": "string"
         },
         "from_day": {
@@ -745,16 +754,8 @@
         "guardian_herd_id": {
           "type": "string"
         },
-        "heatedWater": {
-          "not": {
-            "type": "null"
-          }
-        },
         "herd_id": {
           "type": "string"
-        },
-        "horizonDays": {
-          "type": "number"
         },
         "housing": {
           "type": "string"
@@ -765,45 +766,52 @@
         "housing_kind": {
           "type": "string"
         },
-        "loss_day": {
+        "implement_id": {
+          "type": "string"
+        },
+        "inventoryLotId": {
+          "type": "string"
+        },
+        "limit": {
           "type": "number"
+        },
+        "loan_id": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
         },
         "nightMove": {
           "not": {
             "type": "null"
           }
         },
+        "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
         "paddock_id": {
           "type": "string"
         },
-        "pasture_acres": {
-          "type": "number"
+        "policy_id": {
+          "type": "string"
         },
-        "pickup_day": {
-          "type": "number"
+        "premises_id": {
+          "type": "string"
         },
-        "planting_day": {
-          "type": "number"
+        "product_id": {
+          "type": "string"
         },
-        "predictedFloweringDay": {
-          "type": "number"
+        "program_id": {
+          "type": "string"
         },
-        "reportedDay": {
-          "type": "number"
-        },
-        "requiredDocuments": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "scheduledDay": {
-          "type": "number"
-        },
-        "standstill_days": {
-          "type": "number"
-        },
-        "startDay": {
-          "type": "number"
+        "supplier_id": {
+          "type": "string"
         },
         "to_day": {
           "type": "number"
@@ -811,46 +819,20 @@
         "to_paddock_id": {
           "type": "string"
         },
-        "transitionDays": {
-          "type": "number"
-        },
-        "transition_days": {
-          "type": "number"
-        },
         "verb": {
           "type": "string"
         },
-        "waterCheckPassed": {
-          "type": "boolean"
-        },
-        "waterDistanceKm": {
-          "type": "number"
-        },
-        "waterHeated": {
-          "type": "boolean"
-        },
-        "waterRights": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "water_class": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "water_right": {
+        "work_order_id": {
           "type": "string"
         },
-        "water_rights": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
+        "worker_id": {
+          "type": "string"
         },
-        "windowDays": {
+        "year_index": {
           "type": "number"
+        },
+        "zone_id": {
+          "type": "string"
         },
         "dry_run": {
           "type": "boolean",
@@ -859,7 +841,7 @@
       }
     },
     "outputSchema": {
-      "title": "rotate_pastureOutput",
+      "title": "move_herdOutput",
       "type": "object",
       "properties": {
         "ok": {

@@ -1,22 +1,31 @@
 [
   {
-    "name": "file_lender_package",
-    "description": "File the annual lender-review document package. Year-stamped markers, including a verified accountant artifact id for cash_flow_projection (lender_doc:cash_flow_projection:<consultId>) instead of a bare name, are recorded and used to recompute the operating line limit and spread from borrowing base, package completeness and standing band; a complete package in the review window improves those terms. Covenant checking is a separate nightly check at the covenant review day and is not enabled by filing.",
+    "name": "request_credit",
+    "description": "Request a term product (equipment, government direct/ownership/guaranteed, storage-facility, dealer, supplier). Approved requests schedule a disbursement after the published processing lag; the Night pass issues the term loan at the per-product rate. Denied commercial requests go on record as the credit denial that unlocks government direct.",
     "domain": "finance",
-    "action": "file_lender_package",
+    "action": "borrow_credit",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "file_lender_packageInput",
-      "description": "File the annual lender-review document package. Year-stamped markers, including a verified accountant artifact id for cash_flow_projection (lender_doc:cash_flow_projection:<consultId>) instead of a bare name, are recorded and used to recompute the operating line limit and spread from borrowing base, package completeness and standing band; a complete package in the review window improves those terms. Covenant checking is a separate nightly check at the covenant review day and is not enabled by filing.",
+      "title": "request_creditInput",
+      "description": "Request a term product (equipment, government direct/ownership/guaranteed, storage-facility, dealer, supplier). Approved requests schedule a disbursement after the published processing lag; the Night pass issues the term loan at the per-product rate. Denied commercial requests go on record as the credit denial that unlocks government direct.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "amountCents": {
+          "type": "number"
+        },
+        "amount": {
+          "type": "number"
+        },
         "PPE": {
           "type": "string"
         },
         "VRI": {
           "type": "string"
+        },
+        "acreageReportDay": {
+          "type": "number"
         },
         "acres": {
           "type": "number"
@@ -50,9 +59,6 @@
           "not": {
             "type": "null"
           }
-        },
-        "amountCents": {
-          "type": "number"
         },
         "ancestors": {
           "type": "array",
@@ -91,6 +97,11 @@
         },
         "assetId": {
           "type": "string"
+        },
+        "baseRateBps": {
+          "not": {
+            "type": "null"
+          }
         },
         "baseTempC": {
           "type": "number"
@@ -222,6 +233,11 @@
         "colony_id": {
           "type": "string"
         },
+        "commercialDenialOnRecord": {
+          "not": {
+            "type": "null"
+          }
+        },
         "commissionBps": {
           "not": {
             "type": "null"
@@ -332,6 +348,11 @@
         },
         "cullRate": {
           "type": "number"
+        },
+        "cursor": {
+          "not": {
+            "type": "null"
+          }
         },
         "dairyStatus": {
           "type": "string"
@@ -632,7 +653,7 @@
         "forecastMaxTempCAtFlowering": {
           "type": "number"
         },
-        "fromDay": {
+        "from_day": {
           "type": "number"
         },
         "frostPocketOffsetC": {
@@ -669,6 +690,9 @@
           "type": "number"
         },
         "guaranteePct": {
+          "type": "number"
+        },
+        "guaranteedAmountCents": {
           "type": "number"
         },
         "guardianHerdId": {
@@ -801,6 +825,9 @@
           "type": "number"
         },
         "lineId": {
+          "type": "string"
+        },
+        "loan_id": {
           "type": "string"
         },
         "locationM": {
@@ -1013,13 +1040,22 @@
         "predictedFloweringDay": {
           "type": "number"
         },
-        "premisesId": {
+        "premises_id": {
           "type": "string"
+        },
+        "premiumCents": {
+          "type": "number"
         },
         "premiumChannel": {
           "not": {
             "type": "null"
           }
+        },
+        "premiumDueDay": {
+          "type": "number"
+        },
+        "premiumRate": {
+          "type": "number"
         },
         "priceCentsPerBu": {
           "type": "number"
@@ -1039,16 +1075,13 @@
         "program": {
           "type": "string"
         },
-        "programId": {
+        "program_id": {
           "type": "string"
         },
         "programme": {
           "type": "string"
         },
         "programmeId": {
-          "type": "string"
-        },
-        "projectionArtifactId": {
           "type": "string"
         },
         "promotionalRateOffered": {
@@ -1170,6 +1203,9 @@
           "not": {
             "type": "null"
           }
+        },
+        "salesClosingDay": {
+          "type": "number"
         },
         "schedulePickup": {
           "type": "boolean"
@@ -1368,7 +1404,7 @@
             "type": "null"
           }
         },
-        "toDay": {
+        "to_day": {
           "type": "number"
         },
         "to_paddock_id": {
@@ -1440,11 +1476,6 @@
         },
         "variety_id": {
           "type": "string"
-        },
-        "ventilationOn": {
-          "not": {
-            "type": "null"
-          }
         },
         "ventilation_on": {
           "not": {
@@ -1541,6 +1572,9 @@
             "type": "null"
           }
         },
+        "work_order_id": {
+          "type": "string"
+        },
         "worker_id": {
           "type": "string"
         },
@@ -1552,10 +1586,8 @@
         "year": {
           "type": "number"
         },
-        "yearIndex": {
-          "not": {
-            "type": "null"
-          }
+        "year_index": {
+          "type": "number"
         },
         "yieldScore": {
           "not": {
@@ -1575,37 +1607,21 @@
           "anyOf": [
             {
               "required": [
-                "documents"
+                "amountCents"
               ],
               "properties": {
-                "documents": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
+                "amountCents": {
+                  "type": "number"
                 }
               }
             },
             {
               "required": [
-                "doc"
+                "amount"
               ],
               "properties": {
-                "doc": {
-                  "type": "string"
-                }
-              }
-            },
-            {
-              "required": [
-                "documentIds"
-              ],
-              "properties": {
-                "documentIds": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
+                "amount": {
+                  "type": "number"
                 }
               }
             }
@@ -1614,7 +1630,7 @@
       ]
     },
     "outputSchema": {
-      "title": "file_lender_packageOutput",
+      "title": "request_creditOutput",
       "type": "object",
       "properties": {
         "ok": {

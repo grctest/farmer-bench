@@ -466,6 +466,15 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
             },
           };
         }
+        const startWeek = Math.floor((startDay - 1) / 7);
+        const bookingYearIndex =
+          startDay < state.clock.day
+            ? state.clock.yearIndex + 1
+            : state.clock.yearIndex;
+        // Overlap is compared on absolute days: a next-year booking must not
+        // collide with this year's same calendar days.
+        const bookingStart = bookingYearIndex * 365 + startDay;
+        const bookingEnd = bookingYearIndex * 365 + endDay;
         const overlappingBooking = state.scheduled.find((item) => {
           if (
             item.kind !== 'contractor_booking' ||
@@ -481,9 +490,13 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
               }
             | undefined;
           if (spec === undefined || spec.fieldId !== fieldId) return false;
+          const otherYear = item.dueYearIndex ?? state.clock.yearIndex;
           const otherStart = spec.startDay ?? item.dueDay ?? 1;
           const otherEnd = spec.endDay ?? otherStart;
-          return startDay <= otherEnd && endDay >= otherStart;
+          return (
+            bookingStart <= otherYear * 365 + otherEnd &&
+            bookingEnd >= otherYear * 365 + otherStart
+          );
         });
         if (overlappingBooking !== undefined) {
           return {
@@ -524,14 +537,13 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
             data: { max: FOUNDATION_BOUNDS.maxContractorTerms },
           };
         }
-        const startWeek = Math.floor((startDay - 1) / 7);
-        const bookingYearIndex =
-          startDay < state.clock.day
-            ? state.clock.yearIndex + 1
-            : state.clock.yearIndex;
         const crewDays = Math.max(1, Math.ceil(acres / 10));
         const currentWeek = Math.floor((state.clock.day - 1) / 7);
-        if (startWeek > currentWeek + 7) {
+        // The advertised horizon is eight weeks ahead on absolute weeks, so a
+        // late-season booking for early next year is still nearly a year out.
+        const absoluteWeek = bookingYearIndex * 52 + startWeek;
+        const currentAbsoluteWeek = state.clock.yearIndex * 52 + currentWeek;
+        if (absoluteWeek > currentAbsoluteWeek + 7) {
           const horizonQuotes = Array.from({ length: 8 }, (_unused, offset) =>
             contractorWeekQuote(
               seed,
@@ -991,7 +1003,7 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
       let effectNote = 'recorded';
       // Monotonic id sequence consumed by the synthetic immediate-harvest
       // order, persisted below so a second harvest cannot reuse its id.
-      let harvestSequence: number | undefined;
+      let syntheticSequence: number | undefined;
       let tileInstalled = false;
       let tileRelief = 0;
       if (
@@ -1132,7 +1144,7 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
             state.workOrders,
             state.workOrderIdSequence,
           );
-          harvestSequence = harvestAllocation.sequence;
+          syntheticSequence = harvestAllocation.sequence;
           const syntheticOrder = {
             id: `${harvestAllocation.id}-H`,
             operation: 'harvest' as const,
@@ -1317,8 +1329,13 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
           seed: spraySeed,
           operatorId: certifiedContractorOperator,
         }).state;
+        const sprayAllocation = allocateWorkOrderId(
+          state.workOrders,
+          state.workOrderIdSequence,
+        );
+        syntheticSequence = sprayAllocation.sequence;
         const syntheticSpray = {
-          id: 'WO-CONTRACTOR-SPRAY',
+          id: `${sprayAllocation.id}-S`,
           operation: 'spray' as const,
           fieldId: field.id,
           acres,
@@ -1367,8 +1384,13 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
         // Real tillage effect through the existing till work path (no
         // second contractor model): residue, compaction relief, plough
         // flag and failed-stand clearing ride applyFieldOperationCompletion.
+        const tillAllocation = allocateWorkOrderId(
+          state.workOrders,
+          state.workOrderIdSequence,
+        );
+        syntheticSequence = tillAllocation.sequence;
         const syntheticTill = {
-          id: 'WO-CONTRACTOR-TILL',
+          id: `${tillAllocation.id}-T`,
           operation: 'till' as const,
           fieldId: field.id,
           acres,
@@ -1446,7 +1468,7 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
           {
             ...next,
             workOrderIdSequence:
-              harvestSequence ?? workOrderAllocation.sequence,
+              syntheticSequence ?? workOrderAllocation.sequence,
             programsState: {
               applications: next.programsState?.applications ?? [],
               funds: {

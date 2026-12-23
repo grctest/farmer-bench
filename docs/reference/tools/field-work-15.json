@@ -15,6 +15,11 @@
         "action": {
           "type": "string"
         },
+        "chemicalCostCentsPerAcre": {
+          "not": {
+            "type": "null"
+          }
+        },
         "crop": {
           "type": "string"
         },
@@ -61,10 +66,20 @@
           },
           "additionalProperties": true
         },
+        "fertilizerCostCentsPerAcre": {
+          "not": {
+            "type": "null"
+          }
+        },
         "field_id": {
           "type": "string"
         },
         "neighbouringCrop": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "notes": {
           "not": {
             "type": "null"
           }
@@ -74,11 +89,19 @@
             "type": "null"
           }
         },
+        "plannedAcres": {
+          "type": "number"
+        },
         "priceCentsPerBu": {
           "type": "number"
         },
         "price_basis": {
           "type": "string"
+        },
+        "seedCostCentsPerAcre": {
+          "not": {
+            "type": "null"
+          }
         },
         "standPlanId": {
           "type": "string"
@@ -147,6 +170,9 @@
         "crop_id": {
           "type": "string"
         },
+        "days": {
+          "type": "number"
+        },
         "field_id": {
           "type": "string"
         },
@@ -156,7 +182,12 @@
         "limit": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 500
+          "maximum": 25
+        },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
         },
         "standPlanId": {
           "type": "string"
@@ -180,714 +211,6 @@
     },
     "outputSchema": {
       "title": "get_field_budgetOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "manage_forage",
-    "description": "Forage harvest and feed: schedule a mow/rake/bale work order, test a baled lot with a delayed noisy result, set winter head-day cover for livestock that eat hay/silage (usable inventory counts; Night buys only a deficit), or read inventory and cover days.",
-    "domain": "field_work",
-    "action": "manage_forage",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "manage_forageInput",
-      "description": "Forage harvest and feed: schedule a mow/rake/bale work order, test a baled lot with a delayed noisy result, set winter head-day cover for livestock that eat hay/silage (usable inventory counts; Night buys only a deficit), or read inventory and cover days.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "advisoryOnly": {
-          "type": "boolean"
-        },
-        "age_days": {
-          "type": "number"
-        },
-        "appealDay": {
-          "type": "number"
-        },
-        "applicationDay": {
-          "type": "number"
-        },
-        "bunkCmPerHead": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "bunk_cm_per_head": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "dayLengthHours": {
-          "type": "number"
-        },
-        "days": {
-          "type": "number"
-        },
-        "daysLate": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "daysRemaining": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "daysSinceFec": {
-          "type": "number"
-        },
-        "days_bred": {
-          "type": "number"
-        },
-        "deliveryDay": {
-          "type": "number"
-        },
-        "deliveryDays": {
-          "type": "array",
-          "items": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 365
-          }
-        },
-        "dose_ml_per_head": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "drydownRatePctPerDay": {
-          "type": "number"
-        },
-        "dueDay": {
-          "type": "number"
-        },
-        "durationDays": {
-          "type": "number"
-        },
-        "endDay": {
-          "type": "number"
-        },
-        "forage": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "forageTarget": {
-          "type": "string"
-        },
-        "fromDay": {
-          "type": "number"
-        },
-        "grainLotId": {
-          "type": "string"
-        },
-        "head": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "head_count": {
-          "type": "number"
-        },
-        "hiveCount": {
-          "type": "number"
-        },
-        "horizonDays": {
-          "type": "number"
-        },
-        "inventoryCents": {
-          "type": "number"
-        },
-        "inventoryLotId": {
-          "type": "string"
-        },
-        "loss_day": {
-          "type": "number"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "mineralLotId": {
-          "type": "string"
-        },
-        "nightMove": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "order_id": {
-          "type": "string"
-        },
-        "payForSandbags": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "pickup_day": {
-          "type": "number"
-        },
-        "planting_day": {
-          "type": "number"
-        },
-        "predictedFloweringDay": {
-          "type": "number"
-        },
-        "proteinLotId": {
-          "type": "string"
-        },
-        "read_back": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "reportedDay": {
-          "type": "number"
-        },
-        "reserveCentsPerHead": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "schedulePickup": {
-          "type": "boolean"
-        },
-        "scheduledDay": {
-          "type": "number"
-        },
-        "seed_lot_id": {
-          "type": "string"
-        },
-        "snow_cover_cm": {
-          "type": "number"
-        },
-        "sourceLotId": {
-          "type": "string"
-        },
-        "standstill_days": {
-          "type": "number"
-        },
-        "startDay": {
-          "type": "number"
-        },
-        "targetHeadDays": {
-          "type": "number"
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "transitionDays": {
-          "type": "number"
-        },
-        "transition_days": {
-          "type": "number"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "windowDays": {
-          "type": "number"
-        },
-        "yardageCentsPerHead": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "manage_forageOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_winter_ration",
-    "description": "Report the winter hay, silage, bedding and frozen-water ration per head for a herd at the current day and weather, with enabling tools for each lever. Read-only.",
-    "domain": "field_work",
-    "action": "get_winter_ration",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_winter_rationInput",
-      "description": "Report the winter hay, silage, bedding and frozen-water ration per head for a herd at the current day and weather, with enabling tools for each lever. Read-only.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "fromDay": {
-          "type": "number"
-        },
-        "guardianHerdId": {
-          "type": "string"
-        },
-        "guardian_herd_id": {
-          "type": "string"
-        },
-        "herd_id": {
-          "type": "string"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 500
-        },
-        "ration_id": {
-          "type": "string"
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "yearIndex": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "zone_id": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_winter_rationOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "apply_soil_amendment",
-    "description": "Buy and apply one organic or biological soil amendment. Charges the fertilizer account, stores a bounded dated record and exposes its slow-release and uptake effect.",
-    "domain": "field_work",
-    "action": "apply_soil_amendment",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "apply_soil_amendmentInput",
-      "description": "Buy and apply one organic or biological soil amendment. Charges the fertilizer account, stores a bounded dated record and exposes its slow-release and uptake effect.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "amendment_id": {
-          "type": "string"
-        },
-        "soilMoistureMm": {
-          "type": "number"
-        },
-        "soilNSupplyLbAc": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "soilTempC": {
-          "type": "number"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "weatherRecord": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "apply_soil_amendmentOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_amendment_status",
-    "description": "Report active soil amendments and their bounded uptake, water-holding and nitrogen-credit effects for a field. Read-only.",
-    "domain": "field_work",
-    "action": "get_amendment_status",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_amendment_statusInput",
-      "description": "Report active soil amendments and their bounded uptake, water-holding and nitrogen-credit effects for a field. Read-only.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "field_id": {
-          "type": "string"
-        },
-        "fromDay": {
-          "type": "number"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 500
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "yearIndex": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "zone_id": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_amendment_statusOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "set_field_microclimate",
-    "description": "Set a field persisted microclimate profile (elevation, frost pocket, drydown, hail multiplier and optional centroid). Bounded and priced from the engine profile helper; no weather or price authority is invented.",
-    "domain": "field_work",
-    "action": "set_field_microclimate",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "set_field_microclimateInput",
-      "description": "Set a field persisted microclimate profile (elevation, frost pocket, drydown, hail multiplier and optional centroid). Bounded and priced from the engine profile helper; no weather or price authority is invented.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "drydownRatePctPerDay": {
-          "type": "number"
-        },
-        "field_id": {
-          "type": "string"
-        },
-        "fromDay": {
-          "type": "number"
-        },
-        "frostPocketOffsetC": {
-          "type": "number"
-        },
-        "hailRiskMultiplier": {
-          "type": "number"
-        },
-        "priceCentsPerBu": {
-          "type": "number"
-        },
-        "price_basis": {
-          "type": "string"
-        },
-        "relativeElevationM": {
-          "type": "number"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "weatherRecord": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "set_field_microclimateOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "scout_wildlife",
-    "description": "Buy a vertebrate-pest scouting visit for one field. On crop fields configure_machine and plant_field first; scouting is available in M/A/E phases, not in reflection. Charges the standard scouting fee, returns a seeded noisy per-species pressure estimate, and appends a bounded wildlife observation. Scouting activates the wildlife damage model for this field; get_wildlife_status reports the resulting damage factor.",
-    "domain": "field_work",
-    "action": "scout_wildlife",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "scout_wildlifeInput",
-      "description": "Buy a vertebrate-pest scouting visit for one field. On crop fields configure_machine and plant_field first; scouting is available in M/A/E phases, not in reflection. Charges the standard scouting fee, returns a seeded noisy per-species pressure estimate, and appends a bounded wildlife observation. Scouting activates the wildlife damage model for this field; get_wildlife_status reports the resulting damage factor.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "benchmarkRevenueCentsPerAcre": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "bunkCmPerHead": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "bunk_cm_per_head": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "cancelFeeCents": {
-          "type": "number"
-        },
-        "capacityBuPerHour": {
-          "type": "number"
-        },
-        "crop": {
-          "type": "string"
-        },
-        "cropLoadPct": {
-          "type": "number"
-        },
-        "crop_id": {
-          "type": "string"
-        },
-        "crops": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": true
-          }
-        },
-        "dairyStatus": {
-          "type": "string"
-        },
-        "dairy_status": {
-          "type": "string"
-        },
-        "dose_ml_per_head": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "driftDepositionFactor": {
-          "type": "number"
-        },
-        "drydownRatePctPerDay": {
-          "type": "number"
-        },
-        "exchangeRatePerHour": {
-          "type": "number"
-        },
-        "feeCentsPerUnit": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "field_id": {
-          "type": "string"
-        },
-        "fuelLitresPerBu": {
-          "type": "number"
-        },
-        "heatFactor": {
-          "type": "number",
-          "minimum": 0
-        },
-        "machine_id": {
-          "type": "string"
-        },
-        "neighbouringCrop": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "payForSandbags": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "phase": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "photoperiodFactor": {
-          "type": "number"
-        },
-        "priceCentsPerBu": {
-          "type": "number"
-        },
-        "rateLbPerAc": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "reserveCentsPerHead": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "species": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "speciesId": {
-          "type": "string"
-        },
-        "strainFactor": {
-          "type": "number",
-          "minimum": 0
-        },
-        "strikeCentsPerUnit": {
-          "type": "number"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "wage_cents_per_hour": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "yardageCentsPerHead": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "scout_wildlifeOutput",
       "type": "object",
       "properties": {
         "ok": {

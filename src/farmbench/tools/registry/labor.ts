@@ -950,7 +950,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
       action: 'schedule',
       phase: 'M/A/E',
       description:
-        'Set a worker schedule. Accepts an optional escalationContact (night-stock call number) stored on the worker reliability seam.',
+        'Set a worker schedule: shiftHours (daily shift length, (0, 12]), timeOffDays (0-60 approved days off), housing (provided|none), and an optional escalationContact (night-stock call number) stored on the worker reliability seam.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const workerId = stringArg(input, 'workerId');

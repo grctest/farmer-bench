@@ -1,78 +1,55 @@
 [
   {
-    "name": "harvest_perennial_block",
-    "description": "Harvest a bearing orchard or vineyard block into a value-bearing fruit lot, recording one annual yield observation for biennial-bearing decisions. Rejected while juvenile, on the establishment day, or after this year’s harvest.",
+    "name": "get_wildlife_status",
+    "description": "Report the latest noisy wildlife pressure readings, installed controls and remaining efficacy for a field. With a fresh sighting and no installed controls, also returns economic recommendations for each candidate control. Read-only; returns nulls when the field has never been scouted or protected.",
     "domain": "field_work",
-    "action": "harvest_perennial_block",
-    "phase": "M/A/E",
+    "action": "get_wildlife_status",
+    "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "harvest_perennial_blockInput",
-      "description": "Harvest a bearing orchard or vineyard block into a value-bearing fruit lot, recording one annual yield observation for biennial-bearing decisions. Rejected while juvenile, on the establishment day, or after this year’s harvest.",
+      "title": "get_wildlife_statusInput",
+      "description": "Report the latest noisy wildlife pressure readings, installed controls and remaining efficacy for a field. With a fresh sighting and no installed controls, also returns economic recommendations for each candidate control. Read-only; returns nulls when the field has never been scouted or protected.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "days": {
+          "type": "number"
+        },
         "field_id": {
+          "type": "string"
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "yearIndex": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "zone_id": {
           "type": "string"
         },
         "dry_run": {
           "type": "boolean",
           "description": "When true, preview the invocation against isolated state without mutating the farm."
         }
-      },
-      "allOf": [
-        {
-          "anyOf": [
-            {
-              "required": [
-                "fieldId"
-              ],
-              "properties": {
-                "fieldId": {
-                  "type": "string"
-                }
-              }
-            },
-            {
-              "required": [
-                "field_id"
-              ],
-              "properties": {
-                "field_id": {
-                  "type": "string"
-                }
-              }
-            }
-          ]
-        },
-        {
-          "anyOf": [
-            {
-              "required": [
-                "fieldId"
-              ],
-              "properties": {
-                "fieldId": {
-                  "type": "string"
-                }
-              }
-            },
-            {
-              "required": [
-                "field_id"
-              ],
-              "properties": {
-                "field_id": {
-                  "type": "string"
-                }
-              }
-            }
-          ]
-        }
-      ]
+      }
     },
     "outputSchema": {
-      "title": "harvest_perennial_blockOutput",
+      "title": "get_wildlife_statusOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -96,43 +73,149 @@
     }
   },
   {
-    "name": "sell_perennial_fruit",
-    "description": "Settle a harvested fruit lot for cash at its recorded quality-adjusted book value. Fruit ids have no external quote, so the lot value is authoritative.",
+    "name": "manage_sprayer",
+    "description": "Sprayer hygiene: register a machine, triple-rinse between chemical classes, dispose of rinsate legally or at detection risk, notify beekeepers, and track pesticide storage with expiry.",
     "domain": "field_work",
-    "action": "sell_perennial_fruit",
+    "action": "manage_sprayer",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "sell_perennial_fruitInput",
-      "description": "Settle a harvested fruit lot for cash at its recorded quality-adjusted book value. Fruit ids have no external quote, so the lot value is authoritative.",
+      "title": "manage_sprayerInput",
+      "description": "Sprayer hygiene: register a machine, triple-rinse between chemical classes, dispose of rinsate legally or at detection risk, notify beekeepers, and track pesticide storage with expiry.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "action": {
           "type": "string"
         },
-        "animalIds": {
-          "type": "array",
-          "items": {
-            "type": "string"
+        "apiary_id": {
+          "type": "string"
+        },
+        "chemical": {
+          "type": "string"
+        },
+        "extraStorageKg": {
+          "type": "number"
+        },
+        "field_id": {
+          "type": "string"
+        },
+        "hailRiskMultiplier": {
+          "type": "number"
+        },
+        "legal": {
+          "type": "boolean"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "moldRisk": {
+          "not": {
+            "type": "null"
           }
         },
-        "bookCents": {
-          "type": "number"
+        "product_id": {
+          "type": "string"
         },
-        "collateralValueCents": {
-          "type": "number"
-        },
-        "collateral_value_cents": {
-          "type": "number"
-        },
-        "documentIds": {
-          "type": "array",
-          "items": {
-            "type": "string"
+        "quantityL": {
+          "not": {
+            "type": "null"
           }
+        },
+        "shelfLifeDays": {
+          "type": "number"
+        },
+        "storageBookedLb": {
+          "type": "number"
+        },
+        "verb": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "manage_sprayerOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "manage_greenhouse",
+    "description": "Protected cultivation: enable or disable the climate loop, set vent/heat/closed mode, scout sticky cards, release biologicals (optional lotId consumes a persisted beneficial input lot), service a faulted controller, or read climate status. Incompatible beneficials are rejected before charging. Unmanaged structures keep the flat frost buffer.",
+    "domain": "field_work",
+    "action": "manage_greenhouse",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "manage_greenhouseInput",
+      "description": "Protected cultivation: enable or disable the climate loop, set vent/heat/closed mode, scout sticky cards, release biologicals (optional lotId consumes a persisted beneficial input lot), service a faulted controller, or read climate status. Incompatible beneficials are rejected before charging. Unmanaged structures keep the flat frost buffer.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "beneficial": {
+          "type": "string"
+        },
+        "beneficial_id": {
+          "type": "string"
+        },
+        "buffer": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "bufferPh": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "buffer_m": {
+          "type": "number"
+        },
+        "dairyStatus": {
+          "type": "string"
+        },
+        "dairy_status": {
+          "type": "string"
+        },
+        "field_id": {
+          "type": "string"
+        },
+        "frostPocketOffsetC": {
+          "type": "number"
         },
         "grainLotId": {
+          "type": "string"
+        },
+        "heatFactor": {
+          "type": "number",
+          "minimum": 0
+        },
+        "inputProductId": {
           "type": "string"
         },
         "inventoryLotId": {
@@ -144,7 +227,444 @@
         "mineralLotId": {
           "type": "string"
         },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "permanent_vegetated_buffer_ft": {
+          "type": "number"
+        },
+        "proteinLotId": {
+          "type": "string"
+        },
+        "rate_card_id": {
+          "type": "string"
+        },
+        "read_back": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "seed_lot_id": {
+          "type": "string"
+        },
+        "setpointC": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "sourceLotId": {
+          "type": "string"
+        },
+        "structure_id": {
+          "type": "string"
+        },
+        "targetHumidityPct": {
+          "type": "number"
+        },
+        "unitStructure": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "verb": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "manage_greenhouseOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "manage_harvest",
+    "description": "Harvest logistics: assign a grain cart with starvation estimate, book a priced non-overlapping custom crew, set post-harvest straw fate, or read the harvest-logistics status including the bounded per-field/crop-year harvest summaries (the year recap that survives rollover).",
+    "domain": "field_work",
+    "action": "manage_harvest",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "manage_harvestInput",
+      "description": "Harvest logistics: assign a grain cart with starvation estimate, book a priced non-overlapping custom crew, set post-harvest straw fate, or read the harvest-logistics status including the bounded per-field/crop-year harvest summaries (the year recap that survives rollover).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "acres": {
+          "type": "number"
+        },
+        "action": {
+          "type": "string"
+        },
+        "benchmarkRevenueCentsPerAcre": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "bookCents": {
+          "type": "number"
+        },
+        "bunkCmPerHead": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "bunk_cm_per_head": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "capacityBuPerHour": {
+          "type": "number"
+        },
+        "cartCapacityBu": {
+          "type": "number"
+        },
+        "cart_id": {
+          "type": "string"
+        },
+        "crewSize": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "crew_id": {
+          "type": "string"
+        },
+        "crop": {
+          "type": "string"
+        },
+        "cropLoadPct": {
+          "type": "number"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "crops": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "dairyStatus": {
+          "type": "string"
+        },
+        "dairy_status": {
+          "type": "string"
+        },
+        "days": {
+          "type": "number"
+        },
+        "dose_ml_per_head": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "drydownRatePctPerDay": {
+          "type": "number"
+        },
+        "dueYearIndex": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "exchangeRatePerHour": {
+          "type": "number"
+        },
+        "fate": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "feeCentsPerUnit": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "field_id": {
+          "type": "string"
+        },
+        "fuelLitresPerBu": {
+          "type": "number"
+        },
+        "grainKg": {
+          "type": "number"
+        },
+        "grainLotId": {
+          "type": "string"
+        },
+        "grainTemperatureC": {
+          "type": "number"
+        },
+        "neighbouringCrop": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "order_id": {
+          "type": "string"
+        },
+        "priceCentsPerBu": {
+          "type": "number"
+        },
+        "rateLbPerAc": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "read_back": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "reserveCentsPerHead": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "startDay": {
+          "type": "number"
+        },
+        "strikeCentsPerUnit": {
+          "type": "number"
+        },
+        "verb": {
+          "type": "string"
+        },
+        "wage_cents_per_hour": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "yardageCentsPerHead": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "year": {
+          "type": "number"
+        },
+        "yearIndex": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "manage_harvestOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "build_postharvest_line",
+    "description": "Buy a wash/pack, cooling or grading line. Lines add NAV value and have bounded daily capacity.",
+    "domain": "field_work",
+    "action": "build_postharvest_line",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "build_postharvest_lineInput",
+      "description": "Buy a wash/pack, cooling or grading line. Lines add NAV value and have bounded daily capacity.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "allowCapacityRegression": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "animal_unit_capacity": {
+          "type": "number"
+        },
+        "capacityBuPerHour": {
+          "type": "number"
+        },
+        "collateralValueCents": {
+          "type": "number"
+        },
+        "collateral_value_cents": {
+          "type": "number"
+        },
+        "kind": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "lineId": {
+          "type": "string"
+        },
+        "lineKind": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "verb": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "build_postharvest_lineOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "process_harvest_lot",
+    "description": "Run an inventory lot through a post-harvest line: bounded capacity, labour and energy costs, trim loss and a grade premium. A lot reserved for a crop-share settlement must be settled first.",
+    "domain": "field_work",
+    "action": "process_harvest_lot",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "process_harvest_lotInput",
+      "description": "Run an inventory lot through a post-harvest line: bounded capacity, labour and energy costs, trim loss and a grade premium. A lot reserved for a crop-share settlement must be settled first.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "allowCapacityRegression": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "animal_unit_capacity": {
+          "type": "number"
+        },
+        "bonusSharePct": {
+          "type": "number"
+        },
+        "capacityBuPerHour": {
+          "type": "number"
+        },
+        "costCents": {
+          "type": "number",
+          "readOnly": true
+        },
+        "crop": {
+          "type": "string"
+        },
+        "cropLoadPct": {
+          "type": "number"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "crops": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "grainLotId": {
+          "type": "string"
+        },
+        "inventoryCents": {
+          "type": "number"
+        },
+        "inventoryLotId": {
+          "type": "string"
+        },
+        "lineId": {
+          "type": "string"
+        },
+        "loss_day": {
+          "type": "number"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "mineralLotId": {
+          "type": "string"
+        },
+        "neighbouringCrop": {
+          "not": {
+            "type": "null"
+          }
+        },
         "payForSandbags": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "premiumChannel": {
           "not": {
             "type": "null"
           }
@@ -154,6 +674,11 @@
         },
         "seed_lot_id": {
           "type": "string"
+        },
+        "shares": {
+          "not": {
+            "type": "null"
+          }
         },
         "sourceLotId": {
           "type": "string"
@@ -168,7 +693,7 @@
       }
     },
     "outputSchema": {
-      "title": "sell_perennial_fruitOutput",
+      "title": "process_harvest_lotOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -192,215 +717,20 @@
     }
   },
   {
-    "name": "record_block_yield",
-    "description": "Record one bounded annual advisory yield observation on a perennial block. Advisory only: it never changes biennial bearing and never consumes the year’s real harvest record. Duplicate-year and invalid scores are ignored.",
+    "name": "get_postharvest_status",
+    "description": "Report installed post-harvest lines, published profiles and today’s processed kilograms.",
     "domain": "field_work",
-    "action": "record_block_yield",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "record_block_yieldInput",
-      "description": "Record one bounded annual advisory yield observation on a perennial block. Advisory only: it never changes biennial bearing and never consumes the year’s real harvest record. Duplicate-year and invalid scores are ignored.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "field_id": {
-          "type": "string"
-        },
-        "yieldScore": {
-          "type": "number"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      },
-      "allOf": [
-        {
-          "anyOf": [
-            {
-              "required": [
-                "fieldId"
-              ],
-              "properties": {
-                "fieldId": {
-                  "type": "string"
-                }
-              }
-            },
-            {
-              "required": [
-                "field_id"
-              ],
-              "properties": {
-                "field_id": {
-                  "type": "string"
-                }
-              }
-            }
-          ]
-        },
-        {
-          "anyOf": [
-            {
-              "required": [
-                "fieldId"
-              ],
-              "properties": {
-                "fieldId": {
-                  "type": "string"
-                }
-              }
-            },
-            {
-              "required": [
-                "field_id"
-              ],
-              "properties": {
-                "field_id": {
-                  "type": "string"
-                }
-              }
-            }
-          ]
-        }
-      ]
-    },
-    "outputSchema": {
-      "title": "record_block_yieldOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "remove_perennial_block",
-    "description": "Remove an established block, release its NAV-bearing structure and recover its current structure resale value as cash (no age adjustment). The only capital exit for an orchard investment.",
-    "domain": "field_work",
-    "action": "remove_perennial_block",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "remove_perennial_blockInput",
-      "description": "Remove an established block, release its NAV-bearing structure and recover its current structure resale value as cash (no age adjustment). The only capital exit for an orchard investment.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "field_id": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      },
-      "allOf": [
-        {
-          "anyOf": [
-            {
-              "required": [
-                "fieldId"
-              ],
-              "properties": {
-                "fieldId": {
-                  "type": "string"
-                }
-              }
-            },
-            {
-              "required": [
-                "field_id"
-              ],
-              "properties": {
-                "field_id": {
-                  "type": "string"
-                }
-              }
-            }
-          ]
-        },
-        {
-          "anyOf": [
-            {
-              "required": [
-                "fieldId"
-              ],
-              "properties": {
-                "fieldId": {
-                  "type": "string"
-                }
-              }
-            },
-            {
-              "required": [
-                "field_id"
-              ],
-              "properties": {
-                "field_id": {
-                  "type": "string"
-                }
-              }
-            }
-          ]
-        }
-      ]
-    },
-    "outputSchema": {
-      "title": "remove_perennial_blockOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_perennial_status",
-    "description": "Report perennial blocks, their training systems, crop load and overdue care. Read-only.",
-    "domain": "field_work",
-    "action": "get_perennial_status",
+    "action": "get_postharvest_status",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_perennial_statusInput",
-      "description": "Report perennial blocks, their training systems, crop load and overdue care. Read-only.",
+      "title": "get_postharvest_statusInput",
+      "description": "Report installed post-harvest lines, published profiles and today’s processed kilograms.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "crop_id": {
-          "type": "string"
+        "days": {
+          "type": "number"
         },
         "fromDay": {
           "type": "number"
@@ -408,7 +738,15 @@
         "limit": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 500
+          "maximum": 25
+        },
+        "lineId": {
+          "type": "string"
+        },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
         },
         "toDay": {
           "type": "number"
@@ -428,7 +766,7 @@
       }
     },
     "outputSchema": {
-      "title": "get_perennial_statusOutput",
+      "title": "get_postharvest_statusOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -452,128 +790,45 @@
     }
   },
   {
-    "name": "get_perennial_profiles",
-    "description": "Pre-commitment disclosure for every orchard/vineyard profile: bearing age, care windows, establishment cost, yield and price bands, and whether the block can monetize inside the 365-day horizon. Read-only.",
+    "name": "build_protected_structure",
+    "description": "Build a greenhouse, high tunnel, nursery or cold frame on a field. Structures cost capital and nightly energy and improve field quality.",
     "domain": "field_work",
-    "action": "get_perennial_profiles",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_perennial_profilesInput",
-      "description": "Pre-commitment disclosure for every orchard/vineyard profile: bearing age, care windows, establishment cost, yield and price bands, and whether the block can monetize inside the 365-day horizon. Read-only.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "fromDay": {
-          "type": "number"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 500
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "yearIndex": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "zone_id": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_perennial_profilesOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "plant_intercrop",
-    "description": "Plant a priced clover, vetch, cereal rye, oats-nurse or cover_mix interseed companion. Creates standing forage that can be grazed or terminated for a nitrogen credit; cover_mix uses the catalog 70/16/7 blend and is the only interseed-allowed crop.",
-    "domain": "field_work",
-    "action": "plant_intercrop",
+    "action": "build_protected_structure",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "plant_intercropInput",
-      "description": "Plant a priced clover, vetch, cereal rye, oats-nurse or cover_mix interseed companion. Creates standing forage that can be grazed or terminated for a nitrogen credit; cover_mix uses the catalog 70/16/7 blend and is the only interseed-allowed crop.",
+      "title": "build_protected_structureInput",
+      "description": "Build a greenhouse, high tunnel, nursery or cold frame on a field. Structures cost capital and nightly energy and improve field quality.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "action": {
           "type": "string"
         },
-        "advisoryOnly": {
-          "type": "boolean"
+        "costCents": {
+          "type": "number",
+          "readOnly": true
         },
-        "companion_id": {
+        "field_id": {
           "type": "string"
         },
-        "crop": {
-          "type": "string"
-        },
-        "cropLoadPct": {
-          "type": "number"
-        },
-        "crop_id": {
-          "type": "string"
-        },
-        "crops": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": true
-          }
-        },
-        "forageTarget": {
-          "type": "string"
-        },
-        "neighbouringCrop": {
+        "kind": {
           "not": {
             "type": "null"
           }
         },
-        "nitrogenForm": {
+        "structureKind": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "structure_id": {
           "type": "string"
         },
-        "nitrogenTiming": {
+        "unitStructure": {
           "not": {
             "type": "null"
           }
-        },
-        "payForSandbags": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "snow_cover_cm": {
-          "type": "number"
         },
         "verb": {
           "type": "string"
@@ -585,371 +840,7 @@
       }
     },
     "outputSchema": {
-      "title": "plant_intercropOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "graze_cover_crop",
-    "description": "Graze standing cover forage into a herd feed reserve. Paid, rest-limited and returns manure nutrients to the field.",
-    "domain": "field_work",
-    "action": "graze_cover_crop",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "graze_cover_cropInput",
-      "description": "Graze standing cover forage into a herd feed reserve. Paid, rest-limited and returns manure nutrients to the field.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "crop": {
-          "type": "string"
-        },
-        "cropLoadPct": {
-          "type": "number"
-        },
-        "crop_id": {
-          "type": "string"
-        },
-        "crops": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": true
-          }
-        },
-        "field_id": {
-          "type": "string"
-        },
-        "forageTarget": {
-          "type": "string"
-        },
-        "guardianHerdId": {
-          "type": "string"
-        },
-        "guardian_herd_id": {
-          "type": "string"
-        },
-        "herd_id": {
-          "type": "string"
-        },
-        "manureKg": {
-          "type": "number"
-        },
-        "neighbouringCrop": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "reserveCentsPerHead": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "snow_cover_cm": {
-          "type": "number"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "graze_cover_cropOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "terminate_intercrop",
-    "description": "Terminate a companion crop, returning biomass nitrogen to soil and residue to the field.",
-    "domain": "field_work",
-    "action": "terminate_intercrop",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "terminate_intercropInput",
-      "description": "Terminate a companion crop, returning biomass nitrogen to soil and residue to the field.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "crop": {
-          "type": "string"
-        },
-        "cropLoadPct": {
-          "type": "number"
-        },
-        "crop_id": {
-          "type": "string"
-        },
-        "crops": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": true
-          }
-        },
-        "field_id": {
-          "type": "string"
-        },
-        "neighbouringCrop": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "nitrogenForm": {
-          "type": "string"
-        },
-        "nitrogenTiming": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "residueViolation": {
-          "type": "boolean"
-        },
-        "soilMoistureMm": {
-          "type": "number"
-        },
-        "soilNSupplyLbAc": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "soilTempC": {
-          "type": "number"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "terminate_intercropOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "raise_transplants",
-    "description": "Raise a bounded batch of seedlings in a nursery or greenhouse. Cells cost cash and become ready after the crop-specific window.",
-    "domain": "field_work",
-    "action": "raise_transplants",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "raise_transplantsInput",
-      "description": "Raise a bounded batch of seedlings in a nursery or greenhouse. Cells cost cash and become ready after the crop-specific window.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "field_id": {
-          "type": "string"
-        },
-        "crop_id": {
-          "type": "string"
-        },
-        "cells": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 20000,
-          "description": "Plug count; each cell is charged at the crop’s per-cell cost."
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "raise_transplantsOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_intercrop_status",
-    "description": "Report companion crops, grazing bouts, quality factor and standing alerts. Read-only.",
-    "domain": "field_work",
-    "action": "get_intercrop_status",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_intercrop_statusInput",
-      "description": "Report companion crops, grazing bouts, quality factor and standing alerts. Read-only.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "crop_id": {
-          "type": "string"
-        },
-        "fromDay": {
-          "type": "number"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 500
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "yearIndex": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "zone_id": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_intercrop_statusOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "plant_transplants",
-    "description": "Plant a ready nursery-raised batch into the selected field, booking a population-adjusted establishment bonus through the normal planting work order. A frostOverride is required when the seeded planting-weather gate reports FROST_RISK; an override can still produce a reduced stand.",
-    "domain": "field_work",
-    "action": "plant_transplants",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "plant_transplantsInput",
-      "description": "Plant a ready nursery-raised batch into the selected field, booking a population-adjusted establishment bonus through the normal planting work order. A frostOverride is required when the seeded planting-weather gate reports FROST_RISK; an override can still produce a reduced stand.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "field_id": {
-          "type": "string"
-        },
-        "batch_id": {
-          "type": "string"
-        },
-        "frost_override": {
-          "type": "boolean"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      },
-      "required": []
-    },
-    "outputSchema": {
-      "title": "plant_transplantsOutput",
+      "title": "build_protected_structureOutput",
       "type": "object",
       "properties": {
         "ok": {

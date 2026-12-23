@@ -1,10 +1,12 @@
 /** Cold-start machinery slice: cold uplift, status risk, winterising and tankless refusal. */
+import '../../../src/farmbench/runner/tool-validation.ts';
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { ppeHazardFactor } from '../../../src/farmbench/engine/labour-compliance.ts';
 import {
   breakdownHazard,
   coldStartFailureRisk,
+  dayOrdinal,
   isFreezingSeason,
   machineBreakdownProbability,
   rollBreakdown,
@@ -385,6 +387,54 @@ describe('get_machinery_status reports the current cold risk', () => {
     });
     expect(statusRow(summer, seed, machine.machineId)['coldStartRiskPct']).toBe(
       coldStartFailureRisk(false, freezing) * 100,
+    );
+  });
+});
+
+describe('get_machinery_status projects calibration due/overdue', () => {
+  interface CalibrationRow {
+    readonly kind: string;
+    readonly lastCalibratedDay: number | null;
+    readonly dueDay: number | null;
+    readonly overdueDays: number | null;
+    readonly overdue: boolean;
+  }
+  interface CalibrationView {
+    readonly rows: readonly CalibrationRow[];
+    readonly overdueKinds: readonly string[];
+  }
+  const calibrationOf = (row: Record<string, unknown>): CalibrationView =>
+    row['calibration'] as CalibrationView;
+
+  test('a never-calibrated machine is overdue per applicable kind and a fresh stamp clears it', () => {
+    const base = buildStartingState(catalog);
+    const state: FarmState = { ...base, clock: { ...base.clock, day: 1 } };
+    const seed = 'slice13-calibration';
+    const target = state.machinery.machines
+      .map((machine) => ({
+        machine,
+        calibration: calibrationOf(statusRow(state, seed, machine.machineId)),
+      }))
+      .find((entry) => entry.calibration.rows.length > 0);
+    if (target === undefined) throw new Error('no calibratable machine');
+    // No stamp means never calibrated: the debit bites, so every applicable
+    // kind reads overdue with no due day rather than a silent zero.
+    for (const row of target.calibration.rows) {
+      expect(row.lastCalibratedDay).toBeNull();
+      expect(row.dueDay).toBeNull();
+      expect(row.overdueDays).toBeNull();
+      expect(row.overdue).toBe(true);
+    }
+    const kind = target.calibration.rows[0]?.kind;
+    if (kind === undefined) throw new Error('missing calibration kind');
+    const today = dayOrdinal(state.clock.yearIndex, state.clock.day);
+    const staged = withMachine(state, target.machine.machineId, {
+      calibrationDays: { [kind]: today },
+    });
+    const after = calibrationOf(statusRow(staged, seed, target.machine.machineId));
+    expect(after.overdueKinds).not.toContain(kind);
+    expect(after.rows.find((row) => row.kind === kind)?.lastCalibratedDay).toBe(
+      today,
     );
   });
 });

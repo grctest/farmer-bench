@@ -809,9 +809,9 @@ export function flowerEnterpriseBudget(
   const cullBunches = lots.reduce(
     (total, lot) =>
       total +
-      ((lot.grade ?? lot.storageQuality?.flowerQuality?.grade) === 'cull'
-        ? Math.max(0, lot.quantity)
-        : 0),
+      // The sale grade (worst label, snapshot decay included) is the one the
+      // outlet will pay, so the budget must not read an optimistic label.
+      (persistedFlowerSaleGrade(lot) === 'cull' ? Math.max(0, lot.quantity) : 0),
     0,
   );
   const labourPostings = (

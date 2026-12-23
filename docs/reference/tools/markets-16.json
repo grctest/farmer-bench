@@ -1,14 +1,14 @@
 [
   {
-    "name": "roll_futures",
-    "description": "Roll a futures position to a later delivery at engine quotes: close the near leg at its mark, open the deferred leg with one balanced margin/P&L posting and report the captured spread. Prices are never caller-supplied.",
+    "name": "accept_custom_job",
+    "description": "Accept one published neighbour custom-work offer and settle it only after the promised field work is recorded as a work order. Owner hours are derived unconditionally, and phase/season caps are cumulative and shared with record_ancillary_income; accepting the same offer twice does not pay twice. Posted offers name the completed workOrderId that backs them.",
     "domain": "markets",
-    "action": "roll_futures",
-    "phase": "*",
+    "action": "accept_custom_job",
+    "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "roll_futuresInput",
-      "description": "Roll a futures position to a later delivery at engine quotes: close the near leg at its mark, open the deferred leg with one balanced margin/P&L posting and report the captured spread. Prices are never caller-supplied.",
+      "title": "accept_custom_jobInput",
+      "description": "Accept one published neighbour custom-work offer and settle it only after the promised field work is recorded as a work order. Owner hours are derived unconditionally, and phase/season caps are cumulative and shared with record_ancillary_income; accepting the same offer twice does not pay twice. Posted offers name the completed workOrderId that backs them.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -233,9 +233,7 @@
           "type": "string"
         },
         "completed": {
-          "not": {
-            "type": "null"
-          }
+          "type": "boolean"
         },
         "components": {
           "not": {
@@ -350,9 +348,7 @@
           "type": "number"
         },
         "daysLate": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "daysRemaining": {
           "not": {
@@ -909,7 +905,7 @@
         "offFarmHours": {
           "type": "number"
         },
-        "offerId": {
+        "offer_id": {
           "type": "string"
         },
         "openBreaches": {
@@ -1412,11 +1408,6 @@
         "variety_id": {
           "type": "string"
         },
-        "ventilationOn": {
-          "not": {
-            "type": "null"
-          }
-        },
         "ventilation_on": {
           "not": {
             "type": "null"
@@ -1536,7 +1527,7 @@
         "zone_id": {
           "type": "string"
         },
-        "positionId": {
+        "work_order_id": {
           "type": "string"
         },
         "dry_run": {
@@ -1546,7 +1537,7 @@
       }
     },
     "outputSchema": {
-      "title": "roll_futuresOutput",
+      "title": "accept_custom_jobOutput",
       "type": "object",
       "properties": {
         "ok": {

@@ -203,6 +203,16 @@ export function ecosystemEnrollmentRecord(
   if (!Number.isSafeInteger(contractYears) || contractYears < 1) {
     throw new RangeError('ecosystem contract years must be a positive integer');
   }
+  if (
+    input.measurementUncertaintyPct !== undefined &&
+    (!Number.isFinite(input.measurementUncertaintyPct) ||
+      input.measurementUncertaintyPct < 0 ||
+      input.measurementUncertaintyPct > 100)
+  ) {
+    // The credit calculation refuses this band, so persisting it would crash
+    // the next invariant sweep: refuse at the record boundary instead.
+    throw new RangeError('measurement uncertainty must be in [0, 100]');
+  }
   const ends = addYears(input.yearIndex, input.day, contractYears);
   return {
     id: input.id,
@@ -245,10 +255,12 @@ function corroboratedPracticeAction(
 ): boolean {
   return (state.extendedSystems?.operationsLog ?? []).some((entry) => {
     if (
-      !entry.filedByAgent ||
       entry.action !== action ||
       entry.targetId !== fieldId ||
-      entry.workOrderId === undefined
+      entry.workOrderId === undefined ||
+      // Practice evidence is per-year: a prior season's filed work cannot
+      // substantiate this year's credits from inside the retention window.
+      entry.yearIndex !== state.clock.yearIndex
     ) {
       return false;
     }

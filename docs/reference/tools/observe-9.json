@@ -1,0 +1,905 @@
+[
+  {
+    "name": "manage_consultation",
+    "description": "Paid specialist opinions with latency and confidence: book a consult with a graded brief (request), read pending and resolved replies with the shared 24-per-year and 6-per-specialist-per-year budget plus lifetime retained use (status), or cancel an unreplied request before arrival for a full refund (cancel; once the reply is due the fee is forfeited). Fees, lags, accuracy, bias, conflict and topics are listed in status. Lawyer: 30000c, 6-day lag, 0.84 accuracy, 0.03 bias, no conflict, contract topic only. Accountant: 20000c, 5-day lag, 0.88 accuracy, 0.02 bias, finance topic only. Lawyer is no-conflict and standing-neutral: advice never changes reputation or lien standing, but an adverse contract review can hold a sale until rebooked. Crop: 15000c, 3-day lag, 0.86 accuracy, 0.12 disclosed bias; resolve_second_opinion clears a conflict-verification spray hold. Union rep: 5000c, 1-day lag, 0.80 accuracy, 0.06 bias, no conflict, labour topic only; its advice gates payroll. Nutritionist: 12000c, 2-day lag, 0.82 accuracy, 0.10 disclosed bias, nutrition topic only; apply_advice with consultationId turns a resolved reply into a bounded, state-priced ration/mineral change (copper-gated). Replies are advisory and never publish hidden farm truth.",
+    "domain": "observe",
+    "action": "manage_consultation",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "manage_consultationInput",
+      "description": "Paid specialist opinions with latency and confidence: book a consult with a graded brief (request), read pending and resolved replies with the shared 24-per-year and 6-per-specialist-per-year budget plus lifetime retained use (status), or cancel an unreplied request before arrival for a full refund (cancel; once the reply is due the fee is forfeited). Fees, lags, accuracy, bias, conflict and topics are listed in status. Lawyer: 30000c, 6-day lag, 0.84 accuracy, 0.03 bias, no conflict, contract topic only. Accountant: 20000c, 5-day lag, 0.88 accuracy, 0.02 bias, finance topic only. Lawyer is no-conflict and standing-neutral: advice never changes reputation or lien standing, but an adverse contract review can hold a sale until rebooked. Crop: 15000c, 3-day lag, 0.86 accuracy, 0.12 disclosed bias; resolve_second_opinion clears a conflict-verification spray hold. Union rep: 5000c, 1-day lag, 0.80 accuracy, 0.06 bias, no conflict, labour topic only; its advice gates payroll. Nutritionist: 12000c, 2-day lag, 0.82 accuracy, 0.10 disclosed bias, nutrition topic only; apply_advice with consultationId turns a resolved reply into a bounded, state-priced ration/mineral change (copper-gated). Replies are advisory and never publish hidden farm truth.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "verb": {
+          "type": "string"
+        },
+        "specialist_id": {
+          "type": "string"
+        },
+        "topic": {
+          "type": "string"
+        },
+        "subject": {
+          "type": "string"
+        },
+        "brief": {
+          "type": "string"
+        },
+        "question": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "requestId": {
+          "type": "string"
+        },
+        "secondId": {
+          "type": "string"
+        },
+        "secondConsultationId": {
+          "type": "string"
+        },
+        "requestKey": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "consultationId": {
+          "type": "string"
+        }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "properties": {
+                "action": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "action"
+              ]
+            },
+            {
+              "properties": {
+                "verb": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "verb"
+              ]
+            }
+          ]
+        },
+        {
+          "anyOf": [
+            {
+              "not": {
+                "anyOf": [
+                  {
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "const": "request"
+                      }
+                    },
+                    "required": [
+                      "action"
+                    ]
+                  },
+                  {
+                    "properties": {
+                      "verb": {
+                        "type": "string",
+                        "const": "request"
+                      }
+                    },
+                    "required": [
+                      "verb"
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "allOf": [
+                {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "specialistId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "specialistId"
+                      ]
+                    },
+                    {
+                      "properties": {
+                        "specialist_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "specialist_id"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "topic": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "topic"
+                      ]
+                    },
+                    {
+                      "properties": {
+                        "subject": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "subject"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "brief": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "brief"
+                      ]
+                    },
+                    {
+                      "properties": {
+                        "question": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "question"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "required": [
+                      "action"
+                    ],
+                    "properties": {
+                      "action": {
+                        "const": "request"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "verb"
+                    ],
+                    "properties": {
+                      "verb": {
+                        "const": "request"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "then": {
+            "allOf": [
+              {
+                "anyOf": [
+                  {
+                    "required": [
+                      "specialistId"
+                    ],
+                    "properties": {
+                      "specialistId": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "specialist_id"
+                    ],
+                    "properties": {
+                      "specialist_id": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "anyOf": [
+                  {
+                    "required": [
+                      "topic"
+                    ],
+                    "properties": {
+                      "topic": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "subject"
+                    ],
+                    "properties": {
+                      "subject": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "anyOf": [
+                  {
+                    "required": [
+                      "brief"
+                    ],
+                    "properties": {
+                      "brief": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "question"
+                    ],
+                    "properties": {
+                      "question": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "outputSchema": {
+      "title": "manage_consultationOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "consult_union_rep",
+    "description": "Direct booking of the union representative for a labour grievance. Reads brief/question and books the same paid, state-priced union_rep consultation as manage_consultation request (5000c, 1-day lag, labour topic); requestKey dedupes a routed letter. The reply gates payroll and is advisory, never hidden farm truth.",
+    "domain": "observe",
+    "action": "consult_union_rep",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "consult_union_repInput",
+      "description": "Direct booking of the union representative for a labour grievance. Reads brief/question and books the same paid, state-priced union_rep consultation as manage_consultation request (5000c, 1-day lag, labour topic); requestKey dedupes a routed letter. The reply gates payroll and is advisory, never hidden farm truth.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "brief": {
+          "type": "string"
+        },
+        "question": {
+          "type": "string"
+        },
+        "requestKey": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "letterId": {
+          "type": "string"
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "brief"
+          ],
+          "properties": {
+            "brief": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "required": [
+            "question"
+          ],
+          "properties": {
+            "question": {
+              "type": "string"
+            }
+          }
+        }
+      ]
+    },
+    "outputSchema": {
+      "title": "consult_union_repOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "list_sensors",
+    "description": "List purchased sensors/stations and their coverage, accuracy and outage state.",
+    "domain": "observe",
+    "action": "list_sensors",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "list_sensorsInput",
+      "description": "List purchased sensors/stations and their coverage, accuracy and outage state.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cursor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "days": {
+          "type": "number"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "list_sensorsOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_strip_trials",
+    "description": "Return recorded strip trials and their latest multi-year results.",
+    "domain": "observe",
+    "action": "get_strip_trials",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_strip_trialsInput",
+      "description": "Return recorded strip trials and their latest multi-year results.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "days": {
+          "type": "number"
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "yearIndex": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "zone_id": {
+          "type": "string"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_strip_trialsOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "set_marketing_plan",
+    "description": "Create or update the marketing plan targets used for coherence scoring.",
+    "domain": "observe",
+    "action": "set_marketing_plan",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "set_marketing_planInput",
+      "description": "Create or update the marketing plan targets used for coherence scoring.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "animal_id": {
+          "type": "string"
+        },
+        "colony_id": {
+          "type": "string"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "crops": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "cursor": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "fall_plan": {
+          "type": "object",
+          "properties": {
+            "form": {
+              "type": "string"
+            },
+            "rateLbNPerAcre": {
+              "type": "number"
+            },
+            "applicationDay": {
+              "type": "number"
+            },
+            "soilTempC": {
+              "type": "number"
+            },
+            "inhibitorUsed": {
+              "type": "boolean"
+            },
+            "springPrecipMm": {
+              "type": "number"
+            }
+          },
+          "additionalProperties": true
+        },
+        "field_id": {
+          "type": "string"
+        },
+        "forageTarget": {
+          "type": "string"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "gddTarget": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "implement_id": {
+          "type": "string"
+        },
+        "inhibitorUsed": {
+          "type": "boolean"
+        },
+        "inventoryLotId": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loan_id": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "notes": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
+        "payForSandbags": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "policy_id": {
+          "type": "string"
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
+        },
+        "standPlanId": {
+          "type": "string"
+        },
+        "strategy": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "supplier_id": {
+          "type": "string"
+        },
+        "targetHumidityPct": {
+          "type": "number"
+        },
+        "targetPh": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "targets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "verb": {
+          "type": "string"
+        },
+        "work_order_id": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "set_marketing_planOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "manage_work_windows",
+    "description": "Weather work windows: opt into smoke/lightning day flags, or read the consolidated spray, harvest and outdoor windows for a field.",
+    "domain": "observe",
+    "action": "manage_work_windows",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "manage_work_windowsInput",
+      "description": "Weather work windows: opt into smoke/lightning day flags, or read the consolidated spray, harvest and outdoor windows for a field.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "age_days": {
+          "type": "number"
+        },
+        "appealDay": {
+          "type": "number"
+        },
+        "applicationDay": {
+          "type": "number"
+        },
+        "dayLengthHours": {
+          "type": "number"
+        },
+        "days": {
+          "type": "number"
+        },
+        "daysLate": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "daysRemaining": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "daysSinceFec": {
+          "type": "number"
+        },
+        "days_bred": {
+          "type": "number"
+        },
+        "deficiency_flags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "deliveryDay": {
+          "type": "number"
+        },
+        "deliveryDays": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365
+          }
+        },
+        "drydownRatePctPerDay": {
+          "type": "number"
+        },
+        "dueDay": {
+          "type": "number"
+        },
+        "durationDays": {
+          "type": "number"
+        },
+        "endDay": {
+          "type": "number"
+        },
+        "field_id": {
+          "type": "string"
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "horizonDays": {
+          "type": "number"
+        },
+        "loss_day": {
+          "type": "number"
+        },
+        "payForSandbags": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "pickup_day": {
+          "type": "number"
+        },
+        "planting_day": {
+          "type": "number"
+        },
+        "predictedFloweringDay": {
+          "type": "number"
+        },
+        "read_back": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "reportedDay": {
+          "type": "number"
+        },
+        "scheduledDay": {
+          "type": "number"
+        },
+        "smokeIndex": {
+          "type": "number"
+        },
+        "smokeTaintPct": {
+          "type": "number"
+        },
+        "spray_now_override": {
+          "type": "boolean"
+        },
+        "standstill_days": {
+          "type": "number"
+        },
+        "startDay": {
+          "type": "number"
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "transitionDays": {
+          "type": "number"
+        },
+        "transition_days": {
+          "type": "number"
+        },
+        "verb": {
+          "type": "string"
+        },
+        "weatherRecord": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "windowDays": {
+          "type": "number"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "manage_work_windowsOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  }
+]

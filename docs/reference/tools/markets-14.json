@@ -1,25 +1,17 @@
 [
   {
-    "name": "roll_forward_contract",
-    "description": "Roll an open forward-family contract to a later delivery at the engine delivery-day quote: pays the per-unit carry fee, re-prices the contract and reports the captured price spread as unrealized until delivery settlement. The new price is never caller-supplied.",
+    "name": "get_cull_quote",
+    "description": "Pre-sale cull price per head from state-derived species weight, condition and published class/timing curves; caller prices are ignored.",
     "domain": "markets",
-    "action": "roll_contract",
+    "action": "get_cull_quote",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "roll_forward_contractInput",
-      "description": "Roll an open forward-family contract to a later delivery at the engine delivery-day quote: pays the per-unit carry fee, re-prices the contract and reports the captured price spread as unrealized until delivery settlement. The new price is never caller-supplied.",
+      "title": "get_cull_quoteInput",
+      "description": "Pre-sale cull price per head from state-derived species weight, condition and published class/timing curves; caller prices are ignored.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "positionId": {
-          "type": "string"
-        },
-        "position": {
-          "not": {
-            "type": "null"
-          }
-        },
         "PPE": {
           "type": "string"
         },
@@ -1189,11 +1181,6 @@
         "shrinkPct": {
           "type": "number"
         },
-        "side": {
-          "not": {
-            "type": "null"
-          }
-        },
         "sire_id": {
           "type": "string"
         },
@@ -1425,11 +1412,6 @@
         "variety_id": {
           "type": "string"
         },
-        "ventilationOn": {
-          "not": {
-            "type": "null"
-          }
-        },
         "ventilation_on": {
           "not": {
             "type": "null"
@@ -1549,42 +1531,17 @@
         "zone_id": {
           "type": "string"
         },
+        "avgWeightKg": {
+          "type": "number"
+        },
         "dry_run": {
           "type": "boolean",
           "description": "When true, preview the invocation against isolated state without mutating the farm."
         }
-      },
-      "allOf": [
-        {
-          "anyOf": [
-            {
-              "required": [
-                "positionId"
-              ],
-              "properties": {
-                "positionId": {
-                  "type": "string"
-                }
-              }
-            },
-            {
-              "required": [
-                "position"
-              ],
-              "properties": {
-                "position": {
-                  "not": {
-                    "type": "null"
-                  }
-                }
-              }
-            }
-          ]
-        }
-      ]
+      }
     },
     "outputSchema": {
-      "title": "roll_forward_contractOutput",
+      "title": "get_cull_quoteOutput",
       "type": "object",
       "properties": {
         "ok": {

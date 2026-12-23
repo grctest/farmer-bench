@@ -1,5 +1,720 @@
 [
   {
+    "name": "manage_manure",
+    "description": "Manure storage: register a facility, read fill levels, haul or sell manure, build and turn compost windrows, apply finished compost through the soil-amendment path, or retire an empty facility. Actions: register (facilityId, kind, capacityKg), status, haul/sell (facilityId, kg, distanceKm), pile (facilityId, feedstockKg), turn (windrowId), apply (windrowId, fieldId), dispose (facilityId).",
+    "domain": "field_work",
+    "action": "manage_manure",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "manage_manureInput",
+      "description": "Manure storage: register a facility, read fill levels, haul or sell manure, build and turn compost windrows, apply finished compost through the soil-amendment path, or retire an empty facility. Actions: register (facilityId, kind, capacityKg), status, haul/sell (facilityId, kg, distanceKm), pile (facilityId, feedstockKg), turn (windrowId), apply (windrowId, fieldId), dispose (facilityId).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "verb": {
+          "type": "string"
+        },
+        "facilityId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "pit",
+            "lagoon",
+            "stockpile"
+          ]
+        },
+        "capacityKg": {
+          "type": "number",
+          "minimum": 1
+        },
+        "kg": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "distanceKm": {
+          "type": "number",
+          "minimum": 0
+        },
+        "feedstockKg": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "windrowId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fieldId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "properties": {
+                "action": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "action"
+              ]
+            },
+            {
+              "properties": {
+                "verb": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "verb"
+              ]
+            }
+          ]
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "properties": {
+                  "action": {
+                    "const": "register"
+                  }
+                },
+                "required": [
+                  "action"
+                ]
+              },
+              {
+                "properties": {
+                  "verb": {
+                    "const": "register"
+                  }
+                },
+                "required": [
+                  "verb"
+                ]
+              }
+            ]
+          },
+          "then": {
+            "allOf": [
+              {
+                "properties": {
+                  "facilityId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "facilityId"
+                ]
+              },
+              {
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "pit",
+                      "lagoon",
+                      "stockpile"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind"
+                ]
+              },
+              {
+                "properties": {
+                  "capacityKg": {
+                    "type": "number",
+                    "minimum": 1
+                  }
+                },
+                "required": [
+                  "capacityKg"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "properties": {
+                  "action": {
+                    "const": "haul"
+                  }
+                },
+                "required": [
+                  "action"
+                ]
+              },
+              {
+                "properties": {
+                  "verb": {
+                    "const": "haul"
+                  }
+                },
+                "required": [
+                  "verb"
+                ]
+              }
+            ]
+          },
+          "then": {
+            "allOf": [
+              {
+                "properties": {
+                  "facilityId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "facilityId"
+                ]
+              },
+              {
+                "properties": {
+                  "kg": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "required": [
+                  "kg"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "properties": {
+                  "action": {
+                    "const": "sell"
+                  }
+                },
+                "required": [
+                  "action"
+                ]
+              },
+              {
+                "properties": {
+                  "verb": {
+                    "const": "sell"
+                  }
+                },
+                "required": [
+                  "verb"
+                ]
+              }
+            ]
+          },
+          "then": {
+            "allOf": [
+              {
+                "properties": {
+                  "facilityId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "facilityId"
+                ]
+              },
+              {
+                "properties": {
+                  "kg": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "required": [
+                  "kg"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "properties": {
+                  "action": {
+                    "const": "pile"
+                  }
+                },
+                "required": [
+                  "action"
+                ]
+              },
+              {
+                "properties": {
+                  "verb": {
+                    "const": "pile"
+                  }
+                },
+                "required": [
+                  "verb"
+                ]
+              }
+            ]
+          },
+          "then": {
+            "allOf": [
+              {
+                "properties": {
+                  "facilityId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "facilityId"
+                ]
+              },
+              {
+                "properties": {
+                  "feedstockKg": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "required": [
+                  "feedstockKg"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "properties": {
+                  "action": {
+                    "const": "turn"
+                  }
+                },
+                "required": [
+                  "action"
+                ]
+              },
+              {
+                "properties": {
+                  "verb": {
+                    "const": "turn"
+                  }
+                },
+                "required": [
+                  "verb"
+                ]
+              }
+            ]
+          },
+          "then": {
+            "allOf": [
+              {
+                "properties": {
+                  "windrowId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "windrowId"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "properties": {
+                  "action": {
+                    "const": "apply"
+                  }
+                },
+                "required": [
+                  "action"
+                ]
+              },
+              {
+                "properties": {
+                  "verb": {
+                    "const": "apply"
+                  }
+                },
+                "required": [
+                  "verb"
+                ]
+              }
+            ]
+          },
+          "then": {
+            "allOf": [
+              {
+                "properties": {
+                  "windrowId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "windrowId"
+                ]
+              },
+              {
+                "properties": {
+                  "fieldId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "fieldId"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "properties": {
+                  "action": {
+                    "const": "dispose"
+                  }
+                },
+                "required": [
+                  "action"
+                ]
+              },
+              {
+                "properties": {
+                  "verb": {
+                    "const": "dispose"
+                  }
+                },
+                "required": [
+                  "verb"
+                ]
+              }
+            ]
+          },
+          "then": {
+            "allOf": [
+              {
+                "properties": {
+                  "facilityId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "facilityId"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "outputSchema": {
+      "title": "manage_manureOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "manage_pasture",
+    "description": "Assign acres to pasture (action=assign; acres=0 releases the land for crops), read standing forage (status), or cut hay/silage (action=cut, forage=hay|silage). Pasture is grazed by ruminant herds in the livestock tick.",
+    "domain": "field_work",
+    "action": "pasture",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "manage_pastureInput",
+      "description": "Assign acres to pasture (action=assign; acres=0 releases the land for crops), read standing forage (status), or cut hay/silage (action=cut, forage=hay|silage). Pasture is grazed by ruminant herds in the livestock tick.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "acres": {
+          "type": "number"
+        },
+        "action": {
+          "type": "string"
+        },
+        "animal_id": {
+          "type": "string"
+        },
+        "benchmarkRevenueCentsPerAcre": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "catalog": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "colony_id": {
+          "type": "string"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "crop": {
+          "type": "string"
+        },
+        "cropLoadPct": {
+          "type": "number"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "crops": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "cursor": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "dairyStatus": {
+          "type": "string"
+        },
+        "dairy_status": {
+          "type": "string"
+        },
+        "days": {
+          "type": "number"
+        },
+        "field_id": {
+          "type": "string"
+        },
+        "filed_acres": {
+          "type": "number"
+        },
+        "forage": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "forageTarget": {
+          "type": "string"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "guardianHerdId": {
+          "type": "string"
+        },
+        "guardian_herd_id": {
+          "type": "string"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "implement_id": {
+          "type": "string"
+        },
+        "insuredAcres": {
+          "type": "number"
+        },
+        "inventoryLotId": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loan_id": {
+          "type": "string"
+        },
+        "logged_actions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "neighbouringCrop": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
+        "paddock_id": {
+          "type": "string"
+        },
+        "pasture_acres": {
+          "type": "number"
+        },
+        "payForSandbags": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "policy_id": {
+          "type": "string"
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "profile": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "program_id": {
+          "type": "string"
+        },
+        "quality": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "rainNextTicks": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "read_back": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "stand": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "supplier_id": {
+          "type": "string"
+        },
+        "tMinC": {
+          "type": "number"
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "to_paddock_id": {
+          "type": "string"
+        },
+        "verb": {
+          "type": "string"
+        },
+        "weather": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "withdrawal_ticks": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "work_order_id": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "manage_pastureOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
     "name": "set_tillage_system",
     "description": "Record a whole-field tillage strategy (no_till, strip_till, reduced, conventional, ridge) that shapes residue, compaction and erosion on later till passes.",
     "domain": "field_work",

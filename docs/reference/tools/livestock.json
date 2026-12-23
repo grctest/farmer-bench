@@ -24,6 +24,17 @@
         "airflowHours": {
           "type": "number"
         },
+        "all": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "ancestors": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "animalIds": {
           "type": "array",
           "items": {
@@ -82,10 +93,26 @@
         "certificate_id": {
           "type": "string"
         },
+        "clear_deficiencies": {
+          "type": "boolean"
+        },
+        "colonies_foraging": {
+          "type": "boolean"
+        },
+        "colony_id": {
+          "type": "string"
+        },
         "components": {
           "not": {
             "type": "null"
           }
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "costCents": {
+          "type": "number",
+          "readOnly": true
         },
         "counterparty_id": {
           "type": "string"
@@ -93,11 +120,29 @@
         "creep_zone_warmed": {
           "type": "boolean"
         },
+        "crop_id": {
+          "type": "string"
+        },
+        "cullClass": {
+          "type": "string"
+        },
+        "cursor": {
+          "not": {
+            "type": "null"
+          }
+        },
         "dairyStatus": {
           "type": "string"
         },
         "dairy_status": {
           "type": "string"
+        },
+        "dams": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          }
         },
         "dayLengthHours": {
           "type": "number"
@@ -121,6 +166,12 @@
         "days_bred": {
           "type": "number"
         },
+        "deficiency_flags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "deliveryDay": {
           "type": "number"
         },
@@ -131,6 +182,9 @@
             "minimum": 1,
             "maximum": 365
           }
+        },
+        "donor_id": {
+          "type": "string"
         },
         "dose_ml_per_head": {
           "not": {
@@ -155,6 +209,10 @@
         "enterpriseId": {
           "type": "string"
         },
+        "epds": {
+          "type": "object",
+          "additionalProperties": true
+        },
         "exchangeRatePerHour": {
           "type": "number"
         },
@@ -164,12 +222,18 @@
         "fecEpg": {
           "type": "number"
         },
+        "feeCents": {
+          "type": "number"
+        },
         "feeCentsPerUnit": {
           "not": {
             "type": "null"
           }
         },
         "feedSafetyAction": {
+          "type": "string"
+        },
+        "field_id": {
           "type": "string"
         },
         "forecastMaxTempCAtFlowering": {
@@ -198,10 +262,16 @@
         "head_count": {
           "type": "number"
         },
+        "heated": {
+          "type": "boolean"
+        },
         "heatedWater": {
           "not": {
             "type": "null"
           }
+        },
+        "herd_id": {
+          "type": "string"
         },
         "horizonDays": {
           "type": "number"
@@ -214,6 +284,12 @@
         },
         "housing_kind": {
           "type": "string"
+        },
+        "implement_id": {
+          "type": "string"
+        },
+        "indemnity_rate": {
+          "type": "number"
         },
         "inputProductId": {
           "type": "string"
@@ -231,6 +307,12 @@
           "not": {
             "type": "null"
           }
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loan_id": {
+          "type": "string"
         },
         "logged_actions": {
           "type": "array",
@@ -252,10 +334,23 @@
             "type": "null"
           }
         },
+        "max_pairs": {
+          "type": "number"
+        },
         "mineralLotId": {
           "type": "string"
         },
         "moldRisk": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "monthsLate": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "nitratePpm": {
           "not": {
             "type": "null"
           }
@@ -267,6 +362,12 @@
           "not": {
             "type": "null"
           }
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
         },
         "outputProductId": {
           "type": "string"
@@ -285,6 +386,9 @@
         "planting_day": {
           "type": "number"
         },
+        "policy_id": {
+          "type": "string"
+        },
         "predictedFloweringDay": {
           "type": "number"
         },
@@ -298,6 +402,9 @@
           "type": "string"
         },
         "product_id": {
+          "type": "string"
+        },
+        "program_id": {
           "type": "string"
         },
         "proteinLotId": {
@@ -336,6 +443,9 @@
             "type": "null"
           }
         },
+        "recipient_id": {
+          "type": "string"
+        },
         "reportedDay": {
           "type": "number"
         },
@@ -349,11 +459,21 @@
             "type": "null"
           }
         },
+        "salinityPpt": {
+          "not": {
+            "type": "null"
+          }
+        },
         "scheduledDay": {
           "type": "number"
         },
         "seed_lot_id": {
           "type": "string"
+        },
+        "semen_sku": {
+          "not": {
+            "type": "null"
+          }
         },
         "severity": {
           "not": {
@@ -362,6 +482,16 @@
         },
         "shelter_kind": {
           "type": "string"
+        },
+        "sire_id": {
+          "type": "string"
+        },
+        "sires": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          }
         },
         "site_kind": {
           "type": "string"
@@ -388,6 +518,12 @@
         },
         "structure_id": {
           "type": "string"
+        },
+        "supplier_id": {
+          "type": "string"
+        },
+        "tMinC": {
+          "type": "number"
         },
         "tankTempC": {
           "not": {
@@ -420,6 +556,12 @@
         },
         "transition_days": {
           "type": "number"
+        },
+        "transport": {
+          "type": "string"
+        },
+        "transportCondition": {
+          "type": "string"
         },
         "transportHours": {
           "type": "number"
@@ -487,6 +629,11 @@
             "type": "string"
           }
         },
+        "wean": {
+          "not": {
+            "type": "null"
+          }
+        },
         "windbreak": {
           "type": "string"
         },
@@ -498,10 +645,19 @@
             "type": "null"
           }
         },
+        "work_order_id": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
         "yardageCentsPerHead": {
           "not": {
             "type": "null"
           }
+        },
+        "year_index": {
+          "type": "number"
         },
         "yieldScore": {
           "not": {
@@ -550,7 +706,8 @@
     "schemaVersion": 1,
     "inputSchema": {
       "title": "buy_livestockInput",
-      "description": "Purchase fields read by buy_livestock; price and starter feed come from the catalog.",
+      "description": "Buy livestock head for a species (layer/broiler/beef_cow_calf/feedlot or alias beef_feedlot/sheep/swine/dairy_cow) within housing caps; animal price comes from the catalog. Each purchase adds a three-day starter feed reserve charged at nominal feed value plus starter water. Optional housing: confined (default) or range (healthier, exposed to fox raids).",
+      "additionalProperties": false,
       "type": "object",
       "required": [
         "head"
@@ -700,234 +857,6 @@
     },
     "outputSchema": {
       "title": "buy_livestockOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "quarantine_herd",
-    "description": "Place a bought-in herd in a bounded quarantine that blocks every sale outlet until the persisted quarantine day passes. Days are clamped by the published cap and an existing deadline is never shortened.",
-    "domain": "livestock",
-    "action": "quarantine",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "quarantine_herdInput",
-      "description": "Place a bought-in herd in a bounded quarantine that blocks every sale outlet until the persisted quarantine day passes. Days are clamped by the published cap and an existing deadline is never shortened.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "age_days": {
-          "type": "number"
-        },
-        "appealDay": {
-          "type": "number"
-        },
-        "applicationDay": {
-          "type": "number"
-        },
-        "channelCapLb": {
-          "type": "number"
-        },
-        "dayLengthHours": {
-          "type": "number"
-        },
-        "days": {
-          "type": "number"
-        },
-        "daysLate": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "daysRemaining": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "daysSinceFec": {
-          "type": "number"
-        },
-        "days_bred": {
-          "type": "number"
-        },
-        "deliveryDay": {
-          "type": "number"
-        },
-        "deliveryDays": {
-          "type": "array",
-          "items": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 365
-          }
-        },
-        "drydownRatePctPerDay": {
-          "type": "number"
-        },
-        "dueDay": {
-          "type": "number"
-        },
-        "durationDays": {
-          "type": "number"
-        },
-        "endDay": {
-          "type": "number"
-        },
-        "fromDay": {
-          "type": "number"
-        },
-        "guardianHerdId": {
-          "type": "string"
-        },
-        "guardian_herd_id": {
-          "type": "string"
-        },
-        "herd_id": {
-          "type": "string"
-        },
-        "horizonDays": {
-          "type": "number"
-        },
-        "loss_day": {
-          "type": "number"
-        },
-        "pickup_day": {
-          "type": "number"
-        },
-        "planting_day": {
-          "type": "number"
-        },
-        "predictedFloweringDay": {
-          "type": "number"
-        },
-        "reportedDay": {
-          "type": "number"
-        },
-        "scheduledDay": {
-          "type": "number"
-        },
-        "standstill_days": {
-          "type": "number"
-        },
-        "startDay": {
-          "type": "number"
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "transitionDays": {
-          "type": "number"
-        },
-        "transition_days": {
-          "type": "number"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "windowDays": {
-          "type": "number"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "quarantine_herdOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_livestock_guide",
-    "description": "Read the dairy cycle, TMR components and hard prerequisites from the catalog and live weather before buying a herd. Canonical live reads are get_herd_status and manage_dairy action=get_dairy_status.",
-    "domain": "livestock",
-    "action": "guide",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_livestock_guideInput",
-      "description": "Read the dairy cycle, TMR components and hard prerequisites from the catalog and live weather before buying a herd. Canonical live reads are get_herd_status and manage_dairy action=get_dairy_status.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "fromDay": {
-          "type": "number"
-        },
-        "guardianHerdId": {
-          "type": "string"
-        },
-        "guardian_herd_id": {
-          "type": "string"
-        },
-        "herd_id": {
-          "type": "string"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 500
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "yearIndex": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "zone_id": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_livestock_guideOutput",
       "type": "object",
       "properties": {
         "ok": {

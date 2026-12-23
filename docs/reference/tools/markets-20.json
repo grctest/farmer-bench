@@ -1,0 +1,76 @@
+[
+  {
+    "name": "cancel_forward_contract",
+    "description": "Cancel an open forward-family contract into the spot market using the published buyback adder and cancellation fee. Posts the deterministic net gain or cost to cash and closes the contract.",
+    "domain": "markets",
+    "action": "cancel_contract",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "cancel_forward_contractInput",
+      "description": "Cancel an open forward-family contract into the spot market using the published buyback adder and cancellation fee. Posts the deterministic net gain or cost to cash and closes the contract.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "cancelFeeCents": {
+          "type": "number"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "costCents": {
+          "type": "number",
+          "readOnly": true
+        },
+        "feeCentsPerUnit": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "openBreaches": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "spotCheck": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "verb": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "cancel_forward_contractOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  }
+]

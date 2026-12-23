@@ -21,11 +21,28 @@
         "age_days": {
           "type": "number"
         },
+        "animal_id": {
+          "type": "string"
+        },
         "appealDay": {
           "type": "number"
         },
         "applicationDay": {
           "type": "number"
+        },
+        "colony_id": {
+          "type": "string"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "cursor": {
+          "not": {
+            "type": "null"
+          }
         },
         "dayLengthHours": {
           "type": "number"
@@ -92,16 +109,43 @@
         "frostPocketOffsetC": {
           "type": "number"
         },
+        "herd_id": {
+          "type": "string"
+        },
         "horizonDays": {
           "type": "number"
         },
+        "implement_id": {
+          "type": "string"
+        },
+        "inventoryLotId": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loan_id": {
+          "type": "string"
+        },
         "loss_day": {
           "type": "number"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
         },
         "nightMove": {
           "not": {
             "type": "null"
           }
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
         },
         "pickup_day": {
           "type": "number"
@@ -109,8 +153,20 @@
         "planting_day": {
           "type": "number"
         },
+        "policy_id": {
+          "type": "string"
+        },
         "predictedFloweringDay": {
           "type": "number"
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
         },
         "reportedDay": {
           "type": "number"
@@ -123,6 +179,9 @@
         },
         "startDay": {
           "type": "number"
+        },
+        "supplier_id": {
+          "type": "string"
         },
         "tMinC": {
           "type": "number"
@@ -146,6 +205,18 @@
         },
         "windowDays": {
           "type": "number"
+        },
+        "work_order_id": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string"
         },
         "dry_run": {
           "type": "boolean",
@@ -194,13 +265,21 @@
           "type": "integer",
           "minimum": 0
         },
+        "days": {
+          "type": "number"
+        },
         "from_day": {
           "type": "number"
         },
         "limit": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 500
+          "maximum": 25
+        },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
         },
         "to_day": {
           "type": "number"

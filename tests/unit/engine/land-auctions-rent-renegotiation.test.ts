@@ -1,5 +1,8 @@
 /** Land auctions and rent renegotiation: auction bidding, acreage checks, calibration release gates. */
 import { describe, expect, test } from 'bun:test';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expectTypeOf } from 'expect-type';
 import { collectCalibrationClaims } from '../../../scripts/calibration-report.ts';
 import {
@@ -362,6 +365,31 @@ describe('calibration release gate', () => {
     ]);
     expect(outOfBand.status).toBe('blocked');
     expect(outOfBand.blockers[0]?.reason).toBe('out-of-band');
+  });
+
+  test('a provenance block without a source blocks instead of reading as known', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'calibration-claims-'));
+    try {
+      writeFileSync(
+        join(dir, 'sample.json'),
+        JSON.stringify({
+          prices: {
+            corn: { valueCents: 400, provenance: { confidence: 'high' } },
+          },
+        }),
+      );
+      const claims = collectCalibrationClaims(dir);
+      expect(claims).toHaveLength(1);
+      expect(claims[0]?.source).toBe('');
+      const report = buildCalibrationReport(claims);
+      expect(report.blockers.map((blocker) => blocker.reason)).toContain(
+        'missing-source',
+      );
+      // The report still groups the unknown source under a display label.
+      expect(report.bySource['unknown']).toBe(1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

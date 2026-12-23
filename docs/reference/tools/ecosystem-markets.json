@@ -16,13 +16,21 @@
           "type": "integer",
           "minimum": 0
         },
+        "days": {
+          "type": "number"
+        },
         "from_day": {
           "type": "number"
         },
         "limit": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 500
+          "maximum": 25
+        },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
         },
         "to_day": {
           "type": "number"
@@ -37,233 +45,6 @@
     },
     "outputSchema": {
       "title": "get_ecosystem_marketsOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "enroll_ecosystem_market",
-    "description": "Enroll a field and practice in a carbon, water-quality or biodiversity programme and pay the registry fee.",
-    "domain": "ecosystem_markets",
-    "action": "enroll",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "enroll_ecosystem_marketInput",
-      "description": "Enroll a field and practice in a carbon, water-quality or biodiversity programme and pay the registry fee.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "cancelFeeCents": {
-          "type": "number"
-        },
-        "feeCentsPerUnit": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "field_id": {
-          "type": "string"
-        },
-        "heatedWater": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "payForSandbags": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "practice": {
-          "type": "string"
-        },
-        "practiceStarted": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "programme": {
-          "type": "string"
-        },
-        "programmeId": {
-          "type": "string"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "waterCheckPassed": {
-          "type": "boolean"
-        },
-        "waterDistanceKm": {
-          "type": "number"
-        },
-        "waterHeated": {
-          "type": "boolean"
-        },
-        "waterRights": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "water_class": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "water_right": {
-          "type": "string"
-        },
-        "water_rights": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "enroll_ecosystem_marketOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "verify_ecosystem_credits",
-    "description": "Verify an enrolled practice and issue credits after measurement uncertainty; failed practices are rejected. Supply evidence with fieldId, loggedActions and practice to bind the claim to an inspected field (mismatched evidence is rejected).",
-    "domain": "ecosystem_markets",
-    "action": "verify",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "verify_ecosystem_creditsInput",
-      "description": "Verify an enrolled practice and issue credits after measurement uncertainty; failed practices are rejected. Supply evidence with fieldId, loggedActions and practice to bind the claim to an inspected field (mismatched evidence is rejected).",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "recordId": {
-          "type": "string",
-          "minLength": 1
-        },
-        "field_id": {
-          "type": "string"
-        },
-        "loggedActions": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "practice": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "recordId"
-      ]
-    },
-    "outputSchema": {
-      "title": "verify_ecosystem_creditsOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "settle_ecosystem_credits",
-    "description": "Settle verified ecosystem credits at the programme price and book the payment as other income.",
-    "domain": "ecosystem_markets",
-    "action": "settle",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "settle_ecosystem_creditsInput",
-      "description": "Settle verified ecosystem credits at the programme price and book the payment as other income.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "bookCents": {
-          "type": "number"
-        },
-        "priceCentsPerBu": {
-          "type": "number"
-        },
-        "price_basis": {
-          "type": "string"
-        },
-        "programme": {
-          "type": "string"
-        },
-        "programmeId": {
-          "type": "string"
-        },
-        "verb": {
-          "type": "string"
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "settle_ecosystem_creditsOutput",
       "type": "object",
       "properties": {
         "ok": {

@@ -18,6 +18,9 @@
         "age_days": {
           "type": "number"
         },
+        "animal_id": {
+          "type": "string"
+        },
         "appealDay": {
           "type": "number"
         },
@@ -29,14 +32,43 @@
             "type": "null"
           }
         },
+        "cdl_exempt_miles": {
+          "not": {
+            "type": "null"
+          }
+        },
         "certifications": {
           "not": {
             "type": "null"
           }
         },
+        "certs": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "colony_id": {
+          "type": "string"
+        },
+        "compCovered": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "contract_id": {
+          "type": "string"
+        },
         "costCents": {
           "type": "number",
           "readOnly": true
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "cursor": {
+          "not": {
+            "type": "null"
+          }
         },
         "dayLengthHours": {
           "type": "number"
@@ -88,17 +120,28 @@
         "endDay": {
           "type": "number"
         },
+        "escalation_contact": {
+          "not": {
+            "type": "null"
+          }
+        },
         "field_id": {
           "type": "string"
         },
         "from_day": {
           "type": "number"
         },
+        "herd_id": {
+          "type": "string"
+        },
         "horizonDays": {
           "type": "number"
         },
         "hourly_wage_cents": {
           "type": "number"
+        },
+        "implement_id": {
+          "type": "string"
         },
         "incorporated_within_24h_same_date": {
           "type": "boolean"
@@ -108,8 +151,28 @@
             "type": "null"
           }
         },
+        "inventoryLotId": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loan_id": {
+          "type": "string"
+        },
         "loss_day": {
           "type": "number"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "no_show_prob": {
+          "not": {
+            "type": "null"
+          }
         },
         "operator": {
           "type": "string"
@@ -118,6 +181,9 @@
           "type": "number"
         },
         "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
           "type": "string"
         },
         "payForSandbags": {
@@ -131,8 +197,25 @@
         "planting_day": {
           "type": "number"
         },
+        "policy_id": {
+          "type": "string"
+        },
         "predictedFloweringDay": {
           "type": "number"
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
+        },
+        "reliability_score": {
+          "not": {
+            "type": "null"
+          }
         },
         "reportedDay": {
           "type": "number"
@@ -143,6 +226,14 @@
           }
         },
         "scheduledDay": {
+          "type": "number"
+        },
+        "season_phase": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "shift_hours": {
           "type": "number"
         },
         "skill": {
@@ -156,6 +247,9 @@
         },
         "startDay": {
           "type": "number"
+        },
+        "supplier_id": {
+          "type": "string"
         },
         "to_day": {
           "type": "number"
@@ -195,6 +289,9 @@
         },
         "year_index": {
           "type": "number"
+        },
+        "zone_id": {
+          "type": "string"
         },
         "dry_run": {
           "type": "boolean",
@@ -698,78 +795,6 @@
     },
     "outputSchema": {
       "title": "get_hire_marketOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "set_worker_schedule",
-    "description": "Set a worker schedule. Accepts an optional escalationContact (night-stock call number) stored on the worker reliability seam.",
-    "domain": "labor",
-    "action": "schedule",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "set_worker_scheduleInput",
-      "description": "Set a worker schedule. Accepts an optional escalationContact (night-stock call number) stored on the worker reliability seam.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "callPct": {
-          "type": "number"
-        },
-        "escalation_contact": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "nightMove": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "ppeStock": {
-          "type": "number",
-          "minimum": 0
-        },
-        "schedulePickup": {
-          "type": "boolean"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "set_worker_scheduleOutput",
       "type": "object",
       "properties": {
         "ok": {

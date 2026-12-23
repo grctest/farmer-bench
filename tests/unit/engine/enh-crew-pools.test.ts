@@ -4,6 +4,7 @@
  * remaining reconcile with capacity, and a haul-crew hire has no invented
  * gameplay effect beyond cost and standing.
  */
+import '../../../src/farmbench/runner/tool-validation.ts';
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
@@ -312,5 +313,54 @@ describe('haul crew hire', () => {
     expect(
       immediate.state.inventory.find((row) => row.id === lot.id)?.quantity,
     ).toBe(500);
+  });
+
+  test('next-year bookings are compared on absolute days', () => {
+    const base = buildStartingState(catalog);
+    const state: FarmState = { ...base, clock: { ...base.clock, day: 350 } };
+    const hire = tool('hire_contractor');
+    const fieldId = state.fields[0]?.id;
+    const current = hire.invoke(
+      state,
+      {
+        service: 'hauling',
+        fieldId,
+        bookOnly: true,
+        startDay: 355,
+        endDay: 365,
+      },
+      { catalog, seed: SEED },
+    );
+    expect(current.code).toBe('OK');
+    // Day 5 rolls to next year: its raw day range overlaps this year's
+    // booking, but the absolute-day check must accept it.
+    const nextYear = hire.invoke(
+      current.state,
+      {
+        service: 'hauling',
+        fieldId,
+        bookOnly: true,
+        startDay: 5,
+        endDay: 355,
+      },
+      { catalog, seed: SEED },
+    );
+    expect(nextYear.code).toBe('OK');
+  });
+
+  test('a next-year booking beyond the eight-week horizon is refused', () => {
+    const base = buildStartingState(catalog);
+    const state: FarmState = { ...base, clock: { ...base.clock, day: 300 } };
+    const refused = tool('hire_contractor').invoke(
+      state,
+      {
+        service: 'hauling',
+        fieldId: state.fields[0]?.id,
+        bookOnly: true,
+        startDay: 10,
+      },
+      { catalog, seed: SEED },
+    );
+    expect(refused.code).toBe('CONTRACTOR_UNAVAILABLE');
   });
 });

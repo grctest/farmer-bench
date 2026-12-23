@@ -281,6 +281,20 @@ const SHARED_MARKET_HANDLER_ARG_KEYS: Readonly<
   get_shared_market: ['service', 'contractorService', 'contractor_service'],
 };
 
+/** P&L view arguments read by the financial-report handler. */
+const FINANCIAL_REPORT_HANDLER_ARG_KEYS: Readonly<
+  Record<string, readonly string[]>
+> = {
+  get_financial_report: ['category', 'monthly'],
+};
+
+/** Automation arguments read by the set_automation handler. */
+const AUTOMATION_HANDLER_ARG_KEYS: Readonly<
+  Record<string, readonly string[]>
+> = {
+  set_automation: ['assetId'],
+};
+
 /**
  * Pickup-booking arguments read by the livestock sale and processing handlers.
  * `schedulePickup` and `pickupYearIndex` are handler reads with no generated
@@ -314,6 +328,8 @@ const HANDLER_ARG_KEY_MAPS: readonly Readonly<
   DIVERSIFICATION_HANDLER_ARG_KEYS,
   SHARED_MARKET_HANDLER_ARG_KEYS,
   PROCESSOR_PICKUP_HANDLER_ARG_KEYS,
+  FINANCIAL_REPORT_HANDLER_ARG_KEYS,
+  AUTOMATION_HANDLER_ARG_KEYS,
 ];
 
 /** Observed closed argument surface per tool. */
@@ -403,6 +419,14 @@ export const AUDITED_TOOL_ARG_KEYS: Readonly<
       disposition: 'honoured',
       evidence:
         'registry/finance.ts coop_capital_call defers the call with defer:true',
+    },
+  ],
+  manage_harvest: [
+    {
+      keys: ['acres', 'orderId'],
+      disposition: 'honoured',
+      evidence:
+        'registry/harvest-logistics.ts manage_harvest prices a hand-harvest crew by acres and names the cart order by orderId/order_id',
     },
   ],
   recalibrate_sensor: [

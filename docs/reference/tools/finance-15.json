@@ -1,385 +1,14 @@
 [
   {
-    "name": "record_ancillary_income",
-    "description": "Record ancillary custom work or off-farm wages. Wage-only calls supply offFarmHours and wageCentsPerHour without an offer; custom work names a posted offer and requires a completed harvest work order bound to a machine (NO_WORK_EVIDENCE otherwise). Published phase and season caps truncate gross income, and costs net through the ledger.",
+    "name": "get_coop_equity",
+    "description": "Return the co-op equity value derived from farm state. Caller equityCents and haircutPct are ignored and reported in ignoredArgs.",
     "domain": "finance",
-    "action": "record_ancillary",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "record_ancillary_incomeInput",
-      "description": "Record ancillary custom work or off-farm wages. Wage-only calls supply offFarmHours and wageCentsPerHour without an offer; custom work names a posted offer and requires a completed harvest work order bound to a machine (NO_WORK_EVIDENCE otherwise). Published phase and season caps truncate gross income, and costs net through the ledger.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "advisoryOnly": {
-          "type": "boolean"
-        },
-        "airflowHours": {
-          "type": "number"
-        },
-        "amountCents": {
-          "type": "number"
-        },
-        "benchmarkRevenueCentsPerAcre": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "bookCents": {
-          "type": "number"
-        },
-        "bunkCmPerHead": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "bunk_cm_per_head": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "callPct": {
-          "type": "number"
-        },
-        "cancelFeeCents": {
-          "type": "number"
-        },
-        "capacityBuPerHour": {
-          "type": "number"
-        },
-        "channelCapLb": {
-          "type": "number"
-        },
-        "collateralValueCents": {
-          "type": "number"
-        },
-        "collateral_value_cents": {
-          "type": "number"
-        },
-        "completed": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "costCents": {
-          "type": "number",
-          "readOnly": true
-        },
-        "dayLengthHours": {
-          "type": "number"
-        },
-        "debtCents": {
-          "type": "number"
-        },
-        "deniedCents": {
-          "type": "number"
-        },
-        "dose_ml_per_head": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "drydownRatePctPerDay": {
-          "type": "number"
-        },
-        "ebitdaCents": {
-          "type": "number"
-        },
-        "evidence": {
-          "type": "string"
-        },
-        "evidenceComplete": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "evidenceType": {
-          "type": "string"
-        },
-        "exchangeRatePerHour": {
-          "type": "number"
-        },
-        "exposureHours": {
-          "type": "number"
-        },
-        "feeCentsPerUnit": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "fuelCents": {
-          "type": "number"
-        },
-        "fuelLitresPerBu": {
-          "type": "number"
-        },
-        "hours": {
-          "type": "number"
-        },
-        "hours_to_incorporation": {
-          "type": "number"
-        },
-        "inventoryCents": {
-          "type": "number"
-        },
-        "laborCents": {
-          "type": "number"
-        },
-        "machine_id": {
-          "type": "string"
-        },
-        "offFarmHours": {
-          "type": "number"
-        },
-        "offerId": {
-          "type": "string"
-        },
-        "order_id": {
-          "type": "string"
-        },
-        "owner_hours": {
-          "type": "number"
-        },
-        "phase": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "priceCentsPerBu": {
-          "type": "number"
-        },
-        "rateCents": {
-          "type": "number"
-        },
-        "rateLbPerAc": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "receivablesCents": {
-          "type": "number"
-        },
-        "reserveCentsPerHead": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "seasonId": {
-          "type": "string"
-        },
-        "strikeCentsPerUnit": {
-          "type": "number"
-        },
-        "transportHours": {
-          "type": "number"
-        },
-        "transport_cents": {
-          "type": "number"
-        },
-        "travelCents": {
-          "type": "number"
-        },
-        "triggerCents": {
-          "type": "number"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "wage_cents_per_hour": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "wearCents": {
-          "type": "number"
-        },
-        "weatherRecord": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "work_order_id": {
-          "type": "string"
-        },
-        "yardageCentsPerHead": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "record_ancillary_incomeOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "record_farm_plan",
-    "description": "File a caller-supplied whole-farm plan with revenue, expense, capital and acreage assumptions. Pass amend:true to re-baseline the current year with a supersedes link. Returns a transparent budget; never reveals hidden yields or prices.",
-    "domain": "finance",
-    "action": "record_farm_plan",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "record_farm_planInput",
-      "description": "File a caller-supplied whole-farm plan with revenue, expense, capital and acreage assumptions. Pass amend:true to re-baseline the current year with a supersedes link. Returns a transparent budget; never reveals hidden yields or prices.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "acreageByEnterprise": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "action": {
-          "type": "string"
-        },
-        "amend": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "benchmarkRevenueCentsPerAcre": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "capitalIntentCents": {
-          "type": "number"
-        },
-        "dueYearIndex": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "fall_plan": {
-          "type": "object",
-          "properties": {
-            "form": {
-              "type": "string"
-            },
-            "rateLbNPerAcre": {
-              "type": "number"
-            },
-            "applicationDay": {
-              "type": "number"
-            },
-            "soilTempC": {
-              "type": "number"
-            },
-            "inhibitorUsed": {
-              "type": "boolean"
-            },
-            "springPrecipMm": {
-              "type": "number"
-            }
-          },
-          "additionalProperties": true
-        },
-        "offFarmHours": {
-          "type": "number"
-        },
-        "plannedExpenseCents": {
-          "type": "number"
-        },
-        "plannedRevenueCents": {
-          "type": "number"
-        },
-        "priceCentsPerBu": {
-          "type": "number"
-        },
-        "price_basis": {
-          "type": "string"
-        },
-        "standPlanId": {
-          "type": "string"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "weatherRecord": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "year": {
-          "type": "number"
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "yieldScore": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "record_farm_planOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_farm_plan_variance",
-    "description": "Compare a filed plan with realised ledger revenue, expenses, obligations and equity. Pass planId for a specific revision, otherwise the latest plan for the current year. Read-only.",
-    "domain": "finance",
-    "action": "get_farm_plan_variance",
+    "action": "get_coop",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_farm_plan_varianceInput",
-      "description": "Compare a filed plan with realised ledger revenue, expenses, obligations and equity. Pass planId for a specific revision, otherwise the latest plan for the current year. Read-only.",
+      "title": "get_coop_equityInput",
+      "description": "Return the co-op equity value derived from farm state. Caller equityCents and haircutPct are ignored and reported in ignoredArgs.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -387,19 +16,21 @@
           "type": "integer",
           "minimum": 0
         },
+        "days": {
+          "type": "number"
+        },
         "from_day": {
           "type": "number"
         },
         "limit": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 500
+          "maximum": 25
         },
-        "planId": {
-          "type": "string"
-        },
-        "standPlanId": {
-          "type": "string"
+        "mode": {
+          "not": {
+            "type": "null"
+          }
         },
         "to_day": {
           "type": "number"
@@ -417,7 +48,7 @@
       }
     },
     "outputSchema": {
-      "title": "get_farm_plan_varianceOutput",
+      "title": "get_coop_equityOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -441,36 +72,111 @@
     }
   },
   {
-    "name": "get_farm_plan_status",
-    "description": "Report filed whole-farm plans and whether the current year has one. Read-only.",
+    "name": "join_coop",
+    "description": "Buy one co-op membership share and join the patronage pool; equity enters NAV at the published haircut.",
     "domain": "finance",
-    "action": "get_farm_plan_status",
-    "phase": "*",
+    "action": "join_coop",
+    "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_farm_plan_statusInput",
-      "description": "Report filed whole-farm plans and whether the current year has one. Read-only.",
+      "title": "join_coopInput",
+      "description": "Buy one co-op membership share and join the patronage pool; equity enters NAV at the published haircut.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "fromDay": {
-          "type": "number"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 500
-        },
-        "standPlanId": {
+        "action": {
           "type": "string"
         },
-        "toDay": {
+        "animal_id": {
+          "type": "string"
+        },
+        "bonusSharePct": {
           "type": "number"
         },
-        "yearIndex": {
+        "colony_id": {
+          "type": "string"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "cursor": {
           "not": {
             "type": "null"
           }
+        },
+        "field_id": {
+          "type": "string"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "haircutPct": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "implement_id": {
+          "type": "string"
+        },
+        "inventoryLotId": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loan_id": {
+          "type": "string"
+        },
+        "lot_id": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "order_id": {
+          "type": "string"
+        },
+        "policy_id": {
+          "type": "string"
+        },
+        "premises_id": {
+          "type": "string"
+        },
+        "product_id": {
+          "type": "string"
+        },
+        "program_id": {
+          "type": "string"
+        },
+        "shares": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "supplier_id": {
+          "type": "string"
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "verb": {
+          "type": "string"
+        },
+        "work_order_id": {
+          "type": "string"
+        },
+        "worker_id": {
+          "type": "string"
+        },
+        "year_index": {
+          "type": "number"
         },
         "zone_id": {
           "type": "string"
@@ -482,7 +188,7 @@
       }
     },
     "outputSchema": {
-      "title": "get_farm_plan_statusOutput",
+      "title": "join_coopOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -506,36 +212,141 @@
     }
   },
   {
-    "name": "get_profit_levers",
-    "description": "List currently relevant revenue and cost-saving levers with their prerequisite tool names and seasonal caveats. Read-only; never reveals hidden yields, prices or weather.",
+    "name": "file_acreage_report",
+    "description": "File the per-crop acreage report directly, including from a lease-only farm. Re-filing the same year and acreage is idempotent.",
     "domain": "finance",
-    "action": "get_profit_levers",
-    "phase": "*",
+    "action": "file_acreage_report",
+    "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_profit_leversInput",
-      "description": "List currently relevant revenue and cost-saving levers with their prerequisite tool names and seasonal caveats. Read-only; never reveals hidden yields, prices or weather.",
+      "title": "file_acreage_reportInput",
+      "description": "File the per-crop acreage report directly, including from a lease-only farm. Re-filing the same year and acreage is idempotent.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "acres": {
+          "type": "number"
+        },
+        "action": {
+          "type": "string"
+        },
+        "advisoryOnly": {
+          "type": "boolean"
+        },
+        "benchmarkRevenueCentsPerAcre": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "bunkCmPerHead": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "bunk_cm_per_head": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "capacityBuPerHour": {
+          "type": "number"
+        },
+        "crop": {
+          "type": "string"
+        },
+        "cropLoadPct": {
+          "type": "number"
+        },
+        "crop_id": {
+          "type": "string"
+        },
+        "crops": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "dose_ml_per_head": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "drydownRatePctPerDay": {
+          "type": "number"
+        },
+        "dueYearIndex": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "exchangeRatePerHour": {
+          "type": "number"
+        },
+        "feeCentsPerUnit": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "filed_acres": {
+          "type": "number"
+        },
         "fromDay": {
           "type": "number"
         },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 500
+        "fuelLitresPerBu": {
+          "type": "number"
         },
-        "toDay": {
+        "incorporated_within_24h_same_date": {
+          "type": "boolean"
+        },
+        "neighbouringCrop": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "offFarmHours": {
+          "type": "number"
+        },
+        "priceCentsPerBu": {
+          "type": "number"
+        },
+        "programId": {
+          "type": "string"
+        },
+        "rateLbPerAc": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "reserveCentsPerHead": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "strikeCentsPerUnit": {
+          "type": "number"
+        },
+        "verb": {
+          "type": "string"
+        },
+        "wage_cents_per_hour": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "yardageCentsPerHead": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "year": {
           "type": "number"
         },
         "yearIndex": {
           "not": {
             "type": "null"
           }
-        },
-        "zone_id": {
-          "type": "string"
         },
         "dry_run": {
           "type": "boolean",
@@ -544,7 +355,7 @@
       }
     },
     "outputSchema": {
-      "title": "get_profit_leversOutput",
+      "title": "file_acreage_reportOutput",
       "type": "object",
       "properties": {
         "ok": {

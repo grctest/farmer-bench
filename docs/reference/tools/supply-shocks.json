@@ -12,12 +12,20 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "category": {
+          "not": {
+            "type": "null"
+          }
+        },
         "crop_id": {
           "type": "string"
         },
         "cursor": {
           "type": "integer",
           "minimum": 0
+        },
+        "days": {
+          "type": "number"
         },
         "from_day": {
           "type": "number"
@@ -28,7 +36,12 @@
         "limit": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 500
+          "maximum": 25
+        },
+        "mode": {
+          "not": {
+            "type": "null"
+          }
         },
         "order_id": {
           "type": "string"
