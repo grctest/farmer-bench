@@ -76,7 +76,7 @@ import {
   tileInstallationCostCents,
 } from '../../engine/tile-drainage.ts';
 import { isTillageSystem } from '../../engine/tillage-policy.ts';
-import { waterOpsFor } from '../../engine/water-operations.ts';
+import { servicePivot, waterOpsFor } from '../../engine/water-operations.ts';
 import {
   irrigationWindowAdvice,
   walkPivotInspection,
@@ -470,7 +470,14 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'inspect',
       phase: '*',
       description:
-        'Walk the pivot and read nozzle/uniformity state. Reports clogged nozzles and the under-watered share; optional uniformity_pct records a metered reading, service clears clogs.',
+        'Walk the pivot and read nozzle/uniformity state. Reports clogged nozzles and the under-watered share; optional uniformity_pct records a metered reading, service runs the priced pivot service.',
+      inputSchema: schemaWithExtraArgs('inspect_pivot', 'field_work', {
+        fieldId: { type: 'string' },
+        field_id: { type: 'string' },
+        uniformityPct: { type: 'number', minimum: 0, maximum: 100 },
+        uniformity_pct: { type: 'number', minimum: 0, maximum: 100 },
+        service: { type: 'boolean' },
+      }),
       invoke: (state, args) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
@@ -501,10 +508,37 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             ? uniformityRaw
             : field.pivotUniformityPct;
         const finding = walkPivotInspection(metered);
-        // Servicing a clogged pivot clears it to a maintained 95; a metered
-        // reading is otherwise recorded as the pivot's tracked state.
-        const serviced = service && finding.clogged;
-        const tracked = serviced ? 95 : metered;
+        // Servicing goes through the one priced pivot service authority rather
+        // than clearing clogs for free (FB-11-10).
+        if (service) {
+          const serviced = servicePivot(state, fieldId, state.clock);
+          if (!serviced.ok) {
+            return {
+              state: serviced.state,
+              code: serviced.code,
+              data: { fieldId, ...(serviced.data ?? {}) },
+            };
+          }
+          const updated = serviced.state.fields.find(
+            (candidate) => candidate.id === fieldId,
+          );
+          return {
+            state: serviced.state,
+            code: 'OK',
+            data: {
+              fieldId,
+              uniformityPct: updated?.pivotUniformityPct ?? null,
+              clogged: false,
+              underWateredShare: 0,
+              recommendation: 'nozzles cleaned/replaced through the priced pivot service',
+              serviced: true,
+              costCents: (serviced.data as { costCents?: number } | undefined)
+                ?.costCents,
+            },
+          };
+        }
+        // A metered reading is recorded as the pivot's tracked state.
+        const tracked = metered;
         const next =
           tracked === undefined || tracked === field.pivotUniformityPct
             ? state
@@ -522,12 +556,9 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           data: {
             fieldId,
             ...(tracked === undefined ? {} : { uniformityPct: tracked }),
-            clogged: serviced ? false : finding.clogged,
-            underWateredShare: serviced ? 0 : finding.underWateredShare,
-            recommendation: serviced
-              ? 'nozzles cleaned/replaced: uniformity restored to 95'
-              : finding.recommendation,
-            ...(serviced ? { serviced: true } : {}),
+            clogged: finding.clogged,
+            underWateredShare: finding.underWateredShare,
+            recommendation: finding.recommendation,
           },
         };
       },

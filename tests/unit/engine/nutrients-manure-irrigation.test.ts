@@ -1077,19 +1077,21 @@ describe('pivot uniformity failures', () => {
     };
     expect(foundData.clogged).toBe(true);
     expect(foundData.underWateredShare).toBeGreaterThan(0);
+    const cashBefore = session.run.state.finance.cashCents;
     const serviced = await invokeTool(session, 'inspect_pivot', {
       field_id: field.id,
       service: true,
     });
     expect(serviced.code).toBe('OK');
     expect((serviced.data as { serviced?: boolean }).serviced).toBe(true);
-    expect((serviced.data as { uniformityPct?: number }).uniformityPct).toBe(
-      95,
-    );
+    // Servicing now goes through the priced pivot service authority (FB-11-10),
+    // which lifts uniformity by the published per-service gain.
+    expect((serviced.data as { uniformityPct?: number }).uniformityPct).toBe(68);
+    expect(session.run.state.finance.cashCents).toBeLessThan(cashBefore);
     const tracking = session.run.state.fields.find(
       (matchingField) => matchingField.id === field.id,
     );
-    expect(tracking?.pivotUniformityPct).toBe(95);
+    expect(tracking?.pivotUniformityPct).toBe(68);
   });
 
   test('clogged pass waters the missed arc: smaller gain plus a field-status notice', async () => {

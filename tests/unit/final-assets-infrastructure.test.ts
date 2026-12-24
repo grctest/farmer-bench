@@ -1,4 +1,5 @@
 /** Acceptance tests for live consumers of failed infrastructure asset condition. */
+import '../../src/farmbench/runner/tool-validation.ts';
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
 import {
@@ -181,6 +182,46 @@ describe('final assets: security, stock water and power consumers', () => {
     ).find((entry) => entry['id'] === 'well_system_pump');
     expect(row?.['waterServiceAvailable']).toBe(false);
     expect(row?.['serviceFactor']).toBe(0);
+  });
+
+  test('a failed well also removes stock water (FB-11-07)', () => {
+    const state = withFailed('well', 'well_system_well');
+    const herd = state.livestock[0];
+    if (herd === undefined) throw new TypeError('missing herd');
+    const water = waterSystemStatus(
+      state,
+      herd,
+      'final-assets',
+      state.clock.day,
+    );
+    expect(water.failed).toBe(true);
+    expect(water.supplyL).toBe(0);
+    expect(water.failedWellAssetIds).toEqual(['well_system_well']);
+    expect(water.wellServiceFactor).toBe(0);
+
+    const healthy = withFailed('well', 'well_system_well');
+    const repaired: FarmState = {
+      ...healthy,
+      extendedSystems: {
+        ...healthy.extendedSystems,
+        infrastructure: {
+          assets: (healthy.extendedSystems?.infrastructure?.assets ?? []).map(
+            (asset) =>
+              asset.id === 'well_system_well'
+                ? { ...asset, failed: false, conditionPct: 100 }
+                : asset,
+          ),
+        },
+      },
+    };
+    const healthyWater = waterSystemStatus(
+      repaired,
+      { ...herd, waterReserveL: 500 },
+      'final-assets',
+      150,
+    );
+    expect(healthyWater.failed).toBe(false);
+    expect(healthyWater.supplyL).toBeGreaterThan(0);
   });
 
   test('a failed generator disables backup power; repair restores it', () => {

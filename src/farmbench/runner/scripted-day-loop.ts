@@ -431,7 +431,13 @@ async function runScriptedDay(
       });
       if (!result.ok) {
         const code = String(result.code);
-        if (code !== 'COLD_SEEDBED_ZERO_YIELD') {
+        // A closed weather window (smoke/lightning) is not a script failure:
+        // skip today and retry, matching the harvest path's tolerance.
+        if (
+          code !== 'COLD_SEEDBED_ZERO_YIELD' &&
+          code !== 'SMOKE_RESTRICTED' &&
+          code !== 'LIGHTNING_WINDOW'
+        ) {
           throw new Error(`scripted planting failed: ${result.code}`);
         }
       } else {
@@ -673,7 +679,9 @@ async function runScriptedDay(
   }
   if (session.reflectionPhase) {
     const nightEnd = await invoke('end_day');
-    if (!nightEnd.ok) {
+    // Bankruptcy ends the run by definition; the year loop stops on it rather
+    // than treating a ranked outcome as a script failure.
+    if (!nightEnd.ok && nightEnd.code !== 'BANKRUPT') {
       throw new Error(`scripted Reflection ${day} failed: ${nightEnd.code}`);
     }
   }

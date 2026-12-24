@@ -13,6 +13,7 @@ import {
   residueTestRequired,
   traceabilityComplete,
   withPersistedResidueResults,
+  withResidueRetestResult,
 } from '../../engine/food-safety.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleStatusForLot } from '../../engine/lender.ts';
@@ -245,7 +246,14 @@ const runResidueTest: OrderedToolDefinition = {
       const sampleId = stringArg(input, 'sampleId') || `${testKind}:${lotId}`;
       const persisted = (lot as { residueTestResult?: ResidueTestResult })
         .residueTestResult;
-      if (persisted?.tested === true) {
+      const retestCount =
+        (lot as { residueTestRetests?: number }).residueTestRetests ?? 0;
+      // H-01 decision: a persisted failure may be re-screened once after the
+      // withdrawal clears (the gate above blocks while it is active). A second
+      // failure leaves disposal as the only lawful exit.
+      const retest =
+        persisted?.tested === true && persisted.passed === false && retestCount < 1;
+      if (persisted?.tested === true && !retest) {
         return {
           state,
           code: 'OK',
@@ -256,6 +264,7 @@ const runResidueTest: OrderedToolDefinition = {
             sampleId,
             result: persisted,
             alreadyTested: true,
+            reTestExhausted: persisted.passed === false,
             feeCents: 0,
             feePosted: false,
             ...(ignoredArgs.length === 0 ? {} : { ignoredArgs }),
@@ -269,6 +278,7 @@ const runResidueTest: OrderedToolDefinition = {
         clock: state.clock,
         withdrawalActive: false,
         traceable: traceabilityComplete(lot),
+        ...(retest ? { retestAttempt: retestCount + 1 } : {}),
       });
       const outcome: ResidueLotTestOutcome = {
         tested: true,
@@ -280,7 +290,9 @@ const runResidueTest: OrderedToolDefinition = {
         results: [{ lotId, result }],
       };
       const feeCents = RESIDUE_TEST_FEE_CENTS;
-      const persistedState = withPersistedResidueResults(state, outcome);
+      const persistedState = retest
+        ? withResidueRetestResult(state, lotId, result)
+        : withPersistedResidueResults(state, outcome);
       const feeLedger = postLedgerEntry(
         persistedState.ledger,
         persistedState.clock,
@@ -372,6 +384,7 @@ const runResidueTest: OrderedToolDefinition = {
           sampleId,
           result,
           alreadyTested: false,
+          reTest: retest,
           feeCents,
           feePosted: true,
           fineCents,

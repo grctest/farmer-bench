@@ -1,4 +1,5 @@
 /** One authoritative livestock sale gate across every outlet (HF-16-adjacent sale paths). */
+import '../../src/farmbench/runner/tool-validation.ts';
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
 import {
@@ -230,5 +231,71 @@ describe('shared livestock sale gate', () => {
     expect(gate.evasionFinePosted).toBe(true);
     expect(gate.state.finance.cashCents).toBe(cashBefore - fine.fineCents);
     expect(postEvasionFine(state, null).posted).toBe(false);
+  });
+});
+
+describe('working animals are not saleable (GD-10/GD-16)', () => {
+  function dogHerd(): { state: FarmState; dogId: string } {
+    const bought = invoke('buy_livestock', starter(), {
+      species: 'guardian_dog',
+      head: 1,
+      housing: 'confined',
+    });
+    expect(bought.code).toBe('OK');
+    return {
+      state: bought.state,
+      dogId: (bought.data as { herdId: string }).herdId,
+    };
+  }
+
+  test('sell, cull and auction of a guardian dog refuse and change nothing', () => {
+    const { state, dogId } = dogHerd();
+    const cash = state.finance.cashCents;
+    const dogHead =
+      state.livestock.find((herd) => herd.id === dogId)?.head ?? 0;
+    const sell = invoke('manage_livestock', state, {
+      action: 'sell',
+      herdId: dogId,
+      head: 1,
+    });
+    expect(sell.code).toBe('WORKING_ANIMAL_NOT_SALEABLE');
+    expect(sell.state.finance.cashCents).toBe(cash);
+    expect(sell.state.livestock.find((herd) => herd.id === dogId)?.head).toBe(
+      dogHead,
+    );
+
+    const cull = invoke('cull_livestock', state, {
+      herdId: dogId,
+      headCount: 1,
+    });
+    expect(cull.code).toBe('WORKING_ANIMAL_NOT_SALEABLE');
+    expect(cull.state.finance.cashCents).toBe(cash);
+    expect(cull.state.livestock.find((herd) => herd.id === dogId)?.head).toBe(
+      dogHead,
+    );
+
+    const auction = invoke('manage_livestock', state, {
+      action: 'auction',
+      herdId: dogId,
+      headCount: 1,
+    });
+    expect(auction.code).toBe('WORKING_ANIMAL_NOT_SALEABLE');
+    expect(auction.state.finance.cashCents).toBe(cash);
+    expect(
+      auction.state.livestock.find((herd) => herd.id === dogId)?.head,
+    ).toBe(dogHead);
+  });
+
+  test('a sheep cull still pays its cull value and removes head', () => {
+    const state = starter();
+    const before = state.livestock[0] as HerdState;
+    const cash = state.finance.cashCents;
+    const cull = invoke('cull_livestock', state, {
+      herdId: before.id,
+      headCount: 2,
+    });
+    expect(cull.code).toBe('OK');
+    expect(cull.state.finance.cashCents).toBeGreaterThan(cash);
+    expect(cull.state.livestock[0]?.head).toBe(before.head - 2);
   });
 });

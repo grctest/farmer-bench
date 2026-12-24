@@ -1,4 +1,5 @@
 /** Enhanced audit: zoned harvest settles moisture/grade/export like the whole-field path. */
+import '../../../src/farmbench/runner/tool-validation.ts';
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
@@ -15,8 +16,11 @@ import {
   type DailyQualityRecord,
 } from '../../../src/farmbench/engine/phenology.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
+import { runScheduler } from '../../../src/farmbench/engine/scheduler/index.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { dailyWeather } from '../../../src/farmbench/engine/weather.ts';
+import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
 // @lat: [[unit-engine#Engine unit tests#enh-zoned-harvest-settlement]]
 const catalog = await loadCatalogBundle();
@@ -190,6 +194,61 @@ function grainLot(state: FarmState, cropId: string) {
   if (lot === undefined) throw new Error(`missing ${cropId} lot`);
   return lot;
 }
+
+describe('F-00 zoned pumpkin harvest end to end', () => {
+  test('harvest_field activates with a machine and the scheduler mints the zone lot', () => {
+    const pumpkin = standFor('pumpkin');
+    const base = zonedState(pumpkin, { machines: [combineMachine()] });
+    const field = base.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const state: FarmState = {
+      ...base,
+      clock: {
+        ...base.clock,
+        day: 280,
+        phase: 'morning',
+        ticks: base.clock.yearIndex * 1460 + (280 - 1) * 4,
+      },
+    };
+    const tool = findTool('harvest_field');
+    if (tool === undefined) throw new Error('missing harvest_field');
+    const booked = tool.invoke(
+      state,
+      {
+        fieldId: field.id,
+        zoneId: 'Z-01',
+        machineId: 'M-COMBINE',
+        operator: 'W-owner',
+        frostOverride: true,
+      },
+      { catalog, seed: 'f00-zoned-pumpkin' },
+    );
+    expect(booked.code).toBe('OK');
+    const order = booked.state.workOrders.find(
+      (candidate) => candidate.fieldId === field.id,
+    );
+    expect(order?.status).toBe('active');
+    expect(order?.machineId).toBe('M-COMBINE');
+    expect(order?.zones?.map((zone) => zone.id)).toEqual(['Z-01']);
+
+    const progressed = runScheduler(
+      booked.state,
+      400,
+      state.clock,
+      { crew: 1, machines: 1, trucks: 0 },
+      catalog.crops,
+      'f00-zoned-pumpkin',
+      catalog.equipment,
+    );
+    const minted = progressed.state.inventory.find(
+      (lot) => lot.productId === 'pumpkin',
+    );
+    expect(minted?.quantity ?? 0).toBeGreaterThan(0);
+    expect(progressed.state.workOrders.find((entry) => entry.id === order?.id)
+      ?.status).toBe('complete');
+    expect(() => assertStateInvariants(progressed.state)).not.toThrow();
+  });
+});
 
 describe('zoned harvest settlement', () => {
   test('a wet zone harvest is docked more than a dry one and exports nutrients', () => {

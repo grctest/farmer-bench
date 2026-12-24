@@ -290,6 +290,18 @@ export function automationLoadWithinBackup(state: FarmState): boolean {
   return powerAvailable(state);
 }
 
+/**
+ * True when a generator covers the installed automation load on its own,
+ * regardless of the current grid state (GAT-06). With no load there is nothing
+ * to cover; a generator is required only when a load exists.
+ */
+export function automationBackupCoversLoad(state: FarmState): boolean {
+  const loadKw = automationLoadKw(state);
+  if (loadKw <= 0) return true;
+  const capacityKw = state.extendedSystems?.power?.generatorKw ?? 0;
+  return capacityKw > 0 && capacityKw >= loadKw;
+}
+
 /** One automation asset paused because its power dependency is unmet. */
 export interface PausedAutomationAsset {
   readonly assetId: string;
@@ -453,10 +465,18 @@ export function chargeAutomationAnnualMaintenance(
           asset.installedDay <= clock.day)),
   );
   if (due.length === 0) return state;
+  // Pro-rate an asset bought mid-year by the days remaining after its install
+  // day; a day-1 asset pays the full year (GAT-13).
+  const assetChargeCents = (asset: AutomationAssetState): number => {
+    const annual =
+      AUTOMATION_ASSET_PROFILES[asset.kind]?.annualMaintenanceCents ?? 0;
+    if (asset.installedYearIndex !== clock.yearIndex) return annual;
+    const remainingDays =
+      asset.installedDay <= 1 ? 365 : Math.max(0, 365 - asset.installedDay);
+    return Math.round((annual * remainingDays) / 365);
+  };
   const totalCents = due.reduce(
-    (total, asset) =>
-      total +
-      (AUTOMATION_ASSET_PROFILES[asset.kind]?.annualMaintenanceCents ?? 0),
+    (total, asset) => total + assetChargeCents(asset),
     0,
   );
   const ledger =

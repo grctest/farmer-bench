@@ -1,4 +1,5 @@
 /** Acceptance regressions for the fuel-tank / well-water readiness fixes (FTW-01..FTW-15). */
+import '../../../src/farmbench/runner/tool-validation.ts';
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
@@ -437,5 +438,31 @@ describe('FTW-11 / FTW-12 yard diesel and delivery horizon', () => {
     expect(
       FUEL_BULK_DISCOUNT_TIERS.some((tier) => tier.discountRate === 0.02),
     ).toBe(true);
+  });
+
+  test('FB-11-06: the water system cannot be sold while a herd lives and its absence supplies zero', () => {
+    const state = base();
+    const blocked = invoke('sell_structure', state, {
+      structureId: 'water_system',
+    });
+    expect(blocked.code).toBe('PRECONDITION_FAILED');
+    expect(dataOf(blocked)['enablingTool']).toBe('sell_livestock');
+    expect(
+      blocked.state.structures.some((entry) => entry.id === 'water_system'),
+    ).toBe(true);
+
+    const empty: FarmState = { ...state, livestock: [] };
+    const sold = invoke('sell_structure', empty, {
+      structureId: 'water_system',
+    });
+    expect(sold.code).toBe('OK');
+    expect(
+      sold.state.structures.some((entry) => entry.id === 'water_system'),
+    ).toBe(false);
+
+    const herd = state.livestock[0];
+    if (herd === undefined) throw new Error('missing herd');
+    const status = waterSystemStatus(sold.state, herd, SEED, state.clock.day);
+    expect(status.supplyL).toBe(0);
   });
 });

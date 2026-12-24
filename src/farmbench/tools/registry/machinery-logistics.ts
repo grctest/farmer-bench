@@ -1142,7 +1142,7 @@ export const refuelToolEntry: OrderedToolDefinition = {
 type MachineryFarmState = import('../../engine/state/types.ts').FarmState;
 
 /** Yard diesel on hand in litres across all diesel lots. */
-function yardDieselLitres(
+export function yardDieselLitres(
   state: Pick<MachineryFarmState, 'inventory'>,
 ): number {
   return state.inventory
@@ -1400,7 +1400,7 @@ function persistedFuelGrade(lot: {
  * machinery logistics. Sync: `drawnLots` holds one entry per consumed lot in
  * draw order, with a null grade when the lot carries no persisted fuel grade.
  */
-function consumeDiesel(
+export function consumeDiesel(
   inventory: MachineryFarmState['inventory'],
   litres: number,
 ): {

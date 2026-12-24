@@ -1,4 +1,5 @@
 /** Acceptance regressions for the nutritionist entity-readiness fixes (NUT-001..NUT-008). */
+import '../../../src/farmbench/runner/tool-validation.ts';
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { clockAtTick, PHASES } from '../../../src/farmbench/engine/clock.ts';

@@ -259,6 +259,8 @@ export function residueTestOutcome(input: {
   readonly traceable?: boolean;
   /** Persisted outcome for this lot; replay returns it instead of re-rolling. */
   readonly persisted?: ResidueTestResult;
+  /** Positive on a paid re-screen so the re-draw is stable but distinct (H-01). */
+  readonly retestAttempt?: number;
 }): ResidueTestResult {
   if (input.persisted?.tested === true) return input.persisted;
   if (!residueTestRequired(input.productId)) {
@@ -277,8 +279,17 @@ export function residueTestOutcome(input: {
     input.traceable === false
       ? UNTRACEABLE_FOREIGN_MATTER_RISK
       : BASELINE_FOREIGN_MATTER_RISK;
+  const retestSalt =
+    input.retestAttempt !== undefined && input.retestAttempt > 0
+      ? `:retest:${input.retestAttempt}`
+      : '';
   const stableCoordinate = (kind: string): string =>
-    rngPhaseCoordinate(0, 'stable', kind, `${input.productId}:${input.lotId}`);
+    rngPhaseCoordinate(
+      0,
+      'stable',
+      kind,
+      `${input.productId}:${input.lotId}${retestSalt}`,
+    );
   const residueDraw = uniform(
     input.seed,
     'events',
@@ -400,6 +411,26 @@ export function residueTestAcrossLots(input: {
       0,
     ),
     results,
+  };
+}
+
+/** Persists one paid re-screen on a residue-failed lot (H-01). */
+export function withResidueRetestResult(
+  state: FarmState,
+  lotId: string,
+  result: ResidueTestResult,
+): FarmState {
+  return {
+    ...state,
+    inventory: state.inventory.map((lot) => {
+      if (lot.id !== lotId) return lot;
+      const prior = (lot as { residueTestRetests?: number }).residueTestRetests;
+      return {
+        ...lot,
+        residueTestResult: result,
+        residueTestRetests: (prior ?? 0) + 1,
+      } as InventoryLotState;
+    }),
   };
 }
 

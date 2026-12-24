@@ -6,6 +6,7 @@ import {
   etWaterQualityFactor,
 } from '../../../src/farmbench/engine/agronomy.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { runTick } from '../../../src/farmbench/engine/tick.ts';
@@ -138,6 +139,70 @@ describe('v3 winterisation reachability', () => {
       false,
     );
     expect(after.finance.cashCents).toBe(booked.state.finance.cashCents);
+  });
+
+  test('an unwinterised freeze burst names the repair tool (FB-11-17)', async () => {
+    const run = await createRun({ seed: WINTERISE_SEED });
+    const field = run.state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const ticks = (290 - 1) * 4 + 3;
+    const burstState: FarmState = {
+      ...run.state,
+      clock: { yearIndex: 0, day: 290, phase: 'night', ticks },
+      fields: [{ ...field, pivotUniformityPct: 95 }],
+      events: [
+        {
+          id: 'EVT-FROST-290',
+          eventId: 'frost',
+          name: 'Frost',
+          day: 290,
+          yearIndex: 0,
+          phase: 'night',
+          startTick: ticks,
+          expiresAtTick: ticks + 100,
+          severity: 'medium',
+          affectedSystems: ['agronomy'],
+        },
+      ],
+    };
+    const after = runTick(burstState, [createAgronomySystem(10)], {
+      seed: WINTERISE_SEED,
+    });
+    const notice = after.notices.find((entry) => entry.code === 'BURST_PIPE');
+    expect(notice).toBeDefined();
+    expect(notice?.enablingTool).toBe('repair_burst_pipe');
+  });
+
+  test('FB-11-15: the winterisation alert is gated on irrigation and leads the deadline', async () => {
+    const run = await createRun({ seed: WINTERISE_SEED });
+    const field = run.state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const clockAt = (day: number) => ({
+      yearIndex: 0,
+      day,
+      phase: 'morning' as const,
+      ticks: (day - 1) * 4,
+    });
+    const alertId = `winterisation:${field.id}`;
+    const dryland: FarmState = {
+      ...run.state,
+      clock: clockAt(270),
+      fields: [field],
+    };
+    expect(
+      buildObservation(dryland).alerts.some((alert) => alert.id === alertId),
+    ).toBe(false);
+    const irrigated: FarmState = {
+      ...dryland,
+      fields: [{ ...field, pivotUniformityPct: 95 }],
+    };
+    expect(
+      buildObservation(irrigated).alerts.some((alert) => alert.id === alertId),
+    ).toBe(true);
+    const early: FarmState = { ...irrigated, clock: clockAt(260) };
+    expect(
+      buildObservation(early).alerts.some((alert) => alert.id === alertId),
+    ).toBe(false);
   });
 
   test('the fleet declares winterise capability', async () => {

@@ -1,4 +1,5 @@
 /** Custom combine-harvest contractor readiness regressions (CCH-01..CCH-13). */
+import '../../../src/farmbench/runner/tool-validation.ts';
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
@@ -567,5 +568,101 @@ describe('CCH-13 advisory quotes are state-derived and service-bound', () => {
       { seed: SEED },
     );
     expect(result.code).toBe('UNKNOWN_SERVICE');
+  });
+});
+
+describe('CCH-C2 booked harvest of a perennial stand settles instead of forfeiting', () => {
+  function perennialState(): FarmState {
+    const base = starter();
+    const field = base.fields[0];
+    if (field === undefined) throw new Error('missing starting field');
+    const stand: CropStand = {
+      ...createCropStand({
+        cropId: 'alfalfa',
+        baseTempC: 5,
+        upperTempC: 30,
+        gddTarget: 1000,
+        plantingDay: 220,
+        plantingYear: 0,
+        populationFactor: 1,
+        seedQuality: 1,
+        soilClassMultiplier: 1,
+        plantingFitness: 1,
+        yieldPotentialPerAcre: 6,
+        yieldUnit: 't',
+      }),
+      valuation: {
+        kind: 'perennial',
+        referencePriceCentsPerUnit: 15_000,
+        harvestCostCentsPerUnit: 500,
+        expectedCutsPerYear: 4,
+        standLifeYears: 4,
+        establishmentCostCentsPerAcre: 30_000,
+      },
+      stage: 'mature',
+      biologicalYieldPerAcre: 5,
+    };
+    return { ...base, fields: [{ ...field, cropStand: stand }] };
+  }
+
+  test('positive: a cut perennial stand mints a lot, posts the locked cost once and keeps +2 standing', () => {
+    const state = { ...perennialState(), scheduled: [dueBooking()] };
+    const clock = clockAtTick(203);
+    const lots = state.inventory.length;
+    const before = getCounterpartyReputation(state, 'contractor').score;
+    const next = settleDueContractorBookings(state, clock, SEED, {
+      crops: catalog.crops,
+    });
+    // The perennial stand survives the cut with a reset stage.
+    expect(next.fields[0]?.cropStand?.stage).toBe('planted');
+    expect(next.fields[0]?.cropStand?.cropId).toBe('alfalfa');
+    expect(next.inventory.length).toBe(lots + 1);
+    const posting = next.ledger.postings.find(
+      (entry) => entry.memo === `Contractor booking ${dueBooking().id}`,
+    );
+    expect(
+      posting?.entries.find((entry) => entry.accountId === 'contractor_expense')
+        ?.amountCents,
+    ).toBe(140_000);
+    expect(getCounterpartyReputation(next, 'contractor').score).toBe(before + 2);
+    expect(next.scheduled.some((item) => item.id === dueBooking().id)).toBe(
+      false,
+    );
+    expect(
+      next.notices.some(
+        (notice) => notice.code === 'CONTRACTOR_BOOKING_SETTLED',
+      ),
+    ).toBe(true);
+    expect(
+      next.notices.some(
+        (notice) => notice.code === 'CONTRACTOR_BOOKING_FORFEITED',
+      ),
+    ).toBe(false);
+    assertStateInvariants(next);
+  });
+
+  test('negative: an immature perennial stand still defers with no charge', () => {
+    const state = { ...perennialState(), scheduled: [dueBooking()] };
+    const immature: FarmState = {
+      ...state,
+      fields: state.fields.map((field) =>
+        field.cropStand === undefined
+          ? field
+          : { ...field, cropStand: { ...field.cropStand, stage: 'grain_fill' } },
+      ),
+    };
+    const clock = clockAtTick(203);
+    const next = settleDueContractorBookings(immature, clock, SEED, {
+      crops: catalog.crops,
+    });
+    expect(next.finance.cashCents).toBe(immature.finance.cashCents);
+    expect(next.scheduled.some((item) => item.id === dueBooking().id)).toBe(
+      true,
+    );
+    expect(
+      next.notices.some(
+        (notice) => notice.code === 'CONTRACTOR_BOOKING_SETTLED',
+      ),
+    ).toBe(false);
   });
 });

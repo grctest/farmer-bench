@@ -592,7 +592,8 @@ export function machineCapabilityVerdict(
   const mountedOperation =
     (order.operation === 'till' ||
       order.operation === 'roll' ||
-      order.operation === 'weed') &&
+      order.operation === 'weed' ||
+      order.operation === 'stone_pick') &&
     machines.some(
       (entry) =>
         entry.mount === 'tractor' &&

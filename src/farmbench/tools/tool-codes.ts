@@ -709,6 +709,7 @@ const TOOL_RESULT_CODE_LITERALS = [
   'WINDOW_OVERLAP',
   'WORK_WINDOW_CLOSED',
   'WORKING_DOG_LIMIT_EXCEEDED',
+  'WORKING_ANIMAL_NOT_SALEABLE',
   // Cross-wave handler refusals that must not be reclassified as harness
   // faults at the dispatcher seam (fish pond, consultation, flower cooler).
   'ALREADY_AERATED',
@@ -969,6 +970,7 @@ export const DOMAIN_REJECTION_CODES = [
   'WINDOW_OVERLAP',
   'WORK_WINDOW_CLOSED',
   'WORKING_DOG_LIMIT_EXCEEDED',
+  'WORKING_ANIMAL_NOT_SALEABLE',
   // Domain refusals from fish-pond, consultation and flower-cooler handlers.
   // Registered as rejections (never harness faults) so retries stay clean.
   'ALREADY_AERATED',

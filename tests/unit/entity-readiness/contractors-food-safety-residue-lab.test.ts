@@ -292,15 +292,18 @@ describe('FSL-01 residue-lab service', () => {
     );
   });
 
-  test('negative: a persisted positive screen is replayed, never cleared by a fresh test', async () => {
+  test('negative: a residue failure that already used its one re-test is replayed', async () => {
     const positive = result(false);
-    const state = withLots(await base(), [milkLot('M-08', 10, positive)]);
+    const state = withLots(await base(), [
+      { ...milkLot('M-08', 10, positive), residueTestRetests: 1 },
+    ]);
     const run = invoke('run_residue_test', state, {
       lotId: 'M-08',
       testKind: 'foreign-matter',
     });
     expect(run.code).toBe('OK');
     expect(dataOf(run)['alreadyTested']).toBe(true);
+    expect(dataOf(run)['reTestExhausted']).toBe(true);
     expect(dataOf(run)['feePosted']).toBe(false);
     expect((dataOf(run)['result'] as ResidueTestResult).passed).toBe(false);
     expect(run.state).toBe(state);
@@ -310,6 +313,36 @@ describe('FSL-01 residue-lab service', () => {
       }
     ).residueTestResult;
     expect(persisted).toEqual(positive);
+  });
+
+  test('H-01: a residue-failed lot may be re-screened once after the withdrawal clears', async () => {
+    const failed = result(false);
+    const state = withLots(await base(), [milkLot('M-09', 10, failed)]);
+    const run = invoke('run_residue_test', state, {
+      lotId: 'M-09',
+      testKind: 'antibiotic-screen',
+    });
+    expect(run.code).toBe('OK');
+    expect(dataOf(run)['alreadyTested']).toBe(false);
+    expect(dataOf(run)['reTest']).toBe(true);
+    expect(dataOf(run)['feePosted']).toBe(true);
+    expect((dataOf(run)['result'] as ResidueTestResult).passed).toBe(true);
+    const lot = run.state.inventory.find((candidate) => candidate.id === 'M-09') as
+      | (InventoryLotState & { residueTestRetests?: number })
+      | undefined;
+    expect(lot?.residueTestRetests).toBe(1);
+    expect(lot?.residueTestResult?.passed).toBe(true);
+
+    // A second attempt now replays the new result and charges no fee.
+    const again = invoke('run_residue_test', run.state, {
+      lotId: 'M-09',
+      testKind: 'antibiotic-screen',
+    });
+    expect(again.code).toBe('OK');
+    expect(dataOf(again)['alreadyTested']).toBe(true);
+    expect(dataOf(again)['feePosted']).toBe(false);
+    expect(again.state).toBe(run.state);
+    expect(() => assertStateInvariants(run.state)).not.toThrow();
   });
 
   test('negative: cancel is non-destructive with UNKNOWN_LOT / ALREADY_TESTED', async () => {

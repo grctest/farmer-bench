@@ -256,8 +256,12 @@ export interface WaterSystemStatus {
   readonly failed: boolean;
   /** Condition-derived pump service; 0 when a pump asset has failed. */
   readonly pumpServiceFactor: number;
+  /** Condition-derived well service; 0 when a well asset has failed. */
+  readonly wellServiceFactor: number;
   /** Failed pump ids that stop stock water from the yard system. */
   readonly failedPumpAssetIds: readonly string[];
+  /** Failed well ids that stop stock water (FB-11-07). */
+  readonly failedWellAssetIds: readonly string[];
   readonly burstSpillContainment?: BurstSpillContainmentView;
 }
 
@@ -292,21 +296,25 @@ export function waterSystemStatus(
   );
   const condition = structure?.condition ?? 100;
   const pumpServiceFactor = infrastructureKindFactor(state, 'pump');
-  const failedPumpAssetIds = (
-    state.extendedSystems?.infrastructure?.assets ?? []
-  )
+  const wellServiceFactor = infrastructureKindFactor(state, 'well');
+  const serviceFactor = Math.min(pumpServiceFactor, wellServiceFactor);
+  const infrastructureAssets =
+    state.extendedSystems?.infrastructure?.assets ?? [];
+  const failedPumpAssetIds = infrastructureAssets
     .filter((asset) => asset.kind === 'pump' && asset.failed === true)
     .map((asset) => asset.id);
+  const failedWellAssetIds = infrastructureAssets
+    .filter((asset) => asset.kind === 'well' && asset.failed === true)
+    .map((asset) => asset.id);
   const failed =
-    (structure !== undefined && condition <= 0) || pumpServiceFactor <= 0;
+    (structure !== undefined && condition <= 0) || serviceFactor <= 0;
   const reserve = Math.max(0, herd.waterReserveL ?? 0);
+  // An absent water system has no supply to draw on: the old raw-reserve
+  // fallback silently kept a sold/deleted system pouring water (FB-11-06).
   const supplyL =
-    structure === undefined && failedPumpAssetIds.length === 0
-      ? reserve
-      : failed
-        ? 0
-        : Math.round(reserve * (1 - freezeFraction) * pumpServiceFactor * 100) /
-          100;
+    structure === undefined || failed
+      ? 0
+      : Math.round(reserve * (1 - freezeFraction) * serviceFactor * 100) / 100;
   return {
     supplyL,
     condition,
@@ -314,7 +322,9 @@ export function waterSystemStatus(
     heaterEffective,
     failed,
     pumpServiceFactor,
+    wellServiceFactor,
     failedPumpAssetIds,
+    failedWellAssetIds,
     ...(fieldId === undefined
       ? {}
       : { burstSpillContainment: burstSpillContainmentView(state, fieldId) }),
@@ -1127,6 +1137,8 @@ export function waterOpsAlerts(state: FarmState): readonly {
   readonly kind: 'event';
   readonly message: string;
   readonly severity: 'low' | 'medium' | 'high';
+  readonly enablingTool: string;
+  readonly deadlineDay?: number;
 }[] {
   const ops = waterOpsFor(state);
   const nowOrdinal = state.clock.yearIndex * 365 + state.clock.day;
@@ -1135,6 +1147,8 @@ export function waterOpsAlerts(state: FarmState): readonly {
     kind: 'event';
     message: string;
     severity: 'low' | 'medium' | 'high';
+    enablingTool: string;
+    deadlineDay?: number;
   }[] = ops.frostArms
     .filter(
       (arm) =>
@@ -1146,6 +1160,8 @@ export function waterOpsAlerts(state: FarmState): readonly {
       kind: 'event' as const,
       message: `Frost protection due on ${arm.fieldId}`,
       severity: 'high' as const,
+      enablingTool: 'manage_water_ops action:frost',
+      deadlineDay: arm.targetDay,
     }));
   // One alert per herd from its latest check, so a later round for another
   // herd cannot evict an unresolved frozen trough from the bounded history.
@@ -1158,6 +1174,7 @@ export function waterOpsAlerts(state: FarmState): readonly {
         kind: 'event',
         message: `Stock water freezing on ${check.herdId}`,
         severity: 'medium',
+        enablingTool: 'manage_water_ops action:trough',
       });
     }
   }

@@ -354,7 +354,7 @@ function ContractSettlement({
       value: `${contract.status ?? 'status not published'}${
         contract.direction === undefined
           ? ''
-          : ` · ${contract.direction === 'rent-in' ? 'hives hired in' : 'hives rented out'}`
+          : ` · ${contract.direction === 'rent-in' ? 'hives hired in' : contract.direction === 'internal' ? 'own-field pollination (no fee)' : 'hives rented out'}`
       }`,
     },
     {

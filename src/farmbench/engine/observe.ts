@@ -1787,7 +1787,7 @@ export interface ApiaryObservation {
   /** Pollination contract terms for this colony; the live accepted one wins. */
   readonly contractId?: string;
   readonly contractStatus?: 'accepted' | 'settled';
-  readonly contractDirection?: 'rent-in' | 'rent-out' | null;
+  readonly contractDirection?: 'rent-in' | 'rent-out' | 'internal' | null;
   readonly contractFieldId?: string;
   readonly contractCropId?: string;
   readonly contractedAcres?: number;

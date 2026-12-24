@@ -11,6 +11,7 @@ import {
   type ApiaryPollinationContract,
   apiaryBloomActive,
   POLLINATION_BOOKING_FEE_SHARE,
+  pollinationContractIsInternal,
   pollinationSensitivity,
   requiredHivesPerAcre,
 } from '../../engine/bees.ts';
@@ -564,7 +565,7 @@ export function manageApiaryContracts(
     }
     if (
       (state.apiaryContracts ?? []).some(
-        (prior) => prior.id === offer.offerId && prior.feePosted === true,
+        (prior) => prior.id === offer.offerId,
       ) ||
       hasLedgerOnceKey(state.ledger, pollinationDepositOnceKey(offer.offerId))
     ) {
@@ -573,13 +574,22 @@ export function manageApiaryContracts(
         code: 'DUPLICATE_YEAR',
         data: {
           offerId: offer.offerId,
-          reason: 'booking fee deposit is already posted',
+          reason: 'this pollination offer is already booked',
         },
       };
     }
-    const feeDepositCents = Math.round(
-      offer.feeCentsPerHive * colonyIds.length * POLLINATION_BOOKING_FEE_SHARE,
-    );
+    // The farm's own field pollinated by the farm's own colonies is an
+    // internal service: no deposit, no fee and no cash leg (BEE-C1).
+    const internalPollination = pollinationContractIsInternal(state, {
+      fieldId: bindingFieldId,
+    });
+    const feeDepositCents = internalPollination
+      ? 0
+      : Math.round(
+          offer.feeCentsPerHive *
+            colonyIds.length *
+            POLLINATION_BOOKING_FEE_SHARE,
+        );
     if (feeDepositCents > 0 && state.finance.cashCents < feeDepositCents) {
       return {
         state,
@@ -601,7 +611,7 @@ export function manageApiaryContracts(
       acceptedYearIndex: state.clock.yearIndex,
       acceptedDay: state.clock.day,
       status: 'accepted',
-      direction: 'rent-out',
+      direction: internalPollination ? 'internal' : 'rent-out',
       settlementRisk: offer.settlementRisk,
       ...(offer.counterpartyId === undefined
         ? {}
@@ -609,7 +619,7 @@ export function manageApiaryContracts(
       ...(offer.counterpartyName === undefined
         ? {}
         : { counterpartyName: offer.counterpartyName }),
-      feePosted: true,
+      feePosted: !internalPollination,
       feeDepositCents,
       ...(offer.acres === undefined ? {} : { acres: offer.acres }),
       ...(offer.requiredHives === undefined
@@ -690,7 +700,7 @@ export function manageApiaryContracts(
         contract,
         apiarySeams: seams,
         settlementDueDay: offer.endDay,
-        feePosted: true,
+        feePosted: !internalPollination,
         feeDepositCents,
       },
     };

@@ -1,5 +1,6 @@
 /** Cross-cutting equipment fixes: calibration mint, capability gates, catalog rate, construct gain. */
 
+import '../../src/farmbench/runner/tool-validation.ts';
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
 import { CONSTRUCT_CONDITION_GAIN_PCT } from '../../src/farmbench/engine/infrastructure-assets.ts';
@@ -155,6 +156,46 @@ describe('equipfixes: mounted-implement and power gates', () => {
       catalogView,
     );
     expect(baled.ok).toBe(true);
+  });
+
+  test('F-13-04: stone_pick requires a mounted stone picker', () => {
+    const state = baseState();
+    const tractor = machineOf(state, 'utility_tractor_75');
+    const bare = machineCapabilityVerdict(
+      state,
+      orderFor(state, 'stone_pick'),
+      tractor,
+      catalogView,
+    );
+    expect(bare.ok).toBe(false);
+    expect(bare.code).toBe('IMPLEMENT_INCOMPATIBLE');
+    expect(bare.data.enablingTool).toBe('configure_machine');
+
+    const withPicker: FarmState = {
+      ...state,
+      machinery: {
+        ...state.machinery,
+        machines: [
+          ...state.machinery.machines,
+          {
+            machineId: 'stone_picker',
+            equipmentId: 'stone_picker',
+            condition: 100,
+            engineHours: 0,
+            resaleValueCents: 1_500_000,
+          },
+        ],
+      },
+    };
+    const verdict = machineCapabilityVerdict(
+      withPicker,
+      orderFor(withPicker, 'stone_pick', {
+        configuredAttachmentId: 'stone_picker',
+      }),
+      machineOf(withPicker, 'utility_tractor_75'),
+      catalogView,
+    );
+    expect(verdict.ok).toBe(true);
   });
 
   test('a laid-up machine cannot be hitched', () => {

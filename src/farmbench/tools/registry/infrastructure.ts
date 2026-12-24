@@ -1,6 +1,10 @@
 /** Agent tools for field-access and water-control infrastructure assets. */
 import { errorMessage } from '../../core/errors.ts';
 import {
+  consumeDiesel,
+  yardDieselLitres,
+} from './machinery-logistics.ts';
+import {
   binSafetyStatus,
   type ResolvedBinEntrySafety,
   resolveBinEntrySafety,
@@ -11,6 +15,7 @@ import {
   heatDamageShare,
   MAX_DRYING_AIR_TEMP_C,
 } from '../../engine/drying.ts';
+import { AUTOMATION_ASSET_PROFILES } from '../../engine/automation-profiles.ts';
 import { fuelDeliveryCostCents } from '../../engine/fuel-pricing.ts';
 import {
   addInfrastructureAsset,
@@ -29,7 +34,11 @@ import {
   repairInfrastructureAsset,
   SANDBAGGING_COST_CENTS,
 } from '../../engine/infrastructure-assets.ts';
-import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+import {
+  accountBalanceCents,
+  type LedgerEntry,
+  postLedgerEntry,
+} from '../../engine/ledger.ts';
 import {
   applyPowerAvailabilityBucket,
   GENERATOR_REGISTRATION_FUEL_L,
@@ -791,7 +800,30 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
             data: { reason: 'no installed automatic-transfer generator' },
           };
         }
-        const costCents = fuelDeliveryCostCents(litres);
+        // Tank cap: the generator cannot take more than its published reserve
+        // capacity (F-14-11).
+        const capacityL =
+          AUTOMATION_ASSET_PROFILES.generator_auto_transfer.fuelReserveL ??
+          GENERATOR_REGISTRATION_FUEL_L;
+        const space = Math.max(0, capacityL - power.generatorFuelL);
+        if (space <= 0) {
+          return {
+            state,
+            code: 'TANK_FULL',
+            data: {
+              generatorFuelL: power.generatorFuelL,
+              capacityL,
+            },
+          };
+        }
+        const fill = Math.min(litres, space);
+        // Draw the yard diesel inventory first; only a shortfall is bought
+        // for next-morning delivery (F-14-11).
+        const yardStock = yardDieselLitres(state);
+        const fromYard = Math.min(fill, yardStock);
+        const shortfall = fill - fromYard;
+        const yard = consumeDiesel(state.inventory, fromYard);
+        const costCents = fuelDeliveryCostCents(shortfall);
         if (
           !Number.isSafeInteger(costCents) ||
           costCents > state.finance.cashCents
@@ -806,23 +838,45 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const ledger = postLedgerEntry(
-          state.ledger,
-          state.clock,
-          `Generator refuel ${litres}L`,
-          [
+        const entries: LedgerEntry[] = [];
+        if (yard.consumedValueCents > 0) {
+          entries.push(
+            {
+              accountId: 'fuel_expense',
+              direction: 'debit',
+              amountCents: yard.consumedValueCents,
+            },
+            {
+              accountId: 'inventory',
+              direction: 'credit',
+              amountCents: yard.consumedValueCents,
+            },
+          );
+        }
+        if (costCents > 0) {
+          entries.push(
             {
               accountId: 'fuel_expense',
               direction: 'debit',
               amountCents: costCents,
             },
             { accountId: 'cash', direction: 'credit', amountCents: costCents },
-          ],
-        );
+          );
+        }
+        const ledger =
+          entries.length === 0
+            ? state.ledger
+            : postLedgerEntry(
+                state.ledger,
+                state.clock,
+                `Generator refuel ${fill}L`,
+                entries,
+              );
         return {
           state: applyPowerAvailabilityBucket({
             ...state,
             ledger,
+            inventory: yard.inventory,
             finance: {
               ...state.finance,
               cashCents: accountBalanceCents(ledger, 'cash'),
@@ -831,15 +885,19 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
               ...state.extendedSystems,
               power: {
                 ...power,
-                generatorFuelL: power.generatorFuelL + litres,
+                generatorFuelL: power.generatorFuelL + fill,
               },
             },
           }),
           code: 'OK',
           data: {
-            litres,
+            litres: fill,
+            fromYardL: fromYard,
+            deliveredL: shortfall,
             costCents,
-            generatorFuelL: power.generatorFuelL + litres,
+            consumedValueCents: yard.consumedValueCents,
+            generatorFuelL: power.generatorFuelL + fill,
+            capacityL,
           },
         };
       },

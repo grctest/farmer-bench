@@ -1,4 +1,5 @@
 /** Acceptance regressions for fish-pond readiness findings FP-01..FP-13 (FP-12 is a runner/reference artifact lane and is out of scope here). */
+import '../../../src/farmbench/runner/tool-validation.ts';
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
@@ -34,6 +35,13 @@ import {
   postLedgerEntry,
 } from '../../../src/farmbench/engine/ledger.ts';
 import { structureResaleValueAtCondition } from '../../../src/farmbench/engine/machinery.ts';
+import {
+  createSession,
+  invokeTool,
+} from '../../../src/farmbench/runner/dispatcher.ts';
+import { toolStatusForCode } from '../../../src/farmbench/tools/registry-types.ts';
+import { isKnownToolCode } from '../../../src/farmbench/tools/tool-codes.ts';
+import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import {
   computeDetailedNav,
@@ -581,6 +589,96 @@ describe('fish-pond entity readiness', () => {
     expect(
       repaired.state.extendedSystems?.aquaculture?.ponds[0]?.conditionPct,
     ).toBe(100);
+  });
+
+  test('FP-22: a pond repair charges at least the resale value it restores', () => {
+    const state = ownedRich(60);
+    const field = state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const built = buildFishPond(state, field.id, field.acres, state.clock);
+    if (!built.ok) throw new Error(`buildFishPond: ${built.code}`);
+    const pondId = built.pondId ?? '';
+    const stocked = stockFishPond(
+      built.state,
+      pondId,
+      100,
+      at(built.state, 60, 'morning'),
+    );
+    if (!stocked.ok) throw new Error(`stockFishPond: ${stocked.code}`);
+    const worn = advanceAquacultureNight(
+      stocked.state,
+      at(stocked.state, 60, 'night'),
+      '3',
+    );
+    const wornStructure = worn.structures.find(
+      (entry) => entry.id === pondId,
+    );
+    if (wornStructure === undefined) throw new Error('missing pond structure');
+    const wornResale = structureResaleValueAtCondition(wornStructure);
+    const beforeNav = nav(worn);
+    const beforeCash = worn.finance.cashCents;
+
+    const repaired = repairFishPond(worn, pondId, at(worn, 61, 'morning'));
+    if (!repaired.ok) throw new Error(`repairFishPond: ${repaired.code}`);
+    const structure = repaired.state.structures.find(
+      (entry) => entry.id === pondId,
+    );
+    if (structure === undefined) throw new Error('missing repaired structure');
+    const restoredValue =
+      structureResaleValueAtCondition(structure) - wornResale;
+    const cost = repaired.costCents ?? 0;
+    expect(restoredValue).toBeGreaterThan(0);
+    expect(cost).toBeGreaterThanOrEqual(restoredValue);
+    expect(beforeCash - repaired.state.finance.cashCents).toBe(cost);
+    // The repair cannot mint NAV: the value restored is paid for in full.
+    expect(nav(repaired.state) - beforeNav).toBeLessThanOrEqual(0);
+  });
+
+  test('FP-21: fish/pond refusals stay domain rejections, never harness errors', async () => {
+    const run = await createRun({ seed: 'fp-21-fish-codes' });
+    const session = createSession(run);
+    const owned = ownedRich(60);
+    const field = owned.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const built = buildFishPond(owned, field.id, field.acres, owned.clock);
+    if (!built.ok) throw new Error(`buildFishPond: ${built.code}`);
+    const pondId = built.pondId ?? '';
+    const stocked = stockFishPond(
+      built.state,
+      pondId,
+      10,
+      at(built.state, 60, 'morning'),
+    );
+    if (!stocked.ok) throw new Error(`stockFishPond: ${stocked.code}`);
+
+    const codes: string[] = [];
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const result = await invokeTool(session, name, args);
+      codes.push(result.code);
+      return result;
+    };
+
+    // Empty pond refusals run against the unstocked state.
+    session.run = { ...session.run, state: built.state };
+    await call('manage_fish_pond', { action: 'aerate', pondId });
+    await call('stock_fish_pond', { pondId, fingerlings: 0 });
+
+    // Stocked pond refusals run against the stocked state.
+    session.run = { ...session.run, state: stocked.state };
+    await call('build_fish_pond', { fieldId: field.id, acres: field.acres });
+    await call('stock_fish_pond', { pondId, fingerlings: 10 });
+    await call('manage_fish_pond', { action: 'repair', pondId });
+    await call('manage_fish_pond', { action: 'aerate', pondId });
+    await call(
+      'stock_fish_pond',
+      { pondId: 'POND-MISSING', fingerlings: 10 },
+    );
+
+    for (const code of codes) {
+      expect(isKnownToolCode(code), code).toBe(true);
+      expect(toolStatusForCode(code), code).toBe('rejected');
+    }
+    expect(session.harnessErrors).toHaveLength(0);
   });
 
   test('FP-12 guard: no pond means no fish production', () => {

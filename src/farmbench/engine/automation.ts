@@ -580,6 +580,9 @@ export function runNightAutomations(
   const rules = state.automation?.rules ?? [];
   const executions: AutomationExecution[] = [];
   const wornAssets = new Set<string>();
+  // One power-failure notice per Night covers every rule/asset it disabled
+  // (GAT-12); each failure still appears in the execution log.
+  let powerNoticeEmitted = false;
   for (const rule of rules) {
     if (!rule.enabled) continue;
     if (rule.kind === 'irrigation_timer') {
@@ -773,13 +776,22 @@ export function runNightAutomations(
         reason: 'no_execution_seam',
       });
       const matchingAssets = assetsForRuleKind(next, rule.kind);
+      const wornKindAssets = (
+        next.extendedSystems?.automationAssets?.assets ?? []
+      ).filter(
+        (asset) =>
+          AUTOMATION_ASSET_PROFILES[asset.kind]?.ruleKind === rule.kind &&
+          asset.conditionPct <= 0,
+      );
       next = appendAutomationNotice(
         next,
         clock,
         'AUTOMATION_RULE_ADVISORY',
         matchingAssets.length > 0
           ? `Rule ${rule.id} (${rule.kind}) is advisory: ${matchingAssets.length} serviced asset(s) share it (${matchingAssets.map((item) => item.id).join(', ')}) but none is bound unambiguously. Call set_automation with assetId and a distinct ruleId to bind one.`
-          : `Rule ${rule.id} (${rule.kind}) is advisory: no serviced asset enables it. Buy and service the matching asset with buy_automation to execute it.`,
+          : wornKindAssets.length > 0
+            ? `Rule ${rule.id} (${rule.kind}) is advisory: the matching asset is worn out (0%). Service it with service_automation to execute the rule.`
+            : `Rule ${rule.id} (${rule.kind}) is advisory: no serviced asset enables it. Buy and service the matching asset with buy_automation to execute it.`,
         `AUTOMATION-ADVISORY-${rule.id}`,
       );
       continue;
@@ -791,13 +803,17 @@ export function runNightAutomations(
         applied: false,
         reason: 'power_unavailable',
       });
-      next = appendAutomationNotice(
-        next,
-        clock,
-        'POWER_UNAVAILABLE',
-        `Rule ${rule.id} (${rule.kind}) could not run: power unavailable or backup load ${automationLoadKw(next)} kW exceeds capacity. Refuel the generator or buy_automation.`,
-        `POWER-UNAVAILABLE-RULE-${rule.id}`,
-      );
+      if (!powerNoticeEmitted) {
+        powerNoticeEmitted = true;
+        next = appendAutomationNotice(
+          next,
+          clock,
+          'POWER_UNAVAILABLE',
+          `Rule ${rule.id} (${rule.kind}) could not run: power unavailable or backup load ${automationLoadKw(next)} kW exceeds capacity. Refuel the generator or buy_automation.`,
+          `POWER-UNAVAILABLE-RULE-${rule.id}`,
+          'refuel_generator',
+        );
+      }
       continue;
     }
     const profile = AUTOMATION_ASSET_PROFILES[asset.kind];
@@ -843,13 +859,17 @@ export function runNightAutomations(
         applied: false,
         reason: 'power_unavailable',
       });
-      next = appendAutomationNotice(
-        next,
-        clock,
-        'POWER_UNAVAILABLE',
-        `Asset ${asset.id} (${asset.kind}) had no usable power: refuel_generator or buy_automation can restore it.`,
-        `POWER-UNAVAILABLE-ASSET-${asset.id}`,
-      );
+      if (!powerNoticeEmitted) {
+        powerNoticeEmitted = true;
+        next = appendAutomationNotice(
+          next,
+          clock,
+          'POWER_UNAVAILABLE',
+          `Asset ${asset.id} (${asset.kind}) had no usable power: refuel_generator or buy_automation can restore it.`,
+          `POWER-UNAVAILABLE-ASSET-${asset.id}`,
+          'refuel_generator',
+        );
+      }
       continue;
     }
     const outcome = executeAutomationAsset(next, asset, clock, seed);

@@ -1,4 +1,5 @@
 /** Runner soil and nutrient dispatcher: one tool-level test per soil and nutrient mechanic. */
+import '../../../src/farmbench/runner/tool-validation.ts';
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';

@@ -824,4 +824,38 @@ describe('beekeeper pollination contract fixes', () => {
     expect(dataOf(result)['freshOfferId']).toBeUndefined();
     expect(isKnownToolCode('STALE_OFFER')).toBe(true);
   });
+
+  test('BEE-C1: accepting on the farm\'s own field posts no deposit or fee', () => {
+    const state = pumpkinState(30);
+    const offer = offersOf(state)[0] as Offer;
+    const accepted = acceptOf(state, offer);
+    expect(accepted.code).toBe('OK');
+    const contract = accepted.state.apiaryContracts?.[0];
+    expect(contract?.direction).toBe('internal');
+    expect(contract?.feePosted).toBe(false);
+    expect(contract?.feeDepositCents).toBe(0);
+    expect(accountBalanceCents(accepted.state.ledger, 'cash')).toBe(
+      accountBalanceCents(state.ledger, 'cash'),
+    );
+    expect(accountBalanceCents(accepted.state.ledger, 'custom_work')).toBe(
+      accountBalanceCents(state.ledger, 'custom_work'),
+    );
+    expect(accepted.state.finance.cashCents).toBe(state.finance.cashCents);
+
+    // Settlement records the expiry but still moves no cash in either direction.
+    const settled = settle(accepted.state, offer.endDay);
+    const after = settled.apiaryContracts?.[0];
+    expect(after?.status).toBe('settled');
+    expect(after?.settlementNote).toContain('internal pollination service');
+    expect(accountBalanceCents(settled.ledger, 'cash')).toBe(
+      accountBalanceCents(state.ledger, 'cash'),
+    );
+    expect(accountBalanceCents(settled.ledger, 'custom_work')).toBe(
+      accountBalanceCents(state.ledger, 'custom_work'),
+    );
+    expect(accountBalanceCents(settled.ledger, 'contractor_expense')).toBe(
+      accountBalanceCents(state.ledger, 'contractor_expense'),
+    );
+    expect(() => assertStateInvariants(settled)).not.toThrow();
+  });
 });

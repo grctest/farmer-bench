@@ -28,6 +28,17 @@ describe('cached observation', () => {
     expect(navPinned.finance.navCents).toBe(42);
     expect(navPinned).not.toBe(first);
   });
+
+  test('observation and weather forecast wrap at the crop-year boundary (F53-1)', async () => {
+    const run = await createRun({ seed: '1' });
+    for (const day of [360, 361, 365]) {
+      const state = {
+        ...run.state,
+        clock: { ...run.state.clock, day, ticks: (day - 1) * 4 + 1 },
+      };
+      expect(() => buildObservation(state)).not.toThrow();
+    }
+  });
 });
 
 // Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).

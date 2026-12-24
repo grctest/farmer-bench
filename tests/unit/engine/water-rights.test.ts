@@ -37,6 +37,28 @@ function repairTool() {
   return tool;
 }
 
+describe('burst pipe truth table (FB-11-17)', () => {
+  test('winterised, not-overdue and warm never burst; overdue plus cold snap bursts', () => {
+    const cases = [
+      { winterised: true, overdue: true, coldSnap: true, failed: false },
+      { winterised: false, overdue: false, coldSnap: true, failed: false },
+      { winterised: false, overdue: true, coldSnap: false, failed: false },
+      { winterised: false, overdue: true, coldSnap: true, failed: true },
+    ];
+    for (const entry of cases) {
+      const outcome = burstPipeOutcome({
+        winterised: entry.winterised,
+        overdue: entry.overdue,
+        coldSnap: entry.coldSnap,
+        day: 300,
+        yearIndex: 0,
+      });
+      expect(outcome.failed).toBe(entry.failed);
+      expect(outcome.repairCostCents > 0).toBe(entry.failed);
+    }
+  });
+});
+
 describe('burst pipe physical irrigation gate', () => {
   test('a live burst rejects irrigation at the tool boundary and completion', async () => {
     const run = await createRun({ seed: 'water-rights-burst-gate' });

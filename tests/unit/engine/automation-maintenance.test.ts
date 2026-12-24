@@ -163,6 +163,45 @@ describe('GAT-13 annual maintenance timing and stamp', () => {
     expect(chargeAutomationAnnualMaintenance(charged, clock)).toBe(charged);
   });
 
+  test('an asset bought mid-year pays only the remaining days (GAT-13)', () => {
+    const base = baseState();
+    const state: FarmState = {
+      ...base,
+      clock: { ...base.clock, day: 200 },
+      extendedSystems: {
+        ...base.extendedSystems,
+        automationAssets: {
+          assets: [
+            {
+              id: ASSET_ID,
+              kind: 'generator_auto_transfer',
+              installedYearIndex: 0,
+              installedDay: 200,
+              conditionPct: 100,
+            },
+          ],
+        },
+      },
+    };
+    const charged = chargeAutomationAnnualMaintenance(state, state.clock);
+    const posting = charged.ledger.postings.find((entry) =>
+      entry.memo.includes('Automation annual maintenance'),
+    );
+    const generatorAnnual =
+      AUTOMATION_ASSET_PROFILES.generator_auto_transfer.annualMaintenanceCents;
+    expect(posting?.entries[0]?.amountCents).toBe(
+      Math.round((generatorAnnual * 165) / 365),
+    );
+    expect(posting?.entries[0]?.amountCents).toBe(72_329);
+    expect(
+      charged.extendedSystems?.automationAssets?.assets[0]
+        ?.lastMaintenanceYearIndex,
+    ).toBe(0);
+    expect(chargeAutomationAnnualMaintenance(charged, state.clock)).toBe(
+      charged,
+    );
+  });
+
   test('a future maintenance stamp is rejected by the invariant hub', () => {
     const base = withAsset(baseState(), 100);
     const asset = base.extendedSystems?.automationAssets?.assets[0];

@@ -1,5 +1,5 @@
 /** Acceptance regressions for the stone-picker findings (SP-01..SP-12). */
-
+import '../../../src/farmbench/runner/tool-validation.ts';
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';

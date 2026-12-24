@@ -790,6 +790,91 @@ describe('crop and animal expansion', () => {
     ).toBe('string');
   });
 
+  test('FP-20: a pond harvest activates with an owned machine and settles end to end', async () => {
+    const run = await createRun({ seed: 'pond-harvest-activation' });
+    const session = createSession(run);
+    session.run = {
+      ...session.run,
+      state: funded(ownedParcels(session.run.state), 50_000_000),
+    };
+    const fieldId = session.run.state.fields[0]?.id ?? 'F-001';
+    const built = await invokeTool(session, 'build_fish_pond', {
+      fieldId,
+      acres: acresOf(session.run.state),
+    });
+    expect(built.code).toBe('OK');
+    const pondId = (built.data as { pondId?: string }).pondId ?? '';
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        clock: {
+          ...session.run.state.clock,
+          day: 100,
+          ticks:
+            session.run.state.clock.yearIndex * 1460 +
+            (100 - 1) * 4 +
+            (session.run.state.clock.ticks % 4),
+        },
+      },
+    };
+    expect(
+      (
+        await invokeTool(session, 'stock_fish_pond', {
+          pondId,
+          fingerlings: 10,
+        })
+      ).code,
+    ).toBe('OK');
+    const grown = growPond(
+      session.run.state,
+      pondId,
+      { ...session.run.state.clock, day: 100 },
+      120,
+    );
+    session.run = {
+      ...session.run,
+      state: {
+        ...grown,
+        clock: {
+          ...grown.clock,
+          yearIndex: 1,
+          day: 30,
+          ticks: 1 * 1460 + (30 - 1) * 4 + (grown.clock.ticks % 4),
+        },
+      },
+    };
+    const queued = await invokeTool(session, 'harvest_fish_pond', { pondId });
+    expect(queued.code).toBe('QUEUED');
+    const workOrderId = (queued.data as { workOrderId: string }).workOrderId;
+
+    const activated = await invokeTool(session, 'activate_work_order', {
+      workOrderId,
+      machineId: 'combine_class7',
+      operatorId: 'W-owner',
+    });
+    expect(activated.code).toBe('OK');
+    expect(
+      session.run.state.workOrders.find((order) => order.id === workOrderId)
+        ?.status,
+    ).toBe('active');
+
+    const harvested = await invokeTool(session, 'harvest_fish_pond', {
+      pondId,
+      workOrderId,
+    });
+    expect(harvested.code).toBe('OK');
+    const lot = session.run.state.inventory.find(
+      (entry) => entry.productId === 'fish',
+    );
+    expect(lot?.quantity ?? 0).toBeGreaterThan(0);
+    const sold = await invokeTool(session, 'sell_fish', {
+      quantityLb: Math.floor(lot?.quantity ?? 0),
+    });
+    expect(sold.code).toBe('OK');
+    expect(() => assertStateInvariants(session.run.state)).not.toThrow();
+  });
+
   test('a live pond activates the aquaculture domain and status tool', async () => {
     const run = await createRun({ seed: 'pond-discovery' });
     const session = createSession(run);

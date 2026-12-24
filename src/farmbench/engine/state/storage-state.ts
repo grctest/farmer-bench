@@ -191,6 +191,12 @@ export interface InventoryLotState {
     readonly fineCents: number;
   };
   /**
+   * Number of paid re-screens run on a residue-failed lot (H-01). Purpose:
+   * allow one re-test after the treatment withdrawal clears; a second failure
+   * leaves disposal as the only lawful exit.
+   */
+  readonly residueTestRetests?: number;
+  /**
    * Milk quality settled at collection. Purpose: grade and component truth
    * ride the lot so a later herd-state change or caller label cannot reprice
    * an already-collected shipment. Owner: livestock collection; Sync: values

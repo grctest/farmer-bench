@@ -24,7 +24,10 @@ import {
 } from './lifecycle-chains.ts';
 import { applyWoolClip, fleeceConditionGrade } from './livestock-husbandry.ts';
 import { carcassWeightLb } from './livestock-processing.ts';
-import { applyStructureConditionWrite } from './machinery.ts';
+import {
+  applyStructureConditionWrite,
+  assetFullConditionValueCents,
+} from './machinery.ts';
 import { gradeMultiplier, settledLotPriceCents } from './market-sale-paths.ts';
 import { createWorkOrder } from './scheduler/work-orders.ts';
 import type { FarmState, InventoryLotState } from './state/types.ts';
@@ -142,8 +145,27 @@ export const POND_RESIDUE_LB_PER_FISH = 0.1;
 export const POND_AERATE_COST_CENTS = 800;
 /** Paid disease-treatment charge per pond visit, in integer cents. */
 export const POND_TREAT_COST_CENTS = 1200;
-/** Paid pond-structure repair charge per restored condition point, in cents. */
+/** Floor of the paid pond-structure repair charge per restored condition point. */
 export const POND_REPAIR_CENTS_PER_POINT = 400;
+
+/**
+ * Effective repair price per restored condition point. Purpose: the repair
+ * restores the structure's condition-scaled resale value, so charging less
+ * than that value per point would mint NAV (FP-22). Owner: animal-enterprises;
+ * Sync: always at least POND_REPAIR_CENTS_PER_POINT.
+ */
+export function pondRepairCentsPerPoint(structure: {
+  readonly condition: number;
+  readonly resaleValueCents: number;
+  readonly fullResaleValueCents?: number;
+  readonly fullConditionValueCents?: number;
+}): number {
+  const fullValue = assetFullConditionValueCents(structure);
+  return Math.max(
+    POND_REPAIR_CENTS_PER_POINT,
+    Math.ceil(fullValue / 100),
+  );
+}
 /** Dissolved-oxygen level that raises a POND_OXYGEN_ALERT. */
 export const POND_OXYGEN_ALERT_PCT = 60;
 /** Disease-pressure level that raises a POND_DISEASE_ALERT. */
@@ -309,6 +331,7 @@ export type AnimalEnterpriseResult =
       readonly revenueCents: number;
       readonly pondId?: string;
       readonly workOrderId?: string;
+      readonly costCents?: number;
     }
   | {
       readonly ok: false;
@@ -764,7 +787,9 @@ export function repairFishPond(
         : missing,
     ),
   );
-  const costCents = restore * POND_REPAIR_CENTS_PER_POINT;
+  // Price each restored point at the structure value it restores so the
+  // repair cannot mint NAV (FP-22).
+  const costCents = restore * pondRepairCentsPerPoint(structure);
   if (state.finance.cashCents < costCents) {
     return {
       ok: false,
@@ -799,6 +824,7 @@ export function repairFishPond(
     ok: true,
     quantity: restore,
     revenueCents: 0,
+    costCents,
     pondId,
     state: {
       ...state,

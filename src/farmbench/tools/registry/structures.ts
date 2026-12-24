@@ -122,6 +122,18 @@ function structureInUse(
       enablingTool: 'manage_storage',
     };
   }
+  // The water system supplies live stock water: selling it would cut a live
+  // herd's supply to zero (FB-11-06). Move or remove the herd first.
+  if (
+    structureId === 'water_system' &&
+    state.livestock.some((herd) => herd.head > 0)
+  ) {
+    return {
+      inUse: true,
+      reason: 'structure supplies stock water to a live herd',
+      enablingTool: 'sell_livestock',
+    };
+  }
   const housed = state.livestock.some((herd) => herd.housingId === structureId);
   if (housed) {
     return {

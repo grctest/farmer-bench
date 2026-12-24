@@ -3,6 +3,7 @@
  * unknown field before cash moves, the description matches what the handler
  * honours, and the generator deadline/watch rows name the power surfaces.
  */
+import '../../../src/farmbench/runner/tool-validation.ts';
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
@@ -218,6 +219,35 @@ describe('infrastructure registration surfaces', () => {
         (deadline) => deadline.kind === 'generator_refuel',
       ),
     ).toBe(false);
+  });
+
+  test('F-14-11: refuel draws yard diesel first and caps at the generator tank', () => {
+    const state = withPower(base(), {
+      gridUp: false,
+      generatorKw: 20,
+      generatorFuelL: 0,
+      autoTransfer: true,
+      outageDaysRemaining: 3,
+    });
+    const yardStock = (target: FarmState): number =>
+      target.inventory
+        .filter((lot) => lot.productId === 'diesel')
+        .reduce((total, lot) => total + lot.quantity, 0);
+    const before = yardStock(state);
+    const fuelled = invoke('refuel_generator', state, { litres: 10 });
+    expect(fuelled.code).toBe('OK');
+    const fromYard = Math.min(10, before);
+    expect(dataOf(fuelled)['fromYardL']).toBe(fromYard);
+    expect(dataOf(fuelled)['deliveredL']).toBe(10 - fromYard);
+    expect(yardStock(fuelled.state)).toBeCloseTo(before - fromYard, 5);
+    expect(fuelled.state.extendedSystems?.power?.generatorFuelL).toBe(10);
+
+    const capped = invoke('refuel_generator', fuelled.state, { litres: 1000 });
+    expect(capped.code).toBe('OK');
+    expect((capped.state.extendedSystems?.power?.generatorFuelL ?? 0)).toBe(
+      200,
+    );
+    expect(dataOf(capped)['capacityL']).toBe(200);
   });
 
   test('a generator watch row reports the power affect and power status', () => {

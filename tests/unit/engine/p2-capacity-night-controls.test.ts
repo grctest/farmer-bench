@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { absoluteRunDay } from '../../../src/farmbench/core/calendar.ts';
 import { runNightAutomations } from '../../../src/farmbench/engine/automation.ts';
 import {
+  automationBackupCoversLoad,
   automationLoadKw,
   automationLoadWithinBackup,
 } from '../../../src/farmbench/engine/automation-assets.ts';
@@ -573,6 +574,63 @@ describe('automation Night effects', () => {
           notice.message.includes('buy_automation'),
       ),
     ).toBe(true);
+  });
+
+  test('GAT-06: backupCoversLoad compares capacity even while the grid is up', async () => {
+    const run = await createRun({ seed: 'p2-auto-backup-covers' });
+    const heavy = {
+      ...run.state,
+      extendedSystems: {
+        ...run.state.extendedSystems,
+        automationAssets: {
+          assets: [
+            ...Array.from({ length: 4 }, (_, index) => ({
+              id: `AUTO-DRYER-${index}`,
+              kind: 'grain_dryer_controller' as const,
+              installedYearIndex: 0,
+              installedDay: 1,
+              conditionPct: 100,
+            })),
+            {
+              id: 'AUTO-SCRAPER-GAT06',
+              kind: 'auto_scraper' as const,
+              installedYearIndex: 0,
+              installedDay: 1,
+              conditionPct: 100,
+            },
+          ],
+        },
+        power: {
+          gridUp: true,
+          generatorKw: 20,
+          generatorFuelL: 100,
+          autoTransfer: true,
+          outageDaysRemaining: 0,
+        },
+      },
+    };
+    expect(automationLoadKw(heavy)).toBe(34);
+    expect(automationBackupCoversLoad(heavy)).toBe(false);
+    expect(automationLoadWithinBackup(heavy)).toBe(true);
+
+    const small = {
+      ...heavy,
+      extendedSystems: {
+        ...heavy.extendedSystems,
+        automationAssets: {
+          assets: [
+            {
+              id: 'AUTO-FEEDER-GAT06',
+              kind: 'auto_feeder' as const,
+              installedYearIndex: 0,
+              installedDay: 1,
+              conditionPct: 100,
+            },
+          ],
+        },
+      },
+    };
+    expect(automationBackupCoversLoad(small)).toBe(true);
   });
 
   test('powerKw is consumed by the backup-load check', async () => {

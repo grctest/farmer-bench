@@ -1313,6 +1313,9 @@ export function environmentalReadinessAlerts(
     const hasIrrigation = hasIrrigationSystem({
       ...(state.water === undefined ? {} : { water: state.water }),
       fieldId: field.id,
+      ...(field.pivotUniformityPct === undefined
+        ? {}
+        : { pivotUniformityPct: field.pivotUniformityPct }),
     });
     const winter = winterisationStatus({
       ...(field.winterisedYearIndex === undefined
@@ -4637,7 +4640,7 @@ const NOTICE_TOOL_BY_CODE: Readonly<Record<string, string>> = {
   FIELD_NOT_TRAFFICABLE: 'end_day',
   AUTOMATION_EXECUTED: 'get_action_capacity',
   AUTOMATION_SERVICE_DUE: 'service_automation',
-  AUTOMATION_ASSET_WORN_OUT: 'buy_automation',
+  AUTOMATION_ASSET_WORN_OUT: 'service_automation',
   CROP_NOT_MATURE: 'advance_one_day',
   CONTRACTOR_CROP_NOT_MATURE: 'advance_one_day',
   OVERDUE_ORDER: 'get_work_order_resume',

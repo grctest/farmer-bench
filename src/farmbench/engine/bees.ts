@@ -384,10 +384,16 @@ export interface ApiaryPollinationContract {
   readonly feeFactor?: number;
   readonly pollinationDelivered?: boolean;
   readonly settlementNote?: string;
-  readonly direction?: 'rent-in' | 'rent-out';
+  /**
+   * `rent-out` is a fee the farm earns, `rent-in` a fee it pays, and
+   * `internal` a pollination service on the farm's own field with its own
+   * colonies, where no fee changes hands.
+   */
+  readonly direction?: 'rent-in' | 'rent-out' | 'internal';
   /**
    * Who is on the other side of the pollination contract. The farm is the
-   * beekeeper in this market (it rents its own colonies out), so the named
+   * beekeeper in this market and its own colonies pollinate its own fields
+   * (an internal service, see `pollinationContractIsInternal`), so the named
    * counterparty is the district beekeeper neighbour the apiary coordinates
    * with for standing and bloom-spray warnings.
    */
@@ -813,6 +819,17 @@ export function activePollinationContractColonyIds(
           day <= contract.endDay,
       )
       .flatMap((contract) => contract.colonyIds),
+  );
+}
+
+/** True when the contract targets one of the farm's own fields (BEE-C1). */
+export function pollinationContractIsInternal(
+  state: FarmState,
+  contract: { readonly fieldId?: string },
+): boolean {
+  return (
+    contract.fieldId !== undefined &&
+    state.fields.some((field) => field.id === contract.fieldId)
   );
 }
 
@@ -1913,17 +1930,23 @@ export function createApiarySystem(
             `pollination contract ${contract.id} settlement is unsafe`,
           );
         }
-        const nightPayableCents = Math.max(
-          0,
-          settlementCents - depositAppliedCents,
-        );
-        const rentedOut = contract.direction === 'rent-out';
-        if (rentedOut) {
-          pollinationRevenueCents += nightPayableCents;
-        } else {
-          pollinationCostCents += nightPayableCents;
-        }
-        if (nightPayableCents > 0) {
+        // A contract on the farm's own field is an internal pollination
+        // service: the farm's colonies pollinate its own crop, so no fee
+        // changes hands at acceptance or settlement (BEE-C1).
+        const internalService =
+          contract.direction === 'internal' ||
+          pollinationContractIsInternal(state, contract);
+        const nightPayableCents = internalService
+          ? 0
+          : Math.max(0, settlementCents - depositAppliedCents);
+        const rentedOut =
+          contract.direction === 'rent-out' && !internalService;
+        if (!internalService && nightPayableCents > 0) {
+          if (rentedOut) {
+            pollinationRevenueCents += nightPayableCents;
+          } else {
+            pollinationCostCents += nightPayableCents;
+          }
           pollinationSettlements.push({
             contractId: contract.id,
             yearIndex: contract.yearIndex,
@@ -1965,15 +1988,19 @@ export function createApiarySystem(
               }
             : {}),
           deliveryBasis,
-          ...(fulfilledColonies === 0
+          ...(internalService
             ? {
-                settlementNote: `booking fee only: no field pollination delivery recorded${contract.feePosted === true ? `; ${depositAppliedCents}c deposit posted at acceptance` : ''}${riskMismatch ? `; offered risk ${contract.settlementRisk} differs from delivery basis` : ''}`,
+                settlementNote: `internal pollination service on the farm's own field: no fee posted${fulfilledColonies === 0 ? '; no field pollination delivery recorded' : ''}`,
               }
-            : riskMismatch
+            : fulfilledColonies === 0
               ? {
-                  settlementNote: `offered settlement risk (${contract.settlementRisk}) differs from recorded delivery basis; priced at ${settlementRiskFactor}`,
+                  settlementNote: `booking fee only: no field pollination delivery recorded${contract.feePosted === true ? `; ${depositAppliedCents}c deposit posted at acceptance` : ''}${riskMismatch ? `; offered risk ${contract.settlementRisk} differs from delivery basis` : ''}`,
                 }
-              : {}),
+              : riskMismatch
+                ? {
+                    settlementNote: `offered settlement risk (${contract.settlementRisk}) differs from recorded delivery basis; priced at ${settlementRiskFactor}`,
+                  }
+                : {}),
         };
       });
       if (

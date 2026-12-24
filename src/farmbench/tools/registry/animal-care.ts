@@ -1424,9 +1424,10 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
           basePriceCents: product.base_price.amount_cents,
           basePriceUnit: product.base_price.unit,
           headCount,
-          ...(herd.avgWeightKg === undefined
-            ? {}
-            : { avgWeightKg: herd.avgWeightKg }),
+          // SW-18: value the lot at the same head-weighted cohort basis the
+          // grade uses, so a herd with newborn head is not priced at the herd
+          // average. Falls back to the herd average when no cohorts exist.
+          avgWeightKg,
           defaultWeightKg: DEFAULT_CULL_WEIGHT_KG[herd.speciesId] ?? 0,
           grade,
           // Persisted fire/spill incident damage docks the minted lot once,

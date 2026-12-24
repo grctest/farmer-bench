@@ -3167,7 +3167,9 @@ function assertAutomationAndAnimalSeams(systems: ExtendedSubSystems): void {
     );
     requireUniqueSubSeamIds(ids, 'disposalCompoundedMovementIds');
     for (const id of ids) {
-      if (!id.startsWith('DISP-')) {
+      // Movement keys are `DISP-<herd>-<movement>` (a night-scoped suffix
+      // may follow); the retained high-water key is `HW-<herd>-<ordinal>`.
+      if (!id.startsWith('DISP-') && !/^HW-.+-\d+$/.test(id)) {
         throw new TypeError(
           `disposalCompoundedMovementIds ${id} is not a disposal key`,
         );

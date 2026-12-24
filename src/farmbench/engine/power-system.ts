@@ -127,13 +127,26 @@ export function generatorInfrastructureFactor(state: FarmState): number {
     state.extendedSystems?.infrastructure?.assets ?? []
   ).filter((asset) => asset.kind === 'generator');
   if (generators.length === 0) return 1;
-  const failed = generators.some(
+  // One healthy independent generator source suffices; a failed unit must not
+  // disable a second source (GAT-04).
+  const anyHealthy = generators.some(
     (asset) =>
-      asset.failed === true ||
-      asset.conditionPct <= GENERATOR_FAILED_CONDITION_PCT,
+      asset.failed !== true &&
+      asset.conditionPct > GENERATOR_FAILED_CONDITION_PCT,
   );
-  return failed ? 0 : 1;
+  return anyHealthy ? 1 : 0;
 }
+
+/** True when at least one registered infrastructure generator is serviceable. */
+function hasHealthyGeneratorAsset(state: FarmState): boolean {
+  return (state.extendedSystems?.infrastructure?.assets ?? []).some(
+    (asset) =>
+      asset.kind === 'generator' &&
+      asset.failed !== true &&
+      asset.conditionPct > GENERATOR_FAILED_CONDITION_PCT,
+  );
+}
+
 export function generatorUsable(state: FarmState): boolean {
   const power = state.extendedSystems?.power;
   if (power === undefined) return false;
@@ -147,13 +160,19 @@ export function generatorUsable(state: FarmState): boolean {
   }
   const assets = state.extendedSystems?.automationAssets?.assets;
   if (assets === undefined) return true;
-  if (!assets.some((asset) => asset.kind === 'generator_auto_transfer')) {
-    return true;
-  }
-  return assets.some(
-    (asset) =>
-      asset.kind === 'generator_auto_transfer' && asset.conditionPct > 0,
+  const switches = assets.filter(
+    (asset) => asset.kind === 'generator_auto_transfer',
   );
+  if (switches.length === 0) {
+    // A populated automation seam with no transfer switch is not a usable
+    // backup path (MEX-01) unless a healthy infrastructure generator supplies
+    // the same seam (GAT-04).
+    return hasHealthyGeneratorAsset(state);
+  }
+  const switchHealthy = switches.some((asset) => asset.conditionPct > 0);
+  // A worn transfer switch does not disable a healthy infrastructure generator
+  // that already supplies the same power seam (GAT-04).
+  return switchHealthy || hasHealthyGeneratorAsset(state);
 }
 
 /** Rated draw of serviced automation assets; zero when none are installed. */
@@ -167,15 +186,16 @@ export function installedAutomationLoadKw(state: FarmState): number {
 }
 
 /**
- * Generator reserve in hours at the current automation load: the divisor is the
- * same load `powerAvailable` uses, never a caller draw, and zero load reports zero.
+ * Generator reserve in hours at the generator's own capacity burn, the same
+ * authority the low-reserve alert uses (GAT-07). A zero-load farm still
+ * publishes a real reserve instead of zero hours contradicting its alert.
  */
 export function generatorReserveHoursForState(state: FarmState): number {
   const power = state.extendedSystems?.power;
   if (power === undefined) return 0;
-  const loadKw = installedAutomationLoadKw(state);
-  if (loadKw <= 0) return 0;
-  return Math.max(0, power.generatorFuelL) / loadKw;
+  const burn = generatorBurnForNight(power.generatorKw);
+  if (burn <= 0) return 0;
+  return Math.max(0, power.generatorFuelL) / burn * 24;
 }
 
 /** Neutral factor: the consumer reads a missing bucket as full availability. */
@@ -353,6 +373,28 @@ export function generatorNightFuelLitres(
   return Math.max(1, Math.ceil(Math.min(burn, fuelL)));
 }
 
+/** Each carried outage night wears the transfer switch one point (GAT-05). */
+function wearGeneratorSwitch(state: FarmState): FarmState {
+  const assets = state.extendedSystems?.automationAssets?.assets;
+  if (assets === undefined) return state;
+  let changed = false;
+  const worn = assets.map((asset) => {
+    if (asset.kind !== 'generator_auto_transfer' || asset.conditionPct <= 0) {
+      return asset;
+    }
+    changed = true;
+    return { ...asset, conditionPct: asset.conditionPct - 1 };
+  });
+  if (!changed) return state;
+  return {
+    ...state,
+    extendedSystems: {
+      ...state.extendedSystems,
+      automationAssets: { assets: worn },
+    },
+  };
+}
+
 /**
  * Advances an outage one night and burns generator fuel when it carries load.
  * Call this after rule evaluation so the reported `outageDaysRemaining` nights
@@ -421,6 +463,7 @@ export function advancePowerNight(state: FarmState): FarmState {
         },
       ]
     : state.notices;
+  const switchWorn = carrying ? wearGeneratorSwitch(state) : state;
   return applyPowerAvailabilityBucket({
     ...state,
     ledger,
@@ -429,7 +472,7 @@ export function advancePowerNight(state: FarmState): FarmState {
       cashCents: accountBalanceCents(ledger, 'cash'),
     },
     notices,
-    extendedSystems: { ...state.extendedSystems, power: next },
+    extendedSystems: { ...switchWorn.extendedSystems, power: next },
   });
 }
 

@@ -509,6 +509,15 @@ function assertFoodSafetyState(state: FarmState): void {
         `lot ${lot.id} residueTestResult fineCents must be a non-negative safe integer`,
       );
     }
+    const retests = (lot as { residueTestRetests?: unknown }).residueTestRetests;
+    if (
+      retests !== undefined &&
+      (!Number.isSafeInteger(retests) || (retests as number) < 0)
+    ) {
+      throw new TypeError(
+        `lot ${lot.id} residueTestRetests must be a non-negative safe integer`,
+      );
+    }
   }
 }
 

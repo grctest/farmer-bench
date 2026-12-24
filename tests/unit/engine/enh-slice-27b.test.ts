@@ -7,6 +7,7 @@ import {
   assetsForRuleKind,
 } from '../../../src/farmbench/engine/automation-assets.ts';
 import { applyAutomationEffect } from '../../../src/farmbench/engine/automation-effects.ts';
+import { noticeEnablingTool } from '../../../src/farmbench/engine/observe-alerts.ts';
 import { phaseWindow } from '../../../src/farmbench/engine/clock.ts';
 import { grainMoistureBandsForCrop } from '../../../src/farmbench/engine/crop-quality.ts';
 import {
@@ -280,6 +281,97 @@ describe('slice 27b: automation Night bookkeeping', () => {
     );
     expect(empty.executions).toHaveLength(0);
     expect(empty.state.extendedSystems?.lastAutomationNight).toBeUndefined();
+  });
+
+  test('GAT-12: a power failure emits one POWER_UNAVAILABLE notice with the refuel hint', () => {
+    const base = opening();
+    const clock = nightClock(base);
+    const state: FarmState = {
+      ...base,
+      clock,
+      extendedSystems: {
+        ...base.extendedSystems,
+        power: {
+          gridUp: false,
+          generatorKw: 0,
+          generatorFuelL: 0,
+          autoTransfer: false,
+          outageDaysRemaining: 1,
+        },
+        automationAssets: {
+          assets: [
+            {
+              id: 'AUTO-EGG-POWER',
+              kind: 'egg_collector',
+              installedYearIndex: 0,
+              installedDay: 1,
+              conditionPct: 100,
+            },
+          ],
+        },
+      },
+      automation: {
+        rules: [
+          {
+            id: 'RULE-POWER-27B',
+            kind: 'overnight_work_continuation',
+            assetId: 'AUTO-EGG-POWER',
+            enabled: true,
+            createdYearIndex: 0,
+            createdDay: 1,
+          },
+        ],
+      },
+    };
+    const result = runNightAutomations(state, clock, SEED);
+    const notices = result.state.notices.filter(
+      (notice) => notice.code === 'POWER_UNAVAILABLE',
+    );
+    expect(notices).toHaveLength(1);
+    expect(notices[0]?.enablingTool).toBe('refuel_generator');
+  });
+
+  test('GAT-08: a worn asset advisory names service_automation, not buy_automation', () => {
+    const base = opening();
+    const clock = nightClock(base);
+    const worn: FarmState = {
+      ...base,
+      clock,
+      extendedSystems: {
+        ...base.extendedSystems,
+        automationAssets: {
+          assets: [
+            {
+              id: 'AUTO-EGG-WORN',
+              kind: 'egg_collector',
+              installedYearIndex: 0,
+              installedDay: 1,
+              conditionPct: 0,
+            },
+          ],
+        },
+      },
+      automation: {
+        rules: [
+          {
+            id: 'RULE-WORN-27B',
+            kind: 'overnight_work_continuation',
+            enabled: true,
+            createdYearIndex: 0,
+            createdDay: 1,
+          },
+        ],
+      },
+    };
+    const result = runNightAutomations(worn, clock, SEED);
+    const advisory = result.state.notices.find(
+      (notice) => notice.code === 'AUTOMATION_RULE_ADVISORY',
+    );
+    expect(advisory?.message).toContain('service_automation');
+    expect(advisory?.message).not.toContain('buy_automation');
+    expect(noticeEnablingTool('AUTOMATION_ASSET_WORN_OUT')).toBe(
+      'service_automation',
+    );
   });
 
   test('F15-1 a shared rule kind with several assets is not bound silently', () => {

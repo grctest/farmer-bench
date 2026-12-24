@@ -1,4 +1,5 @@
 /** Critical animal-readiness regressions: fish margin, guardian effect, weaning gate and feedlot grade/start weight. */
+import '../../src/farmbench/runner/tool-validation.ts';
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
 import { PROVISIONAL_REGISTER } from '../../src/farmbench/catalog/provisional.ts';
@@ -11,7 +12,11 @@ import {
   fishProvisionalPrice,
 } from '../../src/farmbench/engine/animal-enterprises.ts';
 import { FEEDLOT_PURCHASE_WEIGHT_KG } from '../../src/farmbench/engine/livestock-growth.ts';
-import { beefCarcassGrade } from '../../src/farmbench/engine/livestock-processing.ts';
+import {
+  beefCarcassGrade,
+  carcassWeightLb,
+  dressingShareFor,
+} from '../../src/farmbench/engine/livestock-processing.ts';
 import { gradeMultiplier } from '../../src/farmbench/engine/market-sale-paths.ts';
 import {
   assignedGuardianReduction,
@@ -180,6 +185,54 @@ describe('BC-01 — full-price calf sale cannot bypass weaning', () => {
     expect(
       result.state.livestock.find((herd) => herd.id === calf.id)?.head,
     ).toBe(6);
+  });
+});
+
+describe('SW-18 — newborn head is not priced at the herd average', () => {
+  test('a cohort-backed herd mints at the head-weighted cohort weight', () => {
+    const herd = {
+      id: 'H-SWINE-COHORTS',
+      speciesId: 'swine',
+      head: 10,
+      avgWeightKg: 110,
+      healthPct: 95,
+      daysSinceBirth: 200,
+      valueCents: 500_000,
+      cohorts: [
+        {
+          id: 'C-ADULT',
+          herdId: 'H-SWINE-COHORTS',
+          head: 8,
+          avgWeightKg: 120,
+          healthPct: 95,
+        },
+        {
+          id: 'C-NEWBORN',
+          herdId: 'H-SWINE-COHORTS',
+          head: 2,
+          avgWeightKg: 4,
+          healthPct: 95,
+        },
+      ],
+    } as HerdState;
+    const state = withHerd(herd);
+    const before = state.inventory.length;
+    const result = invoke('process_livestock', state, {
+      herdId: herd.id,
+      product: 'pork',
+      headCount: 10,
+    });
+    expect(result.code).toBe('OK');
+    const lot = result.state.inventory[before] as
+      | {
+          quantity?: number;
+          processingQuality?: { avgWeightKg?: number };
+        }
+      | undefined;
+    expect(lot?.processingQuality?.avgWeightKg).toBeCloseTo(96.8, 5);
+    expect(lot?.quantity).toBe(
+      Math.round(10 * carcassWeightLb(undefined, 96.8, dressingShareFor('swine'))),
+    );
   });
 });
 

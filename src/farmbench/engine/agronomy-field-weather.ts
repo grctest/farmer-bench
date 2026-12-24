@@ -257,6 +257,7 @@ export function settleFieldWeatherAndSoil(input: {
         phase: context.completedClock.phase,
         code: 'BURST_PIPE',
         message: `Unwinterised irrigation on ${field.id} burst in the freeze; emergency repair posted`,
+        enablingTool: 'repair_burst_pipe',
       });
     }
   }

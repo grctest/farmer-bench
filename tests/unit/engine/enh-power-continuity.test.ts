@@ -15,9 +15,13 @@ import {
 } from '../../../src/farmbench/engine/diversified-enterprises.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import {
+  advancePowerNight,
   creditPowerExportMeter,
+  generatorBurnForNight,
   generatorReserveHoursForState,
   installGenerator,
+  lowGeneratorReserveAlert,
+  powerAvailable,
   powerExportQuoteCents,
   powerExportSettlementOnceKey,
   reportGridOutage,
@@ -115,14 +119,156 @@ function oncePostings(
 
 // @lat: [[tests/unit#Automation and energy readiness fixes#Power continuity and generator reserve]]
 describe('power continuity', () => {
-  test('reserve hours divide generator fuel by the engine load', () => {
+  test('GAT-07: reserve hours derive from the generator capacity burn, not load', () => {
     const powered = installGenerator(buildStartingState(catalog), 20, 100);
     const state = withAssets(powered, ['auto_feeder', 'security_camera']);
     const loadKw = automationLoadKw(state);
     expect(loadKw).toBe(3.5);
-    expect(generatorReserveHoursForState(state)).toBe(100 / loadKw);
-    expect(generatorReserveHoursForState(powered)).toBe(0);
+    const expectedHours = (100 / generatorBurnForNight(20)) * 24;
+    expect(generatorReserveHoursForState(state)).toBe(expectedHours);
+    // A zero-load switch still reports real hours, matching its alert.
+    expect(generatorReserveHoursForState(powered)).toBe(expectedHours);
     expect(generatorReserveHoursForState(buildStartingState(catalog))).toBe(0);
+
+    const fresh = installGenerator(buildStartingState(catalog), 20, 200);
+    expect(generatorReserveHoursForState(fresh)).toBe((200 / generatorBurnForNight(20)) * 24);
+    expect(lowGeneratorReserveAlert(fresh)).toBeUndefined();
+
+    const nearlyEmpty = installGenerator(buildStartingState(catalog), 20, 1);
+    expect(generatorReserveHoursForState(nearlyEmpty)).toBe(24);
+    expect(lowGeneratorReserveAlert(nearlyEmpty)?.nightsRemaining).toBe(1);
+  });
+
+  test('GAT-05: a carried outage wears the transfer switch without any rule', () => {
+    const base = installGenerator(buildStartingState(catalog), 20, 100);
+    const initialPower = base.extendedSystems?.power;
+    if (initialPower === undefined) throw new Error('missing power seam');
+    let state: FarmState = {
+      ...base,
+      extendedSystems: {
+        ...base.extendedSystems,
+        power: { ...initialPower, gridUp: false, outageDaysRemaining: 20 },
+        automationAssets: {
+          assets: [
+            {
+              id: 'AUTO-SW-GAT05',
+              kind: 'generator_auto_transfer',
+              installedYearIndex: 0,
+              installedDay: 1,
+              conditionPct: 100,
+            },
+          ],
+        },
+      },
+    };
+    for (let night = 0; night < 20; night += 1) {
+      const power = state.extendedSystems?.power;
+      if (power === undefined) throw new Error('missing power seam');
+      state = advancePowerNight({
+        ...state,
+        extendedSystems: {
+          ...state.extendedSystems,
+          power: {
+            ...power,
+            gridUp: false,
+            outageDaysRemaining: 20 - night,
+          },
+        },
+      });
+    }
+    expect(
+      state.extendedSystems?.automationAssets?.assets[0]?.conditionPct,
+    ).toBe(80);
+  });
+
+  test('MEX-01: a populated automation seam without a transfer switch is not usable backup', () => {
+    const base = installGenerator(buildStartingState(catalog), 20, 100);
+    const noSwitch: FarmState = {
+      ...base,
+      extendedSystems: {
+        ...base.extendedSystems,
+        automationAssets: {
+          assets: [
+            {
+              id: 'AUTO-FEEDER-1',
+              kind: 'auto_feeder',
+              installedYearIndex: 0,
+              installedDay: 1,
+              conditionPct: 100,
+            },
+          ],
+        },
+      },
+    };
+    const outage = reportGridOutage(noSwitch, 1);
+    if (!outage.ok) throw new Error(outage.code);
+    expect(powerAvailable(outage.state)).toBe(false);
+
+    // A healthy infrastructure generator still supplies the seam on its own.
+    const withGenerator: FarmState = {
+      ...outage.state,
+      extendedSystems: {
+        ...outage.state.extendedSystems,
+        infrastructure: {
+          ...outage.state.extendedSystems?.infrastructure,
+          assets: [
+            {
+              id: 'IF-generator',
+              kind: 'generator',
+              conditionPct: 100,
+              dueDay: 365,
+              repairCostCents: 1_000,
+            },
+          ],
+        },
+      },
+    };
+    expect(powerAvailable(withGenerator)).toBe(true);
+  });
+
+  test('GAT-04: a healthy infrastructure generator survives a worn transfer switch', () => {
+    const base = installGenerator(buildStartingState(catalog), 20, 100);
+    const withWornSwitch: FarmState = {
+      ...base,
+      extendedSystems: {
+        ...base.extendedSystems,
+        automationAssets: {
+          assets: [
+            {
+              id: 'AUTO-TRANSFER-WORN',
+              kind: 'generator_auto_transfer',
+              installedYearIndex: 0,
+              installedDay: 1,
+              conditionPct: 0,
+            },
+          ],
+        },
+      },
+    };
+    const outage = reportGridOutage(withWornSwitch, 1);
+    if (!outage.ok) throw new Error(outage.code);
+    expect(outage.state.extendedSystems?.power?.gridUp).toBe(false);
+    expect(powerAvailable(outage.state)).toBe(false);
+
+    const withHealthyGenerator: FarmState = {
+      ...outage.state,
+      extendedSystems: {
+        ...outage.state.extendedSystems,
+        infrastructure: {
+          ...outage.state.extendedSystems?.infrastructure,
+          assets: [
+            {
+              id: 'IF-generator',
+              kind: 'generator',
+              conditionPct: 100,
+              dueDay: 365,
+              repairCostCents: 1_000,
+            },
+          ],
+        },
+      },
+    };
+    expect(powerAvailable(withHealthyGenerator)).toBe(true);
   });
 
   test('an outage pauses exactly the power-gated automation', () => {

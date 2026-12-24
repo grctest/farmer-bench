@@ -807,7 +807,11 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
               ? {
                   state: result.state,
                   code: 'OK',
-                  data: { pondId: result.pondId, restored: result.quantity },
+                  data: {
+                  pondId: result.pondId,
+                  restored: result.quantity,
+                  costCents: result.costCents,
+                },
                 }
               : { state, code: result.code, data: {} };
           }

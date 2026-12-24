@@ -165,7 +165,14 @@ export function activateOperationWorkOrder(
     state,
     capacityResources,
   );
-  const id = stringArgAny(input, 'id', 'orderId', 'order_id');
+  const id = stringArgAny(
+    input,
+    'id',
+    'orderId',
+    'order_id',
+    'workOrderId',
+    'work_order_id',
+  );
   const index = state.workOrders.findIndex((order) => order.id === id);
   const order = state.workOrders[index];
   if (order === undefined) {

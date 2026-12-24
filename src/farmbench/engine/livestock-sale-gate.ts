@@ -6,6 +6,7 @@
  * cannot be bypassed by choosing a different handler.
  */
 import { match } from 'ts-pattern';
+import { CULL_PRODUCT_BY_SPECIES } from './animal-enterprises.ts';
 import {
   lotWithdrawalProbe,
   matchingWithdrawalActive,
@@ -19,6 +20,7 @@ import {
   postLedgerEntry,
   postOnceKeyedLedgerEntry,
 } from './ledger.ts';
+import { DEFAULT_CULL_PRICE_CENTS_PER_KG } from './livestock-breeding.ts';
 import { saleGateForHerd } from './livestock-cohorts.ts';
 import { feedSafetyAssay, isLotQuarantined } from './livestock-depth.ts';
 import { herdQuarantined } from './livestock-disease.ts';
@@ -82,6 +84,7 @@ export const LIVESTOCK_SALE_GATE_CODES = {
   COHORT_MIXED_WITHDRAWAL: 'COHORT_MIXED_WITHDRAWAL',
   TRACEABILITY_INCOMPLETE: 'TRACEABILITY_INCOMPLETE',
   DEADSTOCK_NOT_SALEABLE: 'DEADSTOCK_NOT_SALEABLE',
+  WORKING_ANIMAL_NOT_SALEABLE: 'WORKING_ANIMAL_NOT_SALEABLE',
   CERTIFICATE_REQUIRED: 'CERTIFICATE_REQUIRED',
   IMMATURE_BATCH: 'IMMATURE_BATCH',
   ANIMAL_NOT_FOUND: 'ANIMAL_NOT_FOUND',
@@ -135,6 +138,10 @@ export function livestockSaleEnablingTool(code: LivestockSaleGateCode): string {
       // Deadstock has a catalogued disposal action; `depopulate` is not in the
       // action catalog, so naming it left the refusal without a reachable remedy.
       .with('DEADSTOCK_NOT_SALEABLE', () => 'husbandry_task action:dispose')
+      .with(
+        'WORKING_ANIMAL_NOT_SALEABLE',
+        () => 'manage_predation action:assign_guardian',
+      )
       .with('IMMATURE_BATCH', () => 'manage_livestock action:feed')
       .otherwise(() => 'manage_livestock action:inspect')
   );
@@ -466,6 +473,18 @@ function persistedZoneDistanceMiles(
   return undefined;
 }
 
+/**
+ * A species with neither a catalogued cull product nor a default cull price
+ * has no saleable live or carcass outlet; live sale, cull and auction must
+ * refuse it instead of paying zero or book value (GD-10/GD-16).
+ */
+export function workingAnimalNotSaleable(speciesId: string): boolean {
+  return (
+    CULL_PRODUCT_BY_SPECIES[speciesId] === undefined &&
+    DEFAULT_CULL_PRICE_CENTS_PER_KG[speciesId] === undefined
+  );
+}
+
 // @lat: [[tool-plumbing#Tool plumbing#Livestock sales and processing]]
 /**
  * The single authoritative sale-gate check. Order is deliberate: a fresh
@@ -513,6 +532,20 @@ export function livestockSaleGate(
       code: CLINICAL_SICK_CODE,
       reason: `herd ${herd.id}: ${CLINICAL_SICK_REASON}`,
       enablingTool: livestockSaleEnablingTool(CLINICAL_SICK_CODE),
+      daysRemaining: 0,
+    };
+  }
+
+  // A working animal with no cull product has no lawful cash outlet: selling
+  // or culling it would clear the head at zero proceeds and auctioning it would
+  // price it off book value (GD-10/GD-16). Refuse before any head or cash write.
+  if (workingAnimalNotSaleable(herd.speciesId)) {
+    return {
+      ...base,
+      allowed: false,
+      code: 'WORKING_ANIMAL_NOT_SALEABLE',
+      reason: `herd ${herd.id}: ${herd.speciesId} is a working animal with no saleable cull product`,
+      enablingTool: livestockSaleEnablingTool('WORKING_ANIMAL_NOT_SALEABLE'),
       daysRemaining: 0,
     };
   }
