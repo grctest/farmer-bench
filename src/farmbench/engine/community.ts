@@ -8,8 +8,10 @@
 import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
 import { compareCodeUnits } from '../core/canonical.ts';
 import { sprayDriftDecision as applicationSprayDriftDecision } from './application-constraints.ts';
+import { getBuyerStanding } from './buyer-standing.ts';
 import { chainAuditReport } from './chain-audit.ts';
 import type { SimClock } from './clock.ts';
+import { COOP_DELIVERY_BUYER_ID } from './coop.ts';
 import { eventMagnitude } from './events-breadth.ts';
 import {
   apiarySaleBlocked,
@@ -288,6 +290,7 @@ export function donationOutletDecision(
 } {
   const ignoredArgs = ignoredLotOutletArgs(overrides);
   const block = sharedOutletLotBlock(lot, state.clock, 'donation', {
+    enforceBushelOnly: true,
     ...(seed === undefined ? {} : { seed }),
   });
   const disposal = refusedLotDisposal(block, ignoredArgs);
@@ -1441,6 +1444,10 @@ export function complaintChain(state: {
   readonly day: number;
   readonly yearIndex: number;
   readonly standingDelta: number;
+  /** The notice text the player was shown when the complaint was filed. */
+  readonly reportedText: string | null;
+  /** Magnitude band the complaint record carries, when one was recorded. */
+  readonly evidenceBand: 'low' | 'medium' | 'high' | null;
 }[] {
   const recordsById = new Map(
     (state.neighbours ?? [])
@@ -1493,8 +1500,20 @@ export function complaintChain(state: {
         day: notice.day ?? 0,
         yearIndex: notice.yearIndex ?? 0,
         standingDelta: complaintStandingDelta(kind, record?.magnitude ?? 1),
+        reportedText: notice.message ?? null,
+        evidenceBand: complaintEvidenceBand(record?.magnitude),
       };
     });
+}
+
+/** Coarse confidence band for a recorded complaint magnitude. */
+export function complaintEvidenceBand(
+  magnitude: number | undefined,
+): 'low' | 'medium' | 'high' | null {
+  if (magnitude === undefined || !Number.isFinite(magnitude)) return null;
+  if (magnitude < 0.75) return 'low';
+  if (magnitude < 1.25) return 'medium';
+  return 'high';
 }
 
 /** Zeroed-or-live community observation block for read helpers. */
@@ -1507,7 +1526,19 @@ export function communityObservationBlock(state: {
     readonly code?: string;
     readonly message?: string;
   }[];
-  readonly extendedSystems?: { readonly foodBank?: FoodBankIntakeState };
+  readonly extendedSystems?: {
+    readonly foodBank?: FoodBankIntakeState;
+    readonly communityEquipmentLoans?: readonly {
+      readonly id: string;
+      readonly machineId: string;
+      readonly neighbourId: string;
+      readonly direction: 'lend' | 'borrow';
+      readonly condition: number;
+      readonly dueDay: number;
+      readonly yearIndex: number;
+      readonly status: 'on_loan' | 'returned';
+    }[];
+  };
 }): {
   readonly averageStanding: number;
   readonly band: CommunityStandingBand;
@@ -1515,6 +1546,41 @@ export function communityObservationBlock(state: {
   readonly neighbourCount: number;
   readonly donationCount: number;
   readonly intakeRemainingUnits: number | null;
+  /** Published donation outlet rules: eligible kinds and the town reach cap. */
+  readonly donationRules: {
+    readonly kinds: readonly NeighbourKind[];
+    readonly townMaxDistanceKm: number;
+  };
+  /** Daily intake window, or null when no food-bank seam is open. */
+  readonly intake: {
+    readonly dailyCapUnits: number;
+    readonly remainingUnits: number;
+    readonly resetYearIndex: number;
+    readonly resetDay: number;
+  } | null;
+  /** Equipment loans on the books (lent and borrowed). */
+  readonly equipmentLoans: readonly {
+    readonly id: string;
+    readonly machineId: string;
+    readonly neighbourId: string;
+    readonly direction: 'lend' | 'borrow';
+    readonly condition: number;
+    readonly dueDay: number;
+    readonly yearIndex: number;
+    readonly status: 'on_loan' | 'returned';
+  }[];
+  /** Itemized standing ledger rows: one per neighbour with priced standing. */
+  readonly standingLedger: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly kind: NeighbourKind;
+    readonly standing: number;
+    readonly pricedStanding: number;
+    readonly donatedPoints: number;
+    readonly band: CommunityStandingBand;
+    readonly complaints: number;
+    readonly distanceKm: number;
+  }[];
 } {
   const intake = state.extendedSystems?.foodBank;
   return {
@@ -1524,6 +1590,31 @@ export function communityObservationBlock(state: {
     neighbourCount: (state.neighbours ?? []).length,
     donationCount: intake?.donations.length ?? 0,
     intakeRemainingUnits: intake?.remainingUnits ?? null,
+    donationRules: {
+      kinds: [...DONATION_COUNTERPARTY_KINDS],
+      townMaxDistanceKm: TOWN_DONATION_MAX_DISTANCE_KM,
+    },
+    intake:
+      intake === undefined
+        ? null
+        : {
+            dailyCapUnits: intake.dailyCapUnits,
+            remainingUnits: intake.remainingUnits,
+            resetYearIndex: intake.resetYearIndex,
+            resetDay: intake.resetDay,
+          },
+    equipmentLoans: state.extendedSystems?.communityEquipmentLoans ?? [],
+    standingLedger: communityReport(state).neighbours.map((neighbour) => ({
+      id: neighbour.id,
+      name: neighbour.name,
+      kind: neighbour.kind,
+      standing: neighbour.standing,
+      pricedStanding: neighbour.pricedStanding,
+      donatedPoints: neighbour.donatedPoints,
+      band: neighbour.band,
+      complaints: neighbour.complaints,
+      distanceKm: neighbour.distanceKm,
+    })),
   };
 }
 
@@ -1772,5 +1863,5 @@ export function communityConductScore(state: {
 
 /** Exported alias to keep the FarmState-shaped call sites readable. */
 export function communityStandingNavHint(state: FarmState): number {
-  return communityTermsMultiplier(averageCommunityStanding(state));
+  return getBuyerStanding(state, COOP_DELIVERY_BUYER_ID).termsMultiplier;
 }

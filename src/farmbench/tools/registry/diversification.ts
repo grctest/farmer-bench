@@ -20,6 +20,7 @@ import {
   energyNavDeltaCentsPerAcre,
   energyPaybackYears,
   energySeasonSolarMjTotal,
+  energyShortfallLoadSheddingNote,
   energyWeatherSeedForState,
   hostAgritourism,
   isAgritourismOffering,
@@ -37,6 +38,7 @@ import {
   settleFloristDemand,
 } from '../../engine/flower-enterprise.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
+import { diversifiedObservationBlock } from '../../engine/coop-system.ts';
 import {
   powerExportQuoteCents,
   settlePowerExport,
@@ -473,6 +475,7 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
               energySites: [],
               digesters: [],
             },
+            diversifiedObservation: diversifiedObservationBlock(state),
             apiary: {
               colonies: state.apiary.length,
               liveColonies: state.apiary.filter(
@@ -485,15 +488,32 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
               })),
             },
             energyEconomics: Object.fromEntries(
-              ENERGY_TECHNOLOGIES.map((technology) => [
-                technology,
-                {
-                  ...ENERGY_ECONOMICS[technology],
-                  paybackYears: energyPaybackYears(technology),
-                  navDeltaCentsPerAcre: energyNavDeltaCentsPerAcre(technology),
-                },
-              ]),
+              ENERGY_TECHNOLOGIES.map((technology) => {
+                const site = energySites.find(
+                  (candidate) => candidate.technology === technology,
+                );
+                const condition =
+                  site === undefined
+                    ? undefined
+                    : state.structures.find(
+                        (candidate) => candidate.id === site.id,
+                      )?.condition;
+                return [
+                  technology,
+                  {
+                    ...ENERGY_ECONOMICS[technology],
+                    paybackYears: energyPaybackYears(
+                      technology,
+                      site,
+                      condition,
+                    ),
+                    navDeltaCentsPerAcre:
+                      energyNavDeltaCentsPerAcre(technology),
+                  },
+                ];
+              }),
             ),
+            energyShortfallNote: energyShortfallLoadSheddingNote(state),
             energyWeather: {
               ...(() => {
                 const weather = regimeWeatherForDay(state, state.clock.day);
@@ -529,6 +549,7 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
                 gridExportShare: ENERGY_GRID_EXPORT_SHARE,
                 settlementDueDay: ENERGY_SETTLEMENT_DAYS,
                 lastSettledYearIndex: site.lastSettledYearIndex ?? null,
+                lastSettledSolarMjTotal: site.lastSettledSolarMjTotal ?? null,
                 lastSettledWindMultiplier:
                   site.lastSettledWindMultiplier ?? null,
                 energyWindReferenceMs: ENERGY_WIND_REFERENCE_MS,

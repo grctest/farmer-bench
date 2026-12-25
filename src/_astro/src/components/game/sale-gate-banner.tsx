@@ -74,11 +74,11 @@ export function SaleGateBanner({
     const parsed = parseRemedy(remedy);
     if (parsed === undefined) return undefined;
     // Match the specific verb encoded in the remedy, not merely the first
-    // available action on the same tool (which could be "Feed a herd").
+    // available action on the same tool (which could be "Feed a herd"). An
+    // unavailable match is still returned so the caller can show it disabled.
     return actions.find(
       (entry) =>
         entry.toolName === parsed.tool &&
-        entry.available &&
         (parsed.actionToken === undefined ||
           entry.fixedArgs?.action === parsed.actionToken),
     );
@@ -148,6 +148,13 @@ export function SaleGateBanner({
                     <Button
                       size="sm"
                       variant="outline"
+                      disabled={!action.available}
+                      title={action.reason ?? action.description}
+                      aria-label={
+                        action.available
+                          ? action.label
+                          : `${action.label} — unavailable: ${action.reason ?? action.description ?? 'disabled'}`
+                      }
                       onClick={() => onOpenAction(action.id, {})}
                     >
                       {action.label}

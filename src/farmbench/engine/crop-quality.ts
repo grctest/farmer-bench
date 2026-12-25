@@ -1329,6 +1329,10 @@ export function advanceStoredCropQuality(
     // Ornamental bunches decay by vase life, not grain number or produce rot: a cold-held
     // flower lot downgrades monotonically without ever acquiring a US-number or rotted label.
     if (quality?.handlingClass === FLOWER_HANDLING_CLASS) {
+      // Processed flower goods carry their own batch shelf-life clock
+      // (`advanceProcessingNight`); running vase-life decay on the same lot
+      // would decay the finished product twice.
+      if (lot.productId.startsWith('processed_')) return lot;
       const flower = quality.flowerQuality;
       if (
         flower === undefined ||
@@ -1732,8 +1736,8 @@ export function soilWaterFraction(field: FieldState): number {
 /**
  * Pathogen host groups: sorghum and the small grains share soilborne inoculum,
  * so a preceding wheat/barley/oat/rye crop raises pressure for the next
- * sorghum; sunflower and dry bean share Sclerotinia, so either host raises
- * pressure for the other even though their same-crop intervals differ.
+ * sorghum; sunflower, dry bean and canola share Sclerotinia, so either host raises
+ * pressure for the others even though their same-crop intervals differ.
  * Crops absent from this map keep same-crop-only pressure.
  */
 export const ROTATION_PATHOGEN_HOST_GROUPS: Readonly<Record<string, string>> = {
@@ -1756,6 +1760,7 @@ export const ROTATION_PATHOGEN_HOST_GROUPS: Readonly<Record<string, string>> = {
   rye: 'sorghum_small_grain',
   sunflower: 'sclerotinia',
   dry_bean: 'sclerotinia',
+  canola: 'sclerotinia',
   sunflower_flowers: 'sclerotinia',
   // Cut flowers share the Sclerotinia host group with sunflower and dry bean,
   // so a tight rotation across any of the three prices succession pressure.

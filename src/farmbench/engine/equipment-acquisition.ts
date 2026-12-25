@@ -75,6 +75,59 @@ export function buyMachine(
   );
 }
 
+/**
+ * Clears a sold machine's id from every surviving machine's attachment/header
+ * bindings so a dispatched order cannot keep a capability the farm no longer
+ * owns.
+ */
+function detachSoldMachine(machine: MachineState, soldId: string): MachineState {
+  const clearAttachment = machine.attachmentId === soldId;
+  const clearHeader = machine.headerId === soldId;
+  const configure = machine.configure;
+  const clearConfigureAttachment = configure?.attachmentId === soldId;
+  const clearConfigureHeader = configure?.headerId === soldId;
+  if (
+    !clearAttachment &&
+    !clearHeader &&
+    !clearConfigureAttachment &&
+    !clearConfigureHeader
+  ) {
+    return machine;
+  }
+  const {
+    attachmentId: _attachmentId,
+    headerId: _headerId,
+    configure: _configure,
+    ...restMachine
+  } = machine;
+  const nextConfigure =
+    configure === undefined ||
+    (!clearConfigureAttachment && !clearConfigureHeader)
+      ? configure
+      : (() => {
+          const {
+            attachmentId: _configureAttachmentId,
+            headerId: _configureHeaderId,
+            ...restConfigure
+          } = configure;
+          return {
+            ...restConfigure,
+            ...(clearConfigureAttachment
+              ? {}
+              : { attachmentId: configure.attachmentId }),
+            ...(clearConfigureHeader
+              ? {}
+              : { headerId: configure.headerId }),
+          };
+        })();
+  return {
+    ...restMachine,
+    ...(clearAttachment ? {} : { attachmentId: machine.attachmentId }),
+    ...(clearHeader ? {} : { headerId: machine.headerId }),
+    ...(nextConfigure === undefined ? {} : { configure: nextConfigure }),
+  };
+}
+
 /** Removes a machine from farm assets and credits its resale proceeds. */
 export function sellMachine(
   state: FarmState,
@@ -85,9 +138,9 @@ export function sellMachine(
   const remaining: FarmState = {
     ...state,
     machinery: {
-      machines: state.machinery.machines.filter(
-        (machine) => machine.machineId !== machineId,
-      ),
+      machines: state.machinery.machines
+        .filter((machine) => machine.machineId !== machineId)
+        .map((machine) => detachSoldMachine(machine, machineId)),
     },
     finance:
       options?.cashAlreadyPosted === true

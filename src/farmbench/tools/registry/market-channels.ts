@@ -53,7 +53,10 @@ import {
   refusedLotDisposal,
 } from '../../engine/food-safety.ts';
 import { fuelLotOutletGate } from '../../engine/fuel-pricing.ts';
-import { flowerLotCoolingGate } from '../../engine/infrastructure-assets.ts';
+import {
+  flowerLotCoolingGate,
+  flowerLotHoldingFailed,
+} from '../../engine/infrastructure-assets.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleStatusForLot } from '../../engine/lender.ts';
 import {
@@ -170,6 +173,7 @@ function finishedGoodSaleGrade(lot: {
  * Sync: reads persisted lot grade plus the same mycotoxin gates as sell_spot.
  */
 function directSaleEffectiveGrade(
+  state: FarmState,
   lot: Parameters<typeof effectiveGradeForLot>[0] & {
     readonly fusariumRejected?: boolean;
     readonly moisturePct?: number | null;
@@ -183,6 +187,24 @@ function directSaleEffectiveGrade(
   finishedPrice?: number,
 ): string {
   if (finishedPrice !== undefined) return finishedGoodSaleGrade(lot);
+  const isFlower =
+    isFlowerLot(lot) ||
+    isFlowerGrade(lot.grade) ||
+    lot.storageQuality?.flowerQuality !== undefined;
+  // A flower lot whose holding cooler failed has already been downgraded to
+  // cull by the same authority the florist-demand settlement reads.
+  if (isFlower) {
+    const storageStructureId = (
+      lot as { storageStructureId?: string | null }
+    ).storageStructureId;
+    if (
+      flowerLotHoldingFailed(
+        state,
+        storageStructureId === undefined ? {} : { storageStructureId },
+      )
+    )
+      return CULL_GRADE;
+  }
   // One sale-grade authority: the shared gate already scores the lot's bin
   // temperature, aeration equilibrium, catalog profile and field DON. A local
   // 20 C re-derivation here ignored all of that and disagreed with every other
@@ -191,12 +213,9 @@ function directSaleEffectiveGrade(
   // A flower lot may carry its grade only in the persisted flower-quality
   // snapshot; use the canonical flower reader so eligibility agrees with the
   // florist-demand and cull paths instead of reading a missing lot label.
-  const flowerGrade =
-    isFlowerLot(lot) ||
-    isFlowerGrade(lot.grade) ||
-    lot.storageQuality?.flowerQuality !== undefined
-      ? persistedFlowerSaleGrade(lot)
-      : undefined;
+  const flowerGrade = isFlower
+    ? persistedFlowerSaleGrade(lot)
+    : undefined;
   return lot.fusariumRejected === true || effectiveGrade === 'sample'
     ? 'sample'
     : (flowerGrade ?? effectiveGrade);
@@ -212,6 +231,7 @@ function directSaleEffectiveGrade(
 function disposeRefusedLotForForcedSale(
   state: FarmState,
   lotId: string,
+  requestedQuantity?: number,
 ):
   | {
       readonly ok: true;
@@ -235,9 +255,15 @@ function disposeRefusedLotForForcedSale(
     };
   }
   if (isFlowerLot(lot) && persistedFlowerSaleGrade(lot) === 'cull') {
+    const requested =
+      requestedQuantity !== undefined &&
+      Number.isFinite(requestedQuantity) &&
+      requestedQuantity > 0
+        ? requestedQuantity
+        : lot.quantity;
     const bunches = Math.max(
       1,
-      Math.min(lot.quantity, Math.floor(lot.quantity)),
+      Math.min(lot.quantity, Math.floor(requested)),
     );
     const disposed = disposeFlowerLot(state, lot.id, bunches);
     if (!disposed.ok) return { ok: false as const, code: disposed.code };
@@ -672,7 +698,7 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const gradeOf = (candidate: (typeof matchingLots)[number]): string =>
-          directSaleEffectiveGrade(candidate, finishedPrice);
+          directSaleEffectiveGrade(state, candidate, finishedPrice);
         const gradeAccepted = (
           candidate: (typeof matchingLots)[number],
         ): boolean => {
@@ -713,8 +739,7 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             (candidate) =>
               (isPerennialCropId(candidate.productId) &&
                 FRUIT_REFUSED_GRADES.includes(candidate.grade ?? '')) ||
-              (isFlowerLot(candidate) &&
-                persistedFlowerSaleGrade(candidate) === 'cull'),
+              (isFlowerLot(candidate) && gradeOf(candidate) === CULL_GRADE),
           );
           if (refusedCandidate !== undefined) {
             // The forced-sale disposal permanently removes the lot, so a
@@ -730,12 +755,14 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             const refusedDisposal = disposeRefusedLotForForcedSale(
               state,
               refusedCandidate.id,
+              quantity,
             );
             if (refusedDisposal !== null) {
+              const flowerRefusal = isFlowerLot(refusedCandidate);
               return refusedDisposal.ok
                 ? {
                     state: refusedDisposal.state,
-                    code: 'OK',
+                    code: flowerRefusal ? 'UNACCEPTED_GRADE' : 'OK',
                     data: refusedDisposal.data,
                   }
                 : {
@@ -778,12 +805,17 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
               lotId: lot.id,
             });
           }
-          const refusedDisposal = disposeRefusedLotForForcedSale(state, lot.id);
+          const refusedDisposal = disposeRefusedLotForForcedSale(
+            state,
+            lot.id,
+            quantity,
+          );
           if (refusedDisposal !== null) {
+            const flowerRefusal = isFlowerLot(lot);
             return refusedDisposal.ok
               ? {
                   state: refusedDisposal.state,
-                  code: 'OK',
+                  code: flowerRefusal ? 'UNACCEPTED_GRADE' : 'OK',
                   data: refusedDisposal.data,
                 }
               : { state, code: refusedDisposal.code, data: { lotId: lot.id } };
@@ -968,6 +1000,16 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
         // exhausted by a prior day's sales when readouts keep stale counters.
         const key = `${directSalesCounterKey(channelId, crop, saleUnit)}:${state.clock.yearIndex}:${state.clock.day}`;
         const soldToday = directSales[key] ?? 0;
+        // The published daily cap is per channel, not per crop: aggregate the
+        // channel's day-scoped counters across every crop/unit bucket.
+        const channelPrefix = `${channelId}:`;
+        const channelSoldToday = Object.entries(directSales)
+          .filter(([entryKey]) => entryKey.startsWith(channelPrefix))
+          .reduce(
+            (total, [, value]) =>
+              total + (typeof value === 'number' ? value : 0),
+            0,
+          );
         const deliveryOutcome = directDeliveryOutcome(
           state,
           channelId,
@@ -991,7 +1033,8 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
         const capacity = channel.daily_capacity_units;
         if (
           capacity !== undefined &&
-          directCapacityRemaining(capacity, soldToday) < channelQuantity - 1e-9
+          directCapacityRemaining(capacity, channelSoldToday) <
+            channelQuantity - 1e-9
         ) {
           return {
             state,
@@ -1000,8 +1043,12 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
               channel: channelId,
               crop,
               requested: quantity,
-              remaining: directCapacityRemaining(capacity, soldToday),
-              reason: 'channel daily capacity is filled for this crop and unit',
+              remaining: directCapacityRemaining(
+                capacity,
+                channelSoldToday,
+              ),
+              reason:
+                'channel daily capacity is filled for this channel and day',
               enablingTool: 'end_day',
             },
           };
@@ -1193,7 +1240,10 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
               remainingCapacity:
                 capacity === undefined
                   ? null
-                  : directCapacityRemaining(capacity, soldToday + quantity),
+                  : directCapacityRemaining(
+                      capacity,
+                      channelSoldToday + quantity,
+                    ),
             },
           };
         }
@@ -1445,7 +1495,10 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
               remainingCapacity:
                 capacity === undefined
                   ? null
-                  : directCapacityRemaining(capacity, soldToday + quantity),
+                  : directCapacityRemaining(
+                      capacity,
+                      channelSoldToday + quantity,
+                    ),
             },
           };
         } catch (error) {

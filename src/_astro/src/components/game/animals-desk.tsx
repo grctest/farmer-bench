@@ -76,6 +76,7 @@ import {
   reproTimeline,
   saleBlock,
   saleGate,
+  standstillReadout,
   speciesHeaderFacts,
   speciesModule,
   speciesSellable,
@@ -184,9 +185,11 @@ function HerdWorkCard({
               <Button
                 key={action.id}
                 size="sm"
+                  className="min-h-11"
                 variant="outline"
                 disabled={!action.available}
                 title={action.reason ?? action.description}
+                aria-label={action.available ? undefined : `${action.label} — unavailable: ${action.reason ?? action.description}`}
                 onClick={() => onOpenAction(action.id, {})}
               >
                 {action.label}
@@ -304,7 +307,9 @@ function hints(list: readonly E[]): string[] {
   note(/withdraw/i, (e) =>
     typeof e.value === 'number' && e.value > 0
       ? `Withdrawal: ${e.value} ticks left - milk and meat are held`
-      : 'Withdrawal: clear',
+      : typeof e.value === 'number'
+        ? 'Withdrawal: clear'
+        : 'Withdrawal: not reported',
   );
   note(/housing|shelter/i, (e) => `Housing: ${titleCase(String(e.value))}`);
   const prod = list
@@ -354,6 +359,7 @@ function ActionVerbButton({
     <span className="inline-flex flex-wrap items-center gap-1.5">
       <Button
         size="sm"
+                  className="min-h-11"
         variant="outline"
         aria-label={action.label}
         disabled={reason !== undefined}
@@ -631,6 +637,7 @@ function RationCard({
     feedAction === undefined ? null : (
       <Button
         size="sm"
+                  className="min-h-11"
         variant="outline"
         onClick={() =>
           onOpenAction(
@@ -655,6 +662,7 @@ function RationCard({
     mixAction === undefined ? null : (
       <Button
         size="sm"
+                  className="min-h-11"
         variant="outline"
         onClick={() =>
           onOpenAction(
@@ -976,7 +984,7 @@ function MineralsPanel({ herd }: { herd: HerdSnapshot }) {
       label: 'Toxic threshold',
       value:
         copper.toxicMgPerHead === null
-          ? 'not modelled'
+          ? 'not measured'
           : `${copper.toxicMgPerHead} mg/head`,
     });
   }
@@ -1012,7 +1020,7 @@ function MineralsPanel({ herd }: { herd: HerdSnapshot }) {
   ) {
     rows.push({
       label: 'Use instead',
-      value: copper.recommendedProductId,
+      value: titleCase(copper.recommendedProductId.replaceAll('_', ' ')),
       tone: 'warning',
     });
   }
@@ -1154,8 +1162,10 @@ function EggPanel({
     rows.push(
       { label: 'Eggs ready', value: String(eggs.uncollectedEggs) },
       { label: 'Laying head', value: String(eggs.layingHead) },
-      { label: 'Lay multiplier', value: `×${eggs.layMultiplier}` },
     );
+    if (eggs.layMultiplier !== undefined) {
+      rows.push({ label: 'Lay multiplier', value: `×${eggs.layMultiplier}` });
+    }
     if (eggs.enablingTool !== undefined) {
       rows.push({
         label: 'Next step',
@@ -1489,7 +1499,7 @@ function MilkingPanel({
       },
       {
         label: 'SCC',
-        value: parlour.scc === null ? 'not published' : String(parlour.scc),
+        value: parlour.scc === null ? 'Not reported' : String(parlour.scc),
       },
       {
         label: 'Mastitis cases',
@@ -1517,6 +1527,12 @@ function MilkingPanel({
         The bulk tank is farm-wide; per-herd attribution is unavailable until
         the tank is split.
       </p>
+      {parlour === undefined ? null : (
+        <p className={`text-[11px] ${M}`}>
+          Each missed milking lowers today's milk yield; the engine caps that
+          loss at three missed sessions.
+        </p>
+      )}
       {tank === undefined ? null : (
         <TankThermometer
           tempC={tank}
@@ -1597,6 +1613,37 @@ function WoolPanel({ herd }: { herd: HerdSnapshot }) {
       label: 'Fly risk',
       value: String(herd.flyRiskBand),
       tone: herd.flyRiskBand === 'high' ? 'danger' : 'info',
+    });
+  }
+  if (typeof herd.lamenessScore === 'number') {
+    rows.push({
+      label: 'Lameness',
+      value: `${herd.lamenessScore}/3${
+        typeof herd.lamenessBand === 'string'
+          ? ` (${herd.lamenessBand})`
+          : ''
+      }`,
+      tone:
+        herd.lamenessBand === 'cull'
+          ? 'danger'
+          : herd.lamenessBand === 'watch'
+            ? 'warning'
+            : 'success',
+    });
+  }
+  const movementCertificate = asRecord(herd.movementCertificate);
+  if (typeof movementCertificate['movementId'] === 'string') {
+    const certificateId =
+      typeof movementCertificate['certificateId'] === 'string'
+        ? movementCertificate['certificateId']
+        : null;
+    rows.push({
+      label: 'Movement certificate',
+      value:
+        certificateId === null
+          ? `${movementCertificate['movementId']} — no certificate id`
+          : `${certificateId} (${movementCertificate['movementId']})`,
+      tone: certificateId === null ? 'warning' : 'success',
     });
   }
   if (herd.avgWeightKg !== undefined) {
@@ -1837,22 +1884,33 @@ function PondCard({
             </p>
             <div className="flex flex-wrap gap-1">
               {stock === undefined ? null : (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={!stock.available}
-                  title={stock.reason ?? stock.description}
-                  onClick={() => onOpenAction(stock.id)}
-                >
-                  {stock.label}
-                </Button>
+                <>
+                  <Button
+                    size="sm"
+                  className="min-h-11"
+                    variant="outline"
+                    disabled={!stock.available}
+                    title={stock.reason ?? stock.description}
+                    aria-label={stock.available ? undefined : `${stock.label} — unavailable: ${stock.reason ?? stock.description}`}
+                    onClick={() => onOpenAction(stock.id)}
+                  >
+                    {stock.label}
+                  </Button>
+                  {stock.available ? null : (
+                    <span className="self-center text-[11px] text-warning">
+                      {stock.reason ?? stock.description}
+                    </span>
+                  )}
+                </>
               )}
               {manage === undefined ? null : (
                 <Button
                   size="sm"
+                  className="min-h-11"
                   variant="outline"
                   disabled={!manage.available}
                   title={manage.reason ?? manage.description}
+                  aria-label={manage.available ? undefined : `${manage.label} — unavailable: ${manage.reason ?? manage.description}`}
                   onClick={() => onOpenAction(manage.id)}
                 >
                   {manage.label}
@@ -1861,9 +1919,11 @@ function PondCard({
               {harvest === undefined ? null : (
                 <Button
                   size="sm"
+                  className="min-h-11"
                   variant="outline"
                   disabled={!harvest.available}
                   title={harvest.reason ?? harvest.description}
+                  aria-label={harvest.available ? undefined : `${harvest.label} — unavailable: ${harvest.reason ?? harvest.description}`}
                   onClick={() => onOpenAction(harvest.id)}
                 >
                   {harvest.label}
@@ -1992,6 +2052,34 @@ function PondCard({
                 aria-label={`${pond.id} grow-out progress`}
               />
               <LineTable label={`Pond ${pondIndex + 1}`} rows={rows} />
+              {manage === undefined ? null : (
+                <div className="flex flex-wrap items-center gap-1 text-[11px]">
+                  <span className={M}>Ration:</span>
+                  {(['plan', 'under', 'over'] as const).map((choice) => (
+                    <Button
+                      key={choice}
+                      size="xs"
+                      variant={
+                        pond.ration === choice ? 'default' : 'outline'
+                      }
+                      disabled={!manage.available}
+                      title={
+                        manage.available
+                          ? `Feed the pond on the ${choice} ration`
+                          : (manage.reason ?? manage.description)
+                      }
+                      onClick={() =>
+                        onOpenAction(manage.id, {
+                          ...careArgs,
+                          ration: choice,
+                        })
+                      }
+                    >
+                      {titleCase(choice)}
+                    </Button>
+                  ))}
+                </div>
+              )}
               <p className={`text-[11px] ${M}`}>
                 {pond.waterLToday === undefined
                   ? 'Water required today not reported'
@@ -2007,9 +2095,11 @@ function PondCard({
                 Object.keys(harvestArgs).length === 0 ? null : (
                   <Button
                     size="sm"
+                  className="min-h-11"
                     variant="outline"
                     disabled={!harvest.available}
                     title={harvest.reason ?? harvest.description}
+                    aria-label={harvest.available ? undefined : `${harvest.label} — unavailable: ${harvest.reason ?? harvest.description}`}
                     onClick={() => onOpenAction(harvest.id, harvestArgs)}
                   >
                     {harvest.label}
@@ -2017,23 +2107,34 @@ function PondCard({
                 )}
                 {stock === undefined ||
                 Object.keys(stockArgs).length === 0 ? null : (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={!stock.available}
-                    title={stock.reason ?? stock.description}
-                    onClick={() => onOpenAction(stock.id, stockArgs)}
-                  >
-                    {stock.label}
-                  </Button>
+                  <>
+                    <Button
+                      size="sm"
+                  className="min-h-11"
+                      variant="outline"
+                      disabled={!stock.available}
+                      title={stock.reason ?? stock.description}
+                      aria-label={stock.available ? undefined : `${stock.label} — unavailable: ${stock.reason ?? stock.description}`}
+                      onClick={() => onOpenAction(stock.id, stockArgs)}
+                    >
+                      {stock.label}
+                    </Button>
+                    {stock.available ? null : (
+                      <span className="self-center text-[11px] text-warning">
+                        {stock.reason ?? stock.description}
+                      </span>
+                    )}
+                  </>
                 )}
                 {manage === undefined ||
                 Object.keys(careArgs).length === 0 ? null : (
                   <Button
                     size="sm"
+                  className="min-h-11"
                     variant="outline"
                     disabled={!manage.available}
                     title={manage.reason ?? manage.description}
+                    aria-label={manage.available ? undefined : `${manage.label} — unavailable: ${manage.reason ?? manage.description}`}
                     onClick={() => onOpenAction(manage.id, careArgs)}
                   >
                     {manage.label}
@@ -2103,9 +2204,11 @@ function SpeciesChores({
                 ) : (
                   <Button
                     size="sm"
+                  className="min-h-11"
                     variant="outline"
                     disabled={!choreAction.available}
                     title={choreAction.reason ?? choreAction.description}
+                    aria-label={choreAction.available ? undefined : `${choreAction.label} — unavailable: ${choreAction.reason ?? choreAction.description}`}
                     onClick={() =>
                       onOpenAction(choreAction.id, { choreId: chore.choreId })
                     }
@@ -2323,6 +2426,7 @@ function HerdPage({
   actions,
   onOpenAction,
   onClose,
+  onOpenDesk,
 }: {
   herd: HerdSnapshot;
   housings: readonly HousingChoice[];
@@ -2347,6 +2451,7 @@ function HerdPage({
   actions: readonly GameActionView[];
   onOpenAction: DeskProps['onOpenAction'];
   onClose: () => void;
+  onOpenDesk?: DeskProps['onOpenDesk'];
 }) {
   const [tab, setTab] = useState<HerdTabId>('home');
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -2364,6 +2469,12 @@ function HerdPage({
   const history = herdHistory(records, herd.id);
   const tabs = herdTabsFor(herd.species);
   const activeTab = tabs.find((entry) => entry.id === tab);
+  const saleBlockReason = saleBlock(herd, records);
+  const saleActions = actions.filter(
+    (a) =>
+      isSaleAction(a.id) &&
+      Object.keys(prefill(a, 'herd', herd.id)).length > 0,
+  );
   const productionRows: HerdLine[] = [
     ...(production.productUnits === undefined
       ? []
@@ -2377,7 +2488,11 @@ function HerdPage({
   ];
   const clockRows: HerdLine[] = clocks.map((clock) => ({
     label: clock.label,
-    value: `${clock.days} ${/tick/i.test(clock.label) ? 'tick(s)' : 'day(s)'}`,
+    value: `${clock.days} ${/tick/i.test(clock.label) ? 'tick(s)' : 'day(s)'}${
+      /tick/i.test(clock.label) || clock.days <= 0
+        ? ''
+        : ` · earliest legal sale day ${currentDay + clock.days}`
+    }`,
     tone: clock.days > 0 ? 'warning' : 'success',
   }));
   const section = (id: HerdSectionId) => {
@@ -2421,10 +2536,20 @@ function HerdPage({
               species: herd.species,
             })}
           </span>
+          {onOpenDesk === undefined ? null : (
+            <Button
+              size="sm"
+              variant="outline"
+              className="ml-auto min-h-11"
+              onClick={() => onOpenDesk('manure')}
+            >
+              Manure desk
+            </Button>
+          )}
           <Button
             size="sm"
             variant="outline"
-            className="ml-auto"
+            className={onOpenDesk === undefined ? 'ml-auto min-h-11' : 'min-h-11'}
             onClick={onClose}
           >
             Close herd page
@@ -2435,7 +2560,40 @@ function HerdPage({
           actions={actions}
           onOpenAction={onOpenAction}
         />
+        {(() => {
+          const standstill = standstillReadout(herd);
+          if (standstill === undefined) return null;
+          const parts = [
+            standstill.quarantined ? 'Quarantine' : 'Movement standstill',
+            standstill.daysRemaining > 0
+              ? `${standstill.daysRemaining} day(s) left`
+              : undefined,
+          ].filter((part): part is string => part !== undefined);
+          return (
+            <div
+              role="status"
+              className="rounded border border-destructive/50 bg-destructive/10 px-2 py-1 text-xs text-destructive"
+            >
+              {parts.join(' · ')} — sales and movements are blocked until the
+              hold clears.
+            </div>
+          );
+        })()}
         <SpeciesHeader herd={herd} />
+        {(() => {
+          const drought = asNumberLike(herd.droughtForageFactor);
+          if (drought === undefined || drought >= 1) return null;
+          return (
+            <div
+              role="status"
+              className="rounded border border-warning/50 bg-warning/10 px-2 py-1 text-xs text-warning"
+            >
+              Drought is cutting forage growth to{' '}
+              {Math.round(drought * 100)}% of normal (×{drought} forage
+              factor). Grazing cover is falling faster than usual.
+            </div>
+          );
+        })()}
         <div
           role="tablist"
           aria-label="Herd page sections"
@@ -2566,11 +2724,41 @@ function HerdPage({
             <GrazingPanel herd={herd} weather={weather} />
           ) : tab === 'sell' ? (
             <>
-              <SaleGateBanner
-                gate={gate}
-                actions={actions}
-                onOpenAction={onOpenAction}
-              />
+              {saleActions.length === 0 ? null : (
+                <div className="flex flex-wrap gap-1">
+                  {saleActions.map((action) => {
+                    const blocked = saleBlockReason !== undefined;
+                    const available = action.available && !blocked;
+                    const reason =
+                      action.reason ??
+                      saleBlockReason?.reason ??
+                      action.description;
+                    return (
+                      <Button
+                        key={action.id}
+                        size="sm"
+                        className="min-h-11"
+                        variant="outline"
+                        disabled={!available}
+                        title={reason}
+                        aria-label={
+                          available
+                            ? action.label
+                            : `${action.label} — unavailable: ${reason}`
+                        }
+                        onClick={() =>
+                          onOpenAction(
+                            action.id,
+                            prefill(action, 'herd', herd.id),
+                          )
+                        }
+                      >
+                        {action.label}
+                      </Button>
+                    );
+                  })}
+                </div>
+              )}
               <MineralsPanel herd={herd} />
               <LinkedBlock
                 title="Cull quote"
@@ -2640,11 +2828,18 @@ function herdsOf(ctx: Ctx, tools: readonly GameActionView[]) {
         ...(block === undefined ? {} : { saleBlock: block }),
         actions: tools
           .filter((a) => Object.keys(prefill(a, 'herd', id)).length > 0)
-          .filter((a) => block === undefined || !isSaleAction(a.id))
           // A guardian dog is a working animal: no sale-class verb is offered
           // until the engine publishes a guardian-specific refusal code.
           .filter((a) => speciesSellable(species) || !isSaleAction(a.id))
-          .slice(0, 3),
+          .map((a) =>
+            block !== undefined && isSaleAction(a.id)
+              ? {
+                  ...a,
+                  available: false,
+                  reason: a.reason ?? block.reason,
+                }
+              : a,
+          ),
       },
     ];
   });
@@ -2672,7 +2867,7 @@ function Detail({ selected, ctx }: { selected?: EntityRecordView; ctx: Ctx }) {
         <Button
           size="sm"
           variant="outline"
-          className="ml-auto"
+          className="ml-auto min-h-11"
           aria-label="Copy record id"
           onClick={() => void navigator.clipboard?.writeText(selected.id)}
         >
@@ -2727,6 +2922,19 @@ function CareDueCard({ row }: { row: HerdCareRow }) {
         </Badge>
       ) : null}
       {row.neglected ? <Badge variant="destructive">Neglected</Badge> : null}
+      {row.blockedCapabilities.length === 0 ? null : (
+        <Badge
+          variant="outline"
+          title="Capabilities the engine currently blocks for this herd"
+        >
+          Blocked: {row.blockedCapabilities.map(toolCapabilityLabel).join(', ')}
+        </Badge>
+      )}
+      {row.alternatives.length === 0 ? null : (
+        <Badge variant="outline">
+          Alternatives: {row.alternatives.join(', ')}
+        </Badge>
+      )}
       {row.withdrawalTicks > 0 ? (
         <Badge variant="outline">
           Withdrawal {Math.round((row.withdrawalTicks / 4) * 10) / 10} day(s)
@@ -2810,9 +3018,11 @@ function PastureActionButtons({
           <Button
             key={name}
             size="sm"
+                  className="min-h-11"
             variant="outline"
             disabled={!action.available}
             title={action.reason ?? action.description}
+            aria-label={action.available ? undefined : `${action.label} — unavailable: ${action.reason ?? action.description}`}
             onClick={() =>
               onOpenAction(action.id, paddockPrefill(action, paddockId))
             }
@@ -2869,9 +3079,11 @@ function RotationBoard({
           {establishAction === undefined ? null : (
             <Button
               size="sm"
+                  className="min-h-11"
               variant="outline"
               disabled={!establishAction.available}
               title={establishAction.reason ?? establishAction.description}
+              aria-label={establishAction.available ? undefined : `${establishAction.label} — unavailable: ${establishAction.reason ?? establishAction.description}`}
               onClick={() => onOpenAction(establishAction.id, {})}
             >
               {establishAction.label}
@@ -3051,7 +3263,15 @@ function StockingCard({
               {row.densityAuHa} AU/ha against a sustainable{' '}
               {row.sustainableAuHa} AU/ha.{' '}
               {row.overstocked
-                ? `While over: condition -${row.conditionPenalty} pts/day and mortality +${(row.mortalityUplift * 100).toFixed(2)}%/day.`
+                ? `While over: condition -${row.conditionPenalty} pts/day${
+                    row.conditionPenaltyCap === undefined
+                      ? ''
+                      : ` (cap -${row.conditionPenaltyCap})`
+                  } and mortality +${(row.mortalityUplift * 100).toFixed(2)}%/day${
+                    row.mortalityUpliftCap === undefined
+                      ? ''
+                      : ` (cap +${(row.mortalityUpliftCap * 100).toFixed(2)}%/day)`
+                  }.`
                 : 'No overstock penalty applies.'}
             </p>
           </div>
@@ -3170,9 +3390,11 @@ function LeaseSheet({
         {leaseAction === undefined ? null : (
           <Button
             size="sm"
+                  className="min-h-11"
             variant="outline"
             disabled={!leaseAction.available}
             title={leaseAction.reason ?? leaseAction.description}
+            aria-label={leaseAction.available ? undefined : `${leaseAction.label} — unavailable: ${leaseAction.reason ?? leaseAction.description}`}
             onClick={() => onOpenAction(leaseAction.id, {})}
           >
             Lease pasture
@@ -3328,6 +3550,7 @@ function LeaseSheet({
                     <Button
                       key={tool}
                       size="sm"
+                  className="min-h-11"
                       variant="outline"
                       disabled={
                         !action.available ||
@@ -3384,9 +3607,11 @@ function PastureCard({
             {leaseAction === undefined ? null : (
               <Button
                 size="sm"
+                  className="min-h-11"
                 variant="outline"
                 disabled={!leaseAction.available}
                 title={leaseAction.reason ?? leaseAction.description}
+                aria-label={leaseAction.available ? undefined : `${leaseAction.label} — unavailable: ${leaseAction.reason ?? leaseAction.description}`}
                 onClick={() => onOpenAction(leaseAction.id, {})}
               >
                 Lease pasture
@@ -3395,9 +3620,11 @@ function PastureCard({
             {assignAction === undefined ? null : (
               <Button
                 size="sm"
+                  className="min-h-11"
                 variant="outline"
                 disabled={!assignAction.available}
                 title={assignAction.reason ?? assignAction.description}
+                aria-label={assignAction.available ? undefined : `${assignAction.label} — unavailable: ${assignAction.reason ?? assignAction.description}`}
                 onClick={() => onOpenAction(assignAction.id, {})}
               >
                 {assignAction.label}
@@ -3570,7 +3797,9 @@ function HerdBoardRow({
             </span>
             {(() => {
               const welfare = welfareByHerd.get(herd.id);
-              if (welfare?.band === undefined) return null;
+              if (welfare?.band === undefined) {
+                return <Badge variant="outline">Welfare not scored</Badge>;
+              }
               return (
                 <Badge
                   variant={
@@ -3578,6 +3807,7 @@ function HerdBoardRow({
                       ? 'destructive'
                       : 'outline'
                   }
+                  title="A welfare label does not guarantee a premium; the multiplier is applied by the engine when the label is recognised."
                 >
                   Welfare {welfare.band}
                   {welfare.score === undefined ? '' : ` ${welfare.score}`}
@@ -3587,7 +3817,28 @@ function HerdBoardRow({
                 </Badge>
               );
             })()}
+            {(() => {
+              const standstill = standstillReadout(herd);
+              if (standstill === undefined) return null;
+              return (
+                <Badge variant="destructive">
+                  {standstill.quarantined ? 'Quarantine' : 'Standstill'}
+                  {standstill.daysRemaining > 0
+                    ? ` · ${standstill.daysRemaining}d`
+                    : ''}
+                </Badge>
+              );
+            })()}
             {herd.care ? <Badge variant="destructive">Care</Badge> : null}
+            {(() => {
+              const eggs = eggLayReadout(herd);
+              if (eggs === undefined || eggs.uncollectedEggs <= 0) return null;
+              return (
+                <Badge variant="secondary">
+                  {eggs.uncollectedEggs} egg(s) ready
+                </Badge>
+              );
+            })()}
             {herd.ration === undefined || herd.ration.complete ? null : (
               <Badge variant="destructive">
                 Ration incomplete
@@ -3643,6 +3894,7 @@ function HerdBoardRow({
           <div className="flex flex-wrap gap-1">
             <Button
               size="sm"
+                  className="min-h-11"
               variant={herdPageId === herd.id ? 'secondary' : 'outline'}
               aria-pressed={herdPageId === herd.id}
               aria-label={`Open herd page for ${herd.id}`}
@@ -3654,10 +3906,15 @@ function HerdBoardRow({
               <Button
                 key={`${herd.id}-${a.id}`}
                 size="sm"
+                  className="min-h-11"
                 variant="outline"
                 disabled={!a.available}
                 title={a.reason ?? a.description}
-                aria-label={`${a.label} for herd ${herd.id}`}
+                aria-label={
+                  a.available
+                    ? `${a.label} for herd ${herd.id}`
+                    : `${a.label} for herd ${herd.id} — unavailable: ${a.reason ?? a.description}`
+                }
                 onClick={() => onOpenAction(a.id, prefill(a, 'herd', herd.id))}
               >
                 {a.label}
@@ -3739,7 +3996,12 @@ function herdBoardKey(index: number, data: HerdBoardRowProps): string {
   return data.herds[index]?.id ?? String(index);
 }
 
-export function AnimalsDesk({ context, actions, onOpenAction }: DeskProps) {
+export function AnimalsDesk({
+  context,
+  actions,
+  onOpenAction,
+  onOpenDesk,
+}: DeskProps) {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<EntityRecordView | undefined>();
   const [careOpen, setCareOpen] = useState(false);
@@ -3831,7 +4093,8 @@ export function AnimalsDesk({ context, actions, onOpenAction }: DeskProps) {
         />
       ) : (
         <div>
-          <Button size="sm" onClick={() => setCareOpen(true)}>
+          <Button size="sm"
+                  className="min-h-11" onClick={() => setCareOpen(true)}>
             Guided care
           </Button>
         </div>
@@ -3975,6 +4238,7 @@ export function AnimalsDesk({ context, actions, onOpenAction }: DeskProps) {
           }
           actions={actions}
           onOpenAction={onOpenAction}
+          {...(onOpenDesk === undefined ? {} : { onOpenDesk })}
           onClose={() => setHerdPageId(undefined)}
         />
       )}
@@ -4027,9 +4291,11 @@ export function AnimalsDesk({ context, actions, onOpenAction }: DeskProps) {
                   <Button
                     key={a.id}
                     size="sm"
+                  className="min-h-11"
                     variant="outline"
                     disabled={!a.available}
                     title={a.reason ?? a.description}
+                    aria-label={a.available ? undefined : `${a.label} — unavailable: ${a.reason ?? a.description}`}
                     onClick={() =>
                       onOpenAction(
                         a.id,

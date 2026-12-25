@@ -7,6 +7,7 @@ import { Card, CardContent, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
 import type { PastureDeskView } from '@/game/desk-views';
+import { fieldEntityLabel, herdEntityLabel } from '@/game/entity-label';
 import { asRecord, summaryOf } from '@/game/format.ts';
 import { liveMetricsFor } from '@/game/record-context';
 import { money, simDate, titleCase } from '@/lib/format';
@@ -15,6 +16,15 @@ import { ProgramApplicationWizard } from './program-application-wizard';
 import { ProgramRecordSections } from './programs-desk';
 
 // @lat: [[web-client#Web client#Components#Certification desk]]
+/** An engine id in player words; keep the raw id in a title for support. */
+function plainId(id: string): string {
+  return id
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .split(/[_.:/-]+/)
+    .filter((part) => part.length > 0)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
+    .join(' ');
+}
 const CERT_KIND =
   /certif|audit|organic|welfare|grass|pollinator|csa|inspection|complian|ecosystem/i;
 
@@ -111,6 +121,11 @@ interface CredentialRow {
   readonly expectedRecords?: number;
   readonly auditChancePct?: number;
   readonly transitionYears?: number;
+  readonly transitionStartedYearIndex?: number;
+  readonly transitionStartedDay?: number;
+  readonly transitionCertifiedYearIndex?: number;
+  readonly transitionCertifiedDay?: number;
+  readonly transitionDaysRemaining?: number;
 }
 
 /** Certification rows from the bounded credentials slice, when published. */
@@ -151,6 +166,29 @@ function credentialRows(value: unknown): CredentialRow[] {
           ...(number('transitionYears') === undefined
             ? {}
             : { transitionYears: number('transitionYears') }),
+          ...(number('transitionStartedYearIndex') === undefined
+            ? {}
+            : {
+                transitionStartedYearIndex: number('transitionStartedYearIndex'),
+              }),
+          ...(number('transitionStartedDay') === undefined
+            ? {}
+            : { transitionStartedDay: number('transitionStartedDay') }),
+          ...(number('transitionCertifiedYearIndex') === undefined
+            ? {}
+            : {
+                transitionCertifiedYearIndex: number(
+                  'transitionCertifiedYearIndex',
+                ),
+              }),
+          ...(number('transitionCertifiedDay') === undefined
+            ? {}
+            : { transitionCertifiedDay: number('transitionCertifiedDay') }),
+          ...(number('transitionDaysRemaining') === undefined
+            ? {}
+            : {
+                transitionDaysRemaining: number('transitionDaysRemaining'),
+              }),
         },
       ];
     });
@@ -292,11 +330,22 @@ function welfareProgram(value: unknown): WelfareProgramRow | undefined {
   };
 }
 
-function WelfareCard({ program }: { program: WelfareProgramRow }) {
+function WelfareCard({
+  program,
+  pasture,
+}: {
+  program: WelfareProgramRow;
+  pasture: PastureDeskView | undefined;
+}) {
   return (
     <Card>
       <CardContent className="space-y-2">
         <CardTitle>Welfare certification</CardTitle>
+        {program.status === 'certified' ? null : (
+          <p className="text-xs text-warning">
+            Not certified this season — the premium does not apply yet.
+          </p>
+        )}
         <div className="flex flex-wrap gap-1.5">
           <Badge
             variant={program.status === 'certified' ? 'default' : 'outline'}
@@ -312,7 +361,12 @@ function WelfareCard({ program }: { program: WelfareProgramRow }) {
             </Badge>
           )}
           {program.auditChancePct === undefined ? null : (
-            <Badge variant="outline">{program.auditChancePct}% audit</Badge>
+            <Badge
+              variant="outline"
+              title="Seeded audit chance: the probability an inspection is triggered this season."
+            >
+              {program.auditChancePct}% audit risk
+            </Badge>
           )}
           {program.annualRecordRequirement === undefined ? null : (
             <Badge variant="outline">
@@ -342,8 +396,8 @@ function WelfareCard({ program }: { program: WelfareProgramRow }) {
               <span className={MUTED}>None published.</span>
             ) : (
               program.productIds.map((product) => (
-                <Badge key={product} variant="outline">
-                  {product}
+                <Badge key={product} variant="outline" title={product}>
+                  {titleCase(product.replaceAll('_', ' '))}
                 </Badge>
               ))
             )}
@@ -372,7 +426,12 @@ function WelfareCard({ program }: { program: WelfareProgramRow }) {
                   className="rounded border border-border/60 px-2 py-1"
                 >
                   <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                    <span className="font-mono">{herd.herdId}</span>
+                    <span title={herd.herdId}>
+                      {herdEntityLabel({
+                        herdId: herd.herdId,
+                        species: herd.speciesId,
+                      })}
+                    </span>
                     <Badge variant="outline">{titleCase(herd.speciesId)}</Badge>
                     <Badge
                       variant={herd.meetsStandard ? 'secondary' : 'destructive'}
@@ -399,6 +458,62 @@ function WelfareCard({ program }: { program: WelfareProgramRow }) {
                 </li>
               ))}
             </ul>
+          )}
+        </div>
+        <div className="text-xs">
+          <h3 className={LABEL}>Housing, paddock and stocking</h3>
+          {pasture === undefined ? (
+            <p className={MUTED}>
+              No pasture projection is published; the paddock rest and residual
+              readout is unavailable.
+            </p>
+          ) : (
+            <>
+              {pasture.paddocks.length === 0 ? (
+                <p className={MUTED}>No paddocks reported.</p>
+              ) : (
+                <ul className="space-y-0.5">
+                  {pasture.paddocks.map((paddock) => (
+                    <li
+                      key={paddock.paddockId}
+                      className="flex flex-wrap gap-x-2"
+                    >
+                      <span className="font-medium">
+                        {paddock.paddockId}
+                      </span>
+                      <span className="tabular-nums">
+                        rest {paddock.restDays}/{paddock.restDaysRequired}d
+                      </span>
+                      <span className={MUTED}>
+                        residual{' '}
+                        {paddock.residualCm === null
+                          ? 'not measured'
+                          : `${paddock.residualCm} cm`}{' '}
+                        ({paddock.residualBand})
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {pasture.stocking.length === 0 ? null : (
+                <ul className="mt-1 space-y-0.5">
+                  {pasture.stocking.map((row) => (
+                    <li key={row.herdId} className="flex flex-wrap gap-x-2">
+                      <span>{row.herdId}</span>
+                      <span className="tabular-nums">
+                        {row.densityAuHa} AU/ha vs {row.sustainableAuHa}{' '}
+                        sustainable
+                      </span>
+                      <Badge
+                        variant={row.overstocked ? 'destructive' : 'outline'}
+                      >
+                        {row.overstocked ? 'overstocked' : 'within capacity'}
+                      </Badge>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
           )}
         </div>
       </CardContent>
@@ -586,6 +701,11 @@ function GrassFedCard({
     <Card>
       <CardContent className="space-y-2">
         <CardTitle>Grass-fed certification</CardTitle>
+        {program.status === 'certified' ? null : (
+          <p className="text-xs text-warning">
+            Not certified this season — the premium does not apply yet.
+          </p>
+        )}
         <div className="flex flex-wrap gap-1.5">
           <Badge
             variant={program.status === 'certified' ? 'default' : 'outline'}
@@ -601,7 +721,12 @@ function GrassFedCard({
             </Badge>
           )}
           {program.auditChancePct === undefined ? null : (
-            <Badge variant="outline">{program.auditChancePct}% audit</Badge>
+            <Badge
+              variant="outline"
+              title="Seeded audit chance: the probability an inspection is triggered this season."
+            >
+              {program.auditChancePct}% audit risk
+            </Badge>
           )}
           {program.annualRecordRequirement === undefined ? null : (
             <Badge variant="outline">
@@ -636,8 +761,8 @@ function GrassFedCard({
               <span className={MUTED}>None published.</span>
             ) : (
               program.productIds.map((product) => (
-                <Badge key={product} variant="outline">
-                  {product}
+                <Badge key={product} variant="outline" title={product}>
+                  {titleCase(product.replaceAll('_', ' '))}
                 </Badge>
               ))
             )}
@@ -686,8 +811,16 @@ function GrassFedCard({
                       {simDate(record.day, record.yearIndex)}
                     </td>
                     <td className="py-1">{titleCase(record.kind)}</td>
-                    <td className="py-1 font-mono">{record.herdId ?? '—'}</td>
-                    <td className="py-1 font-mono">{record.fieldId ?? '—'}</td>
+                    <td className="py-1">
+                      {record.herdId === undefined
+                        ? '—'
+                        : herdEntityLabel({ herdId: record.herdId })}
+                    </td>
+                    <td className="py-1">
+                      {record.fieldId === undefined
+                        ? '—'
+                        : fieldEntityLabel({ fieldId: record.fieldId })}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -749,12 +882,14 @@ function GrassFedCard({
                       >
                         <th
                           scope="row"
-                          className="py-1 text-left font-mono font-normal"
+                          className="py-1 text-left font-normal"
                         >
-                          {paddock.paddockId}
+                          {plainId(paddock.paddockId)}
                         </th>
-                        <td className="py-1 font-mono">
-                          {paddock.herdId ?? '—'}
+                        <td className="py-1">
+                          {paddock.herdId == null
+                            ? '—'
+                            : plainId(paddock.herdId)}
                         </td>
                         <td className="py-1 text-right">
                           {paddock.restDays}/{paddock.restDaysRequired} d
@@ -852,6 +987,27 @@ export function CertificationDesk({
   const welfare = welfareProgram(context.observation);
   const grassFed = grassFedProgram(context.observation);
   const pasture = context.desks?.pasture;
+  const slowTransition = credentials.filter(
+    (row) => (row.transitionYears ?? 0) > 0,
+  );
+  const quickTransition = credentials.filter(
+    (row) => row.transitionYears === 0,
+  );
+  const transitionTradeoff =
+    slowTransition.length === 0
+      ? undefined
+      : `Transition trade-off: ${slowTransition
+          .map(
+            (row) =>
+              `${row.program} takes ${row.transitionYears} year${row.transitionYears === 1 ? '' : 's'}`,
+          )
+          .join(', ')}${
+          quickTransition.length === 0
+            ? ''
+            : `, while ${quickTransition
+                .map((row) => row.program)
+                .join(', ')} can certify this season`
+        }. The premium starts only after the transition completes.`;
 
   const needle = query.trim().toLowerCase();
   const grouped = new Map<string, EntityRecordView[]>();
@@ -917,6 +1073,11 @@ export function CertificationDesk({
           <Badge key={chip}>{chip}</Badge>
         ))}
       </header>
+      <p className="text-[11px] text-muted-foreground">
+        Certification records are paged — an old certificate can drop off the
+        retained window. Audit risk is a seeded check probability, not a
+        verification of a stored record.
+      </p>
 
       <Card>
         <CardContent className="space-y-2">
@@ -950,7 +1111,7 @@ export function CertificationDesk({
                       Records
                     </th>
                     <th scope="col" className="py-1 text-right font-medium">
-                      Audit chance
+                      Audit risk
                     </th>
                     <th scope="col" className="py-1 text-right font-medium">
                       Transition
@@ -972,7 +1133,7 @@ export function CertificationDesk({
                       <td className="py-1 text-right">
                         {row.feeCentsPerAcre === undefined
                           ? 'not published'
-                          : `${row.feeCentsPerAcre}¢`}
+                          : `${money(row.feeCentsPerAcre)}/acre`}
                       </td>
                       <td className="py-1 text-right">
                         {row.recordCount === undefined
@@ -990,6 +1151,10 @@ export function CertificationDesk({
                           : row.transitionYears === 0
                             ? 'this season'
                             : `${row.transitionYears} yr`}
+                        {row.transitionDaysRemaining === undefined ||
+                        row.transitionDaysRemaining === 0
+                          ? null
+                          : ` · ${row.transitionDaysRemaining} d left`}
                       </td>
                     </tr>
                   ))}
@@ -997,10 +1162,15 @@ export function CertificationDesk({
               </table>
             </div>
           )}
+          {transitionTradeoff === undefined ? null : (
+            <p className={`text-[11px] ${MUTED}`}>{transitionTradeoff}</p>
+          )}
         </CardContent>
       </Card>
 
-      {welfare === undefined ? null : <WelfareCard program={welfare} />}
+      {welfare === undefined ? null : (
+        <WelfareCard program={welfare} pasture={pasture} />
+      )}
       {grassFed === undefined ? null : (
         <GrassFedCard
           program={grassFed}
@@ -1049,10 +1219,9 @@ export function CertificationDesk({
                               onClick={() => setSelected(record)}
                               className={`flex w-full flex-wrap items-baseline gap-2 rounded px-2 py-1 text-left text-xs hover:bg-muted ${isActive(record) ? 'bg-muted' : ''}`}
                             >
-                              <span className="font-mono">{record.id}</span>
-                              {record.label === undefined ? null : (
-                                <span className={MUTED}>{record.label}</span>
-                              )}
+                              <span title={record.id}>{record.label ?? plainId(record.id)}</span>
+                              <span className={`text-[10px] ${MUTED}`}>{record.id}</span>
+                              
                               {rowFacts.map(([key, value]) => (
                                 <span
                                   key={key}
@@ -1084,16 +1253,19 @@ export function CertificationDesk({
             ) : (
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center gap-2">
-                  <Badge variant="outline">{selected.kind}</Badge>
-                  <span className="font-mono text-sm">{selected.id}</span>
+                  <Badge variant="outline">{titleCase(selected.kind)}</Badge>
+                  <span title={selected.id}>
+                    {selected.label ?? plainId(selected.id)}
+                  </span>
+                  <span className={`text-[10px] ${MUTED}`}>{selected.id}</span>
                   <Button
                     className="ml-auto"
-                    aria-label={`Copy id ${selected.id}`}
+                    aria-label={`Copy record reference ${selected.id}`}
                     onClick={() =>
                       void navigator.clipboard?.writeText(selected.id)
                     }
                   >
-                    Copy id
+                    Copy reference
                   </Button>
                 </div>
                 {selected.detail === undefined ? null : (

@@ -9,6 +9,10 @@ import {
   weedToolForOrder,
 } from '../engine/application-constraints.ts';
 import { axleLimitLb } from '../engine/calibrated-livestock.ts';
+import {
+  SPRAY_REQUIRED_CERTIFICATION,
+  WPS_REQUIRED_CERTIFICATION,
+} from '../engine/scheduler/index.ts';
 import { recordViolation } from '../engine/compliance.ts';
 import { cropOrdinal } from '../engine/crop-operations.ts';
 import {
@@ -481,7 +485,17 @@ export function activateOperationWorkOrder(
     const assignedSpecialty = state.workerSeams?.find(
       (entry) => entry.workerId === operatorId,
     )?.specialty;
-    if (assignedSpecialty !== 'spray_hand') {
+    const worker = state.labour?.workers.find(
+      (candidate) => candidate.id === operatorId,
+    );
+    const certifications = worker?.certifications ?? [];
+    // Same earned-credential override as operatorQualifiedForOperation: the
+    // spray applicator + WPS handler pair is the published spray authority, so
+    // activation must not demand a second `spray_hand` specialty booking.
+    const certifiedSpray =
+      certifications.includes(SPRAY_REQUIRED_CERTIFICATION) &&
+      certifications.includes(WPS_REQUIRED_CERTIFICATION);
+    if (assignedSpecialty !== 'spray_hand' && !certifiedSpray) {
       return {
         state,
         code: 'SPECIALTY_REQUIRED',

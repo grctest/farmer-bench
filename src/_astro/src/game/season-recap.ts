@@ -445,27 +445,54 @@ function weatherRows(
   journal: SeasonRecapInput['journal'],
 ): readonly RecapRow[] {
   const fields = (context?.fields ?? []).map(asRecord);
-  const rain = fields
-    .map((field) => field['seasonPrecipMm'])
-    .filter((value): value is number => typeof value === 'number');
-  const gaps = fields
-    .map((field) => field['seasonAnchorGapMm'])
-    .filter((value): value is number => typeof value === 'number');
+  const measured = fields.flatMap((field) => {
+    const rain = field['seasonPrecipMm'];
+    if (typeof rain !== 'number' || !Number.isFinite(rain)) return [];
+    const gap = field['seasonAnchorGapMm'];
+    return [
+      {
+        rain,
+        ...(typeof gap === 'number' && Number.isFinite(gap) ? { gap } : {}),
+      },
+    ];
+  });
+  const gaps = measured.flatMap((entry) =>
+    entry.gap === undefined ? [] : [entry.gap],
+  );
   const today = asRecord(context?.weather?.today);
   const run = asRecord(today['forecastBand']);
   const heatDome = asRecord(today['heatDome']);
   const rows: RecapRow[] = [];
+  const maxRain =
+    measured.length === 0
+      ? undefined
+      : Math.max(...measured.map((entry) => entry.rain));
+  const minRain =
+    measured.length === 0
+      ? undefined
+      : Math.min(...measured.map((entry) => entry.rain));
+  const spread =
+    maxRain !== undefined &&
+    minRain !== undefined &&
+    Math.abs(maxRain - minRain) > 0.05;
   rows.push(
-    rain.length === 0
+    maxRain === undefined || minRain === undefined
       ? notReported('Season rain', 'No field reported a season total.')
       : {
           label: 'Season rain',
           state: 'reported',
-          value: `${Math.round(Math.max(...rain) * 10) / 10} mm`,
-          detail: 'Realized on the fields',
+          value: spread
+            ? `${Math.round(minRain * 10) / 10}-${Math.round(maxRain * 10) / 10} mm`
+            : `${Math.round(maxRain * 10) / 10} mm`,
+          detail: spread
+            ? `Range across ${measured.length} fields; the gap below belongs to the wettest field`
+            : 'Realized on the fields',
         },
   );
-  const gap = gaps[0];
+  const gap =
+    measured.find(
+      (entry) => entry.rain === maxRain && entry.gap !== undefined,
+    )?.gap ?? gaps[0];
   rows.push(
     gap === undefined
       ? notReported('Gap to regional normal')
@@ -1138,6 +1165,27 @@ function enterpriseRecap(
                       .join(' · ')} - drifting conditions, not a wind-smart application.`,
             },
       );
+      const labelGates = context?.desks?.sprayerHygiene?.labelCheckRows ?? [];
+      const breached = labelGates.filter((gate) => gate.reasons.length > 0);
+      rows.push(
+        labelGates.length === 0
+          ? notReported(
+              'Spray compliance',
+              'No field published a label gate row in this turn context.',
+            )
+          : {
+              label: 'Spray compliance',
+              state: 'reported',
+              value: `${breached.length} of ${labelGates.length} field(s) breached a label gate`,
+              detail:
+                breached.length === 0
+                  ? 'Every published field passed its label gate.'
+                  : `${breached
+                      .slice(0, 3)
+                      .map((gate) => `${gate.fieldId}: ${gate.reasons.join(', ')}`)
+                      .join(' · ')}${breached.length > 3 ? ` · +${breached.length - 3} more` : ''}`,
+            },
+      );
       if (irrigationEvents > 0 && irrigationCents !== undefined) {
         settled.push({
           ...moneyRow('Irrigation cost', irrigationCents, 'settled'),
@@ -1307,6 +1355,18 @@ function enterpriseRecap(
         const saleMultipliers = procedures
           .map((row) => row.procedureSaleMultiplier)
           .filter((value) => Number.isFinite(value));
+        const cleanProcedures = procedures.reduce(
+          (sum, row) => sum + (row.cleanProcedures ?? 0),
+          0,
+        );
+        const complicatedProcedures = procedures.reduce(
+          (sum, row) => sum + (row.complicatedProcedures ?? 0),
+          0,
+        );
+        const missedTasks = procedures.reduce(
+          (sum, row) => sum + (row.missedTasks ?? 0),
+          0,
+        );
         rows.push({
           label: 'Herd protocols',
           state: 'reported',
@@ -1316,6 +1376,10 @@ function enterpriseRecap(
             procedureScores.length === 0
               ? undefined
               : `procedure score ${Math.round((mean(procedureScores) ?? 0) * 10) / 10}`,
+            cleanProcedures + complicatedProcedures === 0
+              ? undefined
+              : `${cleanProcedures} clean / ${complicatedProcedures} complicated`,
+            missedTasks === 0 ? undefined : `${missedTasks} missed task(s)`,
             saleMultipliers.length === 0
               ? undefined
               : `sale ×${Math.round(Math.max(...saleMultipliers) * 100) / 100}`,
@@ -1622,6 +1686,29 @@ function enterpriseRecap(
           detail: `${buckets.slice(0, 6).join(', ')}${buckets.length > 6 ? ', …' : ''}`,
         });
       }
+      const carryover = context?.desks?.carryover;
+      if (carryover !== undefined && carryover.orders.length > 0) {
+        const overdue = carryover.orders.filter(
+          (order) => order.overdueDays > 0,
+        ).length;
+        const paused = carryover.orders.filter(
+          (order) => order.pausedDays > 0,
+        ).length;
+        const open = carryover.orders.filter(
+          (order) => order.windowOpen,
+        ).length;
+        rows.push({
+          label: 'Carryover',
+          state: 'reported',
+          value: `${carryover.orders.length} order(s) · ${open} window-open`,
+          detail: `${overdue} overdue · ${paused} paused${
+            carryover.lifecycleAges === undefined ||
+            carryover.lifecycleAges.length === 0
+              ? ''
+              : ` · ${carryover.lifecycleAges.length} lifecycle age(s)`
+          }`,
+        });
+      }
       rows.push(
         notReported(
           'Insurance and mitigation lessons',
@@ -1686,9 +1773,17 @@ function enterpriseRecap(
           label: 'Land enterprise',
           state: 'reported',
           value: `${landEnterprise.enrollments.length} enrollment(s) · ${enrolledAcres} acre(s)`,
-          ...(landEnterprise.alerts.length === 0
-            ? {}
-            : { detail: `${landEnterprise.alerts.length} alert(s)` }),
+          detail: [
+            enrolledAcres > 0
+              ? `rate ${money(Math.round(annualPayments / enrolledAcres))}/acre/year`
+              : undefined,
+            'estimate: contracted annual payment, not received cash',
+            landEnterprise.alerts.length === 0
+              ? undefined
+              : `${landEnterprise.alerts.length} alert(s)`,
+          ]
+            .filter(isDefined)
+            .join(' · '),
         });
       }
       break;

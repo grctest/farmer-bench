@@ -77,14 +77,21 @@ export function fieldStress(field: unknown): StressChip[] {
 
   const rainMmLast24h = numberIn(record, ['rainMmLast24h']);
   const rainMmLast48h = numberIn(record, ['rainMmLast48h']);
-  if (rainMmLast24h !== undefined && rainMmLast24h > 0) {
-    const rain24 = `${round(rainMmLast24h)} mm 24h`;
+  if (
+    (rainMmLast24h !== undefined && rainMmLast24h > 0) ||
+    (rainMmLast48h !== undefined && rainMmLast48h > 0)
+  ) {
+    const rainParts = [
+      rainMmLast24h === undefined
+        ? undefined
+        : `${round(rainMmLast24h)} mm 24h`,
+      rainMmLast48h === undefined
+        ? undefined
+        : `${round(rainMmLast48h)} mm 48h`,
+    ].filter(isDefined);
     chips.push({
       label: 'Rain',
-      value:
-        rainMmLast48h === undefined
-          ? rain24
-          : `${rain24} · ${round(rainMmLast48h)} mm 48h`,
+      value: rainParts.join(' · '),
       tone: 'info',
     });
   }
@@ -168,15 +175,19 @@ export function fieldStress(field: unknown): StressChip[] {
     numberIn(record, ['minSoilTempC', 'seedbedMinTempC']) ??
     numberIn(stand, ['minSoilTempC', 'seedbedMinTempC']);
   if (soilTemperatureC !== undefined) {
+    const frozen = soilTemperatureC <= 0;
     chips.push({
       label: 'Soil temp',
       value: `${round(soilTemperatureC)} °C${
-        minSoilTempC === undefined
-          ? ' · seedbed gate not published'
-          : ` · gate ${minSoilTempC} °C`
+        frozen
+          ? ' · frozen ground'
+          : minSoilTempC === undefined
+            ? ' · seedbed gate not published'
+            : ` · gate ${minSoilTempC} °C`
       }`,
-      tone:
-        minSoilTempC === undefined
+      tone: frozen
+        ? 'warning'
+        : minSoilTempC === undefined
           ? 'info'
           : soilTemperatureC < minSoilTempC
             ? 'warning'
@@ -228,15 +239,48 @@ export function fieldStress(field: unknown): StressChip[] {
     });
   }
 
+  const compactionProjection = asRecord(record['compactionProjection']);
   const compaction = numberIn(record, ['compaction']);
   if (compaction !== undefined) {
+    const band =
+      textIn(compactionProjection, ['band']) ??
+      (compaction >= 0.67 ? 'high' : compaction >= 0.34 ? 'moderate' : 'low');
+    const yieldFactor = numberIn(compactionProjection, ['yieldFactor']);
+    const lastTillageYearIndex = numberIn(compactionProjection, [
+      'lastTillageYearIndex',
+    ]);
+    const lastTillageDay = numberIn(compactionProjection, ['lastTillageDay']);
     chips.push({
       label: 'Compaction',
-      value:
+      value: [
         compaction <= 1
           ? `${Math.round(compaction * 100)}%`
           : String(round(compaction)),
-      tone: compaction >= 0.5 ? 'warning' : 'info',
+        `${band} band`,
+        yieldFactor === undefined
+          ? undefined
+          : `×${round(yieldFactor)} yield`,
+      ]
+        .filter(isDefined)
+        .join(' · '),
+      tone:
+        band === 'high'
+          ? 'danger'
+          : band === 'moderate'
+            ? 'warning'
+            : 'info',
+      ...(lastTillageYearIndex === undefined && lastTillageDay === undefined
+        ? {}
+        : {
+            detail: [
+              'compaction projection',
+              lastTillageDay === undefined
+                ? undefined
+                : `last tillage Y${(lastTillageYearIndex ?? 0) + 1} d${lastTillageDay}`,
+            ]
+              .filter(isDefined)
+              .join(' · '),
+          }),
     });
   }
 
@@ -418,13 +462,34 @@ export function fieldRisk(field: unknown): RiskChip[] {
 
   const herbicide = numberIn(record, ['herbicideCarryover']);
   if (herbicide !== undefined) {
+    const band = textIn(record, ['herbicideCarryoverBand']);
+    const daysToSafe = numberIn(record, ['herbicideDaysToSafe']);
+    const plantBack = numberIn(record, ['herbicidePlantBackDays']);
     chips.push({
       id: 'herbicide-carryover',
-      label: 'Carryover',
-      value: `${round(herbicide)} residue`,
-      tone: herbicide >= 0.4 ? 'warning' : 'info',
+      label: 'Herbicide carryover',
+      value: [
+        band === undefined ? undefined : titleCase(band),
+        `${percent(herbicide)} residue`,
+        daysToSafe === undefined ? undefined : `safe in ${daysToSafe}d`,
+      ]
+        .filter(isDefined)
+        .join(' · '),
+      tone:
+        band === 'restricted'
+          ? 'danger'
+          : band === 'caution'
+            ? 'warning'
+            : 'info',
       authority: 'persisted',
-      detail: 'check the following crop before planting',
+      detail: [
+        plantBack === undefined
+          ? undefined
+          : `plant-back ${plantBack} day(s)`,
+        'check the following crop before planting',
+      ]
+        .filter(isDefined)
+        .join(' · '),
     });
   }
 
@@ -648,7 +713,13 @@ export function rotationHint(
     note = 'soybean banked legume N in the soil';
     if (isOilseed) note += `; ${currentName} fixes no nitrogen of its own`;
   } else if (LEGUMES.has(normalized)) {
-    note = 'legume N credit possible';
+    // The engine excludes canola from the preceding-legume rotation quality
+    // credit, so the hint must not promise it to the one successor that is
+    // explicitly ineligible.
+    note =
+      current !== undefined && normalizeCrop(current) === 'canola'
+        ? 'canola gets no +2% legume rotation quality credit'
+        : 'legume N credit possible';
   }
   return { after: previous, ...(note === undefined ? {} : { note }) };
 }
@@ -1129,6 +1200,8 @@ export interface FieldHistoryRow {
   readonly seasonRows?: readonly FieldSeasonRow[];
   readonly distinctCrops: number;
   readonly diversityIndex?: number;
+  /** Crop-years with no recorded crop between the earliest and latest season. */
+  readonly gapYears?: readonly number[];
   readonly rotation?: FieldRotationRow;
 }
 
@@ -1189,6 +1262,23 @@ export function fieldHistoryRow(
               ? { advice: rawRotation['advice'] }
               : {}),
           };
+    const rawGapYears = (
+      Array.isArray(record['gapYears']) ? record['gapYears'] : []
+    ).filter((value): value is number => typeof value === 'number');
+    const reportedYears = seasonRows
+      .map((season) => season.yearIndex)
+      .filter((year): year is number => year !== undefined);
+    const derivedGapYears =
+      reportedYears.length < 2
+        ? []
+        : Array.from(
+            {
+              length:
+                Math.max(...reportedYears) - Math.min(...reportedYears) + 1,
+            },
+            (_, offset) => Math.min(...reportedYears) + offset,
+          ).filter((year) => !reportedYears.includes(year));
+    const gapYears = rawGapYears.length > 0 ? rawGapYears : derivedGapYears;
     return {
       fieldId,
       seasons,
@@ -1197,6 +1287,7 @@ export function fieldHistoryRow(
       ...(typeof record['diversityIndex'] === 'number'
         ? { diversityIndex: record['diversityIndex'] }
         : {}),
+      ...(gapYears.length === 0 ? {} : { gapYears }),
       ...(rotation === undefined ? {} : { rotation }),
     };
   }

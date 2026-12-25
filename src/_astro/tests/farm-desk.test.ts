@@ -162,9 +162,9 @@ describe('cash strip', () => {
 
   test('states cash flow as unpublished when the engine omits it', () => {
     const rows = cashStripRows(context());
-    expect(
-      rows.find((row) => row.label === 'Cash flow')?.state,
-    ).toBe('unavailable');
+    expect(rows.find((row) => row.label === 'Cash flow')?.state).toBe(
+      'unavailable',
+    );
   });
 });
 
@@ -393,6 +393,69 @@ describe('desk surfaces', () => {
     expect(markup).toContain('live');
   });
 
+  test('farm desk names an active domain with missing state as needs setup', () => {
+    const markup = renderToStaticMarkup(
+      createElement(FarmDesk, {
+        context: context({
+          desks: {
+            domainCoverage: {
+              rows: [
+                {
+                  domain: 'apiary',
+                  active: true,
+                  state: 'missing',
+                  note: 'hives not set up',
+                  tools: 2,
+                  opportunities: 0,
+                },
+                {
+                  domain: 'livestock',
+                  active: false,
+                  state: 'inactive',
+                  note: '',
+                  tools: 3,
+                  opportunities: 0,
+                },
+              ],
+              activeCount: 1,
+              toolsBasis: 'test',
+              unpublished: [],
+            },
+          },
+        }),
+        actions: [],
+      }),
+    );
+    expect(markup).toContain('needs setup');
+    expect(markup).toContain('inactive');
+    expect(markup).toContain('no unlock hint');
+  });
+
+  test('opportunity board labels its groups as tool areas', () => {
+    const html = renderToStaticMarkup(
+      createElement(OpportunityBoard, {
+        context: context({
+          opportunities: [
+            {
+              id: 'crop',
+              label: 'Plant a crop',
+              tool: 'plant_field',
+              requires: 'a field',
+              enablingTool: 'plant_field',
+              available: true,
+              rank: 1,
+            },
+          ],
+          tools: [{ name: 'plant_field', domain: 'field_work' }],
+          opportunityCandidates: 1,
+        }),
+        actions: [],
+      }),
+    );
+    expect(html).toContain('Tool area');
+    expect(html).toContain('different vocabulary');
+  });
+
   test('work orders desk renders the status, paused rail and capacity boards', () => {
     const markup = renderToStaticMarkup(
       createElement(WorkOrdersDesk, {
@@ -407,5 +470,105 @@ describe('desk surfaces', () => {
     expect(markup).toContain('Capacity');
     expect(markup).toContain('crew slots');
     expect(markup).toContain('resume window open');
+  });
+});
+
+describe('farm desk contractor bookings', () => {
+  test('surfaces recorded-only hires with their penalty and next step', async () => {
+    const { contractorBookingRows } = await import(
+      '../src/components/game/farm-desk.tsx'
+    );
+    const rows = contractorBookingRows(
+      context({
+        desks: {
+          contractor: {
+            bookings: [
+              {
+                id: 'CB-1',
+                kind: 'contractor_booking',
+                dueDay: 18,
+                dueYearIndex: 0,
+                amountCents: 50_000,
+                service: 'baling',
+                fieldId: 'F-001',
+                weekIndex: 2,
+                crewDays: 3,
+                status: 'locked',
+                recordedOnly: true,
+                nextEnablingTool: 'manage_forage',
+                cancellationPenaltyCents: 12_500,
+              },
+            ],
+            npcContractorCapacityPct: 40,
+          },
+        },
+      }),
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.recordedOnly).toBe(true);
+    expect(rows[0]?.detail).toContain('recorded only');
+    expect(rows[0]?.detail).toContain('next manage_forage');
+    expect(rows[0]?.detail).toContain('cancel fee');
+    expect(rows[0]?.cancelTool).toBe('cancel_contractor_booking');
+  });
+
+  test('shows a field-effect booking as locked with its enabling tool', async () => {
+    const { contractorBookingRows } = await import(
+      '../src/components/game/farm-desk.tsx'
+    );
+    const rows = contractorBookingRows(
+      context({
+        desks: {
+          contractor: {
+            bookings: [
+              {
+                id: 'CB-2',
+                kind: 'contractor_booking',
+                dueDay: 20,
+                dueYearIndex: 0,
+                amountCents: 30_000,
+                service: 'plant',
+                fieldId: 'F-002',
+                weekIndex: 1,
+                crewDays: 2,
+                status: 'locked',
+                enablingTool: 'plant_field',
+              },
+            ],
+            npcContractorCapacityPct: 40,
+          },
+        },
+      }),
+    );
+    expect(rows[0]?.recordedOnly).toBe(false);
+    expect(rows[0]?.enablingTool).toBe('plant_field');
+    expect(rows[0]?.detail).toContain('status locked');
+  });
+});
+
+describe('farm desk manure capacity', () => {
+  test('renders the seasonal haul cap and facility cap from the published desk', () => {
+    const html = renderToStaticMarkup(
+      createElement(FarmDesk, {
+        context: context({
+          desks: {
+            manure: {
+              facilities: [],
+              storageKinds: [],
+              windrows: [],
+              applications: [],
+              haulsThisYear: 3,
+              haulLimitPerYear: 24,
+              facilityCount: 2,
+              facilityCap: 12,
+            },
+          },
+        }),
+        actions: [],
+      }),
+    );
+    expect(html).toContain('Manure capacity');
+    expect(html).toContain('3 of 24');
+    expect(html).toContain('2 of 12');
   });
 });

@@ -223,6 +223,43 @@ describe('w2 per-mode resistance gate', () => {
       modeOfAction: 'broadleaf',
     });
   });
+
+  test('publishes resistance, seedbank and late-application details', async () => {
+    const state = await base();
+    const booked = tool('spray_field').invoke(
+      state,
+      { fieldId: FIELD, productId: 'herbicide-grass', rateLPerAcre: 1 },
+      { catalog, seed: SEED },
+    );
+    expect(['OK', 'QUEUED']).toContain(booked.code);
+    const data = booked.data as Record<string, unknown>;
+    expect(typeof data['resistance']).toBe('number');
+    expect(typeof data['seedbankPct']).toBe('number');
+    expect(data['growthStage']).toBe('vegetative');
+    expect(data['lateApplication']).toBeUndefined();
+    const flowering: FarmState = {
+      ...state,
+      fields: state.fields.map((field) =>
+        field.id === FIELD
+          ? {
+              ...field,
+              cropStand: {
+                ...(field.cropStand as CropStand),
+                stage: 'flowering',
+              } as CropStand,
+            }
+          : field,
+      ),
+    };
+    const late = tool('spray_field').invoke(
+      flowering,
+      { fieldId: FIELD, productId: 'herbicide-grass', rateLPerAcre: 1 },
+      { catalog, seed: SEED },
+    );
+    expect((late.data as Record<string, unknown>)['lateApplication']).toBe(
+      true,
+    );
+  });
 });
 
 describe('w2 weed and ticket wiring', () => {

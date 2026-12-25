@@ -1,7 +1,6 @@
 /** Agent tool for frost nights, stock water, pivot service and drainage. */
 
 import type { FarmState } from '../../engine/state/types.ts';
-import { setOutletBlocked } from '../../engine/tile-drainage.ts';
 import {
   armFrostProtection,
   checkStockWater,
@@ -316,21 +315,8 @@ export const waterOpsToolEntries: readonly OrderedToolDefinition[] = [
                 data: { fieldId, ...result.data },
               };
             }
-            // The pure tile helper is the single writer of the blocked-outlet
-            // seam; `setDrainageBlocked` only locates and validates the field.
-            const fields = result.state.fields.map((field) =>
-              field.id === fieldId && field.drainage !== undefined
-                ? {
-                    ...field,
-                    drainage: setOutletBlocked(
-                      field.drainage,
-                      action === 'block',
-                    ),
-                  }
-                : field,
-            );
             return {
-              state: { ...result.state, fields },
+              state: result.state,
               code: 'OK' as const,
               data: {
                 fieldId,

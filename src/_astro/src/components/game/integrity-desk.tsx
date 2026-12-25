@@ -496,9 +496,17 @@ function DomainCoverageCard({
                     </td>
                     <td className="py-1 text-right tabular-nums">
                       {row.tools === 0 ? 'none' : row.tools}
+                      {row.toolsTotal !== undefined &&
+                      row.toolsTotal > row.tools
+                        ? ` / ${row.toolsTotal}`
+                        : ''}
                     </td>
                     <td className="py-1 text-right tabular-nums">
                       {row.opportunities === 0 ? 'none' : row.opportunities}
+                      {row.opportunitiesTotal !== undefined &&
+                      row.opportunitiesTotal > row.opportunities
+                        ? ` / ${row.opportunitiesTotal}`
+                        : ''}
                     </td>
                   </tr>
                 ))}

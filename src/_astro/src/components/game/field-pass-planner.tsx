@@ -9,6 +9,7 @@ import {
   type WeedPassPlan,
   weedPassPlan,
 } from '@/game/field-ops-plan';
+import { fieldEntityLabel } from '@/game/entity-label';
 import { asRecord } from '@/game/format.ts';
 
 // @lat: [[web-client#Web client#Components#Field pass planner]]
@@ -62,7 +63,7 @@ function StoneRow({
   return (
     <li className="space-y-1 rounded border p-2">
       <div className="flex flex-wrap items-center gap-1.5 text-xs">
-        <span className="font-mono">{survey.fieldId}</span>
+        <span>{fieldEntityLabel({ fieldId: survey.fieldId })}</span>
         <Badge
           variant={
             survey.verdict === 'pick'
@@ -186,6 +187,7 @@ function CoverMixRow({ credit }: { credit: CoverMixCredit }) {
         {credit.serviceCreditCents === undefined ? null : (
           <span className="ml-auto tabular-nums">
             ${(credit.serviceCreditCents / 100).toFixed(0)} service credit
+            (projected; posts at termination)
           </span>
         )}
       </div>

@@ -56,6 +56,14 @@ export interface QuoteRow {
   readonly vendor?: string;
   readonly totalCents: number;
   readonly days?: number;
+  /** Condition after the quoted repair, when the engine priced it. */
+  readonly conditionAfter?: number;
+  readonly conditionGainApplied?: number;
+  readonly resaleBeforeCents?: number;
+  readonly resaleAfterCents?: number;
+  readonly valueGainCents?: number;
+  readonly netNavCents?: number;
+  readonly express?: boolean;
 }
 
 export interface ResumeRow {
@@ -66,11 +74,24 @@ export interface ResumeRow {
   readonly nextStep: string;
 }
 
+export interface AuctionEstimate {
+  readonly bookCents: number;
+  readonly hammerCents: number;
+  readonly commissionCents: number;
+  readonly transportCents: number;
+  readonly netCents: number;
+  readonly noisePct?: number;
+  readonly marketDay?: number;
+  readonly marketYearIndex?: number;
+}
+
 export interface AuctionImpact {
   readonly dependentOrders: number;
   readonly dependentFields: string[];
   readonly otherMachinesWithSameCapability: number;
   readonly warning?: string;
+  /** Seeded auction estimate published on the machine, when available. */
+  readonly estimate?: AuctionEstimate;
 }
 
 export interface CalibrationRow {
@@ -353,6 +374,99 @@ export function partsTable(
     (row) => row.kind,
     (row) => row.id,
   );
+}
+
+/** One shop parts line as the machine repair detail reads it. */
+export interface ShopPartRow {
+  readonly partId: string;
+  readonly label: string;
+  readonly quantity: number;
+  readonly onHand: number;
+  readonly inbound: number;
+  readonly arrivesDay?: number;
+  readonly arrivesYearIndex?: number;
+}
+
+/** One workshop job with its quoted price, gain and ready day. */
+export interface WorkshopJobRow {
+  readonly jobId: string;
+  readonly kind: 'repair' | 'service';
+  readonly complete: boolean;
+  readonly quoteCents: number;
+  readonly labourHours: number;
+  readonly conditionGain: number;
+  readonly readyDay: number;
+  readonly readyYearIndex: number;
+  readonly partId?: string;
+}
+
+/** Shop parts lines projected on a machine's observation. */
+export function shopPartsBoard(machine: unknown): ShopPartRow[] {
+  const record = asRecord(machine);
+  const fields = asRecord(record['fields']);
+  const raw = record['parts'] ?? fields['parts'];
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((item): ShopPartRow[] => {
+    const entry = asRecord(item);
+    const partId = typeof entry['partId'] === 'string' ? entry['partId'] : undefined;
+    if (partId === undefined) return [];
+    const label =
+      typeof entry['label'] === 'string' && entry['label'].length > 0
+        ? entry['label']
+        : partId;
+    const quantity =
+      typeof entry['quantity'] === 'number' ? entry['quantity'] : 0;
+    const onHand = typeof entry['onHand'] === 'number' ? entry['onHand'] : 0;
+    const inbound = typeof entry['inbound'] === 'number' ? entry['inbound'] : 0;
+    return [
+      {
+        partId,
+        label,
+        quantity,
+        onHand,
+        inbound,
+        ...(typeof entry['arrivesDay'] === 'number'
+          ? { arrivesDay: entry['arrivesDay'] }
+          : {}),
+        ...(typeof entry['arrivesYearIndex'] === 'number'
+          ? { arrivesYearIndex: entry['arrivesYearIndex'] }
+          : {}),
+      },
+    ];
+  });
+}
+
+/** Workshop jobs bound to the machine, newest first. */
+export function workshopJobsBoard(machine: unknown): WorkshopJobRow[] {
+  const record = asRecord(machine);
+  const fields = asRecord(record['fields']);
+  const raw = record['workshopJobs'] ?? fields['workshopJobs'];
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((item): WorkshopJobRow[] => {
+    const entry = asRecord(item);
+    const jobId = typeof entry['jobId'] === 'string' ? entry['jobId'] : undefined;
+    if (jobId === undefined) return [];
+    const rawKind = entry['kind'];
+    const kind =
+      rawKind === 'service' ? 'service' : rawKind === 'repair' ? 'repair' : undefined;
+    if (kind === undefined) return [];
+    return [
+      {
+        jobId,
+        kind,
+        complete: entry['complete'] === true,
+        quoteCents: typeof entry['quoteCents'] === 'number' ? entry['quoteCents'] : 0,
+        labourHours:
+          typeof entry['labourHours'] === 'number' ? entry['labourHours'] : 0,
+        conditionGain:
+          typeof entry['conditionGain'] === 'number' ? entry['conditionGain'] : 0,
+        readyDay: typeof entry['readyDay'] === 'number' ? entry['readyDay'] : 0,
+        readyYearIndex:
+          typeof entry['readyYearIndex'] === 'number' ? entry['readyYearIndex'] : 0,
+        ...(typeof entry['partId'] === 'string' ? { partId: entry['partId'] } : {}),
+      },
+    ];
+  });
 }
 
 /** Work orders bound to the machine, soonest due first. */
@@ -692,6 +806,45 @@ function auctionWarning(
  * capability is read from machine fields, or from the operations of orders
  * already bound to the machine when no capability field is reported.
  */
+/**
+ * Reads the seeded auction estimate the observation publishes on a MachineView,
+ * so the auction check can show hammer, fees and net instead of only dependencies.
+ */
+function auctionEstimateOf(machine: unknown): AuctionEstimate | undefined {
+  const record = asRecord(machine);
+  const fields = asRecord(record['fields']);
+  const raw = record['auctionEstimate'] ?? fields['auctionEstimate'];
+  if (raw === undefined) return undefined;
+  const facts = factsOf(raw);
+  const bookCents = numberField(facts, /^bookCents$/i);
+  const hammerCents = numberField(facts, /^hammerCents$/i);
+  const commissionCents = numberField(facts, /^commissionCents$/i);
+  const transportCents = numberField(facts, /^transportCents$/i);
+  const netCents = numberField(facts, /^netCents$/i);
+  if (
+    bookCents === undefined ||
+    hammerCents === undefined ||
+    commissionCents === undefined ||
+    transportCents === undefined ||
+    netCents === undefined
+  ) {
+    return undefined;
+  }
+  const noisePct = numberField(facts, /^noisePct$/i);
+  const marketDay = numberField(facts, /^marketDay$/i);
+  const marketYearIndex = numberField(facts, /^marketYearIndex$/i);
+  return {
+    bookCents,
+    hammerCents,
+    commissionCents,
+    transportCents,
+    netCents,
+    ...(noisePct === undefined ? {} : { noisePct }),
+    ...(marketDay === undefined ? {} : { marketDay }),
+    ...(marketYearIndex === undefined ? {} : { marketYearIndex }),
+  };
+}
+
 export function auctionImpact(
   machine: unknown,
   workOrders: readonly unknown[],
@@ -735,10 +888,12 @@ export function auctionImpact(
     }
   }
   const dependentOrders = dependent.length;
+  const estimate = auctionEstimateOf(machine);
   return {
     dependentOrders,
     dependentFields,
     otherMachinesWithSameCapability,
+    ...(estimate === undefined ? {} : { estimate }),
     ...(dependentOrders === 0
       ? {}
       : {
@@ -822,6 +977,25 @@ export function calibrationBoard(
           : existing.day,
       intervalDays: existing.intervalDays ?? entry.intervalDays,
     });
+  }
+  // Known routines from the engine table stay visible before a machine is
+  // stamped, so the player can open the calibration action for any kind.
+  const machineRecord = asRecord(machine);
+  const machineFields = asRecord(machineRecord['fields']);
+  const knownRaw =
+    machineRecord['calibrationKinds'] ?? machineFields['calibrationKinds'];
+  if (Array.isArray(knownRaw)) {
+    for (const item of knownRaw.slice(0, MAX_CALIBRATION_ENTRIES)) {
+      const entry = asRecord(item);
+      const kind = firstString(entry, CALIBRATION_KIND_KEYS);
+      if (kind === undefined || latest.has(kind)) continue;
+      const interval = entry['intervalDays'];
+      latest.set(kind, {
+        ...(typeof interval === 'number' && Number.isFinite(interval)
+          ? { intervalDays: interval }
+          : {}),
+      });
+    }
   }
   return [...latest.entries()]
     .sort(([left], [right]) => left.localeCompare(right))
@@ -911,10 +1085,24 @@ function quoteRowFrom(value: unknown): QuoteRow | undefined {
     nonEmptyString(record['label']) ??
     nonEmptyString(record['name']);
   const days = numberField(facts, QUOTE_DAYS_KEY);
+  const conditionAfter = numberField(facts, /^conditionAfter$/i);
+  const conditionGainApplied = numberField(facts, /^conditionGainApplied$/i);
+  const resaleBeforeCents = numberField(facts, /^resaleBeforeCents$/i);
+  const resaleAfterCents = numberField(facts, /^resaleAfterCents$/i);
+  const valueGainCents = numberField(facts, /^valueGainCents$/i);
+  const netNavCents = numberField(facts, /^netNavCents$/i);
+  const express = facts['express'];
   return {
     ...(vendor === undefined ? {} : { vendor }),
     totalCents,
     ...(days === undefined ? {} : { days }),
+    ...(conditionAfter === undefined ? {} : { conditionAfter }),
+    ...(conditionGainApplied === undefined ? {} : { conditionGainApplied }),
+    ...(resaleBeforeCents === undefined ? {} : { resaleBeforeCents }),
+    ...(resaleAfterCents === undefined ? {} : { resaleAfterCents }),
+    ...(valueGainCents === undefined ? {} : { valueGainCents }),
+    ...(netNavCents === undefined ? {} : { netNavCents }),
+    ...(typeof express === 'boolean' ? { express } : {}),
   };
 }
 

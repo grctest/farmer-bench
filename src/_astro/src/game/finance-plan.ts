@@ -13,6 +13,8 @@ export type CovenantStatus = 'ok' | 'watch' | 'breach' | 'unknown';
 export interface LoanRow {
   readonly id: string;
   readonly kind: string;
+  /** Player-facing record name when the record publishes one. */
+  readonly label?: string;
   readonly principalCents?: number;
   readonly ratePct?: number;
   readonly paymentCents?: number;
@@ -32,6 +34,8 @@ export interface CreditLine {
 /** A collateral-like asset with value, lien and a derived lien ratio. */
 export interface CollateralRow {
   readonly id: string;
+  /** Player-facing record name when the record publishes one. */
+  readonly label?: string;
   readonly valueCents?: number;
   readonly lienCents?: number;
   /** Lien divided by value; only present when both numbers are reported. */
@@ -52,6 +56,7 @@ export interface CovenantRow {
 export interface PolicyRow {
   readonly id: string;
   readonly kind: string;
+  readonly label?: string;
   readonly coverageCents?: number;
   readonly premiumCents?: number;
   readonly deductibleCents?: number;
@@ -198,6 +203,7 @@ export function loanRows(records: readonly EntityRecordView[]): LoanRow[] {
     rows.push({
       id: record.id,
       kind: record.kind,
+      ...(record.label === undefined ? {} : { label: record.label }),
       ...(principalCents === undefined ? {} : { principalCents }),
       ...(rateEntry === undefined
         ? {}
@@ -260,6 +266,7 @@ export function collateralRows(
         : undefined;
     rows.push({
       id: record.id,
+      ...(record.label === undefined ? {} : { label: record.label }),
       ...(valueCents === undefined ? {} : { valueCents }),
       ...(lienCents === undefined ? {} : { lienCents }),
       ...(ratio === undefined ? {} : { ratio }),
@@ -500,6 +507,7 @@ export function policyRows(records: readonly EntityRecordView[]): PolicyRow[] {
     rows.push({
       id: record.id,
       kind: record.kind,
+      ...(record.label === undefined ? {} : { label: record.label }),
       ...(coverageCents === undefined ? {} : { coverageCents }),
       ...(premiumCents === undefined ? {} : { premiumCents }),
       ...(deductibleCents === undefined ? {} : { deductibleCents }),

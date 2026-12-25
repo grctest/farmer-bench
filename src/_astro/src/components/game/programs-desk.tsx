@@ -32,6 +32,16 @@ const PROGRAM_KIND =
 const PROGRAM_TOOL =
   /program|certif|compliance|application|audit|verif|lease|easement|conservation/i;
 
+/** An engine id in player words; keep the raw id in a title for support. */
+function plainId(id: string): string {
+  return id
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .split(/[_.:/-]+/)
+    .filter((part) => part.length > 0)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
+    .join(' ');
+}
+
 function formatValue(key: string, value: string | number | boolean): string {
   if (typeof value === 'boolean') return value ? 'yes' : 'no';
   if (typeof value !== 'number') return value;
@@ -574,7 +584,8 @@ export function ProgramsDesk({ context, actions, onOpenAction }: DeskProps) {
                     key={hint.id}
                     className="flex flex-wrap items-center gap-2"
                   >
-                    <span className="font-mono">{hint.id}</span>
+                    <span title={hint.id}>{plainId(hint.id)}</span>
+                    <span className={`text-[10px] ${MUTED}`}>{hint.id}</span>
                     {action !== undefined ? (
                       <Button
                         size="sm"
@@ -610,7 +621,9 @@ export function ProgramsDesk({ context, actions, onOpenAction }: DeskProps) {
             />
             {grouped.size === 0 ? (
               <p className="py-4 text-center text-sm text-muted-foreground">
-                No program records match.
+                {needle === ''
+                  ? 'No programme records yet. Apply with a guided application, then file the dated practice records here so the programme stays audit-ready.'
+                  : 'No program records match.'}
               </p>
             ) : (
               <div className="max-h-96 space-y-3 overflow-auto">
@@ -634,12 +647,12 @@ export function ProgramsDesk({ context, actions, onOpenAction }: DeskProps) {
                                 active ? 'bg-muted' : ''
                               }`}
                             >
-                              <span className="font-mono">{record.id}</span>
-                              {record.label === undefined ? null : (
-                                <span className="text-muted-foreground">
-                                  {record.label}
-                                </span>
-                              )}
+                              <span title={record.id}>
+                                {record.label ?? plainId(record.id)}
+                              </span>
+                              <span className={`text-[10px] ${MUTED}`}>
+                                {record.id}
+                              </span>
                               {Object.entries(record.fields ?? {})
                                 .filter(([key]) =>
                                   /status|acres|payment|practice|count|deadline|program/i.test(
@@ -680,17 +693,20 @@ export function ProgramsDesk({ context, actions, onOpenAction }: DeskProps) {
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant="outline">{selected.kind}</Badge>
-                  <span className="font-mono text-sm">{selected.id}</span>
+                  <span title={selected.id}>
+                    {selected.label ?? plainId(selected.id)}
+                  </span>
+                  <span className={`text-[10px] ${MUTED}`}>{selected.id}</span>
                   <Button
                     size="sm"
                     variant="outline"
                     className="ml-auto"
-                    aria-label={`Copy id ${selected.id}`}
+                    aria-label={`Copy reference ${selected.id}`}
                     onClick={() => {
                       void navigator.clipboard?.writeText(selected.id);
                     }}
                   >
-                    Copy id
+                    Copy reference
                   </Button>
                 </div>
                 {selected.detail === undefined ? null : (

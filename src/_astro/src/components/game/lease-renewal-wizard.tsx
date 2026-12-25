@@ -85,7 +85,7 @@ export function LeaseRenewalWizard({
   const openNegotiation = actionFor('open_negotiation');
   const reopenNegotiation = actionFor('reopen_negotiation');
   const makeOffer = actionFor('make_negotiation_offer');
-  const settleNegotiation = actionFor('settle_negotiated_sale');
+  const settleNegotiation = actionFor('settle_negotiated_lease');
   const withdrawNegotiation = actionFor('withdraw_negotiation');
   const negotiationStatus = actionFor('get_negotiation_status');
   const landlordId =
@@ -213,7 +213,8 @@ export function LeaseRenewalWizard({
               {negotiations.length === 0 ? (
                 <p className="text-xs text-muted-foreground">
                   No negotiation is on file for this lease. Open one to bargain
-                  the rent; the landlord's walk-away price stays hidden.
+                  the rent; the landlord's walk-away price stays hidden until
+                  settlement or withdrawal.
                 </p>
               ) : (
                 <ul className="space-y-1">
@@ -252,17 +253,28 @@ export function LeaseRenewalWizard({
                           ? ''
                           : ` · expires day ${row.expiresDay}`}
                       </p>
-                      {row.markCents === undefined ||
-                      row.bandMinCents === undefined ||
-                      row.bandMaxCents === undefined ? null : (
+                      {row.bandMinCents === undefined ||
+                      row.bandMaxCents === undefined ? (
+                        <p className="text-muted-foreground">
+                          Accepted band not published - the landlord reviews
+                          any offer.
+                        </p>
+                      ) : (
                         <p className="text-muted-foreground tabular-nums">
-                          Mark {money(row.markCents)} · accepted band{' '}
-                          {money(row.bandMinCents)} – {money(row.bandMaxCents)}
+                          {row.markCents === undefined
+                            ? ''
+                            : `Mark ${money(row.markCents)} · `}
+                          accepted band {money(row.bandMinCents)} –{' '}
+                          {money(row.bandMaxCents)}
                         </p>
                       )}
                       {row.tradeBlockCode === undefined ? null : (
-                        <p className="text-destructive">
-                          Trade blocked: {row.tradeBlockCode}
+                        <p
+                          className="text-destructive"
+                          title={row.tradeBlockCode}
+                        >
+                          Trade blocked:{' '}
+                          {titleCase(row.tradeBlockCode.replaceAll('_', ' '))}
                         </p>
                       )}
                       <div className="flex flex-wrap gap-1">

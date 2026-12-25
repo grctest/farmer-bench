@@ -355,7 +355,12 @@ export function sclerotiniaHarvestSettlement(input: {
   ) {
     diseaseGrade = timing.grade;
   }
-  return { diseaseFactor, diseaseGrade, diseasePressure, sprayedProtectant };
+  return {
+    diseaseFactor: Math.min(diseaseFactor, timing.valueFactor),
+    diseaseGrade,
+    diseasePressure,
+    sprayedProtectant,
+  };
 }
 
 /**

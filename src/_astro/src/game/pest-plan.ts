@@ -1215,8 +1215,27 @@ export function wildlifeSpeciesCards(
   catalogue: WildlifeCatalogue,
   records: readonly EntityRecordView[],
   currentDay?: number,
+  fields?: readonly unknown[],
 ): readonly WildlifeSpeciesCard[] {
   const installed = wildlifeControls(records);
+  const hasPlantedStand =
+    fields === undefined
+      ? undefined
+      : fields.some((raw) => {
+          const record = asRecord(raw);
+          const crop = record['crop'];
+          if (
+            typeof record['cropId'] === 'string' &&
+            record['cropId'].length > 0
+          ) {
+            return true;
+          }
+          if (typeof crop === 'string' && crop.length > 0) return true;
+          const cropRecord = asRecord(crop);
+          return (
+            typeof cropRecord['id'] === 'string' && cropRecord['id'].length > 0
+          );
+        });
   return catalogue.species.map((profile) => {
     const controls = catalogue.controls.filter((control) =>
       control.targetIds.includes(profile.id),
@@ -1229,15 +1248,22 @@ export function wildlifeSpeciesCards(
       ),
     );
     const cap = catalogue.maxControlsPerField;
-    const inSeason =
+    const inWindow =
       currentDay === undefined
         ? true
         : currentDay >= profile.vulnerableFromDay &&
           currentDay <= profile.vulnerableToDay;
+    const inSeason = inWindow && (hasPlantedStand ?? true);
     return {
       ...profile,
       inSeason,
-      seasonSummary: `Peak day ${profile.peakDay}, spread ${profile.spreadDays} days; vulnerable day ${profile.vulnerableFromDay}-${profile.vulnerableToDay}. ${inSeason ? 'In season now.' : 'Outside the vulnerable window.'}`,
+      seasonSummary: `Peak day ${profile.peakDay}, spread ${profile.spreadDays} days; vulnerable day ${profile.vulnerableFromDay}-${profile.vulnerableToDay}. ${
+        !inWindow
+          ? 'Outside the vulnerable window.'
+          : inSeason
+            ? 'In season now.'
+            : 'In the vulnerable window, but no field carries a planted stand.'
+      }`,
       controls,
       installed: rows,
       ...(cap === undefined ? {} : { cap }),
@@ -1317,6 +1343,19 @@ export interface ProtectionReadout {
   readonly leafWetnessThresholdHours?: number;
   /** Live scouted pressure, when the field observation names this profile. */
   readonly pressure?: number;
+  /** Break-even pressure where preventable loss covers treatment cost. */
+  readonly economicThreshold?: number;
+  /** Days since the scouting read behind the pressure. */
+  readonly scoutingAgeDays?: number;
+  /** Crop-bound protectant window with its opening, deadline and verdict. */
+  readonly protectantWindow?: {
+    readonly status: 'upcoming' | 'open' | 'closed';
+    readonly verdict: 'green' | 'amber' | 'red';
+    readonly daysToOpen: number;
+    readonly daysRemaining: number;
+    readonly windowStartDay: number;
+    readonly deadlineDay: number;
+  };
   /** True when that live pressure carries the engine's provisional label. */
   readonly pressureProvisional?: boolean;
   /** The engine's own label word for the provisional reading. */
@@ -1332,6 +1371,8 @@ export interface ProtectionReadout {
   readonly lastSprayDay?: number;
   /** True when the profile's stage list is known and the stand is in it. */
   readonly stageSusceptible?: boolean;
+  /** Accumulated leaf-wetness hours published on the field observation. */
+  readonly leafWetnessHours?: number;
 }
 
 interface DeskProfileLike {
@@ -1380,7 +1421,18 @@ export function protectionReadouts(
     const pressureProvisional = pest['provisional'] === true;
     const pressureLabel =
       typeof pest['label'] === 'string' ? pest['label'] : undefined;
+    const economicThreshold =
+      typeof pest['economicThreshold'] === 'number' &&
+      Number.isFinite(pest['economicThreshold'])
+        ? pest['economicThreshold']
+        : undefined;
+    const scoutingAgeDays =
+      typeof pest['scoutingAgeDays'] === 'number' &&
+      Number.isFinite(pest['scoutingAgeDays'])
+        ? pest['scoutingAgeDays']
+        : undefined;
     const degreeDayShare = pest['degreeDayShare'];
+    const protectant = asRecord(field?.['protectantWindow']);
     const pollination = asRecord(field?.['pollination']);
     const bloomSprayHiveRisk = pollination['bloomSprayHiveRisk'] === true;
     const resistance = asRecord(field?.['sprayResistance']);
@@ -1388,6 +1440,12 @@ export function protectionReadouts(
     const lastSpray = asRecord(resistance['lastSpray']);
     const stageValue = asRecord(field?.['crop'])['stage'] ?? field?.['stage'];
     const stage = typeof stageValue === 'string' ? stageValue : undefined;
+    const leafWetnessHoursValue = field?.['leafWetnessHours'];
+    const leafWetnessHours =
+      typeof leafWetnessHoursValue === 'number' &&
+      Number.isFinite(leafWetnessHoursValue)
+        ? leafWetnessHoursValue
+        : undefined;
     const acres = ((): number | undefined => {
       const value = field?.['acres'];
       return typeof value === 'number' && Number.isFinite(value)
@@ -1425,6 +1483,39 @@ export function protectionReadouts(
         ...(pestProfileId === profile.profileId && typeof pressure === 'number'
           ? { pressure }
           : {}),
+        ...(pestProfileId === profile.profileId &&
+        economicThreshold !== undefined
+          ? { economicThreshold }
+          : {}),
+        ...(pestProfileId === profile.profileId &&
+        scoutingAgeDays !== undefined
+          ? { scoutingAgeDays }
+          : {}),
+        ...(protectant['profileId'] === profile.profileId &&
+        typeof protectant['status'] === 'string' &&
+        typeof protectant['verdict'] === 'string' &&
+        typeof protectant['windowStartDay'] === 'number' &&
+        typeof protectant['deadlineDay'] === 'number'
+          ? {
+              protectantWindow: {
+                status: protectant['status'] as
+                  | 'upcoming'
+                  | 'open'
+                  | 'closed',
+                verdict: protectant['verdict'] as 'green' | 'amber' | 'red',
+                daysToOpen:
+                  typeof protectant['daysToOpen'] === 'number'
+                    ? protectant['daysToOpen']
+                    : 0,
+                daysRemaining:
+                  typeof protectant['daysRemaining'] === 'number'
+                    ? protectant['daysRemaining']
+                    : 0,
+                windowStartDay: protectant['windowStartDay'],
+                deadlineDay: protectant['deadlineDay'],
+              },
+            }
+          : {}),
         ...(pestProfileId === profile.profileId && pressureProvisional
           ? {
               pressureProvisional: true,
@@ -1450,6 +1541,7 @@ export function protectionReadouts(
           : {
               stageSusceptible: profile.susceptibleStages.includes(stage),
             }),
+        ...(leafWetnessHours === undefined ? {} : { leafWetnessHours }),
       });
     }
   }

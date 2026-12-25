@@ -38,7 +38,12 @@ export function channelSaleUnit(
   channel: DirectChannelTerms | undefined,
   crop: string,
 ): string {
-  return channel?.unit_by_crop?.[crop] ?? channel?.capacity_unit ?? 'bu';
+  const declared = channel?.unit_by_crop?.[crop] ?? channel?.capacity_unit;
+  if (declared !== undefined && declared !== null) return declared;
+  // A finished value-added good is packed in kg; the bushel default would
+  // silently relabel it on the direct channel.
+  if (crop.startsWith('processed_')) return 'kg';
+  return 'bu';
 }
 
 /**
@@ -79,7 +84,7 @@ function clampPct(value: number): number {
   if (!Number.isFinite(value)) {
     throw new RangeError('channel percentage must be finite');
   }
-  return Math.max(0, Math.min(200, value));
+  return Math.max(-100, Math.min(200, value));
 }
 
 // @lat: [[marketing-channels#Marketing channels#Direct channels]]
@@ -171,10 +176,18 @@ export function directDeliveryOutcome(
   // once-keyed cash loss and remove the booking), so it is not read here: a
   // stale saved balance must not manufacture lateness.
   const now = state.clock.yearIndex * 365 + state.clock.day;
-  const lateBookings = state.scheduled.filter(
+  const channelBookings = state.scheduled.filter(
     (item) =>
       item.kind === 'delivery' &&
-      (item.productId ?? 'elevator') === channelId &&
+      (item.productId ?? 'elevator') === channelId,
+  );
+  // An on-time delivery credit requires a real delivery booking for this
+  // channel: a sale with no booking has no obligation to be on time for.
+  if (channelBookings.length === 0) {
+    return { fulfilled: true, deliveredOnTime: false, daysLate: 0 };
+  }
+  const lateBookings = channelBookings.filter(
+    (item) =>
       (item.dueYearIndex ?? state.clock.yearIndex) * 365 + item.dueDay < now,
   );
   const daysLate = lateBookings.reduce((max, item) => {

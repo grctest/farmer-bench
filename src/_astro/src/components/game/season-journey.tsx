@@ -35,6 +35,7 @@ export function SeasonJourney({ calendar }: { calendar: CalendarView }) {
       <li className="ml-auto tabular-nums text-muted-foreground">
         Y{calendar.yearIndex + 1} · month {calendar.month} · day{' '}
         {calendar.dayOfMonth} · {PHASE_LABEL[calendar.phase] ?? calendar.phase}
+        {calendar.runDay === undefined ? '' : ` · run day ${calendar.runDay}`}
       </li>
     </ol>
   );

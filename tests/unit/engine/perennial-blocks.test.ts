@@ -173,6 +173,23 @@ describe('orchard and perennial husbandry', () => {
     ).toBe(true);
   });
 
+  test('block projection publishes the biennial swing, care windows and payback', () => {
+    const state = appleBlock();
+    const observation = buildObservation(state);
+    const field = observation.fields.find((item) => item.id === FIELD);
+    const block = field?.perennialBlock;
+    if (block === undefined) throw new TypeError('missing block view');
+    expect(block.biennialStrengthPct).toBe(18);
+    expect(block.thinStartDay).toBe(100);
+    expect(block.thinEndDay).toBe(160);
+    expect(block.pruneStartDay).toBe(350);
+    expect(block.pruneEndDay).toBe(70);
+    expect(block.establishmentCostCentsPerAcre).toBe(1_800_000);
+    expect(block.bearingGrossRevenueCentsPerAcre).toBe(900_000);
+    expect(block.paybackYears).toBe(2);
+    expect(block.paybackBeyondHorizon).toBe(true);
+  });
+
   test('invariants reject malformed blocks', () => {
     const state = appleBlock();
     const invalid = {

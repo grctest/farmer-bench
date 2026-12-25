@@ -19,6 +19,16 @@ const HEADING =
   'mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground';
 const MUTED = 'text-muted-foreground';
 
+/** An engine id in player words; keep the raw id in a title for support. */
+function plainId(id: string): string {
+  return id
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .split(/[_.:/-]+/)
+    .filter((part) => part.length > 0)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
+    .join(' ');
+}
+
 type Scalar = string | number | boolean;
 
 interface Labelled {
@@ -185,7 +195,8 @@ function IncidentsCard({
                   className="space-y-1 border-b pb-1.5 last:border-b-0"
                 >
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono">{incident.id}</span>
+                    <span title={incident.id}>{plainId(incident.id)}</span>
+                    <span className={`text-[10px] ${MUTED}`}>{incident.id}</span>
                     <Badge variant="outline">{incident.kind}</Badge>
                     <Badge
                       variant={
@@ -228,7 +239,7 @@ function IncidentsCard({
                     </span>
                     {incident.responseScore === undefined ? null : (
                       <span className="tabular-nums">
-                        response {incident.responseScore}%
+                        containment {incident.responseScore}% · not cash
                       </span>
                     )}
                     {incident.status === 'contained' ? (
@@ -313,7 +324,8 @@ function IncidentsCard({
                   key={machine.machineId}
                   className="flex flex-wrap items-center gap-2"
                 >
-                  <span className="font-mono">{machine.machineId}</span>
+                  <span title={machine.machineId}>{plainId(machine.machineId)}</span>
+                  <span className={`text-[10px] ${MUTED}`}>{machine.machineId}</span>
                   <span className={MUTED}>{machine.name}</span>
                   <span className={`tabular-nums ${MUTED}`}>
                     condition {machine.condition}%
@@ -350,7 +362,8 @@ function IncidentsCard({
                   key={structure.id}
                   className="flex flex-wrap items-center gap-2"
                 >
-                  <span className="font-mono">{structure.id}</span>
+                  <span title={structure.id}>{plainId(structure.id)}</span>
+                  <span className={`text-[10px] ${MUTED}`}>{structure.id}</span>
                   <Badge
                     variant={
                       structure.coldStore === true ? 'secondary' : 'outline'
@@ -385,7 +398,8 @@ function IncidentsCard({
                   key={asset.id}
                   className="flex flex-wrap items-center gap-2"
                 >
-                  <span className="font-mono">{asset.id}</span>
+                  <span title={asset.id}>{plainId(asset.id)}</span>
+                  <span className={`text-[10px] ${MUTED}`}>{asset.id}</span>
                   <span className={MUTED}>{asset.kind}</span>
                   <Badge variant="secondary">protected</Badge>
                   <span className={`tabular-nums ${MUTED}`}>
@@ -523,7 +537,8 @@ function FloodWatchCard({
                 key={incident.id}
                 className="flex flex-wrap items-center gap-2 border-b pb-1 last:border-b-0"
               >
-                <span className="font-mono">{incident.id}</span>
+                <span title={incident.id}>{plainId(incident.id)}</span>
+                    <span className={`text-[10px] ${MUTED}`}>{incident.id}</span>
                 <Badge
                   variant={
                     incident.status === 'contained'
@@ -649,7 +664,8 @@ function GateAccessCard({
                 <li key={id} className="space-y-1 rounded border p-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge variant="outline">Gate</Badge>
-                    <span className="font-mono">{id}</span>
+                    <span title={id}>{plainId(id)}</span>
+                    <span className={`text-[10px] ${MUTED}`}>{id}</span>
                     {failed ? (
                       <Badge variant="destructive" className="ml-auto">
                         failed
@@ -708,7 +724,8 @@ function GateAccessCard({
                             key={`${name}-${index}`}
                             className="flex flex-wrap items-center gap-2"
                           >
-                            <span className="font-mono">{name}</span>
+                            <span title={name}>{plainId(name)}</span>
+                            <span className={`text-[10px] ${MUTED}`}>{name}</span>
                             <Badge
                               variant={
                                 state === 'blocked'
@@ -888,7 +905,8 @@ export function SecurityDesk({
                       }
                       className="flex w-full flex-wrap items-baseline gap-2 rounded px-2 py-1 text-left hover:bg-muted aria-pressed:bg-muted"
                     >
-                      <span className="font-mono">{record.id}</span>
+                      <span title={record.id}>{plainId(record.id)}</span>
+                      <span className={`text-[10px] ${MUTED}`}>{record.id}</span>
                       <span className={MUTED}>
                         {record.label ?? record.kind}
                       </span>
@@ -907,7 +925,7 @@ export function SecurityDesk({
             ) : (
               <div className="rounded border p-2">
                 <h3 className={HEADING}>
-                  {selected.kind}: {selected.id}
+                  {titleCase(selected.kind)} {plainId(selected.id)}
                 </h3>
                 <RecordFacts record={selected} />
                 {selectedMetrics.length === 0 ? null : (
@@ -939,7 +957,8 @@ export function SecurityDesk({
                     key={`${record.kind}:${record.id}`}
                     className="flex flex-wrap items-center gap-2 border-b pb-1 last:border-b-0"
                   >
-                    <span className="font-mono">{record.id}</span>
+                    <span title={record.id}>{plainId(record.id)}</span>
+                      <span className={`text-[10px] ${MUTED}`}>{record.id}</span>
                     <Badge
                       variant={
                         investigated(record) === true

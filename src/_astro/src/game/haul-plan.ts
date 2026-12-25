@@ -106,6 +106,8 @@ export interface DestinationBoardView {
   readonly freightCentsPerKm?: number;
   readonly queueCostCentsPerHour?: number;
   readonly rows: readonly DestinationSlotRow[];
+  /** Total receiving days published before the board's own row cap. */
+  readonly totalRows: number;
   readonly notPublished: readonly DestinationUnpublished[];
 }
 
@@ -156,7 +158,7 @@ export function destinationBoard(
 ): DestinationBoardView {
   const notPublished = [...MATRIX_NOT_PUBLISHED];
   if (elevator === undefined) {
-    return { rows: [], notPublished };
+    return { rows: [], totalRows: 0, notPublished };
   }
   const capacityUnits = elevator.capacityUnits;
   const bookedUnits = elevator.bookedUnits;
@@ -195,7 +197,8 @@ export function destinationBoard(
       statusLabel: STATUS_LABEL[status],
     };
   });
-  const rows = sortBy(slots, (left) => left.day).slice(0, 7);
+  const allRows = sortBy(slots, (left) => left.day);
+  const rows = allRows.slice(0, 7);
   return {
     capacityUnits,
     bookedUnits,
@@ -209,6 +212,7 @@ export function destinationBoard(
     freightCentsPerKm: elevator.freightCentsPerKm,
     queueCostCentsPerHour: elevator.queueCostCentsPerHour,
     rows,
+    totalRows: allRows.length,
     notPublished,
   };
 }

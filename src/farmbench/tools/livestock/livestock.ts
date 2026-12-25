@@ -15,6 +15,7 @@ import type {
   ToolInvocationContext,
   ToolInvocationResult,
 } from '../registry-types.ts';
+import { asRecord, stringArgAny } from '../registry-types.ts';
 import { LIFECYCLE_VERB_GUIDE } from './lifecycle-verbs.ts';
 import { buyLivestock, manageLivestock } from './registry-livestock.ts';
 import { quarantineHerd } from './registry-livestock-sales.ts';
@@ -28,50 +29,88 @@ import { quarantineHerd } from './registry-livestock-sales.ts';
  */
 function livestockGuide(
   state: FarmState,
-  _args: unknown,
+  args: unknown,
   context?: ToolInvocationContext,
 ): ToolInvocationResult {
+  const input = asRecord(args);
+  const requestedSpecies = stringArgAny(input, 'species', 'speciesId', 'animal');
+  const animalId = (ANIMAL_IDS as readonly string[]).includes(requestedSpecies)
+    ? requestedSpecies
+    : 'dairy_cow';
   const animal = context?.catalog?.animals.animals.find(
-    (candidate) => candidate.id === 'dairy_cow',
+    (candidate) => candidate.id === animalId,
   );
   const layerAnimal = context?.catalog?.animals.animals.find(
     (candidate) => candidate.id === 'layer',
   );
-  const ration = SPECIES_RATIONS['dairy_cow'];
+  const ration = SPECIES_RATIONS[animalId];
+  const breedingKey =
+    animalId === 'dairy_cow' || animalId === 'beef_cow_calf'
+      ? 'cow'
+      : animalId === 'sheep'
+        ? 'ewe'
+        : animalId === 'swine'
+          ? 'sow'
+          : undefined;
   const forecast = weatherForRunDay({
     seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
     climate: state.climate,
     yearIndex: state.clock.yearIndex,
     day: state.clock.day,
   });
+  const swineFacilities =
+    animalId === 'swine'
+      ? [
+          'facility_swine_nursery_standard',
+          'facility_swine_finisher_small',
+          'facility_swine_finisher_commercial',
+        ]
+      : undefined;
   return {
     state,
     code: 'OK',
     data: {
-      speciesId: 'dairy_cow',
+      speciesId: animalId,
+      requestedSpecies: requestedSpecies.length > 0 ? requestedSpecies : animalId,
       catalogUnits: animal?.units ?? '6-40',
       catalogCycle: animal?.cycle ?? null,
       layerStarterHead: layerAnimal?.starter_head ?? null,
       ration: {
         required: ration?.required ?? [],
         substitutes: ration?.substitutes ?? [],
+        ...(ration?.forbidden === undefined
+          ? {}
+          : { forbidden: ration.forbidden }),
         tmrComponents: TMR_COMPONENTS,
       },
       cycle: {
-        gestationDays: BREEDING_WINDOWS['cow']?.gestationDays ?? 283,
+        gestationDays:
+          breedingKey === undefined
+            ? null
+            : (BREEDING_WINDOWS[breedingKey]?.gestationDays ?? 283),
         lactationDays: CALIBRATED_DAIRY.lactationDays,
         dryPeriodDays: CALIBRATED_DAIRY.dryPeriodDays,
         dryOffDay:
           CALIBRATED_DAIRY.lactationDays - CALIBRATED_DAIRY.dryPeriodDays,
         peakYieldLbPerDay: CALIBRATED_DAIRY.peakYieldLbPerDay,
       },
+      ...(swineFacilities === undefined
+        ? {}
+        : { swineFacilities }),
       forecast: { tMaxC: forecast.tMaxC, tMinC: forecast.tMinC },
-      prerequisites: [
-        'buy_livestock with 6-40 dairy_cow head',
-        'milking_parlor machine or serviced robotic milker before collect',
-        'working water_system structure',
-        'sized bulk-tank cooler (manage_dairy action=service_cooler)',
-      ],
+      prerequisites:
+        animalId === 'swine'
+          ? [
+              'buy_livestock with swine head and a facilityId (nursery/sow/finishing)',
+              'working water_system structure',
+              'swine facility housing capacity',
+            ]
+          : [
+              'buy_livestock with 6-40 dairy_cow head',
+              'milking_parlor machine or serviced robotic milker before collect',
+              'working water_system structure',
+              'sized bulk-tank cooler (manage_dairy action=service_cooler)',
+            ],
       canonicalReads: [
         'get_herd_status',
         'manage_dairy action=get_dairy_status',
@@ -130,6 +169,12 @@ export const livestockToolEntries: readonly OrderedToolDefinition[] = [
           housingId: Type.Optional(
             Type.String({ description: 'Optional housing structure id.' }),
           ),
+          facilityId: Type.Optional(
+            Type.String({
+              description:
+                'Optional swine facility id (nursery, sow, or finishing) the herd binds to.',
+            }),
+          ),
           lactating: Type.Optional(
             Type.Boolean({ description: 'Dairy purchase in lactation.' }),
           ),
@@ -174,7 +219,15 @@ export const livestockToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       readOnly: true,
       description:
-        'Read the dairy cycle, TMR components and hard prerequisites from the catalog and live weather before buying a herd. Canonical live reads are get_herd_status and manage_dairy action=get_dairy_status.',
+        'Read the species lifecycle, ration components and hard prerequisites from the catalog and live weather before buying a herd (defaults to dairy_cow; pass species for swine, sheep, layer, broiler, feedlot or beef_cow_calf). Canonical live reads are get_herd_status and manage_dairy action=get_dairy_status.',
+      inputSchema: Type.Object(
+        {
+          species: Type.Optional(Type.String()),
+          speciesId: Type.Optional(Type.String()),
+          animal: Type.Optional(Type.String()),
+        },
+        { additionalProperties: false },
+      ),
       invoke: (state, args, context) => livestockGuide(state, args, context),
     },
   },

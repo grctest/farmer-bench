@@ -10,6 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { fieldHintFor } from '@/game/action-fields';
 import { fieldRisk, type RiskChip } from '@/game/crop-plan';
 import { asRecord } from '@/game/format';
+import { toolCapabilityLabel } from '@/game/entity-label';
 import { liveMetricsFor, type RecordMetric } from '@/game/record-context';
 import {
   adviceSourceRows,
@@ -158,11 +159,13 @@ interface AdviceSummary {
   readonly value?: number;
   readonly errorBand?: number;
   readonly expiresDay?: number;
+  readonly expiresYearIndex?: number;
   /** Whole days since the read was observed; null when unknown. */
   readonly ageDays?: number | null;
   readonly confidenceLabel?: string;
   readonly conflictOfInterest: boolean;
   readonly observedDay?: number;
+  readonly observedYearIndex?: number;
   readonly lagDays?: number;
   readonly costCents?: number;
   readonly accuracy?: number;
@@ -327,6 +330,8 @@ function ConsultReplyCard({
         : daysToReply > 0
           ? `reply in ${daysToReply} day${daysToReply === 1 ? '' : 's'} (day ${row.arrivalDay})`
           : `reply was due ${-daysToReply} day${daysToReply === -1 ? '' : 's'} ago (day ${row.arrivalDay})`;
+  const late =
+    daysToReply !== undefined && daysToReply < 0 && row.replyState !== 'expired';
   return (
     <li className="rounded border border-dashed p-1.5 text-xs">
       <div className="flex flex-wrap items-baseline gap-2">
@@ -347,6 +352,7 @@ function ConsultReplyCard({
                 : 'awaiting reply'}
           </Badge>
         )}
+        {late ? <Badge variant="destructive">reply late</Badge> : null}
         {row.suggestion === undefined ? null : (
           <Badge variant="secondary">{titleCase(row.suggestion)}</Badge>
         )}
@@ -375,8 +381,6 @@ function ConsultReplyCard({
         <dd className="text-right tabular-nums">
           {row.briefQuality === undefined ? 'not published' : row.briefQuality}
         </dd>
-        <dt className="text-muted-foreground">Reply kind</dt>
-        <dd className="text-right">advice or procedure: not published</dd>
         <dt className="text-muted-foreground">Second opinion</dt>
         <dd className="text-right">
           {row.secondOpinion === undefined
@@ -386,7 +390,9 @@ function ConsultReplyCard({
               }${
                 row.secondOpinion.sourceIds.length === 0
                   ? ''
-                  : ` · ${row.secondOpinion.sourceIds.join(', ')}`
+                  : ` · ${row.secondOpinion.sourceIds
+                      .map((id) => titleCase(id.replaceAll('_', ' ')))
+                      .join(', ')}`
               }`}
         </dd>
         <dt className="text-muted-foreground">Budget this year</dt>
@@ -423,8 +429,8 @@ function ConsultReplyCard({
       {next === undefined ? (
         row.enablingTool === undefined ? null : (
           <p className="mt-1 text-muted-foreground">
-            Next: {row.enablingTool} (the matching action is not available in
-            this phase).
+            Next: {toolCapabilityLabel(row.enablingTool)} (the matching action is
+            not available in this phase).
           </p>
         )
       ) : (
@@ -441,6 +447,80 @@ function ConsultReplyCard({
       )}
     </li>
   );
+}
+
+interface CalibrationRow {
+  readonly sourceId: string;
+  readonly reads: number;
+  readonly settled: number;
+  readonly bandHits: number;
+  readonly meanAbsError?: number;
+  readonly accuracy?: number;
+  readonly bias?: number;
+}
+
+/**
+ * Per-source calibration strip: how many reads settled, how many stayed inside
+ * the published band and their mean absolute error. Sources with no reads at
+ * all are marked quiet instead of being silently dropped.
+ */
+function calibrationRows(
+  adviceRows: readonly AdviceSummary[],
+  adviceSources: readonly { readonly id: string; readonly accuracy?: number; readonly bias?: number }[],
+): CalibrationRow[] {
+  const rows = new Map<string, CalibrationRow>();
+  const ensure = (sourceId: string): CalibrationRow => {
+    const prior = rows.get(sourceId);
+    if (prior !== undefined) return prior;
+    const next = {
+      sourceId,
+      reads: 0,
+      settled: 0,
+      bandHits: 0,
+    } satisfies CalibrationRow;
+    rows.set(sourceId, next);
+    return next;
+  };
+  for (const source of adviceSources) {
+    const base = ensure(source.id);
+    rows.set(source.id, {
+      ...base,
+      ...(source.accuracy === undefined ? {} : { accuracy: source.accuracy }),
+      ...(source.bias === undefined ? {} : { bias: source.bias }),
+    });
+  }
+  for (const row of adviceRows) {
+    if (row.sourceId === undefined) continue;
+    const base = ensure(row.sourceId);
+    const settled = row.outcome !== undefined && row.outcome.error !== null;
+    const error = settled ? Math.abs(row.outcome?.error ?? 0) : undefined;
+    rows.set(row.sourceId, {
+      ...base,
+      reads: base.reads + 1,
+      settled: base.settled + (settled ? 1 : 0),
+      bandHits:
+        base.bandHits + (row.outcome?.intervalHit === true ? 1 : 0),
+      ...(base.accuracy === undefined && row.accuracy !== undefined
+        ? { accuracy: row.accuracy }
+        : {}),
+      ...(base.bias === undefined && row.bias !== undefined
+        ? { bias: row.bias }
+        : {}),
+      ...(error === undefined
+        ? base.meanAbsError === undefined
+          ? {}
+          : { meanAbsError: base.meanAbsError }
+        : {
+            meanAbsError:
+              Math.round(
+                (((base.meanAbsError ?? 0) * base.settled + error) /
+                  (base.settled + 1)) *
+                  100,
+              ) / 100,
+          }),
+    });
+  }
+  return [...rows.values()];
 }
 
 function pendingAdvice(information: Record<string, unknown>): PendingAdvice[] {
@@ -489,6 +569,9 @@ function adviceSummaries(
         ...(typeof expiresAt['day'] === 'number'
           ? { expiresDay: expiresAt['day'] }
           : {}),
+        ...(typeof expiresAt['yearIndex'] === 'number'
+          ? { expiresYearIndex: expiresAt['yearIndex'] }
+          : {}),
         ...(typeof read['ageDays'] === 'number' || read['ageDays'] === null
           ? { ageDays: read['ageDays'] as number | null }
           : {}),
@@ -498,6 +581,9 @@ function adviceSummaries(
         conflictOfInterest: read['conflictOfInterest'] === true,
         ...(typeof observedAt['day'] === 'number'
           ? { observedDay: observedAt['day'] }
+          : {}),
+        ...(typeof observedAt['yearIndex'] === 'number'
+          ? { observedYearIndex: observedAt['yearIndex'] }
           : {}),
         ...(typeof read['lagDays'] === 'number'
           ? { lagDays: read['lagDays'] }
@@ -606,6 +692,41 @@ function bandText(
   return 'none';
 }
 
+/** Day-of-year text that names the year once it leaves the current one. */
+function dayWithYear(
+  day: number,
+  yearIndex: number | undefined,
+  currentYearIndex: number,
+): string {
+  return yearIndex === undefined || yearIndex === currentYearIndex
+    ? `day ${day}`
+    : `year ${yearIndex + 1}, day ${day}`;
+}
+
+/** Whole days between an observed expiry and today, across the year boundary. */
+function expiryDaysLeft(
+  day: number,
+  yearIndex: number | undefined,
+  currentDay: number,
+  currentYearIndex: number,
+): number {
+  return (yearIndex ?? currentYearIndex) * 365 + day - (currentYearIndex * 365 + currentDay);
+}
+
+/** Expiry text with an explicit countdown, never a bare day number. */
+function expiryText(
+  day: number,
+  yearIndex: number | undefined,
+  currentDay: number,
+  currentYearIndex: number,
+): string {
+  const left = expiryDaysLeft(day, yearIndex, currentDay, currentYearIndex);
+  const date = dayWithYear(day, yearIndex, currentYearIndex);
+  if (left < 0) return `Expired ${date} (${-left}d ago)`;
+  if (left === 0) return `Expires today (${date})`;
+  return `Expires ${date} (${left} day${left === 1 ? '' : 's'} left)`;
+}
+
 interface TownRumourRow {
   readonly id: string;
   readonly tag: string;
@@ -680,6 +801,13 @@ function reliabilityBand(band: number): {
   if (band >= 0.45) return { word: 'hit or miss', dots: '●○○' };
   if (band >= 0.35) return { word: 'often wrong', dots: '○○' };
   return { word: 'guessy', dots: '○' };
+}
+
+/** Plain-language reading of a subscription's published noise multiplier. */
+function noiseBandWord(multiplier: number): string {
+  if (multiplier < 1) return 'clearer';
+  if (multiplier > 1) return 'noisier';
+  return 'standard';
 }
 
 const RUMOUR_INSPECT: Record<
@@ -858,7 +986,7 @@ function TownBoard({
           >
             Board order
           </Button>
-          <span className="text-[10px] text-muted-foreground">
+          <span className="text-xs text-muted-foreground">
             The order is the published band, not a measured hit rate.
           </span>
         </div>
@@ -883,7 +1011,7 @@ function TownBoard({
                 <li
                   key={row.id}
                   className="rounded border border-dashed p-1.5 text-xs"
-                  aria-label={`${row.sourceTag}, ${row.tag} rumour, ${band?.word ?? 'reliability not published'}, ${row.claimAgeDays === undefined ? 'age not published' : `${row.claimAgeDays} days old`}`}
+                  aria-label={`${row.sourceTag}, ${row.tag} rumour, ${band?.word ?? 'reliability not published'}, ${row.claimAgeDays === undefined ? 'age not published' : `${row.claimAgeDays} days old`}${row.claim === undefined ? '' : `, claim: ${subjectLabel(row.claim.subjectId)} ${row.claim.direction}`}`}
                 >
                   <div className="flex flex-wrap items-baseline gap-2">
                     <span className="font-medium">
@@ -899,6 +1027,7 @@ function TownBoard({
                         </span>
                         <Badge variant="secondary">
                           {Math.round(row.reliability * 100)}% published band
+                          (sample size not published)
                         </Badge>
                       </>
                     )}
@@ -1182,7 +1311,9 @@ function TownBoard({
                   key={row.fieldId}
                   className="flex flex-wrap items-baseline gap-2"
                 >
-                  <span className="font-mono">{row.fieldId}</span>
+                  <span title={row.fieldId}>
+                    {titleCase(row.fieldId.replaceAll('_', ' '))}
+                  </span>
                   {row.chips.map((chip) => (
                     <Badge
                       key={chip.id}
@@ -1217,6 +1348,7 @@ export function InfoDesk({
   readonly defaultTab?: 'inbox' | 'notebook' | 'sources' | 'skill' | 'settings';
 }) {
   const [query, setQuery] = useState('');
+  const [hideQuiet, setHideQuiet] = useState(false);
   const [selected, setSelected] = useState<EntityRecordView | undefined>();
   const [adviceEvidence, setAdviceEvidence] = useState<
     AdviceSummary | undefined
@@ -1245,6 +1377,7 @@ export function InfoDesk({
     selected === undefined ? [] : liveMetricsFor(selected, context);
   const hints = selected === undefined ? [] : infoHints(selected, liveMetrics);
   const currentDay = context.session.day;
+  const currentYearIndex = context.session.yearIndex ?? 0;
   const sensors = sensorRows(context.records, {
     yearIndex: context.session.yearIndex,
     day: currentDay,
@@ -1260,6 +1393,10 @@ export function InfoDesk({
   const consultRows = consultReplies(context.alerts);
   const pendingReads = pendingAdvice(information);
   const adviceSources = adviceSourceRows(information);
+  const calibration = calibrationRows(adviceRows, adviceSources);
+  const shownCalibration = hideQuiet
+    ? calibration.filter((row) => row.reads > 0)
+    : calibration;
   const coveredSourceIds = Array.isArray(information['coveredSourceIds'])
     ? information['coveredSourceIds'].filter(
         (sourceId): sourceId is string => typeof sourceId === 'string',
@@ -1331,13 +1468,6 @@ export function InfoDesk({
 
   return (
     <div className="space-y-4">
-      <TownBoard
-        information={information}
-        fields={context.fields}
-        session={context.session}
-        actions={actions}
-        onOpenAction={onOpenAction}
-      />
       <Tabs defaultValue={defaultTab} className="space-y-3">
         <TabsList variant="line">
           <TabsTrigger value="inbox">Inbox</TabsTrigger>
@@ -1407,10 +1537,13 @@ export function InfoDesk({
                                     active ? 'bg-muted' : ''
                                   }`}
                                 >
-                                  <span className="font-mono">{record.id}</span>
+                                  <span title={record.id}>
+                                    {record.label ??
+                                      titleCase(record.id.replaceAll('_', ' '))}
+                                  </span>
                                   {record.label === undefined ? null : (
                                     <span className="text-muted-foreground">
-                                      {record.label}
+                                      {titleCase(record.id.replaceAll('_', ' '))}
                                     </span>
                                   )}
                                 </button>
@@ -1439,17 +1572,20 @@ export function InfoDesk({
                   <div className="space-y-3">
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge variant="outline">{selected.kind}</Badge>
-                      <span className="font-mono text-sm">{selected.id}</span>
+                      <span title={selected.id}>
+                        {selected.label ??
+                          titleCase(selected.id.replaceAll('_', ' '))}
+                      </span>
                       <Button
                         size="sm"
                         variant="outline"
                         className="ml-auto"
-                        aria-label={`Copy id ${selected.id}`}
+                        aria-label={`Copy record reference ${selected.id}`}
                         onClick={() => {
                           void navigator.clipboard?.writeText(selected.id);
                         }}
                       >
-                        Copy id
+                        Copy reference
                       </Button>
                     </div>
                     {selected.detail === undefined ? null : (
@@ -1727,7 +1863,9 @@ export function InfoDesk({
                               </span>
                             </div>
                             <p className="text-muted-foreground">
-                              Noise ×{plan.noiseMultiplier} (lower is clearer)
+                              <span title={`noise multiplier ${plan.noiseMultiplier}`}>
+                                {noiseBandWord(plan.noiseMultiplier)} advice band
+                              </span>
                               {plan.coveredSourceIds.length === 0
                                 ? ''
                                 : ` · covers ${plan.coveredSourceIds
@@ -1788,12 +1926,12 @@ export function InfoDesk({
                                   : ` on day ${row.expiresDay}`;
                               if (left === undefined) return '';
                               return left < 0
-                                ? `${row.id} expired${expiry}.`
-                                : `${row.id} expires in ${left} days${expiry}.`;
+                                ? `${titleCase(row.id.replaceAll('_', ' '))} expired${expiry}.`
+                                : `${titleCase(row.id.replaceAll('_', ' '))} expires in ${left} days${expiry}.`;
                             })
                             .join(' ')}{' '}
-                          Renew before covered reads lose the fee waiver and lag
-                          reduction. Renew from the subscription shelf.
+                          Buy it again from the subscription shelf before covered
+                          reads lose the fee waiver and lag reduction.
                         </div>
                       )}
                       <ul className="flex flex-wrap gap-1.5">
@@ -1802,7 +1940,9 @@ export function InfoDesk({
                             key={row.id}
                             className="rounded border px-2 py-1 text-xs"
                           >
-                            <span className="font-mono">{row.id}</span>
+                            <span title={row.id}>
+                              {titleCase(row.id.replaceAll('_', ' '))}
+                            </span>
                             <span className="ml-2 text-muted-foreground">
                               {row.term === undefined
                                 ? 'term not published'
@@ -1812,7 +1952,7 @@ export function InfoDesk({
                                 : ` · ${money(row.costCents)} prepaid`}
                               {row.noiseMultiplier === undefined
                                 ? ''
-                                : ` · noise ×${row.noiseMultiplier}`}
+                                : ` · ${noiseBandWord(row.noiseMultiplier)} advice band`}
                             </span>
                             <span className="ml-2 tabular-nums">
                               {row.expiresDay === undefined
@@ -1848,10 +1988,11 @@ export function InfoDesk({
                       No advisor terms published.
                     </p>
                   ) : (
-                    <table className="w-full text-xs">
-                      <caption className="sr-only">
-                        Advisor accuracy, bias, price and lag
-                      </caption>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs">
+                        <caption className="sr-only">
+                          Advisor accuracy, bias, price and lag
+                        </caption>
                       <thead>
                         <tr className="border-b text-left text-muted-foreground">
                           <th scope="col" className="py-1 font-medium">
@@ -1946,10 +2087,108 @@ export function InfoDesk({
                         ))}
                       </tbody>
                     </table>
+                    </div>
                   )}
                   <p className="mt-1 text-[10px] text-muted-foreground">
                     Accuracy and bias are the source's published record, not a
                     guarantee. Last-heard day is not published.
+                  </p>
+                </div>
+                <div>
+                  <h3 className={HEADING}>Source calibration</h3>
+                  <label className="mb-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <input
+                      type="checkbox"
+                      checked={hideQuiet}
+                      onChange={(event) => setHideQuiet(event.target.checked)}
+                    />
+                    Hide quiet sources (no reads yet)
+                  </label>
+                  {shownCalibration.length === 0 ? (
+                    <p className="text-xs text-muted-foreground">
+                      No calibration rows to show.
+                    </p>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs">
+                        <caption className="sr-only">
+                          Per-source checked advice tips and mean absolute
+                          error
+                        </caption>
+                        <thead>
+                          <tr className="border-b text-left text-muted-foreground">
+                            <th scope="col" className="py-1 font-medium">
+                              Source
+                            </th>
+                            <th
+                              scope="col"
+                              className="py-1 text-right font-medium"
+                            >
+                              Reads
+                            </th>
+                            <th
+                              scope="col"
+                              className="py-1 text-right font-medium"
+                            >
+                              Settled
+                            </th>
+                            <th
+                              scope="col"
+                              className="py-1 text-right font-medium"
+                            >
+                              In band
+                            </th>
+                            <th
+                              scope="col"
+                              className="py-1 text-right font-medium"
+                            >
+                              Mean abs error
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {shownCalibration.map((row) => (
+                            <tr
+                              key={row.sourceId}
+                              className="border-t border-border/50"
+                            >
+                              <th
+                                scope="row"
+                                className="py-1 text-left font-normal"
+                              >
+                                {titleCase(row.sourceId)}
+                                {row.reads === 0 ? (
+                                  <Badge variant="outline" className="ml-1">
+                                    quiet
+                                  </Badge>
+                                ) : null}
+                              </th>
+                              <td className="py-1 text-right tabular-nums">
+                                {row.reads}
+                              </td>
+                              <td className="py-1 text-right tabular-nums">
+                                {row.settled}
+                              </td>
+                              <td className="py-1 text-right tabular-nums">
+                                {row.settled === 0
+                                  ? 'n/a'
+                                  : `${row.bandHits}/${row.settled}`}
+                              </td>
+                              <td className="py-1 text-right tabular-nums">
+                                {row.meanAbsError === undefined
+                                  ? 'not scored'
+                                  : row.meanAbsError}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                  <p className="mt-1 text-[10px] text-muted-foreground">
+                    Calibration counts only resolved advice reads; a quiet
+                    source has no checked tips yet and is not scored as
+                    accurate.
                   </p>
                 </div>
               </CardContent>
@@ -1957,6 +2196,13 @@ export function InfoDesk({
           </div>
         </TabsContent>
         <TabsContent value="inbox" className="space-y-4">
+          <TownBoard
+            information={information}
+            fields={context.fields}
+            session={context.session}
+            actions={actions}
+            onOpenAction={onOpenAction}
+          />
           <Card>
             <CardHeader>
               <CardTitle>Advice inbox</CardTitle>
@@ -1983,7 +2229,7 @@ export function InfoDesk({
                   </ul>
                 )}
               </div>
-              <div>
+              <div role="region" aria-label="Advice reads">
                 <h3 className={HEADING}>Advice reads</h3>
                 {adviceRows.length === 0 ? (
                   <p className="text-xs text-muted-foreground">
@@ -1998,8 +2244,13 @@ export function InfoDesk({
                         className="rounded border border-dashed p-1.5 text-xs"
                       >
                         <div className="flex flex-wrap items-baseline gap-2">
-                          <span className="font-mono">
-                            {row.sourceId ?? 'unknown source'}
+                          <span
+                            title={row.sourceId}
+                            className="font-medium"
+                          >
+                            {row.sourceId === undefined
+                              ? 'unknown source'
+                              : titleCase(row.sourceId.replaceAll('_', ' '))}
                           </span>
                           <Badge variant="outline">
                             {row.topic === undefined
@@ -2008,14 +2259,19 @@ export function InfoDesk({
                           </Badge>
                           {row.confidenceLabel === undefined ? null : (
                             <Badge variant="secondary">
-                              {row.confidenceLabel} confidence
+                              {row.confidenceLabel} confidence in the estimate
                             </Badge>
                           )}
                           {row.ageDays === undefined ? null : (
                             <Badge
                               variant={
                                 row.expiresDay !== undefined &&
-                                currentDay > row.expiresDay
+                                expiryDaysLeft(
+                                  row.expiresDay,
+                                  row.expiresYearIndex,
+                                  currentDay,
+                                  currentYearIndex,
+                                ) < 0
                                   ? 'destructive'
                                   : 'outline'
                               }
@@ -2039,15 +2295,19 @@ export function InfoDesk({
                         <p>
                           {row.value === undefined
                             ? 'No value published'
-                            : row.value}
-                          {row.errorBand === undefined
-                            ? null
-                            : ` ± ${row.errorBand}`}
+                            : row.errorBand === undefined
+                              ? `${row.value} (error band not published)`
+                              : `${row.value} ± ${row.errorBand}`}
                         </p>
                         <p className="text-muted-foreground">
                           {row.expiresDay === undefined
                             ? 'Expiry not published'
-                            : `Expires day ${row.expiresDay}`}
+                            : expiryText(
+                                row.expiresDay,
+                                row.expiresYearIndex,
+                                currentDay,
+                                currentYearIndex,
+                              )}
                         </p>
                         {row.conflictOfInterest ? (
                           <p className="text-warning">
@@ -2063,7 +2323,11 @@ export function InfoDesk({
                             <dd className="text-right tabular-nums">
                               {row.observedDay === undefined
                                 ? 'day not published'
-                                : `day ${row.observedDay}`}
+                                : dayWithYear(
+                                    row.observedDay,
+                                    row.observedYearIndex,
+                                    currentYearIndex,
+                                  )}
                             </dd>
                             <dt className="text-muted-foreground">Lag</dt>
                             <dd className="text-right tabular-nums">
@@ -2130,9 +2394,10 @@ export function InfoDesk({
                                   : ` · resolved day ${row.outcome.resolvedDay}`}
                               </p>
                               <p className="text-muted-foreground">
-                                Joined to {row.outcome.forecastId} on{' '}
-                                {row.outcome.subjectId}. A hit is not proof of
-                                skill; a miss is not proof of bad faith.
+                                Joined to {subjectLabel(row.outcome.forecastId)}{' '}
+                                on {subjectLabel(row.outcome.subjectId)}. A hit
+                                is not proof of skill; a miss is not proof of
+                                bad faith.
                               </p>
                             </div>
                           )}
@@ -2150,17 +2415,30 @@ export function InfoDesk({
                           key={read.id}
                           className="flex flex-wrap items-baseline gap-2"
                         >
-                          <span className="font-mono">{read.id}</span>
+                          <Badge variant="outline">provisional</Badge>
+                          <span title={read.id}>
+                            {titleCase(read.id.replaceAll('_', ' '))}
+                          </span>
                           <span className="text-muted-foreground">
-                            {read.sourceId ?? 'unknown source'}
+                            {read.sourceId === undefined
+                              ? 'unknown source'
+                              : titleCase(read.sourceId.replaceAll('_', ' '))}
                           </span>
                           <span className="ml-auto tabular-nums">
                             {read.dueDay === undefined
-                              ? 'due day not published'
-                              : `due day ${read.dueDay}`}
+                              ? 'no turnaround published'
+                              : read.dueDay - currentDay > 0
+                                ? `due in ${read.dueDay - currentDay} days (day ${read.dueDay})`
+                                : read.dueDay === currentDay
+                                  ? 'due today'
+                                  : `overdue since day ${read.dueDay}`}
                             {read.costCents === undefined
                               ? ''
                               : ` · ${money(read.costCents)}`}
+                          </span>
+                          <span className="w-full text-muted-foreground">
+                            Not an answer yet - do not act on it until it
+                            arrives.
                           </span>
                         </li>
                       ))}
@@ -2336,8 +2614,15 @@ export function InfoDesk({
                           <td className="py-1 text-right tabular-nums">
                             {row.intervalLow === undefined &&
                             row.intervalHigh === undefined
-                              ? 'not published'
-                              : `${row.intervalLow ?? 'open'}–${row.intervalHigh ?? 'open'}`}
+                              ? 'no estimate yet'
+                              : `${row.intervalLow ?? 'open'}–${row.intervalHigh ?? 'open'}${
+                                  row.intervalLow !== undefined &&
+                                  row.intervalHigh !== undefined &&
+                                  row.intervalLow <= 0 &&
+                                  row.intervalHigh >= 0
+                                    ? ' (spans zero)'
+                                    : ''
+                                }`}
                           </td>
                           <td className="py-1 text-right tabular-nums">
                             {row.confidence ?? 'not published'}
@@ -2503,11 +2788,15 @@ export function InfoDesk({
                       : [
                           {
                             label: 'Forecast',
-                            value: adviceEvidence.outcome.forecastId,
+                            value: subjectLabel(
+                              adviceEvidence.outcome.forecastId,
+                            ),
                           },
                           {
                             label: 'Subject',
-                            value: adviceEvidence.outcome.subjectId,
+                            value: subjectLabel(
+                              adviceEvidence.outcome.subjectId,
+                            ),
                           },
                           {
                             label: 'Realized',

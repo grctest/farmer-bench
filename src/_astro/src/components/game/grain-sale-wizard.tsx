@@ -129,8 +129,12 @@ export function GrainSaleWizard({
           <p className="text-sm text-muted-foreground">Pick a lot first.</p>
         ) : (
           <div className="space-y-2">
+            <p className="rounded border border-dashed p-1.5 text-[11px] text-muted-foreground">
+              Harvest is not money: this ticket is the net a sale would pay
+              after basis, grade and fees, not cash already earned.
+            </p>
             <SettlementTicket
-              subtitle={`${titleCase(lot?.cropId ?? '')} · ${lot?.lotId ?? ''} · ${quantity ?? lot?.quantity ?? ''} ${lot?.unit ?? ''} via ${action?.label ?? 'sale'}`}
+              subtitle={`${titleCase(lot?.cropId ?? '')} · ${quantity ?? lot?.quantity ?? ''} ${lot?.unit ?? ''} via ${action?.label ?? 'sale'}`}
               rows={estimate.rows}
               netCents={estimate.netCents}
             />
@@ -185,7 +189,8 @@ export function GrainSaleWizard({
           </p>
           {lots.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              No saleable lots in storage.
+              Nothing to sell yet. Harvest, milk or finish an animal, and the
+              lot will appear here.
             </p>
           ) : (
             <ul className="space-y-0.5">
@@ -298,8 +303,14 @@ export function GrainSaleWizard({
               <ul className="flex flex-wrap gap-1">
                 {counterparties.map((entry) => (
                   <li key={entry.counterpartyId}>
-                    <Badge variant="outline" className="gap-1 font-normal">
-                      <span className="font-mono">{entry.counterpartyId}</span>
+                    <Badge
+                      variant="outline"
+                      className="gap-1 font-normal"
+                      title={entry.counterpartyId}
+                    >
+                      <span>
+                        {titleCase(entry.counterpartyId.replaceAll('_', ' '))}
+                      </span>
                       {entry.band} · {entry.score} · ×
                       {Math.round(entry.priceMultiplier * 100) / 100}
                     </Badge>

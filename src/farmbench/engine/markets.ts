@@ -333,6 +333,9 @@ export function marketPriceUnit(
   > = DEFAULT_PRICE_PROFILES,
 ): string {
   const key = marketCrop(crop);
+  // Finished value-added goods are packed and sold by mass, never by the
+  // bushel default the grain term structure inherits.
+  if (key.startsWith('processed_')) return 'kg';
   return (
     profiles[key]?.unit ??
     MARKET_PRICE_UNITS[key] ??

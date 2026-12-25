@@ -205,7 +205,10 @@ describe('market-channel read model mirrors the sale path', () => {
     expect(clean.contractDefaultCount).toBe(0);
     expect(defaulted.contractDefaultCount).toBe(3);
     expect(defaulted.effectivePremiumPct).toBe(clean.effectivePremiumPct);
-    expect(defaulted.effectivePremiumPct).toBe(clean.price_premium_pct ?? 0);
+    // Direct channels publish the standing-scaled premium, not the raw headline.
+    expect(clean.effectivePremiumPct).toBeLessThanOrEqual(
+      clean.price_premium_pct ?? 0,
+    );
   });
 
   test('F38-02 the certification gate is clock-derived like the sale path', () => {

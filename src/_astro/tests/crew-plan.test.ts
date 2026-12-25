@@ -492,16 +492,18 @@ describe('payroll board', () => {
     });
   });
 
-  test('defaults malformed wages and identities', () => {
+  test('leaves an unpublished wage undefined instead of defaulting to zero', () => {
     const board = payrollBoard([
       null,
       { workerId: 'W-9', wageCentsPerHour: 'lots' },
       { id: 'W-8', wageCentsPerHour: 1_000 },
     ]);
     expect(board.rows.map((row) => row.wageCentsPerHour)).toEqual([
-      0, 0, 1_000,
+      1_000,
+      undefined,
+      undefined,
     ]);
-    expect(board.rows[2]?.workerId).toBe('W-8');
+    expect(board.rows[0]?.workerId).toBe('W-8');
     expect(board.rows.every((row) => row.role === 'worker')).toBe(true);
     expect(board.roleCounts).toEqual([{ role: 'worker', count: 3 }]);
   });

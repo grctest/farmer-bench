@@ -64,7 +64,7 @@ describe('game ui primitives', () => {
     expect(text).toContain('event:crop:hail:F-1');
     expect(text).toContain('high');
     expect(text).toContain('Hail damage on F-1');
-    expect(text).toContain('get_field_microclimate');
+    expect(text).toContain('Check field microclimate');
   });
 
   test('alert row offers an Open button for the enabling tool', () => {
@@ -78,7 +78,7 @@ describe('game ui primitives', () => {
       }),
     );
     const button = window.document.querySelector('button');
-    expect(button?.textContent).toContain('Open get_field_microclimate');
+    expect(button?.textContent).toContain('Check field microclimate');
   });
 
   test('metric gauge exposes an aria value', () => {

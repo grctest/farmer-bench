@@ -66,6 +66,7 @@ import {
   isNonCropClaimSettled,
   type NonCropLossEvidence,
   nonCropAnnualCapCents,
+  nonCropAssetValueCents,
   nonCropAnnualPaidCents,
   nonCropAnnualPaidKey,
   nonCropAssetClass,
@@ -932,7 +933,7 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const acres = numberArg(input, 'acres', 0);
-        if (!Number.isFinite(acres) || acres <= 0) {
+        if (!Number.isSafeInteger(acres) || acres <= 0) {
           return { state, code: 'VALIDATION_ERROR', data: { acres } };
         }
         const report = filedAcreageFor(
@@ -1541,6 +1542,24 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             data: {
               reason: 'sum insured must be a positive whole-cent amount',
               sumInsuredCents,
+            },
+          };
+        }
+        // A caller cannot over-insure the asset: the policy cap is the
+        // asset's engine replacement value, never an arbitrary figure.
+        const assetValueCents = nonCropAssetValueCents(state, policyId);
+        if (
+          assetValueCents !== null &&
+          assetValueCents > 0 &&
+          sumInsuredCents > assetValueCents
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              reason: 'sum insured cannot exceed the insured asset value',
+              sumInsuredCents,
+              assetValueCents,
             },
           };
         }

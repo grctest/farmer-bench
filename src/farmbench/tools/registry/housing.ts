@@ -7,6 +7,7 @@
 
 import { nextSequenceAfter } from '../../core/ids.ts';
 import { acresToHectares } from '../../core/units.ts';
+import { setPastureAcres } from '../../engine/forage.ts';
 import {
   checkRotation,
   grazePaddock,
@@ -1058,13 +1059,12 @@ function invokeAssignPasture(
     PASTURE_FORAGE_CEILING_KG_HA,
     field.forageKgHa ?? (acres > 0 ? 1_200 : 0),
   );
-  const fields = state.fields.map((candidate) =>
-    candidate.id === fieldId
-      ? { ...candidate, pastureAcres: acres, forageKgHa }
-      : candidate,
+  const withAcres = setPastureAcres(state, fieldId, acres);
+  const fields = withAcres.fields.map((candidate) =>
+    candidate.id === fieldId ? { ...candidate, forageKgHa } : candidate,
   );
   return {
-    state: { ...state, fields },
+    state: { ...withAcres, fields },
     code: 'OK',
     data: { fieldId, pastureAcres: acres, forageKgHa },
   };

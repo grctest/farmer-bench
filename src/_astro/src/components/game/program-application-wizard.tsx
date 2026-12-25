@@ -77,7 +77,7 @@ export function ProgramApplicationWizard({
       ? program !== undefined
       : state.step === 1
         ? acres !== undefined && acres > 0
-        : true;
+        : action !== undefined;
 
   const confirm = (): void => {
     if (action === undefined || program === undefined) return;
@@ -198,7 +198,9 @@ export function ProgramApplicationWizard({
                   >
                     <span className="font-mono">{entry.id}</span>
                     <span className="ml-auto tabular-nums">
-                      {entry.acres ?? 0} ac
+                      {entry.acres === undefined
+                        ? 'acres not published'
+                        : `${entry.acres} ac`}
                     </span>
                   </button>
                 </li>

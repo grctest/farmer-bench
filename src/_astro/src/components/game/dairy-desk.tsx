@@ -6,12 +6,23 @@ import {
   type DairyHerdRow,
   dairyHerdRows,
   dumpThresholdText,
+  LACTATION_CYCLE_DAYS,
+  LACTATION_DRY_OFF_DAY,
+  LACTATION_DRY_PERIOD_DAYS,
+  lactationCalendar,
+  lactationPhaseLabel,
   milkSaleGate,
   milkSummary,
+  milkingSchedule,
+  missedMilkingNote,
+  sccBand,
+  sccBandLabel,
   tankBandLabel,
   tankMarkText,
   withdrawalActive,
 } from '@/game/dairy-plan';
+import { herdEntityLabel } from '@/game/entity-label';
+import { backupBadges } from '@/game/power-plan';
 import { toolLabel } from '@/game/tool-labels';
 import type { GameActionView } from '@/game/types';
 import type { DeskProps } from './desk-types';
@@ -21,7 +32,7 @@ import { SaleGateBanner } from './sale-gate-banner';
 const DAIRY_ACTION = /dairy|milk|cooler|tank|mastitis/i;
 const MUTED = 'text-muted-foreground';
 const EMPTY =
-  'No milking herd yet. Buy dairy cattle in the Shop; bind a bulk tank before the first milking.';
+  'No milking herd yet. Buy dairy cattle in the Shop, bind a bulk tank before the first milking, and assign a qualified worker to the parlour.';
 
 const BAND_TONE = {
   cool: 'success',
@@ -110,13 +121,27 @@ function HerdMilkRoom({
   const available = actions.filter(
     (action) => Object.keys(prefillFor(action, row.id)).length > 0,
   );
+  const sccBandValue = sccBand(row.scc);
+  const lactation = lactationCalendar(row.lactationDay);
+  const schedule = milkingSchedule(row);
+  const missedNote = missedMilkingNote(row);
+  const milkTestAction = actions.find(
+    (action) =>
+      action.available && /milk.?test|test.?milk/i.test(`${action.toolName} ${action.label}`),
+  );
   return (
     <section
       aria-label={`Milk room for herd ${row.id}`}
       className="space-y-2 rounded border p-2"
     >
       <div className="flex flex-wrap items-center gap-1.5 text-xs">
-        <span className="font-mono">{row.id}</span>
+        <span title={row.id}>
+          {herdEntityLabel({
+            herdId: row.id,
+            ...(row.head === undefined ? {} : { head: row.head }),
+            ...(row.species === undefined ? {} : { species: row.species }),
+          })}
+        </span>
         {row.species === undefined ? null : (
           <Badge variant="outline">{row.species}</Badge>
         )}
@@ -165,6 +190,12 @@ function HerdMilkRoom({
             max={20}
             unit=" °C"
             tone={BAND_TONE[row.tankBand]}
+            {...(row.tankTargetC === undefined
+              ? {}
+              : { target: row.tankTargetC })}
+            {...(row.tankSafeMaxC === undefined
+              ? {}
+              : { threshold: row.tankSafeMaxC, thresholdLabel: 'safe max' })}
           />
           <p className={`text-[11px] ${MUTED}`}>
             Tank {row.tankTempC} °C on a 0–20 °C display scale.{' '}
@@ -200,6 +231,12 @@ function HerdMilkRoom({
             ? 'Not reported'
             : `Day ${row.lactationDay}`}
         </dd>
+        <dt className={MUTED}>Milking routine</dt>
+        <dd className="text-right tabular-nums">
+          {row.milkingsPerDay === undefined
+            ? 'Not reported'
+            : `${row.milkingsPerDay}x/day`}
+        </dd>
         <dt className={MUTED}>Calving due</dt>
         <dd className="text-right tabular-nums">
           {row.calvingDueDay === undefined
@@ -218,7 +255,11 @@ function HerdMilkRoom({
         <dd className="text-right tabular-nums">
           {row.scc === undefined || row.scc === null
             ? 'Not reported'
-            : `${row.scc.toLocaleString('en-US')} cells/mL`}
+            : `${row.scc.toLocaleString('en-US')} cells/mL${
+                sccBandValue === undefined
+                  ? ''
+                  : ` · ${sccBandLabel(sccBandValue)}`
+              }`}
         </dd>
         <dt className={MUTED}>Mastitis cases</dt>
         <dd className="text-right tabular-nums">
@@ -233,19 +274,19 @@ function HerdMilkRoom({
         <dt className={MUTED}>Milk fat</dt>
         <dd className="text-right tabular-nums">
           {row.milk?.fatPct === undefined
-            ? 'Not reported'
+            ? 'Not tested yet'
             : `${row.milk.fatPct}%`}
         </dd>
         <dt className={MUTED}>Milk protein</dt>
         <dd className="text-right tabular-nums">
           {row.milk?.proteinPct === undefined
-            ? 'Not reported'
+            ? 'Not tested yet'
             : `${row.milk.proteinPct}%`}
         </dd>
         <dt className={MUTED}>Last milk test</dt>
         <dd className="text-right tabular-nums">
           {row.milk?.testedDay === undefined
-            ? 'Not reported'
+            ? 'Not tested yet'
             : `day ${row.milk.testedDay}${
                 row.milk.testedYearIndex === undefined
                   ? ''
@@ -257,12 +298,119 @@ function HerdMilkRoom({
           {row.milkHold === undefined
             ? 'Not reported'
             : row.milkHold.active
-              ? row.milkHold.daysRemaining === undefined
-                ? 'Hold active · days left not published'
-                : `${row.milkHold.daysRemaining} day(s) left`
+              ? `${
+                  row.milkHold.daysRemaining === undefined
+                    ? 'Hold active · days left not published'
+                    : `${row.milkHold.daysRemaining} day(s) left`
+                }${
+                  row.milkHold.remainingTicks === undefined
+                    ? ''
+                    : ` · ${row.milkHold.remainingTicks} tick(s) left`
+                }`
               : 'Clear'}
         </dd>
+        <dt className={MUTED}>Milk grade</dt>
+        <dd className="text-right">
+          {row.milkGrade === undefined
+            ? 'Not reported'
+            : row.milkGrade === null
+              ? 'Not gradable yet'
+              : row.milkGrade}
+        </dd>
+        <dt className={MUTED}>Missed-milking yield</dt>
+        <dd className="text-right tabular-nums">
+          {row.missedMilkingFactor === undefined
+            ? 'Not reported'
+            : `×${Math.round(row.missedMilkingFactor * 100) / 100}`}
+        </dd>
       </dl>
+
+      {schedule === undefined ? null : (
+        <section aria-label={`Milking schedule for herd ${row.id}`}>
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <span className={MUTED}>Milking blocks today</span>
+            <Badge variant="secondary">Due {schedule.due}</Badge>
+            <Badge variant={schedule.done > 0 ? 'secondary' : 'outline'}>
+              Done {schedule.done}
+            </Badge>
+            <Badge variant={schedule.missed > 0 ? 'destructive' : 'outline'}>
+              Missed {schedule.missed}
+            </Badge>
+            <Badge variant="outline">Pending {schedule.pending}</Badge>
+          </div>
+          {missedNote === undefined ? null : (
+            <p className="text-[11px] text-destructive">{missedNote}</p>
+          )}
+        </section>
+      )}
+
+      {milkTestAction === undefined ? null : (
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+          <span className={MUTED}>Milk check</span>
+          <Button
+            size="xs"
+            variant="outline"
+            title={milkTestAction.description}
+            onClick={() =>
+              onOpenAction(milkTestAction.id, prefillFor(milkTestAction, row.id))
+            }
+          >
+            {milkTestAction.label}
+          </Button>
+          <span className={MUTED}>
+            Files the milk test that sets fat, protein and the grade above.
+          </span>
+        </div>
+      )}
+
+      {lactation === undefined ? null : (
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <span className={MUTED}>Lactation cycle</span>
+            <Badge variant="outline">
+              {lactationPhaseLabel(lactation.phase)}
+            </Badge>
+            <span className="ml-auto tabular-nums">
+              Day {lactation.day} of {LACTATION_CYCLE_DAYS}
+            </span>
+          </div>
+          <div
+            className="h-1.5 w-full overflow-hidden rounded bg-muted"
+            role="img"
+            aria-label={`Lactation progress ${lactation.progressPct}% of ${LACTATION_CYCLE_DAYS} days`}
+          >
+            <div
+              className="h-full bg-primary"
+              style={{ width: `${lactation.progressPct}%` }}
+            />
+          </div>
+          <p className={`text-[11px] ${MUTED}`}>
+            {lactation.daysToDryOff === undefined
+              ? `Dry period: ${LACTATION_DRY_PERIOD_DAYS} days before the ${LACTATION_CYCLE_DAYS}-day cycle closes.`
+              : `${lactation.daysToDryOff} day(s) until the dry-off marker at day ${LACTATION_DRY_OFF_DAY}; the dry period runs the final ${LACTATION_DRY_PERIOD_DAYS} days of the ${LACTATION_CYCLE_DAYS}-day cycle.`}{' '}
+            Display guidance - the engine owns dry-off and calving outcomes.
+          </p>
+        </div>
+      )}
+
+      {row.milkHold?.active === true ? (
+        <p className={`text-[11px] ${MUTED}`}>
+          A passing milk test does not clear an active hold; the hold clock runs
+          on its own until it expires.
+        </p>
+      ) : null}
+
+      {row.missedMilkingFactor !== undefined &&
+      row.missedMilkingFactor < 1 &&
+      row.scc !== undefined &&
+      row.scc !== null ? (
+        <p className={`text-[11px] ${MUTED}`}>
+          Missed milkings cut yield to{' '}
+          {Math.round(row.missedMilkingFactor * 100) / 100}× and push SCC up;
+          the engine applies both, and the SCC band above climbs with repeated
+          misses.
+        </p>
+      ) : null}
 
       {row.milk === undefined ? (
         <NotPublished
@@ -293,11 +441,14 @@ function HerdMilkRoom({
           available.map((action) => (
             <Button
               key={`${row.id}-${action.id}`}
-              size="sm"
               variant="outline"
               disabled={!action.available}
               title={action.reason ?? action.description}
-              aria-label={`${action.label} for herd ${row.id}`}
+              aria-label={`${action.label} for herd ${row.id}${
+                action.available
+                  ? ''
+                  : ` — unavailable: ${action.reason ?? action.description ?? 'disabled'}`
+              }`}
               onClick={() =>
                 onOpenAction(action.id, prefillFor(action, row.id))
               }
@@ -312,9 +463,14 @@ function HerdMilkRoom({
 }
 
 export function DairyDesk({ context, actions, onOpenAction }: DeskProps) {
-  const rows = dairyHerdRows(context.herds, context.parlourCrew ?? []);
+  const rows = dairyHerdRows(
+    context.herds,
+    context.parlourCrew ?? [],
+    context.desks?.quality?.dairy ?? [],
+  );
   const summary = milkSummary(rows);
   const tools = dairyActions(actions);
+  const backups = backupBadges(context.records);
 
   return (
     <div className="space-y-4">
@@ -355,6 +511,16 @@ export function DairyDesk({ context, actions, onOpenAction }: DeskProps) {
               Withdrawal {summary.withdrawalHerdIds.length}
             </Badge>
           </div>
+
+          {backups.length === 0 ? null : (
+            <div className="flex flex-wrap gap-1.5 text-xs">
+              {backups.map((id) => (
+                <Badge key={id} variant="outline">
+                  Running on backup: {id}
+                </Badge>
+              ))}
+            </div>
+          )}
 
           {rows.length === 0 ? (
             <p className={`text-sm ${MUTED}`}>{EMPTY}</p>
@@ -405,10 +571,14 @@ export function DairyDesk({ context, actions, onOpenAction }: DeskProps) {
               {tools.map((action) => (
                 <Button
                   key={action.id}
-                  size="sm"
                   variant="outline"
                   disabled={!action.available}
                   title={action.reason ?? action.description}
+                  aria-label={
+                    action.available
+                      ? action.label
+                      : `${action.label} — unavailable: ${action.reason ?? action.description ?? 'disabled'}`
+                  }
                   onClick={() => onOpenAction(action.id)}
                 >
                   {action.label}

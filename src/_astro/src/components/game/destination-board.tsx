@@ -33,10 +33,11 @@ function DestinationRow({
     <li
       {...ariaAttributes}
       style={style}
+      title={`Receiving slot ${row.slotId}`}
       className="flex flex-wrap items-baseline gap-2"
     >
-      <span className="font-mono">{row.slotId}</span>
-      <span className={MUTED}>day {row.day}</span>
+      <span className="font-medium">Day {row.day}</span>
+      <span className={MUTED}>receiving</span>
       <span className="tabular-nums">
         {row.availableUnits.toLocaleString()} of{' '}
         {row.capacityUnits.toLocaleString()} bu free
@@ -49,6 +50,7 @@ function DestinationRow({
       <Badge variant={statusVariant(row.status)} className="ml-auto">
         {row.statusLabel}
       </Badge>
+      <span className={`font-mono text-[10px] ${MUTED}`}>{row.slotId}</span>
     </li>
   );
 }
@@ -152,6 +154,12 @@ export function DestinationBoard({
       {rows.length === 0 ? null : (
         <>
           <p className="font-medium">{receiver}</p>
+          {board.totalRows > rows.length ? (
+            <p className={`text-[11px] ${MUTED}`}>
+              Showing {rows.length} of {board.totalRows} published receiving
+              days.
+            </p>
+          ) : null}
           <List
             tagName="ul"
             aria-label="Receiving days"

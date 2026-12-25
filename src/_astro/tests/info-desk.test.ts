@@ -15,11 +15,12 @@ function render(
   options: {
     readonly information?: Record<string, unknown>;
     readonly session?: Record<string, unknown>;
+    readonly records?: readonly Record<string, unknown>[];
   } = {},
 ): string {
   const context = {
     session: { day: 3, phase: 'morning', cashCents: 1000, ...options.session },
-    records: [
+    records: options.records ?? [
       {
         kind: 'sensor',
         id: 'S-1',
@@ -128,10 +129,95 @@ describe('info desk workbench', () => {
     expect(text).toContain('$150.00 charged at request');
     expect(text).toContain('86%');
     expect(text).toContain('Conflict disclosed');
-    expect(text).toContain('advice or procedure: not published');
+    expect(text).not.toContain('Reply kind');
     expect(text).toContain('Second opinion');
-    expect(text).toContain('Next: scout_field');
+    expect(text).toContain('Next: Scout Field');
     expect(text).not.toContain('undefined');
+  });
+
+  test('a late consult reply is flagged and keeps its fee visible', () => {
+    const text = render('inbox', [
+      {
+        id: 'consult:C-2:advice',
+        specialistId: 'agronomist',
+        specialistLabel: 'Crop consultant',
+        topic: 'crop',
+        replyState: 'ready',
+        arrivalDay: 1,
+        costCents: 15000,
+        enablingTool: 'scout_field',
+      },
+    ]);
+    expect(text).toContain('reply late');
+    expect(text).toContain('$150.00 charged at request');
+  });
+
+  test('an expiry across the year boundary names the year and countdown', () => {
+    const text = render('inbox', [], undefined, {
+      information: {
+        adviceReads: [
+          {
+            id: 'READ-Y',
+            sourceId: 'agronomist',
+            topic: 'spray window',
+            ageDays: 2,
+            expiresAt: { yearIndex: 1, day: 9 },
+            confidence: { label: 'medium' },
+          },
+        ],
+      },
+    });
+    expect(text).toContain('year 2, day 9');
+    expect(text).toContain('days left');
+    expect(text).not.toContain('undefined');
+  });
+
+  test('strip trials say when there is no estimate yet or one spans zero', () => {
+    const text = render('skill', [], undefined, {
+      records: [
+        {
+          kind: 'trial',
+          id: 'T-1',
+          fields: { subject: 'cover crop', intervalLow: -2, intervalHigh: 4 },
+        },
+        {
+          kind: 'trial',
+          id: 'T-2',
+          fields: { subject: 'seed rate' },
+        },
+      ],
+    });
+    expect(text).toContain('spans zero');
+    expect(text).toContain('no estimate yet');
+    expect(text).not.toContain('open–open');
+  });
+
+  test('sources tab scores per-source calibration and marks quiet sources', () => {
+    const text = render('sources', [], undefined, {
+      information: {
+        adviceReads: [
+          {
+            id: 'READ-1',
+            sourceId: 'agronomist',
+            topic: 'spray window',
+            outcomeToDate: {
+              forecastId: 'F-1',
+              subjectId: 'S-1',
+              realizedValue: 5,
+              error: 1,
+              intervalHit: true,
+            },
+          },
+        ],
+        adviceSources: [
+          { id: 'agronomist', kind: 'advisor' },
+          { id: 'grain_buyer', kind: 'advisor' },
+        ],
+      },
+    });
+    expect(text).toContain('Source calibration');
+    expect(text).toContain('quiet');
+    expect(text).toContain('1/1');
   });
 
   test('town board ranks by the published band and names its speakers', () => {

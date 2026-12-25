@@ -6,6 +6,9 @@ export type SalesDeskView = NonNullable<DeskViews['sales']>;
 export type SaleableLotView = NonNullable<
   SalesDeskView['saleableLots']
 >[number];
+export type OutletQuoteView = NonNullable<
+  SalesDeskView['outletMatrix']
+>[number];
 export type MarketPositionsView = NonNullable<SalesDeskView['marketPositions']>;
 export type BuyerStandingView = NonNullable<SalesDeskView['buyerStanding']>;
 export type CounterpartyStandingView =
@@ -21,6 +24,12 @@ export type ReceivableView = NonNullable<
 >[number];
 export type NegotiationSessionView = NonNullable<
   ContractTermsView['negotiations']
+>[number];
+export type DeliveryBookingView = NonNullable<
+  ContractTermsView['deliveryBookings']
+>[number];
+export type BuyerDefaultView = NonNullable<
+  ContractTermsView['defaults']
 >[number];
 export type SettlementReceiptBoardView = NonNullable<
   SalesDeskView['settlementReceipts']

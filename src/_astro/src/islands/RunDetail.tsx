@@ -917,7 +917,17 @@ function RunIntegrityTabs({
             )}
             <Row
               label="Save cursor"
-              value={`day log ${data.saveCursor.dayLogId} · snapshot ${data.saveCursor.snapshotId} · transcript ${data.saveCursor.transcriptId}`}
+              value={[
+                data.saveCursor.dayLogAvailable === false
+                  ? 'day log: nothing committed yet'
+                  : `day log ${data.saveCursor.dayLogId}`,
+                data.saveCursor.snapshotAvailable === false
+                  ? 'snapshot: nothing committed yet'
+                  : `snapshot ${data.saveCursor.snapshotId}`,
+                data.saveCursor.transcriptAvailable === false
+                  ? 'transcript: nothing committed yet'
+                  : `transcript ${data.saveCursor.transcriptId}`,
+              ].join(' · ')}
             />
             <Row
               label="Run catalog"

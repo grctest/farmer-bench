@@ -1,5 +1,6 @@
 /** Tools for worker performance feedback, autonomy policy and conduct readouts. */
 import { failedReviewWithholdingCents } from '../../engine/labor.ts';
+import { injuryRiskFor } from '../../engine/labor-system.ts';
 import {
   coachWorker,
   delegationQuality,
@@ -143,6 +144,15 @@ export const laborPerformanceToolEntries: readonly OrderedToolDefinition[] = [
               worker === undefined
                 ? 0
                 : failedReviewWithholdingCents(state, worker),
+            ...(worker === undefined
+              ? {}
+              : {
+                  injuryRiskPct: Math.round(
+                    injuryRiskFor(state, worker, worker.shiftHours) * 10000,
+                  ) / 100,
+                  injuryRiskBasis: 'advisory-projection',
+                  injuryRiskSettlementInput: false,
+                }),
             ...(failedTasks.length > 0 ? { enablingTool: 'verify_task' } : {}),
           },
         };

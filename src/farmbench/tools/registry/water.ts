@@ -24,6 +24,7 @@ import {
   irrigationWindowAdvice,
   LITRES_PER_ACRE_MM,
   LITRES_PER_ML,
+  remainingMlForRight,
   resolveDroughtOutlets,
   type WaterSourceLike,
   wellCapacityMm,
@@ -226,16 +227,25 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
             rights: rights.map((right) => ({
               rightId: right.id,
               remainingLitres: Math.round(
-                Math.max(0, right.annualLimitMl - right.usedMl) * LITRES_PER_ML,
+                remainingMlForRight(right) * LITRES_PER_ML,
               ),
             })),
             fields: state.fields.map((field) => {
               const fieldWells = (state.water?.wells ?? []).filter(
                 (well) => well.id === `WELL-${field.id}`,
               );
+              const fieldRight = (state.water?.rights ?? []).find(
+                (right) => right.id === `WR-${field.id}`,
+              );
               const wellCapacityMmAtAcres = fieldWells.reduce(
                 (total, well) =>
-                  total + wellCapacityMm(well, field.acres, severity),
+                  total +
+                  wellCapacityMm(
+                    well,
+                    field.acres,
+                    severity,
+                    fieldRight?.sourceType ?? 'well',
+                  ),
                 0,
               );
               const pumpedTodayMm =
@@ -255,9 +265,6 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
                 Number.isFinite(plannedAcresRaw) && plannedAcresRaw > 0
                   ? Math.min(plannedAcresRaw, field.acres)
                   : field.acres;
-              const fieldRight = (state.water?.rights ?? []).find(
-                (right) => right.id === `WR-${field.id}`,
-              );
               const projectedEnergyCostCents =
                 Number.isFinite(plannedMm) && plannedMm > 0
                   ? irrigationEnergyCostCents({
@@ -493,6 +500,7 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
             availabilityFactor,
             droughtAdjustedCapacityLpm: deliverableCapacityLpm,
             energyCostCentsPerKwh: source.energy_cost_cents_per_kwh,
+            ...(input['acres'] === undefined ? {} : { requestedAcres: acres }),
             ...(ignoredArgs.length === 0 ? {} : { ignoredArgs }),
             ...(capacityRegression && input['allowCapacityRegression'] !== true
               ? {
@@ -664,19 +672,13 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
             : { permanentVegetatedBufferFt: bufferFt }),
         };
         const distances = {
-          distanceToWaterM:
-            typeof input['distanceToWaterM'] === 'number'
-              ? input['distanceToWaterM']
-              : catalog.distanceToWaterM,
-          distanceToWellM:
-            typeof input['distanceToWellM'] === 'number'
-              ? input['distanceToWellM']
-              : catalog.distanceToWellM,
-          distanceToHouseM:
-            typeof input['distanceToHouseM'] === 'number'
-              ? input['distanceToHouseM']
-              : catalog.distanceToHouseM,
+          distanceToWaterM: catalog.distanceToWaterM,
+          distanceToWellM: catalog.distanceToWellM,
+          distanceToHouseM: catalog.distanceToHouseM,
         };
+        const ignoredOverrides = keys.filter(
+          (key) => input[key] !== undefined,
+        );
         try {
           const updated = {
             ...withFieldSetbacks(field, distances),
@@ -694,9 +696,10 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
               fieldId,
               ...distances,
               ...classification,
-              source: keys.some((key) => input[key] !== undefined)
-                ? 'caller'
-                : 'parcel_catalog',
+              source: 'parcel_catalog',
+              ...(ignoredOverrides.length === 0
+                ? {}
+                : { ignoredArgs: ignoredOverrides }),
             },
           };
         } catch (error) {

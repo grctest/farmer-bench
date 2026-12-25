@@ -15,6 +15,7 @@ import {
   type ContractorService,
   cancellationPenaltyFromCostCents,
   contractorAdjustedRemainingPct,
+  contractorAvailableCrewDays,
   contractorQuotedRateCents,
   contractorWeekQuote,
   regionalContractorIndex,
@@ -464,8 +465,11 @@ function contractorMarketView(
         quote.baseRateCents,
         adjusted,
       );
-      const availableCrewDays = Math.floor(
-        (adjusted / 100) * quote.poolCrewDays,
+      // Capped at the physically free crew-days (pool minus seeded and farm
+      // bookings) through the shared capacity helper, not raw adjusted pct.
+      const availableCrewDays = contractorAvailableCrewDays(
+        quote,
+        contractorContext(state, service, weekIndex),
       );
       return {
         ...quote,

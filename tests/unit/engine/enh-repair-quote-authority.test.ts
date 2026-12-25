@@ -16,6 +16,7 @@ import {
   machineRepairQuote,
   machineSaleQuoteCents,
   realisticResaleValueCents,
+  repairValueGainCents,
   resaleValueAtCondition,
 } from '../../../src/farmbench/engine/machinery.ts';
 import { createMachinerySystem } from '../../../src/farmbench/engine/machinery-system.ts';
@@ -96,6 +97,19 @@ describe('repair quote authority', () => {
     expect(data.partsCostCents).toBe(quote.partsCents);
     expect(data.downtimeDays).toBe(quote.days);
     expect(quote.totalCents).toBe(quote.partsCents + quote.labourCents);
+    expect(quote.conditionAfter).toBe(
+      Math.min(100, machine.condition + quote.conditionGainApplied),
+    );
+    expect(quote.resaleBeforeCents).toBe(
+      realisticResaleValueCents(machine, machine.condition),
+    );
+    expect(quote.resaleAfterCents).toBe(
+      realisticResaleValueCents(machine, quote.conditionAfter),
+    );
+    expect(quote.valueGainCents).toBe(
+      repairValueGainCents(machine, quote.conditionGainApplied),
+    );
+    expect(quote.netNavCents).toBe(quote.valueGainCents - quote.totalCents);
     expect(cashBefore - session.run.state.finance.cashCents).toBe(
       quote.labourCents,
     );

@@ -211,6 +211,8 @@ export interface InfrastructureAssetState {
   /** Idempotency stamp for a construct work order that restored this asset. */
   readonly lastConstructWorkOrderId?: string;
   readonly lastConstructMachineId?: string;
+  /** Crop year of the last construct condition gain; caps one gain per year. */
+  readonly constructYearIndex?: number;
   /** Dust-sweep stamp: a priced cleanup resets the bin/silo dust credit clock. */
   readonly lastDustSweepYearIndex?: number;
   readonly lastDustSweepDay?: number;
@@ -1256,6 +1258,7 @@ export function applyInfrastructureConstruction(
   if (
     existing === undefined ||
     existing.lastConstructWorkOrderId === input.workOrderId ||
+    existing.constructYearIndex === input.clock.yearIndex ||
     existing.conditionPct >= 100
   ) {
     return {
@@ -1284,6 +1287,7 @@ export function applyInfrastructureConstruction(
   updated[index] = {
     ...rest,
     conditionPct,
+    constructYearIndex: input.clock.yearIndex,
     ...(restored === true
       ? {
           failed: true,
@@ -1346,11 +1350,15 @@ export const FAILED_BARN_CAPACITY_LOSS_HEAD = 20;
  * `Math.max` against infrastructure assets so one barn is never charged twice.
  */
 export function barnCapacityLossHead(state: FarmState): number {
-  return state.structures.filter(
+  const failedStructures = state.structures.filter(
     (structure) =>
       structure.id === 'barn' &&
       structure.condition <= STRUCTURE_FAILED_CONDITION_PCT,
   ).length;
+  const failedAssets = (
+    state.extendedSystems?.infrastructure?.assets ?? []
+  ).filter((asset) => asset.kind === 'barn' && asset.failed === true).length;
+  return Math.max(failedStructures, failedAssets);
 }
 
 /** True when a fixed structure still provides its advertised service. */
@@ -1751,7 +1759,8 @@ export function applyStructureConstruction(
   if (
     gain <= 0 ||
     structure.condition >= 100 ||
-    structure.lastConstructWorkOrderId === input.workOrderId
+    structure.lastConstructWorkOrderId === input.workOrderId ||
+    structure.constructYearIndex === input.clock.yearIndex
   ) {
     return {
       state,
@@ -2291,7 +2300,7 @@ export function storageDustStatus(
   readonly advisory: boolean;
   readonly refusal: boolean;
   readonly lotCount: number;
-  readonly enablingTool: 'repair_infrastructure_asset';
+  readonly enablingTool: 'manage_storage';
 } {
   const lots = lotsInStructure(state, structureId);
   const sweepFresh =
@@ -2306,7 +2315,7 @@ export function storageDustStatus(
     advisory: dustLoadPct >= STORAGE_DUST_ADVISORY_THRESHOLD,
     refusal: dustLoadPct >= STORAGE_DUST_REFUSAL_THRESHOLD,
     lotCount: lots.length,
-    enablingTool: 'repair_infrastructure_asset',
+    enablingTool: 'manage_storage',
   };
 }
 
@@ -2373,8 +2382,8 @@ export function authorizeStorageEntry(
               yearIndex: clock.yearIndex,
               phase: clock.phase,
               code: STORAGE_DUST_WARNING_CODE,
-              message: `Dust load ${dust.dustLoadPct} in ${structureId}: ventilate and schedule a cleanup before the next entry; use repair_infrastructure_asset`,
-              enablingTool: 'repair_infrastructure_asset',
+              message: `Dust load ${dust.dustLoadPct} in ${structureId}: ventilate and schedule a cleanup before the next entry; use manage_storage clean_bin`,
+              enablingTool: 'manage_storage',
             },
           ],
         },
@@ -2398,8 +2407,8 @@ export function authorizeStorageEntry(
           yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: STORAGE_ENTRY_REFUSED_CODE,
-          message: `Entry to ${structureId} refused (${reasons.join('; ')}); use repair_infrastructure_asset`,
-          enablingTool: 'repair_infrastructure_asset',
+          message: `Entry to ${structureId} refused (${reasons.join('; ')}); use manage_storage clean_bin or repair_infrastructure_asset`,
+          enablingTool: 'manage_storage',
         },
       ],
     },
@@ -3568,8 +3577,8 @@ function applyStorageNightTail(
           code: STORAGE_DUST_WARNING_CODE,
           message:
             `Dust load ${dust.dustLoadPct} in ${structure.id} is at/above advisory ${STORAGE_DUST_ADVISORY_THRESHOLD}; ` +
-            'ventilate and clean before the next entry; use repair_infrastructure_asset',
-          enablingTool: 'repair_infrastructure_asset',
+            'ventilate and clean before the next entry; use manage_storage clean_bin',
+          enablingTool: 'manage_storage',
         },
       ],
     };

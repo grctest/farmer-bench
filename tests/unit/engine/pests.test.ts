@@ -21,6 +21,9 @@ import {
   pestSettledValueFactor,
   pestSettlementEconomics,
   projectResistanceTrajectory,
+  cropSprayWindowAlert,
+  sclerotiniaAffectsCrop,
+  sclerotiniaHostCropIds,
 } from '../../../src/farmbench/engine/pests.ts';
 
 // @lat: [[unit-engine#Engine unit tests#pest pressure]]
@@ -284,8 +287,29 @@ describe('bounded consecutive-day pest pressure', () => {
     expect(next.weeds).toBe(PEST_MAX_DAILY_ACCRUAL_BASIS_POINTS / 10_000);
   });
 
-  test('scouting pressure is a bounded recent peak', () => {
-    const history = [
+  test('spray-window alert copy stays in player language', () => {
+    const alert = cropSprayWindowAlert({
+      cropId: 'potato',
+      fieldId: 'F-001',
+      floweringDay: 200,
+      currentDay: 195,
+      pressure: 0.5,
+    });
+    if (alert === null) throw new TypeError('expected a spray window alert');
+    expect(alert.message).not.toContain('spray_field');
+    expect(alert.message).toContain('treat before the window closes');
+    expect(alert.enablingTool).toBe('spray_field');
+  });
+
+  test('the shared Sclerotinia profile reaches every host crop', () => {
+    expect(sclerotiniaHostCropIds()).toEqual(['dry_bean', 'sunflower']);
+    expect(sclerotiniaAffectsCrop('dry_bean')).toBe(true);
+    expect(sclerotiniaAffectsCrop('sunflower')).toBe(true);
+    expect(sclerotiniaAffectsCrop('corn')).toBe(false);
+    expect(sclerotiniaAffectsCrop(undefined)).toBe(false);
+  });
+
+  test('scouting pressure is a bounded recent peak', () => {    const history = [
       { yearIndex: 0, day: 1, pressure: 0.9 },
       { yearIndex: 0, day: 3, pressure: 0.4 },
       { yearIndex: 0, day: 20, pressure: 0.1 },

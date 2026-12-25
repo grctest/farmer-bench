@@ -12,6 +12,7 @@ import {
 } from '@/components/common/game-ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { ReceiptSeal } from '@/components/game/receipt-celebration';
 import type {
   BuyerStandingView,
   BuyerTermsView,
@@ -20,6 +21,7 @@ import type {
   ElevatorView,
   MarketingView,
   MarketPositionsView,
+  OutletQuoteView,
   SaleableLotView,
   SettlementReceiptBoardView,
   SettlementReceiptView,
@@ -46,6 +48,11 @@ const HEADING =
 const MUTED = 'text-muted-foreground';
 const ROW = 'flex flex-wrap items-baseline gap-2 text-xs';
 const TABLE_ROW = 'border-t border-border/50 [&>td]:py-1';
+
+/** A counterparty id is reference material; the surface names the buyer. */
+function counterpartyName(counterpartyId: string): string {
+  return titleCase(counterpartyId.replaceAll('_', ' '));
+}
 
 /**
  * Lists above this many rows switch to a virtualized viewport; below it the
@@ -101,6 +108,7 @@ type LotRowProps = {
   currentDay?: number;
   daysHeld?: ReadonlyMap<string, number>;
   storageLots?: ReadonlyMap<string, StorageLotFlags>;
+  outletMatrix?: readonly OutletQuoteView[];
 };
 
 function lotRowKey(index: number, data: LotRowProps): string {
@@ -122,14 +130,89 @@ function lotQualityLines(
   });
 }
 
+function OutletMatrixPanel({
+  outlets,
+}: {
+  outlets: readonly OutletQuoteView[];
+}) {
+  if (outlets.length === 0) return null;
+  return (
+    <details className="mt-1">
+      <summary className={`cursor-pointer text-[11px] ${MUTED}`}>
+        Outlet matrix · {outlets.length} outlet
+        {outlets.length === 1 ? '' : 's'}
+      </summary>
+      <table className="mt-1 w-full text-[11px]">
+        <thead>
+          <tr className={`text-left ${MUTED}`}>
+            <th scope="col">Outlet</th>
+            <th scope="col">Type</th>
+            <th scope="col" className="text-right">
+              Premium
+            </th>
+            <th scope="col" className="text-right">
+              Net/unit
+            </th>
+            <th scope="col" className="text-right">
+              Capacity left
+            </th>
+            <th scope="col">Gate</th>
+          </tr>
+        </thead>
+        <tbody className="tabular-nums">
+          {outlets.map((outlet) => (
+            <tr
+              key={`${outlet.lotId}-${outlet.channelId}`}
+              className={TABLE_ROW}
+            >
+              <td>{outlet.name}</td>
+              <td>{outlet.channelType}</td>
+              <td className="text-right">
+                {outlet.effectivePremiumPct === 0
+                  ? '—'
+                  : `${outlet.effectivePremiumPct > 0 ? '+' : ''}${Math.round(outlet.effectivePremiumPct * 10) / 10}%`}
+              </td>
+              <td className="text-right">
+                <MoneyValue cents={outlet.netCentsPerUnit} state="estimate" />
+              </td>
+              <td className="text-right">
+                {outlet.remainingCapacity === undefined ||
+                outlet.remainingCapacity === null
+                  ? '—'
+                  : `${outlet.remainingCapacity} ${outlet.unit}`}
+              </td>
+              <td>
+                {outlet.gateSatisfied
+                  ? 'open'
+                  : outlet.gradeAccepted === false
+                    ? 'grade rejected'
+                    : outlet.certificationRequired === undefined ||
+                        outlet.certificationRequired === null
+                      ? 'blocked'
+                      : `needs ${outlet.certificationRequired}`}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className={`mt-0.5 text-[10px] ${MUTED}`}>
+        Estimates from the same channel premium, grade and certification rules
+        the sale path applies; the spot row is the lot quote above.
+      </p>
+    </details>
+  );
+}
+
 function LotDetail({
   lot,
   quality,
   mixing,
+  outlets,
 }: {
   lot: SaleableLotView;
   quality: ReturnType<typeof lotQuality>;
   mixing: string | undefined;
+  outlets?: readonly OutletQuoteView[];
 }) {
   return (
     <>
@@ -173,6 +256,7 @@ function LotDetail({
         </dl>
         <InspectionPanel lot={lot} />
       </details>
+      <OutletMatrixPanel outlets={outlets ?? []} />
     </>
   );
 }
@@ -187,6 +271,21 @@ function LotGrade({
   return (
     <>
       {lot.grade ?? 'ungraded'}
+      {lot.flowerGrade === undefined ||
+      lot.flowerGrade === null ||
+      lot.flowerGrade === lot.grade ? null : (
+        <span className="ml-1 text-muted-foreground">
+          flower grade {lot.flowerGrade}
+        </span>
+      )}
+      {lot.unknownGrade === true ? (
+        <span
+          className="ml-1 text-warning"
+          title="Grade not in the published haircut table; the default haircut was applied."
+        >
+          unlisted
+        </span>
+      ) : null}
       {lot.inspectionRecommended === true ? <RiskBadge level="medium" /> : null}
       {lot.phiViolated ? (
         <span className="ml-1 text-destructive">PHI</span>
@@ -220,6 +319,30 @@ function Haircut({ lot }: { lot: SaleableLotView }) {
   );
 }
 
+/** The market close behind a lot's quote, flagged when it is not today's. */
+function QuoteAgeBadge({ lot }: { lot: SaleableLotView }) {
+  if (lot.quoteAgeDays === undefined || lot.quoteDay === undefined) return null;
+  if (lot.quoteAgeDays === 0) {
+    return (
+      <span
+        className={`ml-1 text-[10px] ${MUTED}`}
+        title={`Quoted on day ${lot.quoteDay}.`}
+      >
+        quote day {lot.quoteDay}
+      </span>
+    );
+  }
+  return (
+    <Badge
+      variant="destructive"
+      className="ml-1 text-[10px]"
+      title={`Quoted on day ${lot.quoteDay}; ${lot.quoteAgeDays} day(s) old.`}
+    >
+      stale · {lot.quoteAgeDays}d
+    </Badge>
+  );
+}
+
 function SaleableLotRow({
   index,
   lots,
@@ -227,6 +350,7 @@ function SaleableLotRow({
   currentDay,
   daysHeld,
   storageLots,
+  outletMatrix,
   style,
   ariaAttributes,
 }: RowComponentProps<LotRowProps>) {
@@ -234,6 +358,7 @@ function SaleableLotRow({
   if (lot === undefined) return null;
   const quality = lotQualityLines(lot, currentDay, daysHeld, storageLots);
   const mixing = mixingWarning(lot);
+  const outlets = outletMatrix?.filter((row) => row.lotId === lot.lotId);
   return (
     <li
       {...ariaAttributes}
@@ -241,13 +366,14 @@ function SaleableLotRow({
       className="border-t border-border/50 px-1 py-1"
     >
       <div className="flex flex-wrap items-baseline gap-2">
-        <span className="font-mono">{lot.lotId}</span>
+        <span title={lot.lotId}>Lot {index + 1}</span>
         <span>{titleCase(lot.cropId)}</span>
         <span className="tabular-nums">
           {lot.quantity} {lot.unit}
         </span>
         <span>
           <LotGrade lot={lot} cause={gradeCause(quality)} />
+          <QuoteAgeBadge lot={lot} />
         </span>
         <span className="tabular-nums">
           <MoneyValue cents={lot.netQuoteCentsPerUnit} />
@@ -267,7 +393,12 @@ function SaleableLotRow({
           </Button>
         )}
       </div>
-      <LotDetail lot={lot} quality={quality} mixing={mixing} />
+      <LotDetail
+        lot={lot}
+        quality={quality}
+        mixing={mixing}
+        {...(outlets === undefined ? {} : { outlets })}
+      />
     </li>
   );
 }
@@ -278,12 +409,16 @@ export function SaleableLots({
   currentDay,
   daysHeld,
   storageLots,
+  gradeLadder,
+  outletMatrix,
 }: {
   lots: readonly SaleableLotView[];
   onSell?: (lot: SaleableLotView) => void;
   currentDay?: number;
   daysHeld?: ReadonlyMap<string, number>;
   storageLots?: ReadonlyMap<string, StorageLotFlags>;
+  gradeLadder?: readonly { readonly grade: string; readonly rate: number }[];
+  outletMatrix?: readonly OutletQuoteView[];
 }) {
   const rowHeight = useDynamicRowHeight({
     defaultRowHeight: 68,
@@ -312,6 +447,7 @@ export function SaleableLots({
             ...(currentDay === undefined ? {} : { currentDay }),
             ...(daysHeld === undefined ? {} : { daysHeld }),
             ...(storageLots === undefined ? {} : { storageLots }),
+            ...(outletMatrix === undefined ? {} : { outletMatrix }),
           }}
           rowKey={lotRowKey}
           defaultHeight={256}
@@ -343,7 +479,7 @@ export function SaleableLots({
               </tr>
             </thead>
             <tbody className="tabular-nums">
-              {lots.map((lot) => {
+              {lots.map((lot, index) => {
                 const quality = lotQualityLines(
                   lot,
                   currentDay,
@@ -354,13 +490,14 @@ export function SaleableLots({
                 return (
                   <Fragment key={lot.lotId}>
                     <tr className={TABLE_ROW}>
-                      <td className="font-mono">{lot.lotId}</td>
+                      <td title={lot.lotId}>Lot {index + 1}</td>
                       <td>{titleCase(lot.cropId)}</td>
                       <td className="text-right">
                         {lot.quantity} {lot.unit}
                       </td>
                       <td>
                         <LotGrade lot={lot} cause={gradeCause(quality)} />
+                        <QuoteAgeBadge lot={lot} />
                       </td>
                       <td className="text-right">
                         <MoneyValue cents={lot.netQuoteCentsPerUnit} />
@@ -387,6 +524,13 @@ export function SaleableLots({
                           lot={lot}
                           quality={quality}
                           mixing={mixing}
+                          {...(outletMatrix === undefined
+                            ? {}
+                            : {
+                                outlets: outletMatrix.filter(
+                                  (row) => row.lotId === lot.lotId,
+                                ),
+                              })}
                         />
                       </td>
                     </tr>
@@ -403,6 +547,17 @@ export function SaleableLots({
           adjustments - an estimate, not the ticket. Final settlement comes
           from the elevator ticket; the price advice card sits under Marketing
           signals.
+        </p>
+      )}
+      {gradeLadder === undefined || gradeLadder.length === 0 ? null : (
+        <p className={`mt-1 text-[10px] ${MUTED}`}>
+          Grade ladder:{' '}
+          {gradeLadder
+            .map(
+              (row) =>
+                `${row.grade} ${Math.round(row.rate * 10_000) / 100}%`,
+            )
+            .join(' · ')}
         </p>
       )}
     </div>
@@ -436,9 +591,15 @@ function InspectionPanel({ lot }: { lot: SaleableLotView }) {
       )}
       <p className="mt-1 text-[11px]">
         Grade {lot.grade ?? 'ungraded'}
+        {lot.flowerGrade === undefined ||
+        lot.flowerGrade === null ||
+        lot.flowerGrade === lot.grade
+          ? ''
+          : ` · flower grade ${lot.flowerGrade}`}
         {lot.gradeDiscountRate === undefined
           ? ''
           : ` · discount ${Math.round(lot.gradeDiscountRate * 10_000) / 100}%`}
+        {lot.unknownGrade === true ? ' · unlisted grade, default haircut' : ''}
       </p>
     </div>
   );
@@ -452,7 +613,7 @@ type BuyerRowProps = {
 type BuyerComparisonRow = ReturnType<typeof buyerComparison>[number];
 
 const COMPARISON_COLUMNS =
-  'grid grid-cols-[minmax(0,1.2fr)_repeat(5,minmax(0,0.6fr))] gap-2';
+  'grid grid-cols-[minmax(0,1.2fr)_repeat(6,minmax(0,0.6fr))] gap-2';
 
 type ComparisonRowProps = {
   rows: readonly BuyerComparisonRow[];
@@ -483,9 +644,8 @@ function ComparisonRow({
         suspended ? MUTED : ''
       }`}
     >
-      <span className="truncate font-mono">
-        <span className="mr-1 text-muted-foreground">#{index + 1}</span>
-        {row.counterpartyId}
+      <span className="truncate" title={row.counterpartyId}>
+        Buyer #{index + 1}
         {suspended ? ' · suspended' : ''}
         {row.counterpartyId === bestId ? ' · best net' : ''}
       </span>
@@ -498,7 +658,19 @@ function ComparisonRow({
         ×{Math.round(row.relativeMultiplier * 100) / 100}
       </span>
       <span className="text-right">
-        <MoneyValue cents={row.netEstimateCents} state="estimate" />
+        {row.termsMultiplier === undefined
+          ? '—'
+          : `×${Math.round(row.termsMultiplier * 100) / 100}`}
+      </span>
+      <span
+        className="text-right"
+        title={
+          row.deliveryMissPenaltyCents === undefined
+            ? 'Net after standing and payment terms (estimate).'
+            : `Net after standing and terms, less the ${row.deliveryMissPenaltyCents}¢ delivery-miss penalty (estimate).`
+        }
+      >
+        <MoneyValue cents={row.netAfterTermsCents} state="estimate" />
       </span>
     </li>
   );
@@ -528,7 +700,7 @@ function BuyerRow({
       }`}
     >
       <div className="flex flex-wrap items-baseline gap-2">
-        <span className="font-mono">{buyer.counterpartyId}</span>
+        <span title={buyer.counterpartyId}>Buyer {index + 1}</span>
         <Badge variant="outline">{buyer.band}</Badge>
         {suspension === undefined ? null : (
           <Badge variant="destructive">{suspension}</Badge>
@@ -660,6 +832,7 @@ export function BuyerBoard({
                 <span className="text-right">Score</span>
                 <span className="text-right">Standing</span>
                 <span className="text-right">Relative</span>
+                <span className="text-right">Terms</span>
                 <span className="text-right">Net/unit</span>
               </div>
               <List
@@ -697,6 +870,9 @@ export function BuyerBoard({
                     Relative
                   </th>
                   <th scope="col" className="text-right">
+                    Terms
+                  </th>
+                  <th scope="col" className="text-right">
                     Net/unit
                   </th>
                 </tr>
@@ -709,11 +885,8 @@ export function BuyerBoard({
                       suspendedIds.has(row.counterpartyId) ? MUTED : ''
                     }`}
                   >
-                    <td className="font-mono">
-                      <span className="mr-1 text-muted-foreground">
-                        #{index + 1}
-                      </span>
-                      {row.counterpartyId}
+                    <td title={row.counterpartyId}>
+                      Buyer #{index + 1}
                       {suspendedIds.has(row.counterpartyId)
                         ? ' · suspended'
                         : ''}
@@ -730,8 +903,13 @@ export function BuyerBoard({
                       ×{Math.round(row.relativeMultiplier * 100) / 100}
                     </td>
                     <td className="text-right">
+                      {row.termsMultiplier === undefined
+                        ? '—'
+                        : `×${Math.round(row.termsMultiplier * 100) / 100}`}
+                    </td>
+                    <td className="text-right">
                       <MoneyValue
-                        cents={row.netEstimateCents}
+                        cents={row.netAfterTermsCents}
                         state="estimate"
                       />
                     </td>
@@ -743,12 +921,14 @@ export function BuyerBoard({
           {bestOpen === undefined ? null : (
             <p className="mt-1 text-[10px]">
               Best open buyer:{' '}
-              <span className="font-mono">{bestOpen.counterpartyId}</span> at{' '}
-              <MoneyValue cents={bestOpen.netEstimateCents} state="estimate" />{' '}
+              <span title={bestOpen.counterpartyId}>
+                {counterpartyName(bestOpen.counterpartyId)}
+              </span>{' '}
+              at <MoneyValue cents={bestOpen.netEstimateCents} state="estimate" />{' '}
               per unit
               {bestSuspended === undefined
                 ? '.'
-                : `; ${bestSuspended.counterpartyId} is suspended, so clear the block before selling there.`}
+                : `; ${counterpartyName(bestSuspended.counterpartyId)} is suspended, so clear the block before selling there.`}
             </p>
           )}
           <p className={`mt-1 text-[10px] ${MUTED}`}>
@@ -967,6 +1147,11 @@ export function SettlementReceiptBoard({
             >
               <div className="flex flex-wrap items-baseline gap-2">
                 <span className="font-mono">{receipt.ticketId}</span>
+                <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden">
+                  <span className="scale-50">
+                    <ReceiptSeal ok />
+                  </span>
+                </span>
                 {latest?.ticketId === receipt.ticketId ? (
                   <Badge variant="secondary">latest</Badge>
                 ) : null}
@@ -1082,16 +1267,46 @@ export function CustomHireBoard({
   );
 }
 
+/**
+ * Staleness is a crop-year comparison when the view publishes the expiry
+ * year, so a prior-year signal cannot look fresh after the calendar resets.
+ */
+function adviceStaleness(
+  signal: {
+    readonly expiresDay: number;
+    readonly expiresYearIndex?: number;
+    readonly signalExpiryDay?: number;
+    readonly signalExpiryYearIndex?: number;
+  },
+  currentDay?: number,
+  currentYearIndex?: number,
+): { readonly stale: boolean; readonly daysStale: number } {
+  if (currentDay === undefined) return { stale: false, daysStale: 0 };
+  const expiryDay = signal.signalExpiryDay ?? signal.expiresDay;
+  const expiryYear = signal.signalExpiryYearIndex ?? signal.expiresYearIndex;
+  if (expiryYear !== undefined && currentYearIndex !== undefined) {
+    const daysStale =
+      (currentYearIndex - expiryYear) * 365 + currentDay - expiryDay;
+    return { stale: daysStale > 0, daysStale: Math.max(0, daysStale) };
+  }
+  const daysStale = currentDay - expiryDay;
+  return { stale: daysStale > 0, daysStale: Math.max(0, daysStale) };
+}
+
 export function MarketingSignals({
   marketing,
   buyerTerms,
   currentDay,
+  currentYearIndex,
   settlementDetails,
+  onOpenAction,
 }: {
   marketing: MarketingView | undefined;
   buyerTerms: BuyerTermsView | undefined;
   currentDay?: number;
+  currentYearIndex?: number;
   settlementDetails?: SettlementDetails;
+  onOpenAction?: (id: string, prefill?: Record<string, unknown>) => void;
 }) {
   if (
     marketing === undefined &&
@@ -1114,50 +1329,76 @@ export function MarketingSignals({
               {marketing.targets} targets
             </span>
           </div>
-          {marketing.adviceSignal === null ? null : (
-            <div className="rounded border border-dashed p-1.5">
-              <div className={ROW}>
-                <span className="font-mono">
-                  {marketing.adviceSignal.sourceId}
-                </span>
-                <Badge variant="outline">{marketing.adviceSignal.topic}</Badge>
-                <span className="ml-auto text-[10px] uppercase text-muted-foreground">
-                  estimate
-                </span>
-              </div>
-              <p className="mt-0.5">
-                {marketing.adviceSignal.kind} signal{' '}
-                <span className="font-medium tabular-nums">
-                  {marketing.adviceSignal.value}
-                </span>{' '}
-                ± {marketing.adviceSignal.errorBand}
-              </p>
-              <p
-                className={
-                  currentDay !== undefined &&
-                  currentDay > marketing.adviceSignal.expiresDay
-                    ? 'text-warning'
-                    : MUTED
-                }
-              >
-                accuracy {Math.round(marketing.adviceSignal.accuracy * 100)}% ·
-                bias {marketing.adviceSignal.bias} · issued day{' '}
-                {marketing.adviceSignal.observedDay} · expires day{' '}
-                {marketing.adviceSignal.expiresDay}
-                {currentDay !== undefined &&
-                currentDay > marketing.adviceSignal.expiresDay
-                  ? ` · stale by ${currentDay - marketing.adviceSignal.expiresDay} day${
-                      currentDay - marketing.adviceSignal.expiresDay === 1
+          {marketing.adviceSignal === null
+            ? null
+            : (() => {
+                const advice = marketing.adviceSignal;
+                const staleness = adviceStaleness(
+                  advice,
+                  currentDay,
+                  currentYearIndex,
+                );
+                return (
+                  <div className="rounded border border-dashed p-1.5">
+                    <div className={ROW}>
+                      <span className="font-mono">{advice.sourceId}</span>
+                      <Badge variant="outline">{advice.topic}</Badge>
+                      <span className="ml-auto text-[10px] uppercase text-muted-foreground">
+                        estimate
+                      </span>
+                    </div>
+                    <p className="mt-0.5">
+                      {advice.kind} signal{' '}
+                      <span className="font-medium tabular-nums">
+                        {advice.value}
+                      </span>{' '}
+                      ± {advice.errorBand}
+                    </p>
+                    <p className={staleness.stale ? 'text-warning' : MUTED}>
+                      accuracy {Math.round(advice.accuracy * 100)}% · bias{' '}
+                      {advice.bias} · issued day {advice.observedDay} · expires
+                      day {advice.expiresDay}
+                      {advice.expiresYearIndex === undefined
                         ? ''
-                        : 's'
-                    }`
-                  : ''}
-              </p>
-              {marketing.adviceSignal.conflictOfInterest ? (
-                <p className="text-warning">Advisor may profit from this.</p>
-              ) : null}
-            </div>
-          )}
+                        : ` · year ${advice.expiresYearIndex}`}
+                      {staleness.stale
+                        ? ` · stale by ${staleness.daysStale} day${
+                            staleness.daysStale === 1 ? '' : 's'
+                          }`
+                        : ''}
+                    </p>
+                    {staleness.stale && onOpenAction !== undefined ? (
+                      <div className="mt-1 flex flex-wrap items-center gap-1">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => onOpenAction('request-advice', {})}
+                        >
+                          Request fresh read
+                        </Button>
+                        <span className="text-[10px] text-warning">
+                          Stale advice cannot be attached to a new sale until
+                          it is refreshed.
+                        </span>
+                      </div>
+                    ) : null}
+                    {advice.conflictOfInterest ? (
+                      <p className="text-warning">
+                        Advisor may profit from this.
+                      </p>
+                    ) : null}
+                    {advice.capBps === undefined ? null : (
+                      <p className={MUTED}>
+                        price cap{' '}
+                        {Math.round((advice.capBps / 10000) * 100) / 100}%
+                        {advice.standingEffect === undefined
+                          ? ''
+                          : ` · standing ${advice.standingEffect === 'none' ? 'unaffected' : advice.standingEffect}`}
+                      </p>
+                    )}
+                  </div>
+                );
+              })()}
           {marketing.forecasts.slice(0, 4).map((forecast) => (
             <div key={forecast.id} className={ROW}>
               <span className="font-mono">{forecast.id}</span>
@@ -1612,8 +1853,10 @@ export function TypedReadout({
 
 export function PositionBook({
   positions,
+  onOpenAction,
 }: {
   positions: MarketPositionsView | undefined;
+  onOpenAction?: (id: string, prefill?: Record<string, unknown>) => void;
 }) {
   if (positions === undefined) return null;
   const { futures, options } = positions;
@@ -1622,7 +1865,9 @@ export function PositionBook({
       <div>
         <h3 className={HEADING}>Positions & options</h3>
         <p className={`text-xs ${MUTED}`}>
-          No open futures or option positions.
+          No open futures or option positions. Without one, stored stock is
+          fully exposed to the spot price; a futures or option position only
+          appears here once you book one.
         </p>
       </div>
     );
@@ -1662,7 +1907,44 @@ export function PositionBook({
                         ? ''
                         : `year ${position.marginCallYearIndex} `
                     }day ${position.marginCallDeadlineDay}`}
+                {position.marginCallDaysLeft === undefined
+                  ? ''
+                  : ` · ${position.marginCallDaysLeft} day${
+                      position.marginCallDaysLeft === 1 ? '' : 's'
+                    } left`}
+                {position.liquidationPriceCents === undefined
+                  ? ''
+                  : ` · forced sale at ${money(position.liquidationPriceCents)}`}
+                {position.worstCaseLossCents === undefined
+                  ? ''
+                  : ` · worst case loss ${money(position.worstCaseLossCents)}`}
                 {' · add margin or reduce the position before liquidation.'}
+                {onOpenAction === undefined ? null : (
+                  <span className="mt-1 flex flex-wrap gap-1">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        onOpenAction('deposit-margin', {
+                          positionId: position.id,
+                        })
+                      }
+                    >
+                      Deposit margin
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() =>
+                        onOpenAction('close-futures', {
+                          positionId: position.id,
+                        })
+                      }
+                    >
+                      Close position
+                    </Button>
+                  </span>
+                )}
               </li>
             ))}
           </ul>
@@ -1706,11 +1988,64 @@ export function PositionBook({
                 <dd className="text-right tabular-nums">
                   year {position.expiryYearIndex} · day {position.expiryDay}
                 </dd>
+                {position.daysToExpiry === undefined ? null : (
+                  <>
+                    <dt className={MUTED}>Days to delivery</dt>
+                    <dd className="text-right tabular-nums">
+                      {position.daysToExpiry} d
+                    </dd>
+                  </>
+                )}
+                {position.nightlyCarryCents === undefined ? null : (
+                  <>
+                    <dt className={MUTED}>Carry / night</dt>
+                    <dd className="text-right tabular-nums">
+                      {money(position.nightlyCarryCents)}
+                    </dd>
+                  </>
+                )}
+                {position.worstCaseLossCents === undefined ? null : (
+                  <>
+                    <dt className={MUTED}>Worst case (floor exit)</dt>
+                    <dd className="text-right tabular-nums">
+                      {money(position.worstCaseLossCents)}
+                    </dd>
+                  </>
+                )}
               </dl>
               <p className={`mt-0.5 text-[10px] ${MUTED}`}>
-                The mark is the engine&apos;s last nightly settlement price, not
-                a live quote; its exact as-of time is not published.
+                {position.lastMarkDay === undefined
+                  ? `The mark is the engine's last nightly settlement price, not a live quote; its exact as-of time is not published.`
+                  : `Mark is the engine's last nightly settlement price, stamped year ${
+                      position.lastMarkYearIndex ?? 0
+                    } · day ${position.lastMarkDay}; it is not a live quote.`}
               </p>
+              {onOpenAction === undefined ? null : (
+                <span className="mt-1 flex flex-wrap gap-1">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      onOpenAction('close-futures', {
+                        positionId: position.id,
+                      })
+                    }
+                  >
+                    Close
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() =>
+                      onOpenAction('roll-futures', {
+                        positionId: position.id,
+                      })
+                    }
+                  >
+                    Roll
+                  </Button>
+                </span>
+              )}
               <MetricGauge
                 label="Margin cover · assets ÷ margin"
                 value={
@@ -1777,13 +2112,35 @@ export function PositionBook({
                 <span className="tabular-nums">
                   <MoneyValue
                     cents={
-                      option.kind === 'call'
-                        ? option.strikeCentsPerUnit + option.premiumCentsPerUnit
-                        : option.strikeCentsPerUnit - option.premiumCentsPerUnit
+                      option.breakEvenCentsPerUnit ??
+                      (option.kind === 'call'
+                        ? option.strikeCentsPerUnit +
+                          option.premiumCentsPerUnit
+                        : option.strikeCentsPerUnit -
+                          option.premiumCentsPerUnit)
                     }
                     state="estimate"
                   />
                 </span>
+                {option.maxLossCents === undefined ? null : (
+                  <>
+                    <span className={MUTED}>Most you can lose</span>
+                    <span className="tabular-nums">
+                      <MoneyValue
+                        cents={option.maxLossCents}
+                        state="estimate"
+                      />
+                    </span>
+                  </>
+                )}
+                {option.underlyingPriceCents === undefined ? null : (
+                  <>
+                    <span className={MUTED}>Underlying</span>
+                    <span className="tabular-nums">
+                      {money(option.underlyingPriceCents)}
+                    </span>
+                  </>
+                )}
                 {option.pnlCents === undefined ? null : (
                   <>
                     <span className={MUTED}>Profit / loss</span>
@@ -1814,6 +2171,10 @@ export function PositionBook({
                         option.expiresYearIndex === undefined
                           ? ''
                           : ` · year ${option.expiresYearIndex}`
+                      }${
+                        option.daysToExpiry === undefined
+                          ? ''
+                          : ` · ${option.daysToExpiry} d left`
                       }`}
                 </span>
               </div>

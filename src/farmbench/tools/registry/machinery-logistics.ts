@@ -10,8 +10,10 @@ import {
 import {
   DIESEL_PRICE_CENTS_PER_L,
   FUEL_DELIVERY_FEE_CENTS_PER_L,
+  FUEL_CONTAMINATED_CODE,
   fuelBulkDiscountRate,
   fuelDeliveryCostCents,
+  fuelLotExitGate,
 } from '../../engine/fuel-pricing.ts';
 import {
   SHED_SQ_FT_PER_IMPLEMENT,
@@ -999,6 +1001,40 @@ export const refuelToolEntry: OrderedToolDefinition = {
         state.inventory,
         fromYard,
       );
+      const gatedDraw = drawnLots.find((drawn) => {
+        const lot = state.inventory.find(
+          (candidate) => candidate.id === drawn.lotId,
+        );
+        return (
+          lot !== undefined &&
+          !fuelLotExitGate(lot, { requireWinter: pumpGrade === 'winter' })
+            .allowed
+        );
+      });
+      if (gatedDraw !== undefined) {
+        const gatedLot = state.inventory.find(
+          (candidate) => candidate.id === gatedDraw.lotId,
+        );
+        const gate =
+          gatedLot === undefined
+            ? undefined
+            : fuelLotExitGate(gatedLot, {
+                requireWinter: pumpGrade === 'winter',
+              });
+        return {
+          state,
+          code: gate?.code ?? FUEL_CONTAMINATED_CODE,
+          data: {
+            machineId,
+            lotId: gatedDraw.lotId,
+            reason:
+              gate?.detail ??
+              'diesel lot refused by the shared fuel exit gate',
+            enablingTool: 'get_inventory',
+            ...(ignoredArgs.length === 0 ? {} : { ignoredArgs }),
+          },
+        };
+      }
       const ungraded = drawnLots.find((drawn) => drawn.grade === null);
       if (ungraded !== undefined) {
         return {

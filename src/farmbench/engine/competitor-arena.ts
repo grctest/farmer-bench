@@ -25,6 +25,37 @@ const ELEVATOR_DAILY_CAPACITY_UNITS = 5_000;
 /** Published NAV return (bps) at full contractor capacity of one elevator day. */
 export const NPC_CUSTOM_WORK_NAV_BPS_AT_FULL_CAPACITY = 20;
 
+/**
+ * Unclamped pooled occupancy of the shared elevator window. Purpose: one
+ * authority for the arena capacity NAV adjustment so scoring, navFor and the
+ * relative ranking all price the same occupancy. Owner: competitor arena.
+ */
+export function npcCapacityOccupancyRatio(
+  arena: CompetitorArenaState | undefined,
+): number {
+  if (arena === undefined) return 0;
+  let capacityUnits = 0;
+  let bookedUnits = 0;
+  for (const slot of arena.elevatorSlots ?? []) {
+    capacityUnits += Math.max(0, slot.capacityUnits);
+    bookedUnits += Math.max(0, slot.bookedUnits);
+  }
+  if (capacityUnits <= 0) return 0;
+  return bookedUnits / capacityUnits;
+}
+
+/** Signed arena NAV adjustment, applied once at the occupancy authority. */
+export function npcCapacityNavAdjustmentForArena(
+  arena: CompetitorArenaState | undefined,
+  navTotalCents: number,
+): number {
+  if (!(navTotalCents > 0)) return 0;
+  const occupancy = npcCapacityOccupancyRatio(arena);
+  if (occupancy <= 0) return 0;
+  const bps = Math.round(occupancy * NPC_CUSTOM_WORK_NAV_BPS_AT_FULL_CAPACITY);
+  return -Math.round((navTotalCents * bps) / 10_000);
+}
+
 function bookedUnitsForContractorPct(pct: number): number {
   const bounded = Math.max(0, Math.min(100, pct));
   return Math.round((ELEVATOR_DAILY_CAPACITY_UNITS * bounded) / 100);

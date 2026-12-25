@@ -9,6 +9,12 @@ import {
   toolCapabilityLabel,
 } from '@/game/entity-label';
 import { asRecord } from '@/game/format.ts';
+import {
+  growthBand,
+  growthBarClass,
+  growthLabel,
+  growthProgress,
+} from '@/game/growth-stage';
 import type { GameActionView } from '@/game/types';
 
 // @lat: [[web-client#Web client#Components#Stand and replant card]]
@@ -41,15 +47,27 @@ type StandPest = {
   readonly provisional: boolean;
 };
 
+type StandDisease = {
+  readonly pressurePct: number;
+  readonly yieldFactor: number;
+  readonly maxYieldLossPct?: number;
+  readonly provisional: boolean;
+};
+
 type StandRow = {
   readonly fieldId: string;
   readonly acres?: number;
   readonly cropId?: string;
   readonly variety?: string;
+  /** Engine stage words for the standing crop, when the observation carries them. */
+  readonly cropStage?: string;
   readonly emergedPlantsPerAcre?: number;
   readonly targetPlantsPerAcre?: number;
+  readonly standGddAccrued?: number;
+  readonly gddFraction?: number;
   readonly crustLossPct?: number;
   readonly replantRecommended?: boolean;
+  readonly strawFate?: string;
   readonly outlook?: StandOutlook;
   readonly flowerCutting?: StandFlowerCutting;
   readonly ph?: number;
@@ -65,6 +83,12 @@ type StandRow = {
   readonly outletBlocked?: boolean;
   readonly drainageMmPerDay?: number;
   readonly pest?: StandPest;
+  readonly disease?: StandDisease;
+  /** False only when the observation publishes a null scouting record. */
+  readonly scouted?: boolean;
+  readonly compaction?: number;
+  readonly weedStage?: string;
+  readonly weedPressure?: number;
   readonly populationBonusSplit?: {
     readonly population: number;
     readonly target: number | null;
@@ -149,6 +173,9 @@ function standRow(entry: unknown, index: number): StandRow | undefined {
   const variety =
     textIn(crop, ['variety', 'cultivar']) ??
     textIn(field, ['variety', 'cultivar']);
+  const cropStage =
+    textIn(crop, ['stage', 'growthStage', 'cropStage']) ??
+    textIn(field, ['cropStage', 'growthStage']);
   const ph = numberIn(field, ['ph']);
   const limeStale = field['limeStale'] === true ? true : undefined;
   const soilWaterMm = numberIn(field, ['soilWaterMm']);
@@ -202,13 +229,43 @@ function standRow(entry: unknown, index: number): StandRow | undefined {
           actionThreshold: pestThreshold ?? 0,
           provisional: pestRecord['provisional'] === true,
         };
+  const diseaseRecord = asRecord(asRecord(field['explain'])['disease']);
+  const diseasePressurePct = numberIn(diseaseRecord, ['pressurePct']);
+  const diseaseYieldFactor = numberIn(diseaseRecord, ['yieldFactor']);
+  const diseaseMaxYieldLossPct = numberIn(diseaseRecord, ['maxYieldLossPct']);
+  const disease =
+    diseasePressurePct === undefined || diseaseYieldFactor === undefined
+      ? undefined
+      : {
+          pressurePct: diseasePressurePct,
+          yieldFactor: diseaseYieldFactor,
+          ...(diseaseMaxYieldLossPct === undefined
+            ? {}
+            : { maxYieldLossPct: diseaseMaxYieldLossPct }),
+          provisional: diseaseRecord['provisional'] === true,
+        };
+  const rawScouting = field['lastScouting'];
+  const scouted =
+    rawScouting === null
+      ? false
+      : typeof rawScouting === 'object' && rawScouting !== null
+        ? true
+        : undefined;
+  const compaction = numberIn(field, ['compaction']);
+  const weedStage = textIn(field, ['weedStage']);
+  const weedPressure = numberIn(field, ['weedPressure']);
   const publishesCondition =
     ph !== undefined ||
     soilWaterMm !== undefined ||
     wfps !== undefined ||
     trafficable !== undefined ||
     tileInstalled !== undefined ||
-    pest !== undefined;
+    pest !== undefined ||
+    disease !== undefined ||
+    scouted === false ||
+    compaction !== undefined ||
+    weedStage !== undefined ||
+    weedPressure !== undefined;
   if (
     cropId === undefined &&
     Object.keys(crop).length === 0 &&
@@ -227,11 +284,17 @@ function standRow(entry: unknown, index: number): StandRow | undefined {
     'targetPlantsPerAcre',
     'target_plants_per_acre',
   ]);
+  const standGddAccrued = numberIn(field, ['standGddAccrued']);
+  const gddFraction = numberIn(field, ['gddFraction']);
   const crustLossPct = numberIn(field, ['crustLossPct', 'crust_loss_pct']);
   const replantRecommended =
     field['replantRecommended'] === true ||
     field['replant_recommended'] === true
       ? true
+      : undefined;
+  const strawFate =
+    typeof field['strawFate'] === 'string'
+      ? (field['strawFate'] as string)
       : undefined;
   const outlook = outlookOf(field['weatherOutlook']);
   const cutting = asRecord(field['flowerCutting']);
@@ -255,10 +318,14 @@ function standRow(entry: unknown, index: number): StandRow | undefined {
     ...(acres === undefined ? {} : { acres }),
     ...(cropId === undefined ? {} : { cropId }),
     ...(variety === undefined ? {} : { variety }),
+    ...(cropStage === undefined ? {} : { cropStage }),
     ...(emergedPlantsPerAcre === undefined ? {} : { emergedPlantsPerAcre }),
     ...(targetPlantsPerAcre === undefined ? {} : { targetPlantsPerAcre }),
+    ...(standGddAccrued === undefined ? {} : { standGddAccrued }),
+    ...(gddFraction === undefined ? {} : { gddFraction }),
     ...(crustLossPct === undefined ? {} : { crustLossPct }),
     ...(replantRecommended === undefined ? {} : { replantRecommended }),
+    ...(strawFate === undefined ? {} : { strawFate }),
     ...(outlook === undefined ? {} : { outlook }),
     ...(flowerCutting === undefined ? {} : { flowerCutting }),
     ...(ph === undefined ? {} : { ph }),
@@ -274,6 +341,11 @@ function standRow(entry: unknown, index: number): StandRow | undefined {
     ...(outletBlocked === undefined ? {} : { outletBlocked }),
     ...(drainageMmPerDay === undefined ? {} : { drainageMmPerDay }),
     ...(pest === undefined ? {} : { pest }),
+    ...(disease === undefined ? {} : { disease }),
+    ...(scouted === undefined ? {} : { scouted }),
+    ...(compaction === undefined ? {} : { compaction }),
+    ...(weedStage === undefined ? {} : { weedStage }),
+    ...(weedPressure === undefined ? {} : { weedPressure }),
     ...(populationBonusSplit === undefined ? {} : { populationBonusSplit }),
   };
 }
@@ -282,6 +354,31 @@ function rangeText(band: ValueBand, unit: string): string {
   return band.low === band.high
     ? `${round(band.low)} ${unit}`
     : `${round(band.low)}–${round(band.high)} ${unit}`;
+}
+
+/** Coarse growth ribbon over the engine's own stage words, when published. */
+function StageRibbon({ stage }: { stage: string }) {
+  const band = growthBand(stage);
+  if (band === undefined) {
+    return (
+      <span className={`text-[11px] ${MUTED}`}>Stage: {stage}</span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
+      <span className="uppercase tracking-wide">{growthLabel(band)}</span>
+      <span
+        className="inline-block h-1 w-16 overflow-hidden rounded bg-muted"
+        aria-hidden="true"
+      >
+        <span
+          className={`block h-full ${growthBarClass(band)}`}
+          style={{ width: `${growthProgress(band)}%` }}
+        />
+      </span>
+      <span>{stage}</span>
+    </span>
+  );
 }
 
 function OutlookLine({ outlook }: { outlook: StandOutlook }) {
@@ -319,6 +416,11 @@ const CONDITION_KEYS = [
   'trafficable',
   'tileInstalled',
   'pest',
+  'disease',
+  'scouted',
+  'compaction',
+  'weedStage',
+  'weedPressure',
 ] as const;
 
 function hasCondition(row: StandRow): boolean {
@@ -392,7 +494,14 @@ function ConditionList({ row }: { row: StandRow }) {
           </dd>
         </div>
       )}
-      {row.pest === undefined ? null : (
+      {row.pest === undefined ? (
+        row.scouted === false ? (
+          <div className="flex gap-1">
+            <dt className={MUTED}>Pest</dt>
+            <dd className={MUTED}>Not scouted yet</dd>
+          </div>
+        ) : null
+      ) : (
         <div className="flex gap-1">
           <dt className={MUTED}>Pest</dt>
           <dd className="tabular-nums">
@@ -400,6 +509,44 @@ function ConditionList({ row }: { row: StandRow }) {
             {round(row.pest.pressure)} vs threshold{' '}
             {round(row.pest.actionThreshold)}
             {row.pest.provisional ? ' · provisional' : ''}
+          </dd>
+        </div>
+      )}
+      {row.disease === undefined ? null : (
+        <div className="flex gap-1">
+          <dt className={MUTED}>Disease</dt>
+          <dd className="tabular-nums">
+            {Math.round(row.disease.pressurePct)}% pressure · ×
+            {row.disease.yieldFactor} yield
+            {row.disease.maxYieldLossPct === undefined
+              ? ''
+              : ` (${Math.round(row.disease.maxYieldLossPct)}% max loss)`}
+            {row.disease.provisional ? ' · provisional' : ''}
+          </dd>
+        </div>
+      )}
+      {row.compaction === undefined ? null : (
+        <div className="flex gap-1">
+          <dt className={MUTED}>Compaction</dt>
+          <dd className="tabular-nums">
+            {row.compaction <= 1
+              ? `${Math.round(row.compaction * 100)}%`
+              : round(row.compaction)}
+          </dd>
+        </div>
+      )}
+      {row.weedStage === undefined && row.weedPressure === undefined ? null : (
+        <div className="flex gap-1">
+          <dt className={MUTED}>Weed band</dt>
+          <dd className="tabular-nums">
+            {[
+              row.weedStage === undefined ? undefined : row.weedStage,
+              row.weedPressure === undefined
+                ? undefined
+                : `${Math.round(row.weedPressure * 100)}%`,
+            ]
+              .filter((part): part is string => part !== undefined)
+              .join(' · ')}
           </dd>
         </div>
       )}
@@ -492,6 +639,9 @@ export function FieldStandCard({
                     {row.variety === undefined ? null : (
                       <span className={`text-xs ${MUTED}`}>{row.variety}</span>
                     )}
+                    {row.cropStage === undefined ? null : (
+                      <StageRibbon stage={row.cropStage} />
+                    )}
                     {row.replantRecommended === true ? (
                       <Badge variant="destructive" className="ml-auto">
                         Replant recommended
@@ -535,7 +685,32 @@ export function FieldStandCard({
                           : `${round(row.crustLossPct)}% of emergence`}
                       </dd>
                     </div>
+                    {row.strawFate === undefined ? null : (
+                      <div className="flex gap-1">
+                        <dt className={MUTED}>Straw fate</dt>
+                        <dd>{row.strawFate}</dd>
+                      </div>
+                    )}
                   </dl>
+                  {row.gddFraction === undefined &&
+                  row.standGddAccrued === undefined ? null : (
+                    <p className={`mt-1 text-[11px] ${MUTED}`}>
+                      <span className="font-medium text-foreground">
+                        GDD progress
+                      </span>{' '}
+                      <span className="tabular-nums">
+                        {row.gddFraction === undefined
+                          ? 'not published'
+                          : `${Math.round(row.gddFraction * 100)}%`}
+                        {row.standGddAccrued === undefined
+                          ? ''
+                          : ` · ${Math.round(
+                              row.standGddAccrued,
+                            ).toLocaleString('en-US')} GDD`}
+                      </span>{' '}
+                      to maturity — progress, not a stage.
+                    </p>
+                  )}
                   <ConditionList row={row} />
                   {row.emergedPlantsPerAcre === undefined ? null : (
                     <div className="mt-1 space-y-0.5">

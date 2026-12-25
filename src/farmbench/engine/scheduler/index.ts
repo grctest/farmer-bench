@@ -34,7 +34,6 @@ import {
   type DieselCatalogQuote,
   deliveredFuelPriceCentsPerL,
   dieselQuoteCentsPerL,
-  fuelConsumptionPosting,
   type MachineWeatherContext,
   machineGrounded,
   machineWorkRateFactor,
@@ -2145,8 +2144,10 @@ export function requeueBlockedWorkOrder(
 
 // @lat: [[machinery-labor#Machinery, labor, and stores#Inputs and upkeep]]
 /**
- * Posts actual burn litres plus wear for an order: on-board-fuel machines credit
- * diesel inventory (a zero-litre pass posts nothing), others post one cash credit.
+ * Posts actual burn litres plus wear for an order. Machines without an
+ * on-board tank post one cash credit for fuel plus wear; on-board-tank
+ * machines were already expensed at refuel, so only wear is posted (a
+ * zero-litre, zero-wear pass posts nothing).
  */
 export function postWorkOrderCosts(
   state: FarmState,
@@ -2167,19 +2168,22 @@ export function postWorkOrderCosts(
     (candidate) => candidate.machineId === order.machineId,
   );
   const burnsFuel = Number.isFinite(burnLitres) && burnLitres > 0;
-  const regimePosting =
-    burnsFuel && machine !== undefined && machine.fuelTankL !== undefined
-      ? fuelConsumptionPosting(burnLitres, dieselCentsPerL)
-      : undefined;
-  const fuelCents = burnsFuel
-    ? (regimePosting?.fuelCents ??
-      Math.max(
-        1,
-        Math.round(
-          burnLitres * deliveredFuelPriceCentsPerL(burnLitres, dieselCentsPerL),
-        ),
-      ))
-    : 0;
+  // On-board-tank machines already expensed the fuel when it was loaded at
+  // refuel (fuel_expense/inventory or fuel_expense/cash), and the machinery
+  // tick draws the same litres out of `machine.fuelTankL`. Recognising the
+  // burn here again would double-book both the expense and the inventory
+  // credit, so the tank regime posts wear only.
+  const onBoardTank = machine !== undefined && machine.fuelTankL !== undefined;
+  const fuelCents =
+    burnsFuel && !onBoardTank
+      ? Math.max(
+          1,
+          Math.round(
+            burnLitres *
+              deliveredFuelPriceCentsPerL(burnLitres, dieselCentsPerL),
+          ),
+        )
+      : 0;
   const wearCents = Math.max(0, Math.round(wearHoursValue * 100));
   const total = fuelCents + wearCents;
   const entries: {
@@ -2202,22 +2206,11 @@ export function postWorkOrderCosts(
     });
   }
   if (total > 0) {
-    entries.push(
-      regimePosting === undefined
-        ? { accountId: 'cash', direction: 'credit', amountCents: total }
-        : {
-            accountId: 'inventory',
-            direction: 'credit',
-            amountCents: fuelCents,
-          },
-    );
-    if (wearCents > 0 && regimePosting !== undefined) {
-      entries.push({
-        accountId: 'cash',
-        direction: 'credit',
-        amountCents: wearCents,
-      });
-    }
+    entries.push({
+      accountId: 'cash',
+      direction: 'credit',
+      amountCents: total,
+    });
   }
   if (entries.length === 0) return state;
   return applyEffects(

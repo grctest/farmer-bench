@@ -13,6 +13,7 @@ import {
   PRODUCT_CATEGORIES_BY_TOOL,
 } from './action-fields.ts';
 import { buildEntityOptions } from './entity-options.ts';
+import { adviceSourceRows } from './sensor-plan.ts';
 import type {
   ActionRisk,
   GameActionDefinition,
@@ -505,6 +506,18 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     fixedArgs: { action: 'collect' },
   },
   {
+    id: 'set-milking-routine',
+    verb: 'animals',
+    label: 'Set milking routine',
+    description:
+      'Choose 2x or 3x milking; 3x lifts yield about 15% and raises mastitis pressure.',
+    toolName: 'manage_livestock',
+    targetArg: 'herd_id',
+    targetEntity: 'herd',
+    fixedArgs: { action: 'set_milking' },
+    extraInputs: ['timesPerDay'],
+  },
+  {
     id: 'minerals',
     verb: 'animals',
     label: 'Supplement minerals',
@@ -835,6 +848,7 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     label: 'Haul a load',
     description: 'Truck a booked lot to the elevator.',
     toolName: 'haul_load',
+    extraInputs: ['fieldId'],
   },
   {
     id: 'quote-inspection',
@@ -951,6 +965,16 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     description:
       'Record the temperature and humidity of a fresh-produce holding lot; the cool window prices loss at Night.',
     toolName: 'hold_produce',
+  },
+  {
+    id: 'hold-flowers',
+    verb: 'market',
+    label: 'Hold cut flowers',
+    description:
+      'Move a bunch lot into cooler holding and record its target temperature.',
+    toolName: 'manage_storage',
+    fixedArgs: { action: 'hold_flowers' },
+    extraInputs: ['lotId', 'temperatureC'],
   },
   {
     id: 'forecast',
@@ -1382,7 +1406,7 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     label: 'Buy a parcel',
     description: 'Buy a parcel at the quoted price plus closing costs.',
     toolName: 'buy_land',
-    extraInputs: ['parcelId'],
+    extraInputs: ['parcelId', 'financed', 'amountCents'],
   },
   {
     id: 'enroll-crp',
@@ -2177,6 +2201,41 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
       'Draw against the capped emergency line; the Night pass accrues its charge.',
     toolName: 'request_emergency_micro',
   },
+  {
+    id: 'clear-honey-residue',
+    verb: 'animals',
+    label: 'Clear a honey residue block',
+    description:
+      'Clear a honey chemical-residue violation after disposing of the honey or re-sampling.',
+    toolName: 'clear_honey_residue',
+    extraInputs: ['colonyId', 'verified'],
+  },
+  {
+    id: 'unload-grain',
+    verb: 'market',
+    label: 'Unload a combine tank',
+    description:
+      'Move grain from a combine tank into a bushel bin and clear the tank-full gate.',
+    toolName: 'unload_grain',
+    extraInputs: ['machineId', 'structureId', 'bushels'],
+  },
+  {
+    id: 'verify-field',
+    verb: 'crops',
+    label: 'Verify field work',
+    description:
+      'Run a behind-the-machine check on a prior field order and record rework.',
+    toolName: 'verify_field',
+    extraInputs: ['workOrderId', 'checkKind', 'zoneId'],
+  },
+  {
+    id: 'verification-status',
+    verb: 'crops',
+    label: 'Read verification status',
+    description:
+      'Accumulated check outcomes, rework and whether the clean-audit credit gate is met.',
+    toolName: 'get_verification_status',
+  },
 ];
 
 /**
@@ -2620,6 +2679,8 @@ const FAMILY_ALIASES: Readonly<Record<string, readonly string[]>> = {
   recipientherd: ['herd'],
   sire: ['herd'],
   dam: ['herd'],
+  adviceread: ['signalref'],
+  read: ['signalref'],
 };
 
 function entityOptions(
@@ -2724,6 +2785,50 @@ function dynamicOptions(
   context: TurnContext,
 ): GameOption[] | undefined {
   const family = argFamily(leafKey(key));
+  if (toolName === 'get_advice' && family === 'source') {
+    const sources = adviceSourceRows(context.desks?.information);
+    return sources.length === 0
+      ? undefined
+      : sources.map((source) => ({
+          value: source.id,
+          label: humanize(source.id),
+          detail: [
+            source.kind,
+            source.accuracy === undefined
+              ? undefined
+              : `accuracy ${Math.round(source.accuracy * 100)}%`,
+            source.bias === undefined
+              ? undefined
+              : `bias ${source.bias >= 0 ? '+' : ''}${Math.round(source.bias * 100)}%`,
+            source.costCents === undefined
+              ? undefined
+              : `${money(source.costCents)} per read`,
+            source.lagDays === undefined
+              ? undefined
+              : `${source.lagDays} d lag`,
+            source.ownerHours === undefined
+              ? undefined
+              : `${source.ownerHours} owner-hours`,
+            source.sellsRecommendation ? 'sells recommendations' : undefined,
+          ]
+            .filter(isDefined)
+            .join(' · '),
+        }));
+  }
+  if (toolName === 'plant_transplants' && family === 'batch') {
+    const batches = context.desks?.transplants?.batches ?? [];
+    return batches.length === 0
+      ? undefined
+      : batches.map((batch) => ({
+          value: batch.batchId,
+          label: `${humanize(batch.cropId)} · ${batch.batchId}`,
+          detail: [
+            `${batch.cells} cells`,
+            `health ${batch.healthPct}%`,
+            batch.readyNow ? 'ready now' : `ready day ${batch.readyDay}`,
+          ].join(' · '),
+        }));
+  }
   if (toolName === 'build_processing_line' && family === 'kind') {
     const catalog = context.desks?.valueAdded?.lineCatalog ?? [];
     return catalog.length === 0

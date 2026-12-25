@@ -136,11 +136,52 @@ export function IrrigationPassWizard({
   const [state, dispatch] = useReducer(wizardReducer, initialWizard(3));
   const fields = fieldChoices(context);
   const [fieldId, setFieldId] = useState<string | undefined>(fields[0]?.id);
-  const [mm, setMm] = useState(12);
+  // Depth is unpinned until the operator edits it, so the default can follow
+  // the selected field's published soil-water deficit.
+  const [mmOverride, setMm] = useState<number | undefined>(undefined);
   const [source, setSource] = useState<SourceKind | undefined>();
 
   const field = fields.find((entry) => entry.id === fieldId);
   const fieldRow = fieldRecord(context.fields, fieldId);
+  const installedPivotField = (() => {
+    for (const machine of context.machines) {
+      const row = asRecord(machine);
+      if (
+        typeof row['installedFieldId'] !== 'string' ||
+        row['installedFieldId'].length === 0
+      ) {
+        continue;
+      }
+      if (
+        /pivot|irrigation/i.test(
+          `${String(row['equipmentId'] ?? '')} ${String(row['label'] ?? '')} ${String(row['machineId'] ?? '')}`,
+        )
+      ) {
+        return row['installedFieldId'];
+      }
+    }
+    return undefined;
+  })();
+  const soilWaterMm =
+    typeof fieldRow['soilWaterMm'] === 'number'
+      ? fieldRow['soilWaterMm']
+      : undefined;
+  const fieldCapacityMm =
+    typeof fieldRow['fieldCapacityMm'] === 'number'
+      ? fieldRow['fieldCapacityMm']
+      : undefined;
+  const deficitMm =
+    soilWaterMm === undefined || fieldCapacityMm === undefined
+      ? undefined
+      : Math.max(
+          0,
+          Math.round((fieldCapacityMm - soilWaterMm) * 10) / 10,
+        );
+  const defaultMm =
+    deficitMm === undefined || deficitMm <= 0
+      ? 12
+      : Math.min(100, Math.round(deficitMm * 10) / 10);
+  const mm = mmOverride ?? defaultMm;
   const budget = asRecord(fieldRow['waterBudget']);
   const stage = stageWindow(fieldRow);
   const service = waterServiceView(context.fields).find(
@@ -251,11 +292,6 @@ export function IrrigationPassWizard({
       : Math.floor((lpm * 60 * 24 * stage.windowDays) / litresPerMm);
   const maxMm = Math.min(100, ...[mmFromRight, mmFromFlow].filter(isDefined));
   const appliedMm = Math.max(0, Math.min(mm, maxMm));
-  const fieldCapacityMm = numberIn(fieldRow, /field.?capacity/i);
-  const deficitMm =
-    fieldCapacityMm === undefined || field?.soilWaterMm === undefined
-      ? undefined
-      : Math.max(0, Math.round(fieldCapacityMm - field.soilWaterMm));
   const suggestedMm =
     deficitMm === undefined ? undefined : Math.min(deficitMm, maxMm);
 
@@ -718,6 +754,15 @@ export function IrrigationPassWizard({
           <p className="text-xs text-muted-foreground">
             Set the depth, source and check the stage window.
           </p>
+          {installedPivotField !== undefined &&
+          field !== undefined &&
+          installedPivotField !== field.id ? (
+            <p className="text-xs text-warning">
+              A pivot is installed on field {installedPivotField}. Reinstall
+              it with configure_machine before irrigating {field.id}, or the
+              engine will refuse the pass.
+            </p>
+          ) : null}
           <div className="space-y-1">
             <label className={LABEL} htmlFor="irrigation-pass-mm">
               Depth (mm)

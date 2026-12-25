@@ -85,6 +85,37 @@ const NAMED_FIELDS: Readonly<Record<string, readonly string[]>> = Object.freeze(
   due: ['due', 'dueCents', 'amountDue', 'netDue'],
 });
 
+/**
+ * Domain receipt views beyond the settlement quote set. They are published
+ * under their canonical name when the engine sends one, but an absent one is
+ * not listed in `notPublished`: a grain ticket is not missing "restored".
+ */
+const DOMAIN_NAMED_FIELDS: Readonly<Record<string, readonly string[]>> =
+  Object.freeze({
+    retained: ['kept', 'keptCents', 'retainedCents'],
+    restored: ['restored', 'restoredPct', 'restoredCents'],
+    gross: ['gross', 'grossCents', 'grossAmountCents'],
+    quantity: [
+      'quantity',
+      'netQuantity',
+      'quantitySold',
+      'paidQuantity',
+      'litres',
+      'milkLitres',
+    ],
+    price: [
+      'priceCents',
+      'priceCentsPerUnit',
+      'basePriceCents',
+      'salePriceCents',
+      'price',
+    ],
+    band: ['qualityBand', 'milkBand', 'gradeBand', 'band'],
+  });
+
+const ALL_NAMED_FIELDS: Readonly<Record<string, readonly string[]>> =
+  Object.freeze({ ...NAMED_FIELDS, ...DOMAIN_NAMED_FIELDS });
+
 const SEED_KEY = /seed/i;
 
 function boundedString(value: string, limits: Limits): string {
@@ -163,7 +194,7 @@ function namedValue(
 
 /** True when any named receipt field exists anywhere in the preview. */
 function hasNamedFields(keys: readonly string[]): boolean {
-  return Object.values(NAMED_FIELDS).some((aliases) =>
+  return Object.values(ALL_NAMED_FIELDS).some((aliases) =>
     aliases.some(
       (alias) =>
         keys.includes(alias) ||
@@ -196,6 +227,10 @@ export function previewDetails(
       continue;
     }
     details[name] = details[found] as DetailValue;
+  }
+  for (const [name, aliases] of Object.entries(DOMAIN_NAMED_FIELDS)) {
+    const found = namedValue(keys, aliases);
+    if (found !== undefined) details[name] = details[found] as DetailValue;
   }
   if (notPublished.length > 0) {
     details['namedReceipt'] = 'partial';

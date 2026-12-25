@@ -55,6 +55,10 @@ export interface ApiaryHive {
   readonly forageIndex?: number;
   readonly waterL?: number;
   readonly waterStressed: boolean;
+  readonly waterCapacityL?: number;
+  readonly waterDrawLPerDay?: number;
+  readonly waterCoverDays?: number;
+  readonly waterHaulCostCents?: number;
   readonly smokeTaintPct?: number;
   readonly sitingHazardFactor?: number;
   readonly driftExposureFactor?: number;
@@ -274,6 +278,18 @@ function parseHive(record: UnknownRecord): ApiaryHive | undefined {
       ? {}
       : { waterL: num(record, 'waterL') }),
     waterStressed: bool(record, 'waterStressed'),
+    ...(num(record, 'waterCapacityL') === undefined
+      ? {}
+      : { waterCapacityL: num(record, 'waterCapacityL') }),
+    ...(num(record, 'waterDrawLPerDay') === undefined
+      ? {}
+      : { waterDrawLPerDay: num(record, 'waterDrawLPerDay') }),
+    ...(num(record, 'waterCoverDays') === undefined
+      ? {}
+      : { waterCoverDays: num(record, 'waterCoverDays') }),
+    ...(num(record, 'waterHaulCostCents') === undefined
+      ? {}
+      : { waterHaulCostCents: num(record, 'waterHaulCostCents') }),
     ...(num(record, 'smokeTaintPct') === undefined
       ? {}
       : { smokeTaintPct: num(record, 'smokeTaintPct') }),

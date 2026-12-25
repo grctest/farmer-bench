@@ -580,9 +580,9 @@ export function ecosystemSettlementOnceKey(
     >,
   yearIndex = record.lastVerificationYearIndex ?? record.startedYearIndex,
 ): string {
-  return `ecosystem:${
+  return `ecosystem:${record.id}:${
     record.fieldId === undefined || yearIndex === undefined
-      ? record.id
+      ? 'na'
       : `${record.fieldId}:${yearIndex}`
   }`;
 }
@@ -654,7 +654,8 @@ export function verifyEcosystemCreditsForYear(
   if (
     input.record.status === 'cancelled' ||
     input.record.status === 'expired' ||
-    input.record.status === 'rejected'
+    (input.record.status === 'rejected' &&
+      input.record.lastVerificationYearIndex === input.yearIndex)
   ) {
     return { ...input.record, rejectionReason: 'record_not_active' };
   }
@@ -669,6 +670,8 @@ export function verifyEcosystemCreditsForYear(
       status: 'rejected',
       creditsIssued: 0,
       rejectionReason: 'PROGRAM_CONFLICT',
+      lastVerificationYearIndex: input.yearIndex,
+      lastVerificationDay: input.day,
     };
   }
   if (!ecosystemEvidenceValid(input.evidence, input.record)) {
@@ -677,6 +680,8 @@ export function verifyEcosystemCreditsForYear(
       status: 'rejected',
       creditsIssued: 0,
       rejectionReason: 'invalid_evidence',
+      lastVerificationYearIndex: input.yearIndex,
+      lastVerificationDay: input.day,
     };
   }
   const records = input.records ?? input.state?.ecosystemMarkets?.records;
@@ -692,6 +697,8 @@ export function verifyEcosystemCreditsForYear(
         status: 'rejected',
         creditsIssued: 0,
         rejectionReason: 'PROGRAM_CONFLICT',
+        lastVerificationYearIndex: input.yearIndex,
+        lastVerificationDay: input.day,
       };
     }
   }
@@ -706,6 +713,8 @@ export function verifyEcosystemCreditsForYear(
       status: 'rejected',
       creditsIssued: 0,
       rejectionReason: 'missing_soil_test',
+      lastVerificationYearIndex: input.yearIndex,
+      lastVerificationDay: input.day,
     };
   }
   const advisory =
@@ -759,10 +768,14 @@ export function verifyEcosystemCreditsFromState(
   readonly reasons: readonly string[];
 } {
   const { record, program, evidence } = input;
+  const reVerifiable =
+    record.status === 'rejected' &&
+    record.lastVerificationYearIndex !== state.clock.yearIndex;
   if (
     record.status !== 'enrolled' &&
     record.status !== 'pending' &&
-    record.status !== 'verified'
+    record.status !== 'verified' &&
+    !reVerifiable
   ) {
     return {
       record,
@@ -772,7 +785,13 @@ export function verifyEcosystemCreditsFromState(
   }
   if (!ecosystemEvidenceValid(evidence, record, state)) {
     return {
-      record: { ...record, status: 'rejected', creditsIssued: 0 },
+      record: {
+        ...record,
+        status: 'rejected',
+        creditsIssued: 0,
+        lastVerificationYearIndex: state.clock.yearIndex,
+        lastVerificationDay: state.clock.day,
+      },
       accepted: false,
       reasons: ['invalid_evidence'],
     };

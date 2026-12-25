@@ -324,6 +324,7 @@ export const EXTRA_FIELDS: Readonly<Record<string, ExtraFields>> = {
     required: ['product', 'quantity'],
     optional: ['deliveryDay', 'refugeAcres', 'refugeTotalAcres'],
   },
+  'set-milking-routine': { required: ['timesPerDay'] },
   plant: {
     optional: [
       'variety',
@@ -456,7 +457,10 @@ export const EXTRA_FIELDS: Readonly<Record<string, ExtraFields>> = {
     required: ['action'],
     optional: ['colonyId', 'offerId'],
   },
-  certification: { required: ['certification'], optional: ['acres'] },
+  certification: {
+    required: ['certification'],
+    optional: ['acres', 'confirm'],
+  },
   'chain-audit': {
     required: ['chainId', 'dutyId', 'status'],
     optional: ['evidenceTool', 'note'],
@@ -799,6 +803,40 @@ const HINT_TABLE: Readonly<
       label: 'Plant despite forecast frost',
     },
   },
+  start_work_order: {
+    depthCm: {
+      label: 'Working depth',
+      min: 1,
+      max: 20,
+      step: 1,
+      unit: 'cm',
+      hint: 'Centimetres, not inches - the plant form takes planter depth in inches.',
+      blankBehavior: 'the machine default depth',
+    },
+    deepDepthCm: {
+      label: 'Deep-rip depth',
+      min: 5,
+      max: 60,
+      step: 1,
+      unit: 'cm',
+      hint: 'Deep ripping only: the engine bounds working depth at 5-60 cm.',
+    },
+    shankSpacingCm: {
+      label: 'Shank spacing',
+      min: 15,
+      max: 120,
+      step: 1,
+      unit: 'cm',
+      hint: 'Deep ripping only: the engine bounds shank spacing at 15-120 cm.',
+    },
+    passes: {
+      label: 'Passes',
+      min: 1,
+      step: 1,
+      integer: true,
+      hint: 'How many passes the crew runs over the field.',
+    },
+  },
   establish_perennial_block: {
     cropId: {
       label: 'Perennial crop',
@@ -844,6 +882,23 @@ const HINT_TABLE: Readonly<
     leaseId: {
       label: 'Lease',
       hint: 'Required when the parcel is leased; an owned parcel needs no lease.',
+    },
+  },
+  buy_land: {
+    parcelId: { label: 'Parcel' },
+    financed: {
+      kind: 'boolean',
+      label: 'Finance the purchase',
+      hint: 'Record a land mortgage against the parcel; pair it with the down payment.',
+    },
+    amountCents: {
+      kind: 'number',
+      min: 0,
+      step: 1,
+      integer: true,
+      unit: 'cents',
+      label: 'Down payment',
+      hint: 'The cash down payment when financed is true.',
     },
   },
   respond_to_complaint: {
@@ -986,10 +1041,17 @@ const HINT_TABLE: Readonly<
     deliveryDay: { min: 1, max: 365, step: 1, integer: true },
   },
   haul_load: {
+    fieldId: {
+      label: 'Field',
+      hint: 'The field the load is hauled from; the haul handler reads it first.',
+    },
     lotId: { label: 'Lot' },
     machineId: { label: 'Machine' },
     dest: { label: 'Destination' },
-    quantity: { min: 0 },
+    quantity: {
+      min: 0,
+      hint: 'Ignored when a lot is chosen: the whole lot quantity is hauled.',
+    },
   },
   settle_elevator: {
     ticketId: { label: 'Ticket' },
@@ -1030,6 +1092,20 @@ const HINT_TABLE: Readonly<
       blankBehavior: 'the engine default for the crop',
       hint: 'Check the crop band before drying; too dry costs weight.',
     },
+    airflowHours: {
+      kind: 'number',
+      label: 'Fan hours',
+      min: 0,
+      step: 0.5,
+      unit: 'h',
+      hint: 'Hours of bin-fan operation; the engine prices fan power.',
+    },
+    temperatureC: {
+      kind: 'number',
+      label: 'Holding temperature',
+      unit: '°C',
+      hint: 'Target holding temperature for a flower or produce lot.',
+    },
   },
   submit_forecast: {
     variable: { options: FIELD_OPTIONS['forecastVariable'] ?? [] },
@@ -1046,9 +1122,12 @@ const HINT_TABLE: Readonly<
     topic: { options: FIELD_OPTIONS['adviceTopic'] ?? [] },
     source: {
       label: 'Source',
-      hint: 'Advisor source id; leave blank for free farm guidance.',
+      hint: 'Pick a paid advisor, or leave blank for free farm guidance.',
+      allowEmpty: true,
     },
     signalRef: { label: 'Delivered signal' },
+    adviceReadId: { label: 'Retained read', allowEmpty: true },
+    read_id: { label: 'Retained read', allowEmpty: true },
   },
   buy_futures: {
     crop: { label: 'Crop' },
@@ -1122,6 +1201,17 @@ const HINT_TABLE: Readonly<
     },
   },
   manage_livestock: {
+    timesPerDay: {
+      kind: 'number',
+      label: 'Milkings per day',
+      min: 2,
+      max: 3,
+      step: 1,
+      integer: true,
+      defaultValue: 2,
+      quickValues: [2, 3],
+      hint: '2x is the default; 3x lifts milk yield about 15% and raises mastitis pressure.',
+    },
     head: {
       kind: 'number',
       min: 1,
@@ -1203,6 +1293,11 @@ const HINT_TABLE: Readonly<
       hint: 'Organic needs a three-year transition and pays the full premium; Transitional is a one-season claim at a lower premium with stricter records.',
     },
     acres: { kind: 'number', min: 0 },
+    confirm: {
+      kind: 'boolean',
+      label: 'Confirm a multi-year transition',
+      hint: 'Only needed for a program that cannot finish inside the 365-day run: the fee is still paid and no premium is collected.',
+    },
   },
   record_chain_audit: {
     chainId: { label: 'Chain' },
@@ -1461,6 +1556,53 @@ const HINT_TABLE: Readonly<
       allowCustom: true,
       hint: 'Leave blank for the latest plan of the current year.',
     },
+  },
+  clear_honey_residue: {
+    colonyId: { label: 'Colony' },
+    verified: {
+      kind: 'boolean',
+      label: 'Re-sample verified',
+      hint: 'The engine checks for a verified re-sample on the colony; the flag is echoed, not trusted.',
+    },
+  },
+  unload_grain: {
+    machineId: { label: 'Machine' },
+    structureId: { label: 'Bin' },
+    bushels: {
+      kind: 'number',
+      min: 1,
+      step: 1,
+      integer: true,
+      hint: 'Optional: unload only this many bushels, splitting the boundary lot.',
+    },
+  },
+  verify_field: {
+    workOrderId: { label: 'Work order' },
+    checkKind: {
+      label: 'Check',
+      options: [
+        { value: 'dig_check', label: 'Dig check' },
+        { value: 'coverage_check', label: 'Coverage check' },
+        { value: 'loss_check', label: 'Loss check' },
+        { value: 'stand_count', label: 'Stand count' },
+        { value: 'spray_card', label: 'Spray card' },
+        { value: 'feed_audit', label: 'Feed audit' },
+        { value: 'bin_probe', label: 'Bin probe' },
+        { value: 'calibration_check', label: 'Calibration check' },
+      ],
+    },
+    zoneId: { label: 'Zone' },
+  },
+  manage_poultry: {
+    eggs: {
+      kind: 'number',
+      min: 1,
+      step: 1,
+      integer: true,
+      unit: 'eggs',
+      hint: 'Whole eggs; the incubator capacity times the batch limit caps the set.',
+    },
+    batch_id: { label: 'Hatch batch' },
   },
 };
 

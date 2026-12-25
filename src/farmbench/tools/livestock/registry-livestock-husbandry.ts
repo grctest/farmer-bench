@@ -232,6 +232,18 @@ function breedLivestock(
   const herdId = herd.id;
   const expected = breedingSpeciesForHerd(herd.speciesId);
   if (expected === null) {
+    if (herd.speciesId === 'guardian_dog' || herd.speciesId === 'dog') {
+      return {
+        state,
+        code: 'PRECONDITION_FAILED',
+        data: {
+          herdId,
+          speciesId: herd.speciesId,
+          reason:
+            'guardian dogs are a working-animal pair, not a gestation breeding herd',
+        },
+      };
+    }
     return {
       state,
       code:

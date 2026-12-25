@@ -3,7 +3,7 @@ import type {
   ContractTermsView,
   CounterpartyStandingView,
 } from '@/game/desk-views';
-import { money } from '@/lib/format';
+import { money, titleCase } from '@/lib/format';
 
 // @lat: [[web-client#Web client#Components#Buyer card]]
 const MUTED = 'text-muted-foreground';
@@ -139,7 +139,9 @@ export function BuyerCard({
       }`}
     >
       <div className="flex flex-wrap items-baseline gap-2">
-        <span className="font-medium">Buyer</span>
+        <span className="font-medium">
+          {titleCase(buyer.counterpartyId.replaceAll('_', ' '))}
+        </span>
         <Badge variant="outline">{buyer.band}</Badge>
         {suspension === undefined ? null : (
           <Badge variant="destructive">{suspension}</Badge>

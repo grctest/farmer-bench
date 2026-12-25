@@ -57,10 +57,13 @@ import {
 } from '../../engine/forage-constants.ts';
 import { fuelDeliveryCostCents } from '../../engine/fuel-pricing.ts';
 import {
+  authorizeStorageEntry,
+  cleanStorageStructure,
   failedStorageSpoilageFactor,
   flowerCoolerCapacityGate,
   flowerCoolerLoadBunches,
   flowerCoolingGate,
+  storageDustStatus,
 } from '../../engine/infrastructure-assets.ts';
 import {
   accountBalanceCents,
@@ -1044,7 +1047,37 @@ function enterBin(
   }
   const safety = resolved.safety;
   const air = storageAirForDay({}, storageWeather(state, seed));
-  const result = performBinEntry(state, input, air, state.clock, safety);
+  // The dust-load gate is authoritative for every bin entry, not just the
+  // surface that happens to call it: authorize against the lot's structure
+  // before measuring atmosphere.
+  const rawLotId = input['lotId'] ?? input['lot_id'];
+  const entryLotId = typeof rawLotId === 'string' ? rawLotId : '';
+  const entryLot = state.inventory.find(
+    (candidate) => candidate.id === entryLotId,
+  );
+  let gatedState = state;
+  if (entryLot?.storageStructureId !== undefined) {
+    const authorization = authorizeStorageEntry(
+      state,
+      entryLot.storageStructureId,
+      safety,
+      state.clock,
+    );
+    if (!authorization.allowed) {
+      return {
+        state: authorization.state,
+        code: authorization.code,
+        data: {
+          action,
+          structureId: entryLot.storageStructureId,
+          reasons: authorization.reasons,
+          dustLoadPct: authorization.dustLoadPct,
+        },
+      };
+    }
+    gatedState = authorization.state;
+  }
+  const result = performBinEntry(gatedState, input, air, state.clock, safety);
   return {
     state: result.state,
     code: result.code,
@@ -1054,6 +1087,47 @@ function enterBin(
       ...(safety.ignoredArgs.length > 0
         ? { ignoredArgs: safety.ignoredArgs }
         : {}),
+    },
+  };
+}
+
+function cleanBin(
+  state: FarmState,
+  input: Record<string, unknown>,
+  action: string,
+): ToolInvocationResult {
+  const structureId = stringArgAny(input, 'structureId', 'structure_id');
+  if (structureId.length === 0) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { action, field: 'structureId' },
+    };
+  }
+  const result = cleanStorageStructure(state, structureId, state.clock);
+  if (!result.cleaned) {
+    return {
+      state: result.state,
+      code: 'PRECONDITION_FAILED',
+      data: {
+        action,
+        structureId,
+        costCents: result.costCents,
+        reason:
+          'structure has no infrastructure asset or the cleanup fee exceeds available cash',
+        enablingTool: 'borrow_operating_line',
+      },
+    };
+  }
+  const dust = storageDustStatus(result.state, structureId);
+  return {
+    state: result.state,
+    code: 'OK',
+    data: {
+      action,
+      structureId,
+      costCents: result.costCents,
+      dustLoadPct: dust.dustLoadPct,
     },
   };
 }
@@ -1904,6 +1978,50 @@ function holdFlowers(
   };
 }
 
+/**
+ * Wet-into-dry and handling-class gate for a stored-lot transfer: the same
+ * `binMixingDecision` the fresh-store path applies, so a move cannot blend
+ * across moisture bins or oilseed/grain classes either.
+ */
+function transferMixingGate(
+  state: FarmState,
+  lot: InventoryLotState,
+  toStructureId: string,
+): { readonly code: string; readonly data: Record<string, unknown> } | null {
+  const residents = state.inventory.filter(
+    (candidate) =>
+      candidate.storageStructureId === toStructureId && candidate.id !== lot.id,
+  );
+  const residentMoistures = residents.map(
+    (candidate) => candidate.moisturePct ?? null,
+  );
+  const residentHandlingClasses = residents.map(
+    (candidate) => candidate.storageQuality?.handlingClass ?? null,
+  );
+  const incomingHandlingClass = lot.storageQuality?.handlingClass ?? null;
+  const mixing = binMixingDecision(
+    lot.moisturePct ?? null,
+    residentMoistures,
+    undefined,
+    incomingHandlingClass,
+    residentHandlingClasses,
+  );
+  if (mixing.allowed) return null;
+  return {
+    code: mixing.code ?? 'BIN_MOISTURE_SPREAD',
+    data: {
+      lotId: lot.id,
+      structureId: toStructureId,
+      moisturePct: lot.moisturePct ?? null,
+      residentMoistures,
+      handlingClass: incomingHandlingClass,
+      residentHandlingClasses,
+      spreadPct: mixing.spreadPct,
+      reason: mixing.detail,
+    },
+  };
+}
+
 function moveStorageLot(
   state: FarmState,
   input: Record<string, unknown>,
@@ -2023,6 +2141,14 @@ function moveStorageLot(
     };
   }
   const fromStructureId = moveLot.storageStructureId ?? null;
+  const transferMixing = transferMixingGate(state, moveLot, toStructureId);
+  if (transferMixing !== null) {
+    return {
+      state,
+      code: transferMixing.code,
+      data: { action, ...transferMixing.data },
+    };
+  }
   const occupiedBu = storedQuantityInStructure(state.inventory, toStructureId);
   const availableBu = storageCapacityAvailable(
     occupiedBu,
@@ -2174,6 +2300,7 @@ const MANAGE_STORAGE_ACTIONS = [
   'protect_clamp',
   'bait',
   'bin_prep_status',
+  'clean_bin',
   'assign_bin_observer',
 ] as const;
 
@@ -2468,7 +2595,7 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
       action: 'manage',
       phase: 'M/A/E',
       description:
-        'Manage grain storage: estimate, prep_bin, enter_bin, dry, dry_batch, aerate, move, set_drying_temp, refuel_dryer, hold_flowers, protect_clamp, bait, bin_prep_status or assign_bin_observer. Estimates drying/storage, reports crop profiles, refuses unsupported grain calculations, sets the persisted dryer air temperature, and assigns a hired worker as the standby observer for confined-space bin entry.',
+        'Manage grain storage: estimate, prep_bin, enter_bin, dry, dry_batch, aerate, move, set_drying_temp, refuel_dryer, hold_flowers, protect_clamp, bait, bin_prep_status, clean_bin or assign_bin_observer. Estimates drying/storage, reports crop profiles, refuses unsupported grain calculations, sets the persisted dryer air temperature, pays a priced dust sweep, and assigns a hired worker as the standby observer for confined-space bin entry.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const action = stringArg(input, 'action') || 'estimate';
@@ -2496,6 +2623,9 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
         }
         if (action === 'bin_prep_status') {
           return binPrepStatus(state, input, action);
+        }
+        if (action === 'clean_bin') {
+          return cleanBin(state, input, action);
         }
         if (action === 'enter_bin') {
           return enterBin(state, input, action, context?.seed);
@@ -2690,6 +2820,14 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
           // Stored-lot transfer: re-home the lot when the destination has
           // room, reusing the same destination capacity check as fresh stores.
           const fromStructureId = lot.storageStructureId;
+          const transferMixing = transferMixingGate(state, lot, structureId);
+          if (transferMixing !== null) {
+            return {
+              state,
+              code: transferMixing.code,
+              data: transferMixing.data,
+            };
+          }
           const transferOccupiedBu = bushelOccupancy(state.inventory);
           const transferAvailableBu = storageCapacityAvailable(
             transferOccupiedBu,

@@ -4,16 +4,29 @@
  * recorded contract through the ledger like other enterprises.
  */
 import { canonicalHash } from '../core/canonical.ts';
-import { ownerHourConflict } from './ancillary-income.ts';
+import {
+  ancillaryDominanceGuard,
+  cappedAncillaryIncomeCents,
+  ownerHourConflict,
+  phaseAncillaryCapCents,
+  seasonAncillaryRemainingCents,
+  type AncillaryPhase,
+} from './ancillary-income.ts';
 import { AMES_ANCHOR } from './calibrated-weather.ts';
 import type { SimClock } from './clock.ts';
-import { adjustNeighbourStanding } from './community.ts';
+import {
+  adjustNeighbourStanding,
+  averageCommunityStanding,
+  communityStandingMultiplier,
+} from './community.ts';
 import { DIRECT_LABOUR_CENTS_PER_HOUR } from './direct-channels.ts';
 import { isSeedProductId } from './input-market.ts';
 import {
   accountBalanceCents,
   hasLedgerOnceKey,
+  type LedgerEntry,
   postLedgerEntry,
+  postOnceKeyedLedgerEntry,
 } from './ledger.ts';
 import { lienSaleGuard } from './lender.ts';
 import {
@@ -220,6 +233,10 @@ export interface AgritourismEvent {
   readonly day: number;
   readonly revenueCents: number;
   readonly labourCostCents: number;
+  /** Community standing factor applied to the headline price. */
+  readonly standingFactor?: number;
+  /** Which standing basis produced the factor. */
+  readonly standingBasis?: string;
 }
 
 /** One converted field's energy installation. */
@@ -660,10 +677,40 @@ export function hostAgritourism(
       },
     };
   }
-  const standing = state.neighbours?.[0]?.standing ?? 100;
-  const standingFactor = Math.max(0.8, Math.min(1.2, 0.9 + standing / 1000));
-  const revenueCents = Math.round(
+  const standing = averageCommunityStanding(state);
+  const standingFactor = communityStandingMultiplier(standing);
+  const grossRevenueCents = Math.round(
     offering.pricePerHeadCents * heads * standingFactor,
+  );
+  const ancillaryPrior = state.extendedSystems?.ancillary;
+  const ancillarySameSeason = ancillaryPrior?.capYearIndex === clock.yearIndex;
+  const seasonIncomeCents = ancillarySameSeason
+    ? (ancillaryPrior?.incomeCents ?? 0)
+    : 0;
+  const phase: AncillaryPhase =
+    clock.phase === 'night' ? 'evening' : clock.phase;
+  const samePhase =
+    ancillarySameSeason &&
+    ancillaryPrior?.capPhase === phase &&
+    ancillaryPrior.capDay === clock.day;
+  const alreadyRecorded = samePhase
+    ? (ancillaryPrior?.recordedThisPhaseCents ?? 0)
+    : 0;
+  const remainingPhaseCap = Math.max(
+    0,
+    phaseAncillaryCapCents(phase) - alreadyRecorded,
+  );
+  const seasonRemainingCents = seasonAncillaryRemainingCents(seasonIncomeCents);
+  const capped = cappedAncillaryIncomeCents(grossRevenueCents, phase);
+  const dominanceTripped = ancillaryDominanceGuard(
+    grossRevenueCents,
+    phase,
+    seasonIncomeCents,
+  );
+  const revenueCents = Math.min(
+    capped.incomeCents,
+    remainingPhaseCap,
+    seasonRemainingCents,
   );
   const labourCostCents = Math.round(
     (offering.labourMinutesPerHead * heads * DIRECT_LABOUR_CENTS_PER_HOUR) / 60,
@@ -671,7 +718,10 @@ export function hostAgritourism(
   if (state.finance.cashCents < labourCostCents) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
-  const revenueLedger = postLedgerEntry(
+  const eventId = nextDiversifiedAssetId('AGRI', clock.yearIndex, current.events);
+  const revenueOnceKey = `agritourism-revenue:${eventId}`;
+  const labourOnceKey = `agritourism-labour:${eventId}`;
+  const revenueSettlement = postOnceKeyedLedgerEntry(
     state.ledger,
     clock,
     `Agritourism revenue: ${offering.label}`,
@@ -683,20 +733,24 @@ export function hostAgritourism(
         amountCents: revenueCents,
       },
     ],
+    revenueOnceKey,
   );
-  const ledger = postLedgerEntry(
+  const revenueLedger = revenueSettlement.ledger;
+  const labourSettlement = postOnceKeyedLedgerEntry(
     revenueLedger,
     clock,
     `Agritourism labour: ${offering.label}`,
     [
       {
-        accountId: 'custom_work',
+        accountId: 'labor',
         direction: 'debit',
         amountCents: labourCostCents,
       },
       { accountId: 'cash', direction: 'credit', amountCents: labourCostCents },
     ],
+    labourOnceKey,
   );
+  const ledger = labourSettlement.ledger;
   const host = adjustNeighbourStanding(
     state,
     state.neighbours?.[0]?.id ?? '',
@@ -704,13 +758,15 @@ export function hostAgritourism(
     clock,
   );
   const event: AgritourismEvent = {
-    id: `AGRI-${clock.yearIndex}-${seasonEvents.length + 1}`,
+    id: eventId,
     offeringId,
     heads,
     yearIndex: clock.yearIndex,
     day: clock.day,
     revenueCents,
     labourCostCents,
+    standingFactor,
+    standingBasis: 'averageCommunityStanding',
   };
   const wellbeing = host.extendedSystems?.wellbeing;
   return {
@@ -737,6 +793,13 @@ export function hostAgritourism(
               },
             }),
         diversified: { ...current, events: [...seasonEvents, event] },
+        ancillary: {
+          incomeCents: seasonIncomeCents + revenueCents,
+          capYearIndex: clock.yearIndex,
+          capDay: clock.day,
+          capPhase: phase,
+          recordedThisPhaseCents: alreadyRecorded + revenueCents,
+        },
       },
     },
     data: {
@@ -744,6 +807,13 @@ export function hostAgritourism(
       ownerHoursUsed: ownerReadout.ownerHoursUsed,
       ownerHoursBudget: ownerReadout.ownerHoursBudget,
       seasonEventCount: seasonEvents.length + 1,
+      grossRevenueCents,
+      ancillaryCapped: revenueCents < grossRevenueCents,
+      seasonRemainingCents:
+        seasonRemainingCents - revenueCents,
+      dominanceTripped,
+      standingFactor,
+      standingBasis: 'averageCommunityStanding',
     },
   };
 }
@@ -771,6 +841,30 @@ export function convertFieldToEnergy(
   }
   if (field.energyUse !== undefined) {
     return { ok: false, code: 'ALREADY_CONVERTED' };
+  }
+  // A field already serving another enterprise cannot be handed to energy:
+  // the competing builders all refuse an energy field, so conversion must
+  // mirror their occupancy rules rather than overwrite them.
+  if (
+    field.enterpriseUse !== undefined ||
+    field.perennialBlock !== undefined ||
+    field.protectedStructure !== undefined ||
+    (field.pastureAcres ?? 0) > 0 ||
+    (field.intercrop !== undefined &&
+      field.intercrop.terminatedYearIndex === undefined) ||
+    (state.extendedSystems?.aquaculture?.ponds ?? []).some(
+      (pond) => pond.fieldId === fieldId,
+    )
+  ) {
+    return {
+      ok: false,
+      code: 'FIELD_OCCUPIED',
+      data: {
+        fieldId,
+        reason: 'field is occupied by another production system',
+        enablingTool: 'get_field_status',
+      },
+    };
   }
   const current = collection(state);
   if (current.energySites.length >= MAX_ENERGY_SITES) {
@@ -1604,27 +1698,48 @@ export function retireDiversifiedEnterprise(
       },
     };
   }
+  const capitalBasisCents = assets.reduce(
+    (total, asset) => total + (asset.capitalCents ?? 0),
+    0,
+  );
+  const disposalGainCents = realizedProceedsCents - capitalBasisCents;
   let ledger =
-    realizedProceedsCents > 0
-      ? postLedgerEntry(
-          state.ledger,
-          clock,
-          target === 'energy'
-            ? 'Energy disposal proceeds'
-            : 'Digester disposal proceeds',
-          [
+    realizedProceedsCents > 0 || capitalBasisCents > 0
+      ? (() => {
+          const entries: LedgerEntry[] = [
             {
               accountId: 'cash',
               direction: 'debit',
               amountCents: realizedProceedsCents,
             },
             {
+              accountId: 'equipment',
+              direction: 'credit',
+              amountCents: capitalBasisCents,
+            },
+          ];
+          if (disposalGainCents > 0) {
+            entries.push({
               accountId: 'other_income',
               direction: 'credit',
-              amountCents: realizedProceedsCents,
-            },
-          ],
-        )
+              amountCents: disposalGainCents,
+            });
+          } else if (disposalGainCents < 0) {
+            entries.push({
+              accountId: 'losses',
+              direction: 'debit',
+              amountCents: -disposalGainCents,
+            });
+          }
+          return postLedgerEntry(
+            state.ledger,
+            clock,
+            target === 'energy'
+              ? 'Energy disposal proceeds'
+              : 'Digester disposal proceeds',
+            entries,
+          );
+        })()
       : state.ledger;
   let cashPaidCents = 0;
   for (const asset of assets) {

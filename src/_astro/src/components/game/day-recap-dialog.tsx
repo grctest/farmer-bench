@@ -187,7 +187,15 @@ function NightCloseSection({ context }: { context: TurnContext }) {
               {night.completedWorkOrders
                 .map(
                   (order) =>
-                    `${order.operation} ${order.id} (${order.acres} ac)`,
+                    `${order.operation} ${order.id} (${order.acres} ac${
+                      order.areaRateAcH === undefined
+                        ? ''
+                        : `, ${order.areaRateAcH} ac/h`
+                    }${
+                      order.lastProgressHours === undefined
+                        ? ''
+                        : `, ${order.lastProgressHours} h last tick`
+                    })`,
                 )
                 .join(', ')}
             </p>

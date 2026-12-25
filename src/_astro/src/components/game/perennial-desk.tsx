@@ -1,5 +1,6 @@
 import { type ReactNode, useState } from 'react';
 import type { EntityRecordView, TurnContext } from '@/api/types.ts';
+import { MetricGauge } from '@/components/common/game-ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -67,7 +68,7 @@ function fmt(key: string, value: Scalar): string {
   if (typeof value !== 'number') return value;
   if (/cents$/i.test(key)) return money(value);
   const n = Math.round(value * 100) / 100;
-  return /pct$/i.test(key) ? `${n}%` : String(n);
+  return /pct|percent/i.test(key) ? `${n}%` : String(n);
 }
 
 function daySpan(value: Scalar): { start: number; end?: number } | undefined {
@@ -421,7 +422,7 @@ export function PerennialDesk({ context, actions, onOpenAction }: DeskProps) {
                 </tr>
               </thead>
               <tbody>
-                {vintages.slice(-5).map((row, index) => (
+                {vintages.slice(-4).map((row, index) => (
                   <tr
                     key={`${row.year}-${index}`}
                     className="border-b border-border/50"
@@ -429,7 +430,15 @@ export function PerennialDesk({ context, actions, onOpenAction }: DeskProps) {
                     <th scope="row" className="py-1 text-left font-normal">
                       {row.year}
                     </th>
-                    <td className="py-1">{titleCase(row.status)}</td>
+                    <td className="py-1">
+                      {titleCase(row.status)}
+                      {row.advisory === true ? (
+                        <>
+                          {' '}
+                          <Badge variant="outline">Advisory</Badge>
+                        </>
+                      ) : null}
+                    </td>
                     <td className="py-1 text-right">
                       {row.yield === undefined ? '—' : row.yield}
                     </td>
@@ -470,6 +479,9 @@ export function PerennialDesk({ context, actions, onOpenAction }: DeskProps) {
                       : `${entry.daysLeft} day(s) left`}
                   </Badge>
                   <span>{entry.label}</span>
+                  {entry.earliest === true ? (
+                    <Badge variant="destructive">next window</Badge>
+                  ) : null}
                   <span className={MUTED}>due day {entry.dueDay}</span>
                   {entry.daysLate === 0 ? null : (
                     <span className="text-destructive">
@@ -531,7 +543,9 @@ export function PerennialDesk({ context, actions, onOpenAction }: DeskProps) {
         {blockPlans.length === 0 ? (
           <p className={`text-sm ${MUTED}`}>
             No perennial block reported. Establish one to start an orchard,
-            vineyard or strawberry stand.
+            vineyard or strawberry stand. Establishment is a multi-year
+            horizon: the block bears from its fourth year and later, so a short
+            run may end before it pays back.
           </p>
         ) : (
           <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
@@ -614,6 +628,30 @@ export function PerennialDesk({ context, actions, onOpenAction }: DeskProps) {
                         </div>
                       ))}
                   </dl>
+                  {plan.cropLoadPct === undefined ? null : (
+                    <div className="mt-1">
+                      <MetricGauge
+                        label={`Crop load${
+                          plan.cropLoadTargetPct === undefined
+                            ? ''
+                            : ` · target ${plan.cropLoadTargetPct}%`
+                        }`}
+                        value={plan.cropLoadPct}
+                        max={Math.max(
+                          plan.cropLoadPct,
+                          plan.cropLoadTargetPct ?? 0,
+                          100,
+                        )}
+                        unit="%"
+                        tone={
+                          plan.cropLoadTargetPct !== undefined &&
+                          plan.cropLoadPct > plan.cropLoadTargetPct
+                            ? 'warning'
+                            : 'default'
+                        }
+                      />
+                    </div>
+                  )}
                   {plan.warnings.length === 0 ? null : (
                     <ul className="mt-1 space-y-0.5">
                       {plan.warnings.map((warning) => (

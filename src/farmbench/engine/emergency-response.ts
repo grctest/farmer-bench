@@ -193,6 +193,7 @@ export function applyPlaybookAssetEffect(
   kind: IncidentKind,
   action: string,
   clock?: SimClock,
+  assetIds?: readonly string[],
 ): FarmState {
   if (kind === 'replant_squeeze' && action === 'order_seed') {
     const cropId =
@@ -283,32 +284,47 @@ export function applyPlaybookAssetEffect(
     };
   }
   if (kind === 'flood' && action === 'move_machinery') {
+    const targets =
+      assetIds === undefined || assetIds.length === 0
+        ? undefined
+        : new Set(assetIds);
+    const yearIndex = clock?.yearIndex ?? state.clock.yearIndex;
+    const throughDay = (clock?.day ?? state.clock.day) + 1;
     return {
       ...state,
       machinery: {
-        machines: state.machinery.machines.map((machine) => ({
-          ...machine,
-          floodSafe: true,
-        })),
+        machines: state.machinery.machines.map((machine) =>
+          targets === undefined || targets.has(machine.machineId)
+            ? {
+                ...machine,
+                floodSafe: true,
+                floodProtectedThroughDay: throughDay,
+                floodProtectedYearIndex: yearIndex,
+              }
+            : machine,
+        ),
       },
     };
   }
   if (kind === 'flood' && action === 'sandbag') {
+    const targets =
+      assetIds === undefined || assetIds.length === 0
+        ? undefined
+        : new Set(assetIds);
+    const yearIndex = clock?.yearIndex ?? state.clock.yearIndex;
+    const throughDay = (clock?.day ?? state.clock.day) + 1;
     return {
       ...state,
-      structures: state.structures.map((structure) => ({
-        ...structure,
-        floodProtected: true,
-      })),
-    };
-  }
-  if (kind === 'power_outage' && action === 'check_cold_chain') {
-    return {
-      ...state,
-      structures: state.structures.map((structure) => ({
-        ...structure,
-        coldStore: true,
-      })),
+      structures: state.structures.map((structure) =>
+        targets === undefined || targets.has(structure.id)
+          ? {
+              ...structure,
+              floodProtected: true,
+              floodProtectedThroughDay: throughDay,
+              floodProtectedYearIndex: yearIndex,
+            }
+          : structure,
+      ),
     };
   }
   return state;
@@ -475,6 +491,7 @@ export function respondToIncident(
   incidentId: string,
   action: string,
   clock: SimClock,
+  assetIds?: readonly string[],
 ): IncidentResult {
   const incidents = state.extendedSystems?.incidents ?? [];
   const index = incidents.findIndex((candidate) => candidate.id === incidentId);
@@ -559,6 +576,7 @@ export function respondToIncident(
     incident.kind,
     action,
     clock,
+    assetIds,
   );
   return {
     ok: true,
@@ -632,7 +650,32 @@ export function settleMachineFireCleanupsAtNight(
       fireEventId,
       clock,
     );
-    if (settled.ok) next = settled.state;
+    if (settled.ok) {
+      next = settled.state;
+      continue;
+    }
+    if (settled.code === 'INSUFFICIENT_FUNDS') {
+      const noticeId = `NOTICE-${MACHINE_FIRE_OBSERVATION_CODE}-DEFERRED-${fireEventId}`;
+      if (next.notices.some((notice) => notice.id === noticeId)) continue;
+      next = {
+        ...next,
+        notices: [
+          ...next.notices,
+          {
+            id: noticeId,
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code: MACHINE_FIRE_OBSERVATION_CODE,
+            enablingTool: 'borrow_operating_line',
+            message:
+              `Fire-site cleanup for ${machine.machineId} is deferred: ` +
+              `cash is below the ${MACHINE_FIRE_CLEANUP_COST_CENTS}c charge; ` +
+              'borrow_operating_line or sell_spot to fund it',
+          },
+        ],
+      };
+    }
   }
   return next;
 }

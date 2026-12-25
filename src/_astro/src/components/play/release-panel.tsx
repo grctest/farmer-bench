@@ -47,7 +47,10 @@ function GateRow({
   const notPublished = notPublishedForGate(row.id);
   return (
     <tr className="border-t border-border/60 align-top">
-      <th scope="row" className="py-1.5 pr-2 text-left font-mono font-normal">
+      <th
+        scope="row"
+        className="py-1.5 pr-2 text-left font-mono font-normal tabular-nums"
+      >
         {row.id}
       </th>
       <td className="py-1.5 pr-2">
@@ -78,7 +81,12 @@ function GateRow({
         {row.verifierClass ?? 'not published'}
       </td>
       <td className="py-1.5 text-right">
-        <Button size="sm" variant="outline" onClick={() => onOpen(row)}>
+        <Button
+          size="sm"
+          variant="outline"
+          aria-label={`Evidence for gate ${row.id} ${row.label}`}
+          onClick={() => onOpen(row)}
+        >
           Evidence
         </Button>
       </td>
@@ -308,11 +316,20 @@ export function ReleasePanel({
             : selected.state === 'not-evaluated'
               ? 'not published'
               : /^V\d+$/.test(selected.id)
-                ? 'supplied by hand'
+                ? 'produced by validity tooling'
                 : 'produced by run'
         }
         sections={selected === undefined ? [] : drawerSections(selected)}
-        ids={selected?.artifactRef === undefined ? [] : [selected.artifactRef]}
+        ids={
+          selected === undefined
+            ? []
+            : [
+                selected.id,
+                ...(selected.artifactRef === undefined
+                  ? []
+                  : [selected.artifactRef]),
+              ]
+        }
         unavailable={
           selected?.state === 'not-evaluated'
             ? {

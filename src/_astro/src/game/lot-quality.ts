@@ -29,6 +29,14 @@ export interface BuyerComparisonRow {
   readonly score: number;
   readonly priceMultiplier: number;
   readonly relativeMultiplier: number;
+  /** Payment-terms multiplier the engine applies beside the price multiplier. */
+  readonly termsMultiplier?: number;
+  /** Net quote after both the buyer's price standing and its payment terms. */
+  readonly netAfterTermsCents: number;
+  /** Published cash penalty for a delivery miss at this buyer. */
+  readonly deliveryMissPenaltyCents?: number;
+  /** Terms-adjusted net less the delivery-miss penalty; the sort key. */
+  readonly netAfterPenaltyCents: number;
   readonly netEstimateCents: number;
   readonly estimate: true;
 }
@@ -189,10 +197,7 @@ export function lotQuality(
         : {
             label: 'Mycotoxin risk',
             value: `${lot.mycotoxinRiskIndex} of 100`,
-            reason:
-              lot.mycotoxinRiskIndex === 0
-                ? 'tested, below the high band'
-                : 'inspection recommended',
+            reason: mycotoxinBandReason(lot.mycotoxinRiskIndex),
             tone: lot.mycotoxinRiskIndex >= 50 ? 'danger' : 'warning',
           },
     );
@@ -200,27 +205,58 @@ export function lotQuality(
     lines.push({
       label: 'Mycotoxin risk',
       value: `${lot.mycotoxinRiskIndex} of 100`,
-      reason: 'inspection recommended',
+      reason: mycotoxinBandReason(lot.mycotoxinRiskIndex ?? 0),
       tone: (lot.mycotoxinRiskIndex ?? 0) >= 50 ? 'danger' : 'warning',
     });
   }
+  if (lot.donRiskPct !== undefined && lot.donRiskPct !== null) {
+    lines.push({
+      label: 'DON risk',
+      value: `${lot.donRiskPct}%`,
+      reason:
+        lot.donRiskPct >= 5
+          ? 'elevator may reject; test before delivery'
+          : 'fusarium toxin risk stamped at harvest',
+      tone: lot.donRiskPct >= 5 ? 'danger' : 'warning',
+    });
+  }
+  if (lot.fusariumRejected === true) {
+    lines.push({
+      label: 'Fusarium',
+      value: 'rejected',
+      reason: 'the lot failed the fusarium gate at harvest',
+      tone: 'danger',
+    });
+  }
+  if (lot.sproutDamagePct !== undefined && lot.sproutDamagePct !== null) {
+    lines.push({
+      label: 'Sprout damage',
+      value: `${lot.sproutDamagePct}%`,
+      reason:
+        lot.sproutDamagePct > 0
+          ? 'wet-harvest sprouting; sale grade may be cut'
+          : 'no sprouting detected at harvest',
+      tone: lot.sproutDamagePct > 0 ? 'warning' : 'muted',
+    });
+  }
   if (lot.wetHoldingHours > 0) {
+    const limit = lot.wetHoldingLimitHours;
+    const remaining =
+      limit === null ? undefined : Math.max(0, limit - lot.wetHoldingHours);
     lines.push({
       label: 'Wet holding',
-      value: `${lot.wetHoldingHours}h${
-        lot.wetHoldingLimitHours === null
-          ? ''
-          : ` / ${lot.wetHoldingLimitHours}h`
-      }${
+      value: `${lot.wetHoldingHours}h${limit === null ? '' : ` / ${limit}h`}${
         extra.currentDay === undefined
           ? ''
           : ` (as of day ${extra.currentDay})`
       }`,
+      ...(remaining === undefined
+        ? { reason: 'days-to-risk not published' }
+        : remaining === 0
+          ? { reason: 'spoilage risk reached; dry or aerate now' }
+          : { reason: `${remaining}h before spoilage risk` }),
       tone:
-        lot.wetHoldingLimitHours !== null &&
-        lot.wetHoldingHours >= lot.wetHoldingLimitHours
-          ? 'danger'
-          : 'warning',
+        limit !== null && lot.wetHoldingHours >= limit ? 'danger' : 'warning',
     });
   }
   if (lot.phiViolated) {
@@ -282,9 +318,17 @@ export function lotQuality(
   if (extra.currentDay !== undefined) {
     lines.push({
       label: 'Quote as of',
-      value: `day ${extra.currentDay}`,
-      reason: 'the quote is shown for this turn; its freshness is not published',
-      tone: 'muted',
+      value: `day ${lot.quoteDay ?? extra.currentDay}`,
+      reason:
+        lot.quoteAgeDays === undefined
+          ? 'the quote is shown for this turn; its freshness is not published'
+          : lot.quoteAgeDays === 0
+            ? 'current with the day-close market'
+            : `stale by ${lot.quoteAgeDays} day${lot.quoteAgeDays === 1 ? '' : 's'}`,
+      tone:
+        lot.quoteAgeDays !== undefined && lot.quoteAgeDays > 0
+          ? 'warning'
+          : 'muted',
     });
   }
   if (lot.priceSourceId !== undefined) {
@@ -308,6 +352,14 @@ export function lotQuality(
     });
   }
   if (isFlowerLot(lot)) {
+    if (lot.flowerGrade !== undefined && lot.flowerGrade !== null) {
+      lines.push({
+        label: 'Flower grade',
+        value: lot.flowerGrade,
+        reason: 'settlement flower grade persisted with the lot',
+        tone: 'info',
+      });
+    }
     lines.push({
       label: 'Flower detail',
       value: 'not published',
@@ -401,9 +453,11 @@ export function inspectionGauges(lot: SaleableLotView): InspectionGauge[] {
 }
 
 /**
- * Net estimate per buyer for one lot. Only the standing multiplier differs
- * between buyers, so each net is the lot's net quote scaled by the buyer's
- * multiplier relative to the standing multiplier already in that quote.
+ * Net estimate per buyer for one lot. The standing multiplier differs between
+ * buyers, so each net is the lot's net quote scaled by the buyer's multiplier
+ * relative to the standing multiplier already in that quote. When the engine
+ * publishes payment terms and a delivery-miss penalty they are applied too,
+ * so the comparison is not standing-only.
  * Absent when the lot does not carry its standing multiplier.
  */
 export function buyerComparison(
@@ -415,19 +469,46 @@ export function buyerComparison(
   return counterparties
     .map((buyer) => {
       const relativeMultiplier = buyer.priceMultiplier / standing;
+      const netEstimateCents = Math.round(
+        lot.netQuoteCentsPerUnit * relativeMultiplier,
+      );
+      const termsMultiplier =
+        buyer.termsMultiplier === undefined ||
+        !Number.isFinite(buyer.termsMultiplier) ||
+        buyer.termsMultiplier <= 0
+          ? undefined
+          : buyer.termsMultiplier;
+      const netAfterTermsCents = Math.round(
+        netEstimateCents * (termsMultiplier ?? 1),
+      );
+      const deliveryMissPenaltyCents =
+        buyer.deliveryMissPenaltyCents === undefined ||
+        !Number.isFinite(buyer.deliveryMissPenaltyCents) ||
+        buyer.deliveryMissPenaltyCents <= 0
+          ? undefined
+          : Math.round(buyer.deliveryMissPenaltyCents);
       return {
         counterpartyId: buyer.counterpartyId,
         band: buyer.band,
         score: buyer.score,
         priceMultiplier: buyer.priceMultiplier,
         relativeMultiplier,
-        netEstimateCents: Math.round(
-          lot.netQuoteCentsPerUnit * relativeMultiplier,
-        ),
+        ...(termsMultiplier === undefined ? {} : { termsMultiplier }),
+        netAfterTermsCents,
+        ...(deliveryMissPenaltyCents === undefined
+          ? {}
+          : { deliveryMissPenaltyCents }),
+        netAfterPenaltyCents:
+          netAfterTermsCents - (deliveryMissPenaltyCents ?? 0),
+        netEstimateCents,
         estimate: true as const,
       };
     })
-    .sort((a, b) => b.netEstimateCents - a.netEstimateCents);
+    .sort(
+      (a, b) =>
+        b.netAfterPenaltyCents - a.netAfterPenaltyCents ||
+        b.netEstimateCents - a.netEstimateCents,
+    );
 }
 
 /** One storage lot's full quality and holding passport. */
@@ -473,7 +554,7 @@ export function storageLotPassport(lot: {
 }): StorageLotPassport {
   const rows: QualityLine[] = [];
   const flags: string[] = [];
-  const productClass = classFromProduct(lot.productId);
+  const productClass = storedProductClass(lot.productId, lot.unit);
   const add = (
     label: string,
     value: string,
@@ -620,7 +701,25 @@ export function storageLotPassport(lot: {
   if ((lot.wetHoldingHours ?? 0) > 0) {
     add('Wet holding', `${lot.wetHoldingHours} h`, 'warning');
   }
-  if ((lot.mycotoxinRiskIndex ?? 0) > 0) {
+  if (productClass === 'grain') {
+    if (lot.mycotoxinRiskIndex === undefined || lot.mycotoxinRiskIndex === null) {
+      add(
+        'Mycotoxin risk',
+        'no test result',
+        'muted',
+        'a clean lot and an untested lot both publish no index',
+      );
+    } else {
+      add(
+        'Mycotoxin risk',
+        `${lot.mycotoxinRiskIndex} of 100`,
+        lot.mycotoxinRiskIndex >= SAMPLE_GRADE_MYCOTOXIN_THRESHOLD
+          ? 'danger'
+          : 'warning',
+        mycotoxinBandReason(lot.mycotoxinRiskIndex),
+      );
+    }
+  } else if ((lot.mycotoxinRiskIndex ?? 0) > 0) {
     add('Mycotoxin risk', `${lot.mycotoxinRiskIndex} of 100`, 'warning');
   }
   if (lot.flowerGrade !== undefined && lot.flowerGrade !== null) {
@@ -699,6 +798,18 @@ export interface StorageGuidance {
 }
 
 const GRAIN_WARM_TEMPERATURE_C = 20;
+/** Engine sample-grade gate for the 0-100 mycotoxin index (drying.ts). */
+const SAMPLE_GRADE_MYCOTOXIN_THRESHOLD = 50;
+
+/** Plain-language band for the 0-100 mycotoxin index. */
+function mycotoxinBandReason(index: number): string {
+  if (index >= SAMPLE_GRADE_MYCOTOXIN_THRESHOLD) {
+    return 'high band: at or above the 50 sample-grade gate; buyers may discount or reject';
+  }
+  return index === 0
+    ? 'tested, below the high band'
+    : 'elevated band: below the 50 sample-grade gate, inspection recommended';
+}
 const FORAGE_SAFE_MOISTURE_PCT = 18;
 const FORAGE_HOT_TEMPERATURE_C = 30;
 const ROOT_MIN_TEMPERATURE_C = 4;
@@ -887,6 +998,26 @@ function classFromUnit(unit: string | undefined): StorageClass {
   }
 }
 
+/**
+ * Storage class from both the product id and its unit. A bunch or stem unit
+ * outranks a grain-word product name: cut sunflowers are flowers even though
+ * "sunflower" is also an oilseed.
+ */
+function storedProductClass(
+  productId: string,
+  unit: string | undefined,
+): StorageClass {
+  const fromProduct = classFromProduct(productId);
+  const fromUnit = classFromUnit(unit);
+  if (
+    fromUnit === 'flower' &&
+    (fromProduct === 'grain' || fromProduct === 'other')
+  ) {
+    return 'flower';
+  }
+  return fromProduct === 'other' ? fromUnit : fromProduct;
+}
+
 function finite(value: number | null | undefined): number | undefined {
   return typeof value === 'number' && Number.isFinite(value)
     ? value
@@ -944,11 +1075,14 @@ function grainGuidance(lot: StorageGuidanceLot): StorageGuidance {
   }
   const graded = gradeRisk(lot.grade);
   if (graded !== undefined) risks.push(graded);
-  const drying = wet
-    ? `Dry ${moisture}% grain down to ${safe}% moisture or below, then aerate the bin.`
-    : moisture !== undefined
-      ? `At ${moisture}% the grain is within the ${safe}% safe band; aerate to keep it there.`
-      : `Dry grain to ${safe}% moisture or below before binning, then aerate the bin.`;
+  const dryBean = hasAny(productTokens(lot.productId), ['bean', 'beans']);
+  const drying = `${
+    wet
+      ? `Dry ${moisture}% grain down to ${safe}% moisture or below, then aerate the bin.`
+      : moisture !== undefined
+        ? `At ${moisture}% the grain is within the ${safe}% safe band; aerate to keep it there.`
+        : `Dry grain to ${safe}% moisture or below before binning, then aerate the bin.`
+  }${dryBean ? ' Keep drying air below 35 °C (dry-bean ceiling); hotter air heat-damages the lot.' : ''}`;
   return {
     className: 'grain',
     drying,
@@ -1163,16 +1297,7 @@ function otherGuidance(): StorageGuidance {
  * animal products.
  */
 export function storageGuidance(lot: StorageGuidanceLot): StorageGuidance {
-  const fromProduct = classFromProduct(lot.productId);
-  const fromUnit = classFromUnit(lot.unit);
-  // A bunch or stem unit outranks a grain-word product name: cut sunflowers
-  // are flowers even though "sunflower" is also an oilseed.
-  const storageClass =
-    fromUnit === 'flower' && (fromProduct === 'grain' || fromProduct === 'other')
-      ? 'flower'
-      : fromProduct === 'other'
-        ? fromUnit
-        : fromProduct;
+  const storageClass = storedProductClass(lot.productId, lot.unit);
   return match(storageClass)
     .with('grain', () => grainGuidance(lot))
     .with('forage', () => forageGuidance(lot))

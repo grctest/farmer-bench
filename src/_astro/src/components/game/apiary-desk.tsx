@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import { isDefined } from 'remeda';
 import { match } from 'ts-pattern';
 import type { EntityRecordView } from '@/api/types.ts';
@@ -518,6 +518,7 @@ function QuickActions({
           <Button
             key={action.id}
             size="sm"
+                  className="min-h-11"
             variant="outline"
             disabled={!action.available}
             title={action.reason ?? action.description}
@@ -676,6 +677,7 @@ function HivesTab({
       <div className="flex flex-wrap items-center gap-2">
         <Button
           size="sm"
+                  className="min-h-11"
           variant="outline"
           aria-pressed={sortBy === 'attention'}
           onClick={() =>
@@ -1215,7 +1217,19 @@ function SitingTab({
                     value:
                       hive.waterL === undefined
                         ? 'not published'
-                        : `${hive.waterL} L`,
+                        : `${hive.waterL} L${
+                            hive.waterCapacityL === undefined
+                              ? ''
+                              : ` of ${hive.waterCapacityL} L`
+                          }${
+                            hive.waterCoverDays === undefined
+                              ? ''
+                              : ` · ${hive.waterCoverDays} d cover`
+                          }${
+                            hive.waterHaulCostCents === undefined
+                              ? ''
+                              : ` · refill ${money(hive.waterHaulCostCents)}`
+                          }`,
                   },
                 ]}
               />
@@ -1299,6 +1313,19 @@ function honeyLotRows(context: DeskProps['context']): HoneyLotRow[] {
 function HoneyLotCard({ context }: { context: DeskProps['context'] }) {
   const rows = honeyLotRows(context);
   const channel = apiaryChannel(context);
+  const honeyGate = context.desks?.sales?.honey;
+  const gateParts: string[] = [];
+  if (honeyGate?.grade !== undefined) gateParts.push(`grade ${honeyGate.grade}`);
+  if (honeyGate?.moisturePct !== undefined) {
+    gateParts.push(`moisture ${honeyGate.moisturePct}%`);
+  }
+  if (honeyGate?.priceMultiplier !== undefined) {
+    gateParts.push(`price ×${honeyGate.priceMultiplier}`);
+  }
+  if (honeyGate?.buyerPremiumPct !== undefined) {
+    gateParts.push(`buyer premium ${honeyGate.buyerPremiumPct}%`);
+  }
+  if (honeyGate?.saleBlocked === true) gateParts.push('sale blocked');
   const price =
     channel.price.quoteCents !== undefined
       ? `${money(channel.price.quoteCents)}/${channel.price.unit ?? 'unit'} exchange quote`
@@ -1343,6 +1370,16 @@ function HoneyLotCard({ context }: { context: DeskProps['context'] }) {
           </ul>
         )}
         <p className={`text-xs ${MUTED}`}>Honey price: {price}.</p>
+        {gateParts.length === 0 ? null : (
+          <p className="text-xs text-muted-foreground">
+            Honey sale gate: {gateParts.join(' · ')}.
+          </p>
+        )}
+        {honeyGate?.issues === undefined || honeyGate.issues.length === 0 ? null : (
+          <p className="text-xs text-warning">
+            Grading issues: {honeyGate.issues.join('; ')}.
+          </p>
+        )}
       </CardContent>
     </Card>
   );
@@ -1354,6 +1391,7 @@ export function ApiaryDesk({
   onOpenAction: open,
 }: DeskProps) {
   const [tab, setTab] = useState<ApiaryTab>('hives');
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const [query, setQuery] = useState('');
   const hives = apiaryHives(context);
   const contracts = contractReadouts(context);
@@ -1416,6 +1454,14 @@ export function ApiaryDesk({
         ]}
       />
 
+      {summary.forageMeanPct === undefined ? null : (
+        <p className="text-xs text-muted-foreground">
+          {summary.forageMeanPct >= 60
+            ? 'Forage loop healthy: blooms feed the hives and pollination is supported.'
+            : 'Forage loop stressed: average forage is low, so the hives starve and pollination suffers.'}
+        </p>
+      )}
+
       <HoneyLotCard context={context} />
 
       <div className="flex flex-wrap items-center gap-2">
@@ -1437,15 +1483,38 @@ export function ApiaryDesk({
         aria-label="Apiary sections"
         className="flex flex-wrap gap-1"
       >
-        {TABS.map((entry) => (
+        {TABS.map((entry, index) => (
           <button
             key={entry.id}
+            ref={(node) => {
+              tabRefs.current[index] = node;
+            }}
             id={`apiary-tab-${entry.id}`}
             type="button"
             role="tab"
+            tabIndex={tab === entry.id ? 0 : -1}
             aria-selected={tab === entry.id}
             aria-controls={`apiary-panel-${entry.id}`}
             onClick={() => setTab(entry.id)}
+            onKeyDown={(event) => {
+              const current = TABS.findIndex((item) => item.id === tab);
+              let next: number | undefined;
+              if (event.key === 'ArrowRight') {
+                next = (current + 1) % TABS.length;
+              } else if (event.key === 'ArrowLeft') {
+                next = (current - 1 + TABS.length) % TABS.length;
+              } else if (event.key === 'Home') {
+                next = 0;
+              } else if (event.key === 'End') {
+                next = TABS.length - 1;
+              }
+              if (next === undefined) return;
+              const target = TABS[next];
+              if (target === undefined) return;
+              event.preventDefault();
+              setTab(target.id);
+              tabRefs.current[next]?.focus();
+            }}
             className={`rounded border px-2 py-1 text-xs ${
               tab === entry.id
                 ? 'bg-foreground text-background'

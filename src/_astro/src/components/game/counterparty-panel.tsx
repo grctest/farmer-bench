@@ -55,6 +55,8 @@ export interface CounterpartyPanelProps {
   readonly records: readonly EntityRecordView[];
   readonly community?: unknown;
   readonly actions: readonly GameActionView[];
+  readonly heading?: string;
+  readonly scopeNote?: string;
   readonly onOpenAction: (
     id: string,
     prefill?: Record<string, unknown>,
@@ -83,7 +85,7 @@ function prefillFor(
 
 function matchesQuery(row: CounterpartyRow, needle: string): boolean {
   if (needle.length === 0) return true;
-  return `${row.id} ${row.kind} ${row.role ?? ''} ${row.band ?? ''}`
+  return `${row.name ?? ''} ${row.id} ${row.kind} ${row.role ?? ''} ${row.band ?? ''}`
     .toLowerCase()
     .includes(needle);
 }
@@ -113,8 +115,10 @@ function RowButton({
         onClick={onPick}
         className={`${ROW} ${active ? 'bg-muted' : ''}`}
       >
-        <span className="font-mono">{row.id}</span>
-        <span className={MUTED}>{row.role ?? row.kind}</span>
+        <span className="font-mono" title={row.id}>
+          {row.name ?? row.id}
+        </span>
+        <span className={MUTED}>{row.name === undefined ? row.role ?? row.kind : row.kind}</span>
         {row.standing === undefined ? null : (
           <span className={`ml-auto tabular-nums ${MUTED}`}>
             {row.standing}
@@ -172,8 +176,10 @@ function SelectedCounterparty({
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="font-mono text-sm">
-          {row.kind} · {row.id}
+        <span className="text-sm" title={row.id}>
+          {row.name === undefined
+            ? `${row.kind} · ${row.id}`
+            : `${row.name} · ${row.kind}`}
         </span>
         {row.role === undefined ? null : (
           <Badge variant="outline">{row.role}</Badge>
@@ -364,6 +370,8 @@ export function CounterpartyPanel({
   records,
   community,
   actions,
+  heading,
+  scopeNote,
   onOpenAction,
 }: CounterpartyPanelProps) {
   const [query, setQuery] = useState('');
@@ -395,7 +403,9 @@ export function CounterpartyPanel({
     <Card size="sm">
       <CardContent className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-sm font-medium">Counterparties</h2>
+          <h2 className="text-sm font-medium">
+            {heading ?? 'Counterparties'}
+          </h2>
           <Badge variant="outline">
             {rows.length} of {records.length} records
           </Badge>
@@ -414,6 +424,9 @@ export function CounterpartyPanel({
             <Badge variant="outline">Intake {intakeRemaining} units left</Badge>
           )}
         </div>
+        {scopeNote === undefined ? null : (
+          <p className={`text-[11px] ${MUTED}`}>{scopeNote}</p>
+        )}
         <Input
           aria-label="Search counterparties"
           placeholder="Search counterparties by id, kind, role or band…"

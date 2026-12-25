@@ -348,6 +348,40 @@ describe('buildSeasonRecap', () => {
     });
   });
 
+  test('reports the field spread instead of hiding a dry field behind the max', () => {
+    const recap = buildSeasonRecap(
+      fullInput({
+        context: {
+          ...context(),
+          fields: [
+            { id: 'F-1', seasonPrecipMm: 214, seasonAnchorGapMm: -54 },
+            { id: 'F-2', seasonPrecipMm: 130, seasonAnchorGapMm: -138 },
+          ],
+          weather: {
+            today: {
+              forecastBand: { regime: 'dry' },
+              heatDome: { armed: false },
+            },
+            days: [],
+          },
+        } as unknown as TurnContext,
+      }),
+    );
+    expect(recap.weather).toContainEqual({
+      label: 'Season rain',
+      state: 'reported',
+      value: '130-214 mm',
+      detail:
+        'Range across 2 fields; the gap below belongs to the wettest field',
+    });
+    expect(recap.weather).toContainEqual({
+      label: 'Gap to regional normal',
+      state: 'reported',
+      value: '54 mm behind',
+      detail: 'Estimate against a regional average, not a forecast',
+    });
+  });
+
   test('reports weather rows it does not have instead of zeros', () => {
     const recap = buildSeasonRecap({ session: session() });
     const labels = recap.weather.map((row) => [row.label, row.state]);
@@ -790,6 +824,61 @@ describe('enterprise sections', () => {
     expect(
       animals?.rows.find((row) => row.label === 'Engine coverage')?.value,
     ).toBe('present · 3 tool(s) · 1 lever(s)');
+  });
+
+  test('lists spray gate breaches and carryover orders from the served context', () => {
+    const recap = buildSeasonRecap(
+      fullInput({
+        context: {
+          ...context(),
+          desks: {
+            sprayerHygiene: {
+              labelCheckRows: [
+                {
+                  fieldId: 'F-1',
+                  reasons: ['rate'],
+                },
+                {
+                  fieldId: 'F-2',
+                  reasons: [],
+                },
+              ],
+            },
+            carryover: {
+              yearIndex: 1,
+              day: 100,
+              orders: [
+                {
+                  id: 'O-1',
+                  status: 'open',
+                  pausedDays: 0,
+                  machineHoldRemainingDays: 0,
+                  overdueDays: 2,
+                  overdueBumps: 0,
+                  bumpCap: 3,
+                  autoCancelDays: 5,
+                  windowOpen: true,
+                },
+              ],
+              lifecycleAges: [],
+            },
+          },
+        } as unknown as TurnContext,
+      }),
+    );
+    const crops = recap.enterprises.find((entry) => entry.id === 'crops');
+    expect(
+      crops?.rows.find((row) => row.label === 'Spray compliance'),
+    ).toMatchObject({
+      state: 'reported',
+      value: '1 of 2 field(s) breached a label gate',
+    });
+    const finance = recap.enterprises.find((entry) => entry.id === 'finance');
+    expect(finance?.rows.find((row) => row.label === 'Carryover')).toMatchObject({
+      state: 'reported',
+      value: '1 order(s) · 1 window-open',
+      detail: '1 overdue · 0 paused',
+    });
   });
 
   test('keeps every enterprise when no context was kept, without inventing money', () => {

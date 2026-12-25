@@ -161,6 +161,21 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
               listing.status === 'relisted' ||
               listing.status === 'not_sold'),
         );
+        const lienForListing = lienSaleGuard(
+          state.programsState?.applications ?? [],
+          machineId,
+        );
+        if (!lienForListing.allowed) {
+          return {
+            state,
+            code: 'SALE_REQUIRES_LIEN_RELEASE',
+            data: {
+              machineId,
+              reason: lienForListing.reason,
+              enablingTool: 'release_lien',
+            },
+          };
+        }
         if (alreadyOpen !== undefined) {
           return {
             state,
@@ -223,7 +238,7 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
           code: 'OK',
           data: {
             listing,
-            dealerQuote,
+            dealerMarketContext: { ...dealerQuote, relatedMachineId: null },
             reserveBasis: 'gross',
             ignoredArgs: dealerQuote.ignoredArgs,
           },
@@ -426,7 +441,7 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
               feeOnceKey,
               reason: 'reserve_not_met',
               enablingTool: 'relist_machine_auction',
-              dealerQuote,
+              dealerMarketContext: { ...dealerQuote, relatedMachineId: null },
               ignoredArgs: dealerQuote.ignoredArgs,
             },
           };
@@ -534,7 +549,7 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
             proceedsCents: proceeds,
             gainCents,
             lossCents,
-            dealerQuote,
+            dealerMarketContext: { ...dealerQuote, relatedMachineId: null },
             ignoredArgs: dealerQuote.ignoredArgs,
           },
         };
@@ -679,7 +694,7 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
             relistFeeCents: 0,
             relistCostCents,
             reservePriceCents: reservePriceCents ?? null,
-            dealerQuote,
+            dealerMarketContext: { ...dealerQuote, relatedMachineId: null },
             ignoredArgs: dealerQuote.ignoredArgs,
           },
         };

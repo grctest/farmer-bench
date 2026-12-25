@@ -342,45 +342,56 @@ function describeData(data: unknown): string {
  * Bounded flat projection of a result payload. Top-level scalars keep their
  * existing key/value; nested rows are flattened to dotted keys
  * (forecast.0.mm) so a page of archive entries or weather rows reaches the
- * receipt instead of being dropped. Nested secret-named keys are skipped and
- * the total stays capped.
+ * receipt instead of being dropped. Nested secret-named keys are skipped.
+ * The cap is wide enough that a real receipt is not truncated, and when a
+ * payload is larger still, settlement-shaped keys win the remaining slots.
  */
 function primitiveDetails(
   value: unknown,
 ): Record<string, string | number | boolean> | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
-  const details: Record<string, string | number | boolean> = {};
-  const MAX_KEYS = 20;
-  const MAX_DEPTH = 2;
-  const MAX_ITEMS = 4;
-  const add = (key: string, entry: unknown, guard: boolean): void => {
-    if (Object.keys(details).length >= MAX_KEYS) return;
+  const MAX_KEYS = 48;
+  const MAX_DEPTH = 3;
+  const MAX_ITEMS = 6;
+  const MAX_CANDIDATES = MAX_KEYS * 8;
+  type Candidate = {
+    readonly key: string;
+    readonly entry: string | number | boolean;
+    readonly topLevel: boolean;
+  };
+  const candidates: Candidate[] = [];
+  const add = (key: string, entry: unknown, guard: boolean, top: boolean) => {
+    if (candidates.length >= MAX_CANDIDATES) return;
     if (guard && CONSOLE_SECRET_KEY.test(key)) return;
     if (typeof entry === 'string') {
-      details[key] = entry.length > 200 ? `${entry.slice(0, 200)}…` : entry;
+      candidates.push({
+        key,
+        entry: entry.length > 200 ? `${entry.slice(0, 200)}…` : entry,
+        topLevel: top,
+      });
     } else if (typeof entry === 'number' || typeof entry === 'boolean') {
-      details[key] = entry;
+      candidates.push({ key, entry, topLevel: top });
     }
   };
   const walk = (prefix: string, entry: unknown, depth: number): void => {
-    if (Object.keys(details).length >= MAX_KEYS) return;
+    if (candidates.length >= MAX_CANDIDATES) return;
     if (Array.isArray(entry)) {
       if (entry.length === 0) return;
       if (depth >= MAX_DEPTH) {
-        add(prefix, `[${entry.length} items]`, true);
+        add(prefix, `[${entry.length} items]`, true, false);
         return;
       }
       for (const [index, item] of entry.slice(0, MAX_ITEMS).entries()) {
         walk(`${prefix}.${index}`, item, depth + 1);
       }
       if (entry.length > MAX_ITEMS) {
-        add(`${prefix}.more`, `${entry.length - MAX_ITEMS} more`, true);
+        add(`${prefix}.more`, `${entry.length - MAX_ITEMS} more`, true, false);
       }
       return;
     }
     if (typeof entry === 'object' && entry !== null) {
       if (depth >= MAX_DEPTH) {
-        add(prefix, '{…}', true);
+        add(prefix, '{…}', true, false);
         return;
       }
       for (const [key, nested] of Object.entries(entry)) {
@@ -388,20 +399,50 @@ function primitiveDetails(
       }
       return;
     }
-    add(prefix, entry, true);
+    add(prefix, entry, true, depth === 0);
   };
   const entries = Object.entries(value);
   // Scalars first: a long nested page must not push a top-level total out.
   for (const [key, entry] of entries) {
-    if (typeof entry !== 'object' || entry === null) add(key, entry, false);
+    if (typeof entry !== 'object' || entry === null) {
+      add(key, entry, false, true);
+    }
   }
   for (const [key, entry] of entries) {
     if (typeof entry === 'object' && entry !== null) {
       walk(key, entry, 0);
     }
   }
+  const leaf = (key: string): string =>
+    key
+      .split('.')
+      .filter((part) => part !== '')
+      .at(-1) ?? key;
+  const ranked = [
+    ...candidates.filter((candidate) => candidate.topLevel),
+    ...candidates.filter(
+      (candidate) =>
+        !candidate.topLevel &&
+        RECEIPT_DETAIL_PRIORITY.test(leaf(candidate.key)),
+    ),
+    ...candidates.filter(
+      (candidate) =>
+        !candidate.topLevel &&
+        !RECEIPT_DETAIL_PRIORITY.test(leaf(candidate.key)),
+    ),
+  ];
+  const details: Record<string, string | number | boolean> = {};
+  for (const candidate of ranked) {
+    if (Object.keys(details).length >= MAX_KEYS) break;
+    if (candidate.key in details) continue;
+    details[candidate.key] = candidate.entry;
+  }
   return Object.keys(details).length === 0 ? undefined : details;
 }
+
+/** Detail keys a receipt must keep when a result overflows the cap. */
+const RECEIPT_DETAIL_PRIORITY =
+  /cents|price|quantity|qty|pct|percent|shrink|discount|basis|fee|premium|net|proceed|payable|payout|revenue|indemnity|commission|checkoff|storage|handling|freight|drying|moisture|dock|levy|charge|tax|gross|amount|total|deduct|penalt|adjust|payback|kwh|kilowatt|multiplier|gallon|litre|liter|kg|lb|pound|ton|tonne|acre|head|hours?|days?|score|factor|band|delta|gain|loss|yield|rate|protein|fat|credit|deposit|refund|balance|cost|value|weight|grade|withheld|released|escrow|dressing|carcass|liveweight|productyield|damage|advisor|adviser|gate|blockedoutlet|residual|late.?application|seedbank|resistance|defect|condition|field.?access|compaction|implement|kept|restored|breach|acknowledg|quality.?band|milk|egg|^mm$|precip|wind|temp|rain|forecast|regime|requested|sugar|tare|fuel|labour|labor|wear|repair|soil|water/i;
 
 /** Bounded calls kept for the Session Console. */
 const MAX_CONSOLE_CALLS = 20;

@@ -88,4 +88,25 @@ describe('inbox entries for turn results', () => {
     expect(typeof entry.details?.['note']).toBe('string');
     expect(String(entry.details?.['note']).length).toBeLessThanOrEqual(201);
   });
+
+  test('keeps receipt-shaped nested keys when a result overflows the cap', () => {
+    const forecasts = Array.from({ length: 7 }, (_, index) => ({
+      day: index + 1,
+      precipMm: index + 1,
+      tMinC: 2,
+      windMs: 3,
+      noise: `row-${index}`,
+    }));
+    const entry = inboxEntryForResult({
+      name: 'get_weather_forecast',
+      code: 'OK',
+      ok: true,
+      data: { requestedDays: 7, issuedDay: 120, forecasts },
+      informational: true,
+    });
+    expect(entry.details?.['forecasts.0.precipMm']).toBe(1);
+    expect(entry.details?.['forecasts.0.tMinC']).toBe(2);
+    expect(entry.details?.['requestedDays']).toBe(7);
+    expect(Object.keys(entry.details ?? {}).length).toBeLessThanOrEqual(48);
+  });
 });

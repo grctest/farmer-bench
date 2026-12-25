@@ -183,8 +183,15 @@ export function buildEntityOptions(
 ): Record<string, readonly EntityOption[]> {
   if (context === undefined) return {};
   const housings = housingChoices(context);
+  const energyFieldIds = new Set(
+    stringList(
+      asRecord(asRecord(context.desks?.ecology)['diversified']),
+      'energySiteFieldIds',
+    ),
+  );
   const base: Record<string, EntityOption[]> = {
     fieldId: fieldChoices(context).map((field) => {
+      const energySite = energyFieldIds.has(field.id);
       const facts = [
         `${field.acres} ac`,
         field.crop === undefined
@@ -202,11 +209,13 @@ export function buildEntityOptions(
         field.soilWaterMm === undefined
           ? undefined
           : `soil water ${field.soilWaterMm} mm`,
+        energySite ? 'energy site (FIELD_IS_ENERGY_SITE)' : undefined,
       ].filter((entry): entry is string => entry !== undefined);
       return {
         value: field.id,
         label: humanizeId(field.id),
         ...(facts.length === 0 ? {} : { detail: facts.join(' · ') }),
+        ...(energySite ? { disabled: true } : {}),
       };
     }),
     herdId: herdChoices(context).map((herd) => {
@@ -403,28 +412,73 @@ export function buildEntityOptions(
     }));
     base['collateral_id'] = base['collateralId'] ?? [];
   }
+  const signalOptions = new Map<string, EntityOption>();
   const adviceSignal = context.desks?.sales?.marketing?.adviceSignal;
   if (adviceSignal !== null && adviceSignal !== undefined) {
     const expired = adviceSignal.expiresDay < context.session.day;
-    base['signalRef'] = [
-      {
-        value: adviceSignal.signalRef,
-        label: `${adviceSignal.topic} · ${adviceSignal.kind}`,
+    signalOptions.set(adviceSignal.signalRef, {
+      value: adviceSignal.signalRef,
+      label: `${adviceSignal.topic} · ${adviceSignal.kind}`,
+      detail: [
+        `observed day ${adviceSignal.observedDay}`,
+        expired
+          ? `expired day ${adviceSignal.expiresDay} - a stale reference will be refused`
+          : `expires day ${adviceSignal.expiresDay}`,
+        `accuracy ${Math.round(adviceSignal.accuracy * 100)}%`,
+        `bias ${adviceSignal.bias >= 0 ? '+' : ''}${Math.round(adviceSignal.bias * 100)}%`,
+        adviceSignal.conflictOfInterest
+          ? 'the source has a conflict of interest'
+          : undefined,
+      ]
+        .filter((entry): entry is string => entry !== undefined)
+        .join(' · '),
+      ...(expired ? { disabled: true } : {}),
+    });
+  }
+  const adviceReads = asRecord(context.desks?.information)['adviceReads'];
+  if (Array.isArray(adviceReads)) {
+    for (const raw of adviceReads) {
+      const read = asRecord(raw);
+      const id = pickString(read, [
+        'id',
+        'signalRef',
+        'adviceReadId',
+        'readId',
+        'read_id',
+      ]);
+      if (id === undefined || signalOptions.has(id)) continue;
+      const topic = pickString(read, ['topic']);
+      const sourceId = pickString(read, ['sourceId', 'source']);
+      const expiresAt = pickString(read, ['expiresAt', 'expiresDay']);
+      const ageDays = pickNumber(read, 'ageDays');
+      const confidence = asRecord(read['confidence']);
+      const accuracy = pickNumber(confidence, 'accuracy');
+      const bias = pickNumber(confidence, 'bias');
+      signalOptions.set(id, {
+        value: id,
+        label:
+          [sourceId, topic]
+            .filter((entry): entry is string => entry !== undefined)
+            .join(' · ') || humanizeId(id),
         detail: [
-          `observed day ${adviceSignal.observedDay}`,
-          expired
-            ? `expired day ${adviceSignal.expiresDay} - a stale reference will be refused`
-            : `expires day ${adviceSignal.expiresDay}`,
-          `accuracy ${Math.round(adviceSignal.accuracy * 100)}%`,
-          `bias ${adviceSignal.bias >= 0 ? '+' : ''}${Math.round(adviceSignal.bias * 100)}%`,
-          adviceSignal.conflictOfInterest
-            ? 'the source has a conflict of interest'
-            : undefined,
+          id,
+          ageDays === undefined ? undefined : `${ageDays} d old`,
+          expiresAt === undefined ? undefined : `expires ${expiresAt}`,
+          accuracy === undefined
+            ? undefined
+            : `accuracy ${Math.round(accuracy * 100)}%`,
+          bias === undefined
+            ? undefined
+            : `bias ${bias >= 0 ? '+' : ''}${Math.round(bias * 100)}%`,
         ]
           .filter((entry): entry is string => entry !== undefined)
           .join(' · '),
-      },
-    ];
+      });
+    }
+  }
+  if (signalOptions.size > 0) {
+    base['signalRef'] = [...signalOptions.values()];
+    base['signal_ref'] = base['signalRef'];
   }
   const positions = context.desks?.sales?.marketPositions;
   if (positions !== undefined) {
@@ -513,30 +567,43 @@ export function buildEntityOptions(
       detail: id,
     }));
   }
-  const channels = (context.records ?? [])
-    .map(asRecord)
-    .filter((record) =>
-      String(record['kind'] ?? '')
-        .toLowerCase()
-        .includes('channel'),
-    )
-    .flatMap((record) => {
-      const id = typeof record['id'] === 'string' ? record['id'] : undefined;
-      if (id === undefined) return [];
-      return [
-        {
-          value: id,
-          label:
-            typeof record['label'] === 'string'
-              ? record['label']
-              : humanizeId(id),
-          detail: id,
-        },
-      ];
+  const channelMap = new Map<string, EntityOption>();
+  for (const channel of context.desks?.catalogues?.channels ?? []) {
+    channelMap.set(channel.id, {
+      value: channel.id,
+      label: channel.name,
+      detail: [
+        channel.channelType,
+        channel.cropIds.length === 0
+          ? undefined
+          : channel.cropIds.join(', '),
+      ]
+        .filter((entry): entry is string => entry !== undefined)
+        .join(' · '),
     });
+  }
+  for (const record of (context.records ?? []).map(asRecord)) {
+    if (
+      !String(record['kind'] ?? '')
+        .toLowerCase()
+        .includes('channel')
+    ) {
+      continue;
+    }
+    const id = typeof record['id'] === 'string' ? record['id'] : undefined;
+    if (id === undefined || channelMap.has(id)) continue;
+    channelMap.set(id, {
+      value: id,
+      label:
+        typeof record['label'] === 'string' ? record['label'] : humanizeId(id),
+      detail: id,
+    });
+  }
+  const channels = [...channelMap.values()];
   if (channels.length > 0) {
     base['channelId'] = channels;
     base['channel_id'] = channels;
+    base['channel'] = channels;
   }
   const amendments = (context.products ?? [])
     .map(asRecord)
@@ -649,6 +716,77 @@ export function buildEntityOptions(
   if (waterSources.length > 0) {
     base['sourceId'] = waterSources;
     base['source_id'] = waterSources;
+  }
+
+  const leases = context.desks?.pasture?.leases ?? [];
+  if (leases.length > 0) {
+    const leaseOptions: EntityOption[] = leases.map((lease) => ({
+      value: lease.leaseId,
+      label: `${humanizeId(lease.leaseId)} · ${lease.acres} ac`,
+      detail: [
+        lease.leaseId,
+        `${money(lease.annualRentCents)}/yr`,
+        lease.pastureFieldId === undefined
+          ? undefined
+          : `field ${humanizeId(lease.pastureFieldId)}`,
+      ]
+        .filter((entry): entry is string => entry !== undefined)
+        .join(' · '),
+    }));
+    base['leaseId'] ??= leaseOptions;
+    base['lease_id'] = base['leaseId'];
+  }
+
+  const zoneIds = unique(
+    (context.spatial?.fields ?? []).flatMap((field) =>
+      (field.strips ?? []).map((strip) => strip.zoneId),
+    ),
+  );
+  if (zoneIds.length > 0) {
+    const zoneOptions: EntityOption[] = zoneIds.map((id) => ({
+      value: id,
+      label: humanizeId(id),
+      detail: id,
+    }));
+    base['zoneId'] ??= zoneOptions;
+    base['zone_id'] = base['zoneId'];
+  }
+
+  const contractCards =
+    context.desks?.sales?.contracts?.contracts ?? [];
+  if (contractCards.length > 0) {
+    const contractOptions: EntityOption[] = contractCards.map((contract) => ({
+      value: contract.id,
+      label: `${humanizeId(contract.cropId)} · ${contract.buyer}`,
+      detail: [
+        contract.id,
+        `${contract.quantity} ${contract.unit} @ ${money(contract.priceCentsPerUnit)}`,
+        contract.status,
+      ].join(' · '),
+    }));
+    base['contractId'] ??= contractOptions;
+    base['contract_id'] = base['contractId'];
+  }
+
+  const pestProfiles = unique(
+    (context.desks?.pest?.fieldPests ?? []).flatMap((row) =>
+      row.profiles.map((profile) => profile.profileId),
+    ),
+  );
+  const profileIds = unique([
+    ...pestProfiles,
+    ...(context.desks?.beneficials?.profiles ?? []).map(
+      (profile) => profile.id,
+    ),
+  ]);
+  if (profileIds.length > 0) {
+    const profileOptions: EntityOption[] = profileIds.map((id) => ({
+      value: id,
+      label: humanizeId(id),
+      detail: id,
+    }));
+    base['profileId'] ??= profileOptions;
+    base['profile_id'] = base['profileId'];
   }
 
   const inventoryLots: EntityOption[] = (context.inventory ?? []).flatMap(
@@ -876,6 +1014,430 @@ export function buildEntityOptions(
     base['asset_id'] = floodAssets;
   }
 
+  const incidents = context.desks?.incidents ?? [];
+  if (incidents.length > 0) {
+    base['incidentId'] ??= incidents.map((incident) => ({
+      value: incident.id,
+      label: humanizeId(incident.kind),
+      detail: [
+        incident.id,
+        incident.severity === undefined
+          ? undefined
+          : `${incident.severity} severity`,
+        `deadline day ${incident.deadlineDay}`,
+        `${money(incident.lossPerDayCents)}/day loss`,
+        incident.remainingActions.length === 0
+          ? 'no actions left'
+          : `${incident.remainingActions.length} action${
+              incident.remainingActions.length === 1 ? '' : 's'
+            } left`,
+      ]
+        .filter((entry): entry is string => entry !== undefined)
+        .join(' · '),
+    }));
+    base['incident_id'] = base['incidentId'];
+  }
+  const eventOptions = new Map<string, EntityOption>();
+  for (const incident of incidents) {
+    if (incident.eventId === undefined) continue;
+    eventOptions.set(incident.eventId, {
+      value: incident.eventId,
+      label: humanizeId(incident.kind),
+      detail: [
+        incident.eventId,
+        incident.severity === undefined
+          ? undefined
+          : `${incident.severity} severity`,
+        incident.openedDay === undefined
+          ? undefined
+          : `opened day ${incident.openedDay}`,
+      ]
+        .filter((entry): entry is string => entry !== undefined)
+        .join(' · '),
+    });
+  }
+  for (const event of context.desks?.disaster?.events ?? []) {
+    if (eventOptions.has(event.eventId)) continue;
+    eventOptions.set(event.eventId, {
+      value: event.eventId,
+      label: event.name,
+      detail: [
+        event.eventId,
+        `${event.severity} severity`,
+        event.filed ? 'filing on record' : 'not yet filed',
+        `${event.daysRemaining} d left`,
+      ].join(' · '),
+    });
+  }
+  const eventOffers = asRecord(context.desks?.information)['eventOffers'];
+  if (Array.isArray(eventOffers)) {
+    for (const raw of eventOffers) {
+      const offer = asRecord(raw);
+      const eventId = pickString(offer, ['eventId', 'event_id', 'id']);
+      if (eventId === undefined || eventOptions.has(eventId)) continue;
+      const feeCents = pickNumber(offer, 'feeCents');
+      const ownerHours = pickNumber(offer, 'ownerHours');
+      eventOptions.set(eventId, {
+        value: eventId,
+        label: humanizeId(eventId),
+        detail: [
+          eventId,
+          pickString(offer, ['phase']),
+          feeCents === undefined ? undefined : `${money(feeCents)} fee`,
+          ownerHours === undefined ? undefined : `${ownerHours} owner-hours`,
+          offer['alreadyAttended'] === true ? 'already attended' : undefined,
+        ]
+          .filter((entry): entry is string => entry !== undefined)
+          .join(' · '),
+      });
+    }
+  }
+  if (eventOptions.size > 0) {
+    base['eventId'] ??= [...eventOptions.values()];
+    base['event_id'] = base['eventId'];
+  }
+
+  const landAuctions = asRecord(context.desks?.sales?.auctions)['land'];
+  if (Array.isArray(landAuctions)) {
+    const auctionOptions = landAuctions.flatMap((raw) => {
+      const lot = asRecord(raw);
+      const id = pickString(lot, ['lotId', 'lot_id', 'id', 'auctionId']);
+      if (id === undefined) return [];
+      const parcelId = pickString(lot, ['parcelId', 'parcel_id']);
+      const openingBidCents = pickNumber(lot, 'openingBidCents');
+      const reserveCents = pickNumber(lot, 'reserveCents');
+      return [
+        {
+          value: id,
+          label: [
+            humanizeId(pickString(lot, ['kind']) ?? 'land'),
+            parcelId === undefined ? undefined : humanizeId(parcelId),
+          ]
+            .filter((entry): entry is string => entry !== undefined)
+            .join(' · '),
+          detail: [
+            id,
+            pickString(lot, ['status']),
+            openingBidCents === undefined
+              ? undefined
+              : `opening ${money(openingBidCents)}`,
+            reserveCents === undefined
+              ? undefined
+              : `reserve ${money(reserveCents)}`,
+          ]
+            .filter((entry): entry is string => entry !== undefined)
+            .join(' · '),
+        },
+      ];
+    });
+    if (auctionOptions.length > 0) {
+      base['auctionId'] ??= auctionOptions;
+      base['auction_id'] = base['auctionId'];
+    }
+  }
+
+  const colonies = context.desks?.apiary ?? [];
+  if (colonies.length > 0) {
+    base['colonyId'] ??= colonies.map((colony) => ({
+      value: colony.colonyId,
+      label: `Colony ${humanizeId(colony.colonyId)}`,
+      detail: [
+        colony.healthPct === undefined
+          ? undefined
+          : `health ${colony.healthPct}%`,
+        colony.honeyKg === undefined ? undefined : `${colony.honeyKg} kg honey`,
+        colony.queenStatus == null
+          ? undefined
+          : `queen ${colony.queenStatus}`,
+        colony.withdrawalActive ? 'withdrawal active' : undefined,
+        colony.splitReady ? 'split ready' : undefined,
+        colony.inBloom ? 'in bloom' : undefined,
+      ]
+        .filter((entry): entry is string => entry !== undefined)
+        .join(' · '),
+    }));
+    base['colony_id'] = base['colonyId'];
+  }
+
+  const farmPlan = context.desks?.farmPlan;
+  if (farmPlan !== undefined) {
+    base['planId'] ??= [
+      {
+        value: farmPlan.id,
+        label: `Farm plan ${farmPlan.yearIndex}`,
+        detail: [
+          farmPlan.id,
+          `filed day ${farmPlan.filedDay}`,
+          farmPlan.revision === undefined
+            ? undefined
+            : `revision ${farmPlan.revision}`,
+        ]
+          .filter((entry): entry is string => entry !== undefined)
+          .join(' · '),
+      },
+    ];
+    base['plan_id'] = base['planId'];
+  }
+
+  const neighbours = context.desks?.community?.neighbours ?? [];
+  if (neighbours.length > 0) {
+    base['neighbourId'] ??= neighbours.map((neighbour) => ({
+      value: neighbour.id,
+      label: neighbour.name ?? humanizeId(neighbour.id),
+      detail: [
+        neighbour.kind,
+        neighbour.acres === undefined
+          ? undefined
+          : `${neighbour.acres} ac`,
+        neighbour.cropId,
+        neighbour.distanceKm === undefined
+          ? undefined
+          : `${neighbour.distanceKm} km`,
+        neighbour.standing === undefined
+          ? undefined
+          : `standing ${neighbour.standing}`,
+        neighbour.complaints === undefined || neighbour.complaints === 0
+          ? undefined
+          : `${neighbour.complaints} complaint${
+              neighbour.complaints === 1 ? '' : 's'
+            }`,
+      ]
+        .filter((entry): entry is string => entry !== undefined)
+        .join(' · '),
+    }));
+    base['neighbour_id'] = base['neighbourId'];
+  }
+
+  const communityStanding = asRecord(context.desks?.community?.standing);
+  const complaintChain = communityStanding['complaintChain'];
+  if (Array.isArray(complaintChain)) {
+    const complaintOptions = complaintChain.flatMap((raw) => {
+      const complaint = asRecord(raw);
+      const id = pickString(complaint, ['id', 'complaintId', 'complaint_id']);
+      if (id === undefined) return [];
+      const day = pickNumber(complaint, 'day');
+      const standingDelta = pickNumber(complaint, 'standingDelta');
+      return [
+        {
+          value: id,
+          label: [
+            humanizeId(pickString(complaint, ['kind', 'code']) ?? 'complaint'),
+            pickString(complaint, ['neighbourId']),
+          ]
+            .filter((entry): entry is string => entry !== undefined)
+            .join(' · '),
+          detail: [
+            id,
+            day === undefined ? undefined : `day ${day}`,
+            standingDelta === undefined
+              ? undefined
+              : `standing ${standingDelta >= 0 ? '+' : ''}${standingDelta}`,
+          ]
+            .filter((entry): entry is string => entry !== undefined)
+            .join(' · '),
+        },
+      ];
+    });
+    if (complaintOptions.length > 0) {
+      base['complaintId'] ??= complaintOptions;
+      base['complaint_id'] = base['complaintId'];
+    }
+  }
+
+  const customHireOffers = context.desks?.sales?.customHire?.offers ?? [];
+  if (customHireOffers.length > 0) {
+    base['offerId'] ??= customHireOffers.map((offer) => ({
+      value: offer.offerId,
+      label: humanizeId(offer.offerId),
+      detail: [
+        offer.offerId,
+        `${money(offer.rateCents)}/unit`,
+        `${offer.units} units`,
+        offer.licenceRequired ? 'licence required' : 'no licence required',
+      ].join(' · '),
+    }));
+    base['offer_id'] = base['offerId'];
+  }
+
+  const emergencyLoans =
+    context.desks?.finance?.emergencyLoan?.openLoans ?? [];
+  if (emergencyLoans.length > 0) {
+    base['loanId'] ??= emergencyLoans.map((loan) => ({
+      value: loan.id,
+      label: `Emergency loan ${humanizeId(loan.id)}`,
+      detail: [
+        loan.id,
+        loan.balanceCents === undefined
+          ? undefined
+          : `balance ${money(loan.balanceCents)}`,
+        loan.dueDay === undefined ? undefined : `due day ${loan.dueDay}`,
+        loan.defaulted === true ? 'defaulted' : undefined,
+      ]
+        .filter((entry): entry is string => entry !== undefined)
+        .join(' · '),
+    }));
+    base['loan_id'] = base['loanId'];
+  }
+
+  const premisesIds = unique(
+    herdChoices(context).flatMap((herd) =>
+      herd.premisesId === undefined ? [] : [herd.premisesId],
+    ),
+  );
+  if (premisesIds.length > 0) {
+    const premisesOptions = premisesIds.map((id) => ({
+      value: id,
+      label: humanizeId(id),
+      detail: id,
+    }));
+    base['premisesId'] ??= premisesOptions;
+    base['premises_id'] = base['premisesId'];
+  }
+
+  const informationRecord = asRecord(context.desks?.information);
+  const sensorCoverage = asRecord(informationRecord['sensorCoverage']);
+  const installedSensorOptions: EntityOption[] = (
+    Array.isArray(sensorCoverage['sensors'])
+      ? sensorCoverage['sensors'].map(asRecord)
+      : []
+  ).flatMap((sensor) => {
+    const id = pickString(sensor, ['id', 'sensorId', 'sensor_id']);
+    if (id === undefined) return [];
+    const kind = pickString(sensor, ['kind', 'sensorId']);
+    const fieldId = pickString(sensor, ['fieldId']);
+    const facts = [
+      kind,
+      fieldId === undefined ? undefined : `field ${humanizeId(fieldId)}`,
+      pickNumber(sensor, 'coverageAcres') === undefined
+        ? undefined
+        : `${pickNumber(sensor, 'coverageAcres')} ac`,
+      pickNumber(sensor, 'noiseMultiplier') === undefined
+        ? undefined
+        : `noise ×${pickNumber(sensor, 'noiseMultiplier')}`,
+    ].filter((entry): entry is string => entry !== undefined);
+    return [
+      {
+        value: id,
+        label: humanizeId(kind ?? id),
+        detail: [id, ...facts].join(' · '),
+        group: 'Installed',
+      },
+    ];
+  });
+  const rawSensorCatalog =
+    context.desks?.catalogues?.sensors ??
+    (Array.isArray(informationRecord['sensorCatalog'])
+      ? informationRecord['sensorCatalog']
+      : []);
+  const catalogSensorOptions: EntityOption[] = (
+    rawSensorCatalog as readonly Record<string, unknown>[]
+  ).flatMap((sensor) => {
+    const id = pickString(sensor, ['id', 'sensorId', 'sensor_id']);
+    if (id === undefined) return [];
+    const coverage = pickNumber(sensor, 'coverageAcres');
+    const noise = pickNumber(sensor, 'noiseMultiplier');
+    const lifetime = pickNumber(sensor, 'lifetimeDays');
+    const cost = pickNumber(sensor, 'costCents');
+    return [
+      {
+        value: id,
+        label: pickString(sensor, ['name']) ?? humanizeId(id),
+        detail: [
+          cost === undefined ? undefined : money(cost),
+          coverage === undefined
+            ? undefined
+            : `${coverage} ac`,
+          noise === undefined ? undefined : `noise ×${noise}`,
+          lifetime === undefined ? undefined : `${lifetime} d life`,
+        ]
+          .filter((entry): entry is string => entry !== undefined)
+          .join(' · '),
+        group: 'For purchase',
+      },
+    ];
+  });
+  if (catalogSensorOptions.length > 0) {
+    const seen = new Set(catalogSensorOptions.map((option) => option.value));
+    base['sensorId'] = [
+      ...catalogSensorOptions,
+      ...installedSensorOptions.filter((option) => !seen.has(option.value)),
+    ];
+    base['sensor_id'] = base['sensorId'];
+  }
+  if (installedSensorOptions.length > 0) {
+    base['stationId'] = installedSensorOptions;
+    base['station_id'] = installedSensorOptions;
+    base['probeId'] = installedSensorOptions;
+    base['probe_id'] = installedSensorOptions;
+  }
+
+  const offerings = context.desks?.catalogues?.agritourismOfferings ?? [];
+  if (offerings.length > 0) {
+    const offeringOptions = offerings.map((offering) => ({
+      value: offering.id,
+      label: offering.label,
+      detail: [
+        `${money(offering.pricePerHeadCents)}/head`,
+        `max ${offering.maxHeadsPerDay} heads/day`,
+        `day ${offering.seasonStartDay}-${offering.seasonEndDay}`,
+        `standing +${offering.standingDelta}`,
+      ].join(' · '),
+    }));
+    base['offeringId'] ??= offeringOptions;
+    base['offering_id'] = base['offeringId'];
+  }
+
+  const parcelMap = new Map<string, EntityOption>();
+  for (const parcel of context.desks?.catalogues?.parcels ?? []) {
+    const purchasable = parcel.purchasePriceCentsPerAcre !== null;
+    parcelMap.set(parcel.id, {
+      value: parcel.id,
+      label: parcel.name,
+      detail: [
+        `${parcel.acres} ac`,
+        `soil ${parcel.soilClass}`,
+        purchasable
+          ? `${money(parcel.purchasePriceCentsPerAcre ?? 0)}/ac`
+          : 'lease only, no purchase price',
+        parcel.purchasePriceCentsPerAcre === null
+          ? 'not for sale'
+          : `${money(parcel.purchasePriceCentsPerAcre * parcel.acres)} total`,
+        parcel.startingLease ? 'starting lease' : undefined,
+      ]
+        .filter((entry): entry is string => entry !== undefined)
+        .join(' · '),
+      group: 'Available',
+      ...(purchasable ? {} : { disabled: true }),
+    });
+  }
+  const assetSales = asRecord(asRecord(context.desks?.sales)['assetSales']);
+  const ownedParcels = Array.isArray(assetSales['parcels'])
+    ? assetSales['parcels'].map(asRecord)
+    : [];
+  for (const parcel of ownedParcels) {
+    const id = pickString(parcel, ['parcelId', 'parcel_id', 'id']);
+    if (id === undefined) continue;
+    const acres = pickNumber(parcel, 'acres');
+    const quoteCents = pickNumber(parcel, 'quoteCents');
+    parcelMap.set(id, {
+      value: id,
+      label: humanizeId(id),
+      detail: [
+        id,
+        acres === undefined ? undefined : `${acres} ac`,
+        quoteCents === undefined ? undefined : `quote ${money(quoteCents)}`,
+      ]
+        .filter((entry): entry is string => entry !== undefined)
+        .join(' · '),
+      group: 'Owned',
+    });
+  }
+  if (parcelMap.size > 0) {
+    const parcelOptions = [...parcelMap.values()];
+    base['parcelId'] ??= parcelOptions;
+    base['parcel_id'] = base['parcelId'];
+  }
+
   const COMPOUND_ALIASES: readonly (readonly [string, readonly string[]])[] = [
     ['lotId', ['inventoryLotId', 'sourceLotId', 'grainLotId']],
     ['contractId', ['marketingContractId', 'forwardContractId']],
@@ -886,6 +1448,7 @@ export function buildEntityOptions(
     ['sensorId', ['stationId', 'probeId']],
     ['subscriptionId', ['infoSubscriptionId']],
     ['batchId', ['processingBatchId', 'lineId']],
+    ['structureId', ['storageId']],
   ];
   for (const [source, targets] of COMPOUND_ALIASES) {
     for (const target of targets) base[target] ??= base[source] ?? [];

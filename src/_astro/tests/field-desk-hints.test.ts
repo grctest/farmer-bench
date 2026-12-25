@@ -326,6 +326,37 @@ describe('zone board rows', () => {
       nutrientQuality: 0.72,
     });
   });
+
+  test('reads the latest application coverage and marks a complete zone', () => {
+    const rows = zoneRows({
+      fields: [
+        { id: 'F-001', acres: 100, zones: [{ id: 'Z-1', acres: 60 }] },
+      ],
+      spatial: {
+        fields: [
+          {
+            fieldId: 'F-001',
+            applications: [
+              {
+                orderId: 'WO-1',
+                zoneId: 'Z-1',
+                productId: 'glyphosate',
+                kind: 'spray',
+                rateUnit: 'L/ac',
+                appliedRate: 1,
+                workedFraction: 1,
+                day: 12,
+                yearIndex: 0,
+              },
+            ],
+          },
+        ],
+      },
+    } as unknown as TurnContext);
+    expect(rows[0]?.coverageFraction).toBe(1);
+    expect(rows[0]?.coverageComplete).toBe(true);
+    expect(rows[0]?.coverageProduct).toBe('glyphosate');
+  });
 });
 
 describe('zone strip overlay', () => {

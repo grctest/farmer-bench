@@ -21,6 +21,11 @@ export interface PausedOrderRow {
   readonly autoCancelDays?: number;
   readonly machineHoldRemainingDays?: number;
   readonly windowOpen?: boolean;
+  readonly operation?: string;
+  readonly machineId?: string | null;
+  readonly pausedReason?: string | null;
+  readonly pausedDay?: number | null;
+  readonly nextEnablingTool?: string;
 }
 
 /** Reads the carry-over desk without guessing any missing field. */
@@ -50,6 +55,24 @@ export function pausedOrderRows(carryover: unknown): PausedOrderRow[] {
         : {}),
       ...(typeof entry['windowOpen'] === 'boolean'
         ? { windowOpen: entry['windowOpen'] }
+        : {}),
+      ...(typeof entry['operation'] === 'string'
+        ? { operation: entry['operation'] }
+        : {}),
+      ...(typeof entry['machineId'] === 'string' ||
+      entry['machineId'] === null
+        ? { machineId: (entry['machineId'] as string | null) }
+        : {}),
+      ...(typeof entry['pausedReason'] === 'string' ||
+      entry['pausedReason'] === null
+        ? { pausedReason: (entry['pausedReason'] as string | null) }
+        : {}),
+      ...(typeof entry['pausedDay'] === 'number' ||
+      entry['pausedDay'] === null
+        ? { pausedDay: (entry['pausedDay'] as number | null) }
+        : {}),
+      ...(typeof entry['nextEnablingTool'] === 'string'
+        ? { nextEnablingTool: entry['nextEnablingTool'] }
         : {}),
     });
   }
@@ -123,10 +146,30 @@ function orderLine(order: WorkOrderView) {
       )}
       <ProgressBar value={order.progressPct} />
       <span className="ml-auto flex flex-wrap items-center gap-1 text-[10px] text-muted-foreground">
-        <Badge variant="outline">priority {order.priority}</Badge>
+        <Badge variant="outline">
+          priority {order.priority}
+          {order.basePriority === undefined ||
+          order.overdueBumps === undefined ||
+          order.overdueBumps === 0
+            ? ''
+            : ` (${order.basePriority} + ${order.overdueBumps} bump${
+                order.overdueBumps === 1 ? '' : 's'
+              })`}
+        </Badge>
+        {order.bumpsRemaining === 0 ? (
+          <Badge variant="secondary">bump cap reached</Badge>
+        ) : order.nextBumpPriority === undefined ||
+          order.nextBumpPriority === null ? null : (
+          <span className="tabular-nums">
+            next bump {order.nextBumpPriority}
+            {order.bumpCap === undefined
+              ? ''
+              : ` (max +${order.bumpCap})`}
+          </span>
+        )}
         {order.status !== 'queued' ? null : (
           <span className="tabular-nums">
-            queued since tick {order.createdTick}
+            queued since day {order.createdDay ?? order.createdTick}
           </span>
         )}
         {order.dueDay === null ? (
@@ -143,6 +186,9 @@ function orderLine(order: WorkOrderView) {
         {order.daylightLegal === false ? <span>no daylight</span> : null}
         {order.machineServiceDue === true ? (
           <span className="text-warning">machine service due</span>
+        ) : null}
+        {order.stale === true ? (
+          <span className="text-warning">dispatch stale</span>
         ) : null}
       </span>
     </li>
@@ -190,9 +236,22 @@ function CapacityBoard({
             {capacity.machineSlots} machine slots
           </span>
         </span>
+        {capacity.totalMachines === undefined ? null : (
+          <span className="tabular-nums text-muted-foreground">
+            fleet {capacity.totalMachines} · {capacity.outOfServiceMachines ?? 0}{' '}
+            out of service · {capacity.lowConditionMachines ?? 0} below 50%
+            condition
+          </span>
+        )}
         <span className="tabular-nums text-muted-foreground">
           {capacity.serviceableTrucks} serviceable truck
           {capacity.serviceableTrucks === 1 ? '' : 's'}
+          {capacity.truckSlotsBound === undefined
+            ? ''
+            : ` · ${capacity.truckSlotsBound} bound`}
+          {capacity.truckSlotsFree === undefined
+            ? ''
+            : ` / ${capacity.truckSlotsFree} free`}
         </span>
       </div>
       <div className="flex flex-wrap gap-3 tabular-nums">
@@ -200,10 +259,68 @@ function CapacityBoard({
         <span>queued {capacity.queued}</span>
         <span>paused {capacity.paused}</span>
       </div>
-      <p className="text-[11px] text-muted-foreground">
-        Crew-hour bar and overhead reserve are not published in the observation;
-        schedulable trucks is not reported either.
-      </p>
+      {capacity.phase === undefined ? null : (
+        <p className="text-[11px] text-muted-foreground">
+          {capacity.phase} phase · window {capacity.windowHours ?? 0}h · field{' '}
+          {capacity.fieldHours ?? 0}h · crew {capacity.crewHours ?? 0}h ·
+          machine {capacity.machineHours ?? 0}h · truck{' '}
+          {capacity.truckHours ?? 0}h
+        </p>
+      )}
+      {capacity.phases === undefined || capacity.phases.length === 0 ? null : (
+        <div className="overflow-auto">
+          <table className="w-full text-[10px] tabular-nums">
+            <caption className="pb-1 text-left uppercase tracking-wide text-muted-foreground">
+              Per-phase capacity
+            </caption>
+            <thead>
+              <tr className="border-b text-left text-muted-foreground">
+                <th scope="col" className="py-0.5 font-medium">
+                  Phase
+                </th>
+                <th scope="col" className="py-0.5 text-right font-medium">
+                  Field
+                </th>
+                <th scope="col" className="py-0.5 text-right font-medium">
+                  Crew
+                </th>
+                <th scope="col" className="py-0.5 text-right font-medium">
+                  Machine
+                </th>
+                <th scope="col" className="py-0.5 text-right font-medium">
+                  Truck
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {capacity.phases.map((row) => (
+                <tr key={row.phase} className="border-b border-border/50">
+                  <th scope="row" className="py-0.5 text-left font-normal">
+                    {row.phase}
+                  </th>
+                  <td className="py-0.5 text-right">{row.fieldHours}h</td>
+                  <td className="py-0.5 text-right">{row.crewHours}h</td>
+                  <td className="py-0.5 text-right">{row.machineHours}h</td>
+                  <td className="py-0.5 text-right">{row.truckHours}h</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {capacity.overheadReserveHours === undefined ? (
+        <p className="text-[11px] text-muted-foreground">
+          Crew-hour bar and overhead reserve are not published in the
+          observation; schedulable trucks is not reported either.
+        </p>
+      ) : (
+        <p className="text-[11px] text-muted-foreground">
+          overhead reserve {capacity.overheadReserveHours} crew-hours
+          {capacity.overheadReserveHoursPerDay === undefined
+            ? ''
+            : ` (${capacity.overheadReserveHoursPerDay} h/day)`}
+        </p>
+      )}
       {hasCapacityTool && onOpenTool !== undefined ? (
         <Button
           size="sm"
@@ -310,6 +427,23 @@ export function WorkOrdersDesk({
                     <Badge variant="outline">{order.enterpriseId}</Badge>
                   )}
                   <Badge variant="outline">priority {order.priority}</Badge>
+                  {order.basePriority === undefined ||
+                  order.overdueBumps === undefined ||
+                  order.overdueBumps === 0 ? null : (
+                    <span className="text-[10px] text-muted-foreground tabular-nums">
+                      {order.basePriority} + {order.overdueBumps} bump
+                      {order.overdueBumps === 1 ? '' : 's'}
+                      {order.bumpCap === undefined
+                        ? ''
+                        : ` (max +${order.bumpCap})`}
+                      {order.bumpsRemaining === 0
+                        ? ' cap reached'
+                        : order.nextBumpPriority === undefined ||
+                            order.nextBumpPriority === null
+                          ? ''
+                          : `, next ${order.nextBumpPriority}`}
+                    </span>
+                  )}
                   <span className="text-[10px] text-muted-foreground">
                     {order.dueDay === null
                       ? 'undated'
@@ -318,7 +452,8 @@ export function WorkOrdersDesk({
                   {order.fairness === undefined ? null : (
                     <>
                       <span className="tabular-nums text-[10px] text-muted-foreground">
-                        waited {order.fairness.waitTicks} ticks
+                        waited {order.fairness.waitDays ?? order.fairness.waitTicks}{' '}
+                        {order.fairness.waitDays === undefined ? 'ticks' : 'days'}
                       </span>
                       {order.fairness.longestWaiting ? (
                         <Badge variant="secondary">longest waiting</Badge>
@@ -400,6 +535,20 @@ export function WorkOrdersDesk({
                         {row.id}
                       </span>
                       <Badge variant="outline">{row.status}</Badge>
+                      {row.operation === undefined ? null : (
+                        <span className="font-medium">{row.operation}</span>
+                      )}
+                      {row.pausedReason === undefined ||
+                      row.pausedReason === null ? null : (
+                        <span className="text-warning">
+                          {row.pausedReason}
+                        </span>
+                      )}
+                      {remaining === 1 ? (
+                        <Badge variant="destructive">
+                          last day before auto-cancel
+                        </Badge>
+                      ) : null}
                       {row.overdueDays > 0 ? (
                         <Badge variant="destructive">
                           overdue {row.overdueDays}d
@@ -409,6 +558,10 @@ export function WorkOrdersDesk({
                         <span className="text-[10px] text-muted-foreground">
                           bumps {row.overdueBumps}
                           {row.bumpCap === undefined ? '' : `/${row.bumpCap}`}
+                          {row.bumpCap !== undefined &&
+                          row.overdueBumps >= row.bumpCap
+                            ? ' (cap reached)'
+                            : ''}
                         </span>
                       )}
                       {row.windowOpen === undefined ? null : (
@@ -426,6 +579,10 @@ export function WorkOrdersDesk({
                     {remaining === undefined ? (
                       <p className="text-[10px] text-muted-foreground">
                         Auto-cancel window not published.
+                        {row.pausedDay === undefined ||
+                        row.pausedDay === null
+                          ? ''
+                          : ` Paused since day ${row.pausedDay}.`}
                       </p>
                     ) : (
                       <div className="flex items-center gap-2">

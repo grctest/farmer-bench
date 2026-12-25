@@ -670,7 +670,8 @@ export interface PayrollRow {
   readonly workerId: string;
   readonly name: string;
   readonly role: string;
-  readonly wageCentsPerHour: number;
+  /** Hourly rate the observation published; absent when it did not. */
+  readonly wageCentsPerHour?: number;
   /** The owner works unpaid, so the row says so instead of pricing labour. */
   readonly owner: boolean;
   readonly hoursToday?: number;
@@ -708,10 +709,13 @@ export function payrollBoard(workers: readonly unknown[]): PayrollBoard {
       const payAccruedCents = firstNumber(record, ['payAccruedCents']);
       const withheldPayCents = firstNumber(record, ['withheldPayCents']);
       const payrollOverdueDays = firstNumber(record, ['payrollOverdueDays']);
+      const wageCentsPerHour = firstNumber(record, [
+        'wageCentsPerHour',
+        'hourlyWageCents',
+      ]);
       return {
         ...worker,
-        wageCentsPerHour:
-          firstNumber(record, ['wageCentsPerHour', 'hourlyWageCents']) ?? 0,
+        ...(wageCentsPerHour === undefined ? {} : { wageCentsPerHour }),
         owner: record['owner'] === true || /owner/i.test(worker.role),
         ...(hoursToday === undefined ? {} : { hoursToday }),
         ...(overtimeHours === undefined ? {} : { overtimeHours }),
@@ -723,7 +727,8 @@ export function payrollBoard(workers: readonly unknown[]): PayrollBoard {
     .sort(
       (left, right) =>
         Number(right.owner) - Number(left.owner) ||
-        left.wageCentsPerHour - right.wageCentsPerHour ||
+        (left.wageCentsPerHour ?? Number.POSITIVE_INFINITY) -
+          (right.wageCentsPerHour ?? Number.POSITIVE_INFINITY) ||
         left.name.localeCompare(right.name) ||
         left.workerId.localeCompare(right.workerId),
     );

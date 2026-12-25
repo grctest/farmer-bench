@@ -10,8 +10,10 @@ import {
 } from '../../engine/crop-quality.ts';
 import {
   channelSaleUnit,
+  directPremiumPct,
   directSalesCounterKey,
 } from '../../engine/direct-channels.ts';
+import { getBuyerStanding } from '../../engine/buyer-standing.ts';
 import { disasterAidStatus } from '../../engine/disaster-aid.ts';
 import {
   CANONICAL_GRADE_DISCOUNTS,
@@ -24,6 +26,7 @@ import {
   residueTestRequired,
   traceabilityComplete,
   traceabilityLotId,
+  UNSOUND_LOT_GRADES,
 } from '../../engine/food-safety.ts';
 import { estimateCalibratedHarvestMoisturePct } from '../../engine/harvest-moisture.ts';
 import {
@@ -345,11 +348,33 @@ const getMarketChannels: Entry = {
             activeCertificationsForState.some(
               ({ definition }) => definition.id === requiredCertification,
             );
+          const isDirectChannel = channel.channel_type === 'direct';
+          const headlinePremiumPct = channel.price_premium_pct ?? 0;
+          const buyerStanding = isDirectChannel
+            ? getBuyerStanding(state, channel.id).score
+            : undefined;
+          const settledPremiumPct =
+            buyerStanding === undefined
+              ? headlinePremiumPct
+              : directPremiumPct(headlinePremiumPct, buyerStanding);
+          const acceptedGrades = channel.accepted_grades ?? [];
+          // A channel whose every accepted grade is unsound is refused by the
+          // food-safety authority regardless of certification.
+          const unsoundOnly =
+            isDirectChannel &&
+            acceptedGrades.length > 0 &&
+            acceptedGrades.every((grade) =>
+              UNSOUND_LOT_GRADES.has(grade.toLowerCase()),
+            );
           return {
             ...channel,
             // `defaults` is a count of forward-contract defaults, not a
             // percentage; publish it separately instead of inflating premium.
-            effectivePremiumPct: channel.price_premium_pct ?? 0,
+            effectivePremiumPct: settledPremiumPct,
+            headlinePremiumPct,
+            ...(buyerStanding === undefined
+              ? {}
+              : { buyerStanding }),
             contractDefaultCount: defaults,
             soldToday: sold,
             saleUnit,
@@ -357,9 +382,17 @@ const getMarketChannels: Entry = {
             capacity: capacity ?? null,
             remainingCapacity:
               capacity === undefined ? null : Math.max(0, capacity - sold),
-            gateSatisfied: certified,
-            enablingTool:
-              channel.channel_type === 'direct' ? 'sell_direct' : 'sell_spot',
+            gateSatisfied: certified && !unsoundOnly,
+            ...(unsoundOnly
+              ? {
+                  gateRefusal: {
+                    authority: 'food-safety',
+                    reason: 'channel accepts only unsound lot grades',
+                    enablingTool: 'get_quality_schedule',
+                  },
+                }
+              : {}),
+            enablingTool: isDirectChannel ? 'sell_direct' : 'sell_spot',
           };
         });
       return {

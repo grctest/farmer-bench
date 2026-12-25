@@ -41,6 +41,7 @@ import {
   removeHeadAndValue,
 } from './livestock-value.ts';
 import { herdWelfare } from './livestock-welfare.ts';
+import { powerAvailable } from './power-system.ts';
 import { adjustReputation, COUNTERPARTY } from './reputation.ts';
 import type { HerdState } from './state/types.ts';
 import { systemSeed } from './system-seed.ts';
@@ -418,11 +419,9 @@ export function createLivestockSystem(
         'livestock_disease',
         context.completedClock.ticks,
       );
-      const coolerFailure = isEventActive(
-        state.events,
-        'cooler_failure',
-        context.completedClock.ticks,
-      );
+      const coolerFailure =
+        isEventActive(state.events, 'cooler_failure', context.completedClock.ticks) ||
+        !powerAvailable(state);
       const seed = systemSeed(context);
       // Single regime-aware weather source for the tick.
       const runWx = weatherForRunDay({

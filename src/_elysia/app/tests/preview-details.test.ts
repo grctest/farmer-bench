@@ -114,4 +114,24 @@ describe('previewDetails', () => {
     expect(previewDetails('text')).toBeUndefined();
     expect(previewDetails([1, 2])).toBeUndefined();
   });
+
+  test('publishes canonical receipt views for domain previews', () => {
+    const details = previewDetails({
+      quantitySold: 120,
+      priceCentsPerUnit: 45,
+      grossCents: 5_400,
+      qualityBand: 'A',
+      restoredPct: 80,
+      kept: true,
+      netCents: 5_000,
+    });
+    expect(details?.['quantity']).toBe(120);
+    expect(details?.['price']).toBe(45);
+    expect(details?.['gross']).toBe(5_400);
+    expect(details?.['band']).toBe('A');
+    expect(details?.['restored']).toBe(80);
+    expect(details?.['retained']).toBe(true);
+    expect(details?.['namedReceipt']).toBe('partial');
+    expect(String(details?.['notPublished'])).toContain('before');
+  });
 });

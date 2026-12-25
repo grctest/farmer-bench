@@ -42,6 +42,7 @@ import { MAX_CROP_PLANS } from '../crop-plan.ts';
 import { assertOrgHierarchy } from '../delegation.ts';
 import { type AidFiling, DISASTER_AID_DOCUMENT_IDS } from '../disaster-aid.ts';
 import {
+  AGRITOURISM_OFFERINGS,
   MAX_AGRITOURISM_EVENTS,
   MAX_ENERGY_SITES,
 } from '../diversified-enterprises.ts';
@@ -81,7 +82,12 @@ import {
   MAX_MANURE_FACILITIES,
   MAX_MANURE_HAULS,
 } from '../manure-storage.ts';
-import { isAdviceTopic, MAX_PENDING_ADVICE } from '../market-advice.ts';
+import {
+  isAdviceTopic,
+  MAX_PENDING_ADVICE,
+  type PendingAdviceRequest,
+  type PriceSignal,
+} from '../market-advice.ts';
 import { MAX_MIXING_PAD_SPILL_RECORDS } from '../nutrient-timing.ts';
 import { MAX_OPERATIONS_LOG_ENTRIES } from '../operations-log.ts';
 import {
@@ -119,6 +125,7 @@ import {
   isProcessingLineId,
   MAX_PROCESSING_BATCHES,
   MAX_PROCESSING_LINES,
+  PROCESSING_LINES,
 } from '../value-added-processing.ts';
 import { MAX_VRI_ZONES } from '../variable-irrigation.ts';
 import {
@@ -291,17 +298,28 @@ export function assertDiversifiedState(state: FarmState): void {
   ) {
     throw new TypeError('diversified enterprise collections exceed their caps');
   }
-  if (
-    diversified.events.some(
-      (event) =>
-        event.heads < 1 ||
-        !Number.isSafeInteger(event.revenueCents) ||
-        event.revenueCents < 0 ||
-        event.day < 1 ||
-        event.day > 365,
-    )
-  ) {
-    throw new TypeError('agritourism event is invalid');
+  const eventIds = new Set<string>();
+  for (const event of diversified.events) {
+    const offering = AGRITOURISM_OFFERINGS[event.offeringId];
+    if (
+      offering === undefined ||
+      eventIds.has(event.id) ||
+      !Number.isSafeInteger(event.heads) ||
+      event.heads < 1 ||
+      event.heads > offering.maxHeadsPerDay ||
+      !Number.isSafeInteger(event.yearIndex) ||
+      event.yearIndex < 0 ||
+      !Number.isSafeInteger(event.day) ||
+      event.day < 1 ||
+      event.day > 365 ||
+      !Number.isSafeInteger(event.revenueCents) ||
+      event.revenueCents < 0 ||
+      !Number.isSafeInteger(event.labourCostCents) ||
+      event.labourCostCents < 0
+    ) {
+      throw new TypeError('agritourism event is invalid');
+    }
+    eventIds.add(event.id);
   }
   const fieldIds = new Set(state.fields.map((field) => field.id));
   if (
@@ -1045,10 +1063,22 @@ export function assertValueAddedState(state: FarmState): void {
     if (
       batch.id.length === 0 ||
       batchIds.has(batch.id) ||
+      batch.lineId.length === 0 ||
+      !isProcessingLineId(batch.kind) ||
+      !Number.isSafeInteger(batch.producedYearIndex) ||
+      batch.producedYearIndex < 0 ||
+      !Number.isSafeInteger(batch.producedDay) ||
       batch.producedDay < 1 ||
       batch.producedDay > 365 ||
+      !Number.isSafeInteger(batch.shelfLifeDays) ||
       batch.shelfLifeDays < 1 ||
-      typeof batch.spoiled !== 'boolean'
+      typeof batch.spoiled !== 'boolean' ||
+      (batch.processedKg !== undefined &&
+        (!Number.isFinite(batch.processedKg) || batch.processedKg < 0)) ||
+      (batch.packagingState !== undefined &&
+        (typeof batch.packagingState.packaged !== 'boolean' ||
+          !Number.isSafeInteger(batch.packagingState.costCents) ||
+          batch.packagingState.costCents < 0))
     ) {
       throw new TypeError('value-added batch is invalid');
     }
@@ -1059,6 +1089,31 @@ export function assertValueAddedState(state: FarmState): void {
     valueAdded.batchSequence < highestBatchSequence
   ) {
     throw new TypeError('value-added batch sequence is behind live IDs');
+  }
+  if (
+    valueAdded.lineHighWater !== undefined &&
+    (!Number.isSafeInteger(valueAdded.lineHighWater) ||
+      valueAdded.lineHighWater < 0)
+  ) {
+    throw new TypeError('value-added line high-water mark is invalid');
+  }
+  const dayKey = valueAdded.processedDayKey;
+  if (dayKey !== undefined && !/^\d+-\d{1,3}$/.test(dayKey)) {
+    throw new TypeError('value-added processed day key is invalid');
+  }
+  const kgByLine = valueAdded.processedTodayKgByLine;
+  if (kgByLine !== undefined) {
+    for (const [lineId, processedKg] of Object.entries(kgByLine)) {
+      const line = valueAdded.lines.find((entry) => entry.id === lineId);
+      if (
+        line === undefined ||
+        !Number.isFinite(processedKg) ||
+        processedKg < 0 ||
+        processedKg > PROCESSING_LINES[line.kind].capacityKgPerDay
+      ) {
+        throw new TypeError('value-added capacity ledger is invalid');
+      }
+    }
   }
 }
 
@@ -1569,6 +1624,61 @@ function advicePendingCompositeKey(request: {
   );
 }
 
+function adviceDateInvalid(date: {
+  readonly yearIndex: number;
+  readonly day: number;
+}): boolean {
+  return (
+    !Number.isSafeInteger(date.yearIndex) ||
+    date.yearIndex < 0 ||
+    !Number.isSafeInteger(date.day) ||
+    date.day < 1 ||
+    date.day > 365
+  );
+}
+
+function pendingAdviceRequestInvalid(
+  request: PendingAdviceRequest,
+): boolean {
+  return (
+    !isAdviceTopic(request.topic) ||
+    request.id.length === 0 ||
+    request.signalRef.length === 0 ||
+    adviceDateInvalid(request.requestedAt) ||
+    adviceDateInvalid(request.dueAt) ||
+    !Number.isFinite(request.noise) ||
+    !Number.isFinite(request.fidelity) ||
+    !Number.isSafeInteger(request.costCents) ||
+    request.costCents < 0 ||
+    !Number.isFinite(request.ownerHours) ||
+    request.ownerHours < 0
+  );
+}
+
+function priceSignalInvalid(signal: PriceSignal): boolean {
+  return (
+    !isAdviceTopic(signal.topic) ||
+    signal.signalRef.length === 0 ||
+    !Number.isFinite(signal.observation.value) ||
+    !Number.isFinite(signal.observation.errorBand) ||
+    signal.observation.errorBand < 0 ||
+    (signal.truthObservedAt !== undefined &&
+      adviceDateInvalid(signal.truthObservedAt)) ||
+    adviceDateInvalid(signal.observedAt) ||
+    adviceDateInvalid(signal.dueAt) ||
+    !Number.isSafeInteger(signal.expiresYearIndex) ||
+    signal.expiresYearIndex < 0 ||
+    signal.expiresYearIndex < signal.dueAt.yearIndex ||
+    !Number.isSafeInteger(signal.expiresDay) ||
+    signal.expiresDay < 1 ||
+    signal.expiresDay > 365 ||
+    !Number.isSafeInteger(signal.costCents) ||
+    signal.costCents < 0 ||
+    !Number.isFinite(signal.ownerHours) ||
+    signal.ownerHours < 0
+  );
+}
+
 /** Validates bounded analyst requests, delivered signals and dedupe keys. */
 export function assertAdviceState(state: FarmState): void {
   const info = state.extendedSystems?.infoNetwork;
@@ -1581,28 +1691,7 @@ export function assertAdviceState(state: FarmState): void {
   if (new Set(keys).size !== keys.length) {
     throw new TypeError('advice request keys repeat');
   }
-  if (
-    pending.some(
-      (request) =>
-        !isAdviceTopic(request.topic) ||
-        request.id.length === 0 ||
-        request.signalRef.length === 0 ||
-        request.requestedAt.day < 1 ||
-        request.requestedAt.day > 365 ||
-        !Number.isSafeInteger(request.requestedAt.yearIndex) ||
-        request.requestedAt.yearIndex < 0 ||
-        request.dueAt.day < 1 ||
-        request.dueAt.day > 365 ||
-        !Number.isSafeInteger(request.dueAt.yearIndex) ||
-        request.dueAt.yearIndex < 0 ||
-        !Number.isFinite(request.noise) ||
-        !Number.isFinite(request.fidelity) ||
-        !Number.isSafeInteger(request.costCents) ||
-        request.costCents < 0 ||
-        !Number.isFinite(request.ownerHours) ||
-        request.ownerHours < 0,
-    )
-  ) {
+  if (pending.some(pendingAdviceRequestInvalid)) {
     throw new TypeError('pending advice request is invalid');
   }
   const pendingIdentities = new Set<string>();
@@ -1627,6 +1716,9 @@ export function assertAdviceState(state: FarmState): void {
     }
     const weatherIdentities = new Set<string>();
     for (const request of weatherPending) {
+      if (pendingAdviceRequestInvalid(request)) {
+        throw new TypeError('weather advice request is invalid');
+      }
       const key = advicePendingCompositeKey(request);
       if (weatherIdentities.has(key)) {
         throw new TypeError(
@@ -1637,39 +1729,15 @@ export function assertAdviceState(state: FarmState): void {
     }
   }
   const signal = info.lastPriceSignal;
-  if (signal !== undefined) {
-    if (
-      !isAdviceTopic(signal.topic) ||
-      signal.signalRef.length === 0 ||
-      !Number.isFinite(signal.observation.value) ||
-      !Number.isFinite(signal.observation.errorBand) ||
-      signal.observation.errorBand < 0 ||
-      (signal.truthObservedAt !== undefined &&
-        (!Number.isSafeInteger(signal.truthObservedAt.yearIndex) ||
-          signal.truthObservedAt.yearIndex < 0 ||
-          !Number.isSafeInteger(signal.truthObservedAt.day) ||
-          signal.truthObservedAt.day < 1 ||
-          signal.truthObservedAt.day > 365)) ||
-      !Number.isSafeInteger(signal.observedAt.yearIndex) ||
-      signal.observedAt.yearIndex < 0 ||
-      signal.observedAt.day < 1 ||
-      signal.observedAt.day > 365 ||
-      !Number.isSafeInteger(signal.dueAt.yearIndex) ||
-      signal.dueAt.yearIndex < 0 ||
-      signal.dueAt.day < 1 ||
-      signal.dueAt.day > 365 ||
-      !Number.isSafeInteger(signal.expiresYearIndex) ||
-      signal.expiresYearIndex < 0 ||
-      signal.expiresYearIndex < signal.dueAt.yearIndex ||
-      !Number.isSafeInteger(signal.expiresDay) ||
-      signal.expiresDay < 1 ||
-      signal.expiresDay > 365 ||
-      !Number.isSafeInteger(signal.costCents) ||
-      signal.costCents < 0 ||
-      !Number.isFinite(signal.ownerHours) ||
-      signal.ownerHours < 0
-    ) {
-      throw new TypeError('delivered advice signal is invalid');
+  if (signal !== undefined && priceSignalInvalid(signal)) {
+    throw new TypeError('delivered advice signal is invalid');
+  }
+  const delivered = info.deliveredSignals;
+  if (delivered !== undefined) {
+    for (const entry of Object.values(delivered)) {
+      if (priceSignalInvalid(entry)) {
+        throw new TypeError('delivered advice signal is invalid');
+      }
     }
   }
   if (

@@ -92,7 +92,7 @@ const CROSSFIX_HANDLER_ARG_KEYS: Readonly<Record<string, readonly string[]>> = {
   buy_water_right: ['sourceId', 'source_id', 'source'],
   test_well: ['wellId', 'well_id', 'fieldId', 'field_id'],
   buy_livestock: ['speciesId'],
-  convert_field_to_energy: ['technology', 'site'],
+  convert_field_to_energy: ['technology'],
   apply_certification: ['certification', 'certificationId', 'certification_id'],
   log_certification_record: [
     'applicationId',

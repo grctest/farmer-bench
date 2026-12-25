@@ -13,6 +13,7 @@ import {
   rightRenewal,
   sensorConfidence,
   stageWindow,
+  stockWaterRows,
   waterServiceView,
   waterSourceOptions,
   waterSources,
@@ -373,6 +374,7 @@ describe('droughtBand', () => {
       pctOfNormal: 60,
       source: 'droughtSeverity',
       tone: 'warning',
+      label: 'Moderate drought',
     });
   });
 
@@ -381,6 +383,7 @@ describe('droughtBand', () => {
       pctOfNormal: 82,
       source: 'pctOfNormal',
       tone: 'success',
+      label: 'Normal',
     });
   });
 
@@ -674,6 +677,52 @@ describe('assetWatchRows', () => {
   });
 });
 
+describe('stockWaterRows', () => {
+  test('reads trough spaces, flow, heat and frozen share from the herd nutrition', () => {
+    const rows = stockWaterRows([
+      {
+        id: 'HERD-1',
+        head: 40,
+        nutrition: {
+          waterReserveL: 12000,
+          waterDaysRemaining: 3.5,
+          frozenWaterFraction: 0.4,
+          waterQuality: {
+            qualityScore: 0.8,
+            troughSpaces: 24,
+            flowLpm: 12,
+            heated: false,
+          },
+        },
+      },
+    ]);
+    expect(rows[0]).toMatchObject({
+      herdId: 'HERD-1',
+      head: 40,
+      waterReserveL: 12000,
+      waterDaysRemaining: 3.5,
+      frozenWaterFraction: 0.4,
+      frozenShareText: '40% · half frozen',
+      troughSpaces: 24,
+      flowLpm: 12,
+      heated: false,
+      freezeState: 'unheated',
+    });
+  });
+
+  test('marks a heated trough and skips a herd with no nutrition', () => {
+    const rows = stockWaterRows([
+      {
+        id: 'HERD-2',
+        nutrition: { waterQuality: { heated: true, troughSpaces: 30 } },
+      },
+      { id: 'HERD-3' },
+    ]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.freezeState).toBe('heated');
+  });
+});
+
 describe('energySiteRows', () => {
   test('reads a site and joins its structure condition by id', () => {
     const rows = energySiteRows([
@@ -715,6 +764,20 @@ describe('energySiteRows', () => {
     const rows = energySiteRows([record('energySite', 'ENERGY-2', {})]);
     expect(rows).toEqual([{ id: 'ENERGY-2' }]);
     expect(rows[0]?.conditionPct).toBeUndefined();
+  });
+
+  test('reads the projected sun and day production onto the site row', () => {
+    const rows = energySiteRows([
+      record('energySite', 'ENERGY-4', {
+        technology: 'solar',
+        capacityKw: 120,
+        performanceRatio: 0.8,
+        solarMjToday: 21.5,
+        todayKwh: 573.33,
+      }),
+    ]);
+    expect(rows[0]?.solarMjToday).toBe(21.5);
+    expect(rows[0]?.todayKwh).toBe(573.33);
   });
 
   test('ignores non-energy records', () => {

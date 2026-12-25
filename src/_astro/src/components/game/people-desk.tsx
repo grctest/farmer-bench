@@ -1,5 +1,6 @@
 import { type KeyboardEvent, useState } from 'react';
 import type { EntityRecordView } from '@/api/types.ts';
+import { NotPublished } from '@/components/common/game-ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -46,6 +47,7 @@ import {
 import { toolCapabilityLabel } from '@/game/entity-label';
 import { asRecord } from '@/game/format.ts';
 import { liveMetricsFor, type RecordMetric } from '@/game/record-context';
+import { toolLabel } from '@/game/tool-labels';
 import type { GameActionView } from '@/game/types';
 import { money, titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types';
@@ -689,6 +691,10 @@ function WorkerCard({
       {actions.map((action) => (
         <ActionReason key={`reason:${action.id}`} action={action} />
       ))}
+      <p className="text-[10px] text-muted-foreground">
+        Injury and illness are probabilistic: PPE and vaccines reduce risk, they
+        do not make a worker immune.
+      </p>
     </article>
   );
 }
@@ -1166,7 +1172,7 @@ function SideIncomeCard({
           <Button
             size="sm"
             variant="outline"
-            className="h-6"
+            className="min-h-11"
             onClick={() => openTool('quote_custom_job')}
           >
             Quote a custom job
@@ -1174,7 +1180,7 @@ function SideIncomeCard({
           <Button
             size="sm"
             variant="outline"
-            className="h-6"
+            className="min-h-11"
             onClick={() => openTool('record_ancillary_income')}
           >
             Take a wage shift
@@ -1183,7 +1189,7 @@ function SideIncomeCard({
             <Button
               size="sm"
               variant="outline"
-              className="h-6"
+              className="min-h-11"
               onClick={() => openTool(customHire.enablingTool)}
             >
               Post an offer
@@ -1312,6 +1318,10 @@ function EmployerObligationsCard({
           Posted penalties and reserve as of day {labour.freshAsOfDay}. The
           engine owns the penalty math; this card only reads it.
         </p>
+        <NotPublished
+          field="Estimated penalty exposure"
+          reason="The labour status read publishes posted assessed penalties only; the estimated exposure for unfiled returns or an open notice window is not published, so it is never shown as a posted amount."
+        />
       </CardContent>
     </Card>
   );
@@ -1389,6 +1399,12 @@ function PayrollBoardCard({
               hourly rate, hours today and accrued pay as published. No weekly
               cost is derived.
             </p>
+            {deadline?.enablingTool === undefined ? null : (
+              <p className="text-xs text-muted-foreground">
+                Payroll next step: {toolLabel(deadline.enablingTool)}. Any
+                union-hold status is not published on this deadline.
+              </p>
+            )}
             <div className="overflow-auto">
               <table className="w-full text-xs tabular-nums">
                 <caption className="pb-1 text-left text-[10px] uppercase tracking-wide text-muted-foreground">
@@ -1431,9 +1447,11 @@ function PayrollBoardCard({
                       </th>
                       <td className="py-1">{titleCase(row.role)}</td>
                       <td className={ROW}>
-                        {row.owner && row.wageCentsPerHour === 0
-                          ? "0¢ - owner's own labour is unpaid"
-                          : `${money(row.wageCentsPerHour)}/hr`}
+                        {row.wageCentsPerHour === undefined
+                          ? '–'
+                          : row.owner && row.wageCentsPerHour === 0
+                            ? "0¢ - owner's own labour is unpaid"
+                            : `${money(row.wageCentsPerHour)}/hr`}
                       </td>
                       <td className={ROW}>{row.hoursToday ?? '–'}</td>
                       <td className={ROW}>
@@ -1948,7 +1966,7 @@ export function PeopleDesk({ context, actions, onOpenAction }: DeskProps) {
     .slice(0, 6)
     .map((order) => ({
       id: order.id,
-      text: `${order.operation} · ${order.status}`,
+      text: `${titleCase(order.operation.replace(/_/g, ' '))} · ${titleCase(order.status.replace(/_/g, ' '))}`,
     }));
   const needle = query.trim().toLowerCase();
   const grouped = new Map<string, EntityRecordView[]>();

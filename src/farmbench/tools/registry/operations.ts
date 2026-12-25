@@ -54,6 +54,7 @@ import {
   collectionMissed,
   spillReportStatus,
   WASTE_COLLECTION_INTERVAL_DAYS,
+  WASTE_DUTY_KINDS,
   type WasteDutyKind,
   wasteCollectionDue,
   wasteDutyCostCents,
@@ -247,6 +248,26 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
             data: { collected: false, day: state.clock.day },
           };
         }
+        const dutyRaw = input['duty'] ?? input['dutyKind'];
+        if (
+          dutyRaw !== undefined &&
+          (typeof dutyRaw !== 'string' ||
+            !(WASTE_DUTY_KINDS as readonly string[]).includes(dutyRaw))
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              field: 'duty',
+              duty: dutyRaw,
+              allowed: [...WASTE_DUTY_KINDS],
+            },
+          };
+        }
+        const dutyKind: WasteDutyKind =
+          dutyRaw === undefined
+            ? 'container_return'
+            : (dutyRaw as WasteDutyKind);
         const waste = state.extendedSystems?.waste;
         // A same-day repeat is a replay, not a second collection: it must not
         // re-charge the duty or rewrite the collection day.
@@ -277,12 +298,12 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
             },
           },
         };
-        const dutyCostCents = wasteDutyCostCents('container_return');
+        const dutyCostCents = wasteDutyCostCents(dutyKind);
         const next = chargeWasteDuty(
           collected,
           state.clock,
-          'container_return',
-          `waste-collection:container_return:${state.clock.yearIndex}:${state.clock.day}`,
+          dutyKind,
+          `waste-collection:${dutyKind}:${state.clock.yearIndex}:${state.clock.day}`,
         );
         return {
           state: next,
@@ -291,6 +312,7 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
             collected: true,
             day: state.clock.day,
             yearIndex: state.clock.yearIndex,
+            duty: dutyKind,
             dutyCostCents,
           },
         };

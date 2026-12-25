@@ -209,6 +209,10 @@ export function FloristBench({
       <div className="flex flex-wrap items-baseline gap-2">
         <h3 className="font-medium">Florist bench</h3>
         <span className={MUTED}>cut flowers - not seed oil</span>
+        <span className={`basis-full text-[11px] ${MUTED}`}>
+          Only fresh bunches are accepted at the fresh florist outlet; culls go
+          to the cull tray.
+        </span>
         {enterprise === undefined ? null : (
           <>
             <Badge variant="secondary">
@@ -564,6 +568,18 @@ export function FloristBench({
                 <div className="flex flex-wrap items-baseline gap-2">
                   <span title={row.lotId}>{productWord(row.productId)}</span>
                   <Badge variant="destructive">cull</Badge>
+                  {sourceLot?.vaseLifeDaysRemaining === undefined ||
+                  sourceLot?.vaseLifeDaysRemaining === null ? null : (
+                    <Badge variant="secondary">
+                      vase life {sourceLot.vaseLifeDaysRemaining} d left
+                    </Badge>
+                  )}
+                  {sourceLot?.damagePct === undefined ||
+                  sourceLot?.damagePct === null ? null : (
+                    <Badge variant="secondary">
+                      damage {sourceLot.damagePct}%
+                    </Badge>
+                  )}
                   {sourceLot?.zoneId === undefined ? null : (
                     <span className={MUTED}>
                       Zone {sourceLot.zoneId}

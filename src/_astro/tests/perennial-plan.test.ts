@@ -71,8 +71,35 @@ describe('block plan', () => {
     expect(plan.warnings.join(' ')).toContain('Frost risk');
   });
 
-  test('reports chill shortfall and crop load over the cap', () => {
+  test('renders the biennial swing, care windows and payback from the block projection', () => {
     const block = blockChoices([
+      record({
+        fields: {
+          cropId: 'apple',
+          biennialStrengthPct: 18,
+          thinStartDay: 100,
+          thinEndDay: 160,
+          pruneStartDay: 350,
+          pruneEndDay: 70,
+          bearingGrossRevenueCentsPerAcre: 900_000,
+          paybackYears: 2,
+          paybackBeyondHorizon: true,
+        },
+      }),
+    ])[0];
+    expect(block).toBeDefined();
+    if (block === undefined) return;
+    const plan = blockPlan(block, 100);
+    const line = (label: string) =>
+      plan.lines.find((item) => item.label === label)?.value;
+    expect(line('Biennial swing')).toContain('18%');
+    expect(line('Thin window')).toBe('day 100–160');
+    expect(line('Prune window')).toBe('day 350–70');
+    expect(line('Payback')).toContain('2 yr');
+    expect(line('Payback')).toContain('beyond the run horizon');
+  });
+
+  test('reports chill shortfall and crop load over the cap', () => {    const block = blockChoices([
       record({
         fields: {
           cropId: 'peach',

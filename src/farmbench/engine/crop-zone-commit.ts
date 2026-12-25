@@ -85,6 +85,7 @@ import { type PenSpreadPlan, penManureZoneSpread } from './grazing.ts';
 import {
   applyHarvestDowntime,
   type CombineSettingsInput,
+  effectHeaderMismatch,
   combineLossFromSettings,
   isCombineHarvestCrop,
   rockIngestionOutcome,
@@ -373,6 +374,8 @@ export interface ZonedHarvestSettlement {
   readonly harvestedYieldPerAcre: number;
   /** Calibrated shatter multiplier folded into the field-loss share. */
   readonly shatterFactor: number;
+  /** Acknowledged wrong-header pass: priced like the whole-field path. */
+  readonly headerMismatch: boolean;
   readonly harvestResidueKgHa: number;
   readonly strawKg: number;
   readonly nutrientSettlement: ReturnType<typeof settleCropNutrientsAtHarvest>;
@@ -906,6 +909,7 @@ export function settleZonedHarvest(input: {
     wetHolding,
     harvestedYieldPerAcre,
     shatterFactor,
+    headerMismatch: effectHeaderMismatch(order.effectData ?? {}),
     harvestResidueKgHa,
     strawKg,
     nutrientSettlement,
@@ -1395,6 +1399,15 @@ export function applyZoneDECommit(
           })
         : undefined;
       const flowerQuality = flowerHarvest?.quality?.flowerQuality;
+      // Same value basis as the whole-field flower cut: quality overlay plus
+      // the cut-hours affordability haircut so a zoned cut cannot book more
+      // than its booked labour supports.
+      const flowerValueFactor = isFlowerCropId(cropId)
+        ? (flowerHarvest?.valueFactor ?? 1) *
+          flowerCutHoursValueFactor(
+            flowerCutHoursForAcres(cropId, zone.acres),
+          )
+        : undefined;
       if (
         flowerHarvest !== undefined &&
         (flowerQuality === undefined ||
@@ -1526,7 +1539,11 @@ export function applyZoneDECommit(
                 ...(settlement.shatterFactor >= 1
                   ? {}
                   : { shatterFactor: settlement.shatterFactor }),
+                ...(settlement.headerMismatch ? { headerMismatch: true } : {}),
               }),
+          ...(flowerValueFactor === undefined
+            ? {}
+            : { valueFactor: flowerValueFactor }),
           ...(flowerQuality === undefined
             ? {}
             : {

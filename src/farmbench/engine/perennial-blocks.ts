@@ -8,6 +8,7 @@
 import { findSource, SOURCE_REGISTER } from '../catalog/source-register.ts';
 import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
+import { nightChillHoursForSoilTemp } from './chill-photoperiod.ts';
 import { fishPondForField } from './animal-enterprises.ts';
 import type { SimClock } from './clock.ts';
 import {
@@ -1527,11 +1528,22 @@ export function perennialBlockView(
       readonly cropId: PerennialCropId;
       readonly ageYears: number;
       readonly yearsToBearing: number;
+      readonly trainingSystem: string;
       readonly cropLoadPct: number;
       /** Engine target the thin decision is scored against. */
       readonly targetCropLoadPct: number;
+      /** Published dormancy-breaking chill requirement for this crop profile. */
+      readonly chillRequiredHours: number;
+      /** Chilling hours accumulated in the current dormant season. */
+      readonly chillAccumulatedHours: number;
+      /** True only once the engine's harvest bearing gate would admit a crop. */
+      readonly bearing: boolean;
+      /** Undepreciated establishment cost carried as a NAV-bearing asset, cents. */
+      readonly netBookValueCents: number;
       readonly standHealthPct: number;
       readonly diseasePressurePct: number;
+      /** Persisted frost/winter injury 0..100. */
+      readonly frostInjuryPct: number;
       readonly lastPruneYearIndex: number | null;
       readonly lastThinYearIndex: number | null;
       readonly nextTool: string;
@@ -1540,6 +1552,22 @@ export function perennialBlockView(
       readonly horizonYears: number;
       /** Whether the run horizon reaches the first bearing year. */
       readonly bearsWithinHorizon: boolean;
+      /** Biennial over-crop penalty, percent of the following year's yield. */
+      readonly biennialStrengthPct: number;
+      /** Dormant prune window, inclusive crop-year days. */
+      readonly pruneStartDay: number;
+      readonly pruneEndDay: number;
+      /** Fruit-thinning window, inclusive crop-year days. */
+      readonly thinStartDay: number;
+      readonly thinEndDay: number;
+      /** Per-acre establishment cost from the crop profile, cents. */
+      readonly establishmentCostCentsPerAcre: number;
+      /** Bearing-year gross revenue per acre at profile yield and price, cents. */
+      readonly bearingGrossRevenueCentsPerAcre: number;
+      /** Years of bearing-year gross revenue to repay establishment cost. */
+      readonly paybackYears: number;
+      /** Whether payback lands after the scored run horizon. */
+      readonly paybackBeyondHorizon: boolean;
     }
   | undefined {
   const block = field.perennialBlock;
@@ -1553,7 +1581,54 @@ export function perennialBlockView(
   const yearsToBearing = Math.max(0, profile.bearingAgeYears - ageYears);
   const horizonYears = PERENNIAL_RUN_HORIZON_YEARS;
   const bearsWithinHorizon = yearsToBearing <= horizonYears;
-  const bearing = yearsToBearing === 0;
+  // Mirror harvestBlock's gate: a block established this crop year cannot be
+  // harvested until the establishment day has passed, even at bearing age.
+  const bearing =
+    yearsToBearing === 0 &&
+    !(
+      state.clock.yearIndex === block.establishedYearIndex &&
+      state.clock.day <= block.establishedDay
+    );
+  // Current dormant-season chill, derived from the same per-night credit the
+  // winter-wheat path uses; clamped to days since establishment.
+  const dormantSeasonElapsedDays =
+    state.clock.day >= profile.dormantStartDay
+      ? state.clock.day - profile.dormantStartDay
+      : DAYS_PER_CROP_YEAR - profile.dormantStartDay + state.clock.day;
+  const daysSinceEstablishment =
+    state.clock.yearIndex === block.establishedYearIndex
+      ? Math.max(0, state.clock.day - block.establishedDay)
+      : (state.clock.yearIndex - block.establishedYearIndex) *
+          DAYS_PER_CROP_YEAR +
+        state.clock.day -
+        block.establishedDay;
+  const chillDays = Math.min(
+    dormantSeasonElapsedDays,
+    Math.max(0, daysSinceEstablishment),
+  );
+  const chillAccumulatedHours =
+    Math.round(
+      chillDays * nightChillHoursForSoilTemp(field.soil.temperatureC) * 10,
+    ) / 10;
+  const trainingSystem = isTrainingSystem(block.trainingSystem)
+    ? block.trainingSystem
+    : 'open_center';
+  const netBookValueCents = perennialBlockValueCents(
+    field,
+    cropId,
+    trainingSystem,
+  );
+  const bearingGrossRevenueCentsPerAcre = Math.round(
+    profile.yieldLbPerAcreAtBearing * profile.priceCentsPerLb,
+  );
+  const paybackYears =
+    bearingGrossRevenueCentsPerAcre > 0
+      ? Math.ceil(
+          profile.establishmentCostCentsPerAcre /
+            bearingGrossRevenueCentsPerAcre,
+        )
+      : horizonYears + 1;
+  const paybackBeyondHorizon = paybackYears > horizonYears;
   const harvestedThisYear = block.yieldHistory.some(
     (entry) =>
       entry.year === state.clock.yearIndex &&
@@ -1564,15 +1639,30 @@ export function perennialBlockView(
     cropId,
     ageYears,
     yearsToBearing,
+    trainingSystem: block.trainingSystem,
     horizonYears,
     bearsWithinHorizon,
+    biennialStrengthPct: Math.round(profile.biennialStrength * 100),
+    pruneStartDay: profile.dormantStartDay,
+    pruneEndDay: profile.dormantEndDay,
+    thinStartDay: profile.thinStartDay,
+    thinEndDay: profile.thinEndDay,
+    establishmentCostCentsPerAcre: profile.establishmentCostCentsPerAcre,
+    bearingGrossRevenueCentsPerAcre,
+    paybackYears,
+    paybackBeyondHorizon,
     cropLoadPct: block.cropLoadPct ?? profile.targetCropLoadPct,
     targetCropLoadPct: profile.targetCropLoadPct,
+    chillRequiredHours: profile.chillHours,
+    chillAccumulatedHours,
+    bearing,
+    netBookValueCents,
     standHealthPct: Math.round(blockStandHealth01(block) * 100),
     diseasePressurePct: Math.max(
       0,
       Math.min(100, block.diseasePressurePct ?? 0),
     ),
+    frostInjuryPct: Math.max(0, Math.min(100, block.frostInjuryPct ?? 0)),
     lastPruneYearIndex: lastPrune ?? null,
     lastThinYearIndex: lastThin ?? null,
     // A juvenile block cannot harvest, so it is told to advance the clock

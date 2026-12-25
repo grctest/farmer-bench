@@ -62,9 +62,7 @@ export function farmPlanSummary(
       revision === undefined
         ? 'Original filing'
         : `Revision ${revision}${
-            view.supersedes === undefined
-              ? ''
-              : ` · supersedes ${view.supersedes}`
+            view.supersedes === undefined ? '' : ' · supersedes earlier filing'
           }`,
     versionTone: revision === undefined ? 'original' : 'revised',
     rows: [

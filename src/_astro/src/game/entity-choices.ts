@@ -15,6 +15,8 @@ export interface FieldChoice {
   readonly soilWaterMm?: number;
   readonly trafficable?: boolean;
   readonly gddFraction?: number;
+  /** Published RMA final-planting day for the field's crop, when named. */
+  readonly finalPlantingDay?: number;
 }
 
 function idOf(
@@ -97,6 +99,9 @@ export function fieldChoices(context: TurnContext): FieldChoice[] {
       ...(numberIn(record, ['gddFraction']) === undefined
         ? {}
         : { gddFraction: numberIn(record, ['gddFraction']) }),
+      ...(numberIn(record, ['finalPlantingDay']) === undefined
+        ? {}
+        : { finalPlantingDay: numberIn(record, ['finalPlantingDay']) }),
     };
   });
 }
@@ -109,6 +114,7 @@ export interface HerdChoice {
   readonly feedReserveKg?: number;
   readonly waterReserveL?: number;
   readonly housingId?: string;
+  readonly premisesId?: string;
   readonly withdrawalDays?: number;
   readonly heatDanger?: boolean;
   readonly coldDanger?: boolean;
@@ -165,6 +171,11 @@ export function herdChoices(context: TurnContext): HerdChoice[] {
       ...(typeof record['housingId'] === 'string'
         ? { housingId: record['housingId'] }
         : {}),
+      ...(typeof record['premisesId'] === 'string'
+        ? { premisesId: record['premisesId'] }
+        : typeof record['premises_id'] === 'string'
+          ? { premisesId: record['premises_id'] }
+          : {}),
       ...(withdrawalDays === undefined ? {} : { withdrawalDays }),
       ...(record['heatDanger'] === true ? { heatDanger: true } : {}),
       ...(record['coldDanger'] === true ? { coldDanger: true } : {}),

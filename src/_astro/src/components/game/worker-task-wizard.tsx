@@ -73,12 +73,13 @@ export function WorkerTaskWizard({
   const hoursToday = worker?.hoursToday;
   const shiftHours = worker?.shiftHours;
   const fatigueNow = worker?.fatigue;
+  const workerExhausted = fatigueNow !== undefined && fatigueNow >= 80;
   const action = actions.find((entry) => entry.toolName === 'assign_task');
   const canNext =
     state.step === 0
       ? chore.length > 0
       : state.step === 1
-        ? worker !== undefined && !skillShort
+        ? worker !== undefined && !skillShort && !workerExhausted
         : hours > 0 && action?.available === true;
 
   const confirm = (): void => {
@@ -159,6 +160,13 @@ export function WorkerTaskWizard({
                 {workerSkill?.toFixed(2)} but {choreInfo[1]} needs{' '}
                 {minSkill?.toFixed(2)} (short by {shortfall}). Pick a more
                 skilled hand.
+              </li>
+            ) : null}
+            {workerExhausted ? (
+              <li className="text-destructive">
+                {worker?.name ?? 'This worker'} is overloaded at{' '}
+                {fatigueNow}% fatigue. Pick a rested hand before ordering the
+                task.
               </li>
             ) : null}
             {wage.warnings.map((warning) => (

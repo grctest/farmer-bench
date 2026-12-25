@@ -58,6 +58,8 @@ function firstScalar(
 
 export interface SensorRow {
   readonly id: string;
+  /** Player-facing name the record carries, when it has one. */
+  readonly label?: string;
   readonly kind: string;
   readonly sensorId?: string;
   readonly fieldId?: string;
@@ -144,6 +146,7 @@ export function sensorRows(
       return {
         id: record.id,
         kind: record.kind,
+        ...(record.label === undefined ? {} : { label: record.label }),
         ...(sensorId === undefined ? {} : { sensorId }),
         ...(fieldId === undefined ? {} : { fieldId }),
         ...(status === undefined ? {} : { status }),

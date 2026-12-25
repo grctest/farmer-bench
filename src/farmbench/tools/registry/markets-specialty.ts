@@ -17,6 +17,10 @@ import {
   FLOWER_SALE_UNIT,
   isFlowerLot,
 } from '../../engine/flower-contract.ts';
+import {
+  isFlowerGrade,
+  persistedFlowerSaleGrade,
+} from '../../engine/flower-quality.ts';
 import { flowerCoolingGate } from '../../engine/infrastructure-assets.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
@@ -1351,13 +1355,39 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
         const callerPrice = numberArg(input, 'priceCentsPerUnit', 0);
         // Grade is a persisted lot fact. A caller label cannot regrade a cull
         // bunch into a premium bunch at this outlet.
-        const gradeInput =
-          typeof lot.grade === 'string' && lot.grade.length > 0
-            ? lot.grade
-            : 'grade_1';
+        const flowerLot = isFlowerLot(lot);
+        let gradeInput: string;
+        if (flowerLot) {
+          const persisted = persistedFlowerSaleGrade(lot);
+          if (
+            typeof persisted !== 'string' ||
+            persisted.length === 0 ||
+            !isFlowerGrade(persisted)
+          ) {
+            return {
+              state,
+              code: 'UNACCEPTED_GRADE',
+              data: {
+                lotId,
+                reason: 'flower lot has no recognised persisted sale grade',
+                settlementCents: 0,
+                payableCents: 0,
+                enablingTool: 'sample_lot',
+              },
+            };
+          }
+          gradeInput = persisted;
+        } else {
+          gradeInput =
+            typeof lot.grade === 'string' && lot.grade.length > 0
+              ? lot.grade
+              : 'grade_1';
+        }
+        // A flower lot's contamination state is the persisted grade, never a
+        // caller flag: a caller cannot downgrade or launder a florist grade.
         const grade = contaminationDowngrade(
           gradeInput,
-          input['contaminated'] === true,
+          !flowerLot && input['contaminated'] === true,
         );
         // The settled lot value carries the earned quality/IP premium; the
         // graded market quote is the floor and the no-value fallback. A caller
@@ -1411,6 +1441,35 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
               ...(settledPricing.disposal === undefined
                 ? {}
                 : { disposal: settledPricing.disposal }),
+            },
+          };
+        }
+        const outletId =
+          typeof input['outlet'] === 'string' && input['outlet'].length > 0
+            ? input['outlet']
+            : typeof input['buyer'] === 'string' && input['buyer'].length > 0
+              ? input['buyer']
+              : null;
+        const potatoGradeDecision =
+          outletId !== null &&
+          (outletId === 'processor' ||
+            outletId === 'food_hub' ||
+            outletId === 'direct_csa') &&
+          marketCrop(lot.productId) === 'potato'
+            ? potatoOutletGradeDecision(outletId, grade)
+            : undefined;
+        if (potatoGradeDecision === 'refuse') {
+          return {
+            state,
+            code: 'UNACCEPTED_GRADE',
+            data: {
+              lotId,
+              outlet: outletId,
+              grade,
+              settlementCents: 0,
+              payableCents: 0,
+              reason: `potato grade ${grade} is refused at ${outletId}`,
+              enablingTool: 'get_specialty_terms',
             },
           };
         }
@@ -1680,20 +1739,7 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
             certificationContext,
           );
         }
-        const outletId =
-          typeof input['outlet'] === 'string' && input['outlet'].length > 0
-            ? input['outlet']
-            : typeof input['buyer'] === 'string' && input['buyer'].length > 0
-              ? input['buyer']
-              : null;
-        const potatoGradeAdvisory =
-          outletId !== null &&
-          (outletId === 'processor' ||
-            outletId === 'food_hub' ||
-            outletId === 'direct_csa') &&
-          marketCrop(lot.productId) === 'potato'
-            ? potatoOutletGradeDecision(outletId, grade)
-            : undefined;
+        const potatoGradeAdvisory = potatoGradeDecision;
         return postSpecialtySettlement(
           {
             ...settledState,

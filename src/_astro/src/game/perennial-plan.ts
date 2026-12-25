@@ -23,6 +23,9 @@ export interface BlockChoice {
 export interface BlockPlan {
   readonly lines: readonly PerennialLine[];
   readonly warnings: readonly string[];
+  /** Published crop load and its engine target, for the crop-load meter. */
+  readonly cropLoadPct?: number;
+  readonly cropLoadTargetPct?: number;
 }
 
 export interface VintageRow {
@@ -31,6 +34,8 @@ export interface VintageRow {
   readonly yield?: number;
   readonly price?: number;
   readonly priceCents?: boolean;
+  /** True when the year record is an advisory entry, not a settled vintage. */
+  readonly advisory?: boolean;
 }
 
 export interface FruitLot {
@@ -57,6 +62,8 @@ export interface WindowAlert {
   readonly daysLate: number;
   /** True when the window crosses the year boundary (e.g. prune 350-70). */
   readonly wraps: boolean;
+  /** True for the soonest window: the one to act on first. */
+  readonly earliest?: boolean;
 }
 
 const BLOCK = /perennial|orchard|vineyard|block|stand|tree|vine|strawberry/i;
@@ -310,9 +317,17 @@ export function blockPlan(block: BlockChoice, currentDay: number): BlockPlan {
   const statusText = asText(
     findEntry(fields, /bearing|status|stage|maturity/i)?.[1],
   );
+  const bearingPublished = findEntry(fields, /^bearing$/)?.[1];
   let bearing: boolean | undefined;
   let bearingText: string;
-  if (yearsToBearing !== undefined) {
+  if (typeof bearingPublished === 'boolean') {
+    bearing = bearingPublished;
+    bearingText = bearing
+      ? 'Bearing'
+      : yearsToBearing !== undefined && yearsToBearing > 0
+        ? `Not bearing (${round(yearsToBearing)} yr to bearing)`
+        : 'Not bearing (establishment day not yet passed)';
+  } else if (yearsToBearing !== undefined) {
     bearing = yearsToBearing <= 0;
     bearingText = bearing
       ? 'Bearing'
@@ -346,8 +361,123 @@ export function blockPlan(block: BlockChoice, currentDay: number): BlockPlan {
   });
   if (bearing === false) warnings.push(`Block ${block.id} is not bearing yet.`);
 
+  const trainingSystem = asText(findEntry(fields, /training.?system/i)?.[1]);
+  if (trainingSystem !== undefined) {
+    lines.push({
+      label: 'Training system',
+      value: titleCase(trainingSystem.replace(/_/g, ' ')),
+    });
+  }
+  const standHealth = findNumber(fields, /stand.?health/i);
+  if (standHealth !== undefined) {
+    lines.push({
+      label: 'Stand health',
+      value: `${round(standHealth)}%`,
+      ...(standHealth < 50 ? { tone: 'warning' as const } : {}),
+    });
+  }
+  const diseasePressure = findNumber(fields, /disease.?pressure/i);
+  if (diseasePressure !== undefined) {
+    lines.push({
+      label: 'Disease pressure',
+      value: `${round(diseasePressure)}%`,
+      ...(diseasePressure > 0 ? { tone: 'warning' as const } : {}),
+    });
+  }
+  const frostInjury = findNumber(fields, /frost.?injury/i);
+  if (frostInjury !== undefined && frostInjury > 0) {
+    lines.push({
+      label: 'Frost injury',
+      value: `${round(frostInjury)}%`,
+      tone: 'warning' as const,
+    });
+  }
+  const lastPrune = findNumber(fields, /last.?prune/i);
+  const lastThin = findNumber(fields, /last.?thin/i);
+  if (lastPrune !== undefined || lastThin !== undefined) {
+    lines.push({
+      label: 'Last prune / thin',
+      value: `${lastPrune === undefined ? 'no prune recorded' : `prune year ${lastPrune}`} · ${lastThin === undefined ? 'no thin recorded' : `thin year ${lastThin}`}`,
+    });
+  }
+  const horizonYears = findNumber(fields, /horizon.?years|run.?horizon/i);
+  const bearsWithinHorizon = findEntry(fields, /bearsWithinHorizon/i)?.[1];
+  if (horizonYears !== undefined || bearsWithinHorizon !== undefined) {
+    const bearingText2 =
+      bearsWithinHorizon === true
+        ? 'bears within the run horizon'
+        : bearsWithinHorizon === false
+          ? 'the run horizon ends before this block bears'
+          : undefined;
+    lines.push({
+      label: 'Run horizon',
+      value: [
+        horizonYears === undefined ? undefined : `${round(horizonYears)} yr`,
+        bearingText2,
+      ]
+        .filter((part) => part !== undefined)
+        .join(' · '),
+      ...(bearsWithinHorizon === false ? { tone: 'warning' as const } : {}),
+    });
+  }
+
+  const biennialStrength = findNumber(fields, /biennial.?strength/i);
+  if (biennialStrength !== undefined) {
+    lines.push({
+      label: 'Biennial swing',
+      value: `${round(biennialStrength)}% after a heavy year`,
+      tone: 'muted',
+    });
+  }
+  const thinStart = findNumber(fields, /thin.?start.?day/i);
+  const thinEnd = findNumber(fields, /thin.?end.?day/i);
+  if (thinStart !== undefined || thinEnd !== undefined) {
+    lines.push({
+      label: 'Thin window',
+      value: `day ${thinStart === undefined ? '?' : round(thinStart)}–${thinEnd === undefined ? '?' : round(thinEnd)}`,
+    });
+  }
+  const pruneStart = findNumber(fields, /prune.?start.?day/i);
+  const pruneEnd = findNumber(fields, /prune.?end.?day/i);
+  if (pruneStart !== undefined || pruneEnd !== undefined) {
+    lines.push({
+      label: 'Prune window',
+      value: `day ${pruneStart === undefined ? '?' : round(pruneStart)}–${pruneEnd === undefined ? '?' : round(pruneEnd)}`,
+    });
+  }
+  const paybackYears = findNumber(fields, /payback.?years/i);
+  const bearingRevenue = findNumber(
+    fields,
+    /bearing.?gross.?revenue|gross.?revenue.*acre/i,
+  );
+  const paybackBeyond = findEntry(fields, /paybackBeyondHorizon/i)?.[1];
+  if (
+    paybackYears !== undefined ||
+    bearingRevenue !== undefined ||
+    paybackBeyond !== undefined
+  ) {
+    lines.push({
+      label: 'Payback',
+      value: [
+        paybackYears === undefined ? undefined : `${round(paybackYears)} yr`,
+        bearingRevenue === undefined
+          ? undefined
+          : `${money(bearingRevenue)}/ac-bearing`,
+        paybackBeyond === true
+          ? 'beyond the run horizon'
+          : paybackBeyond === false
+            ? 'within the run horizon'
+            : undefined,
+      ]
+        .filter((part) => part !== undefined)
+        .join(' · '),
+      ...(paybackBeyond === true ? { tone: 'warning' as const } : {}),
+    });
+  }
+
   let frost: string | undefined;
   for (const [key, value] of Object.entries(fields)) {
+    if (/frost.?injury/i.test(key)) continue;
     if (FROST.test(key)) {
       if (value === true) {
         frost = key;
@@ -396,7 +526,12 @@ export function blockPlan(block: BlockChoice, currentDay: number): BlockPlan {
     }
   }
 
-  return { lines, warnings };
+  return {
+    lines,
+    warnings,
+    ...(cropLoad === undefined ? {} : { cropLoadPct: cropLoad }),
+    ...(cropLoadCap === undefined ? {} : { cropLoadTargetPct: cropLoadCap }),
+  };
 }
 
 /** One row per record that reports a year or vintage, oldest first. */
@@ -414,6 +549,7 @@ export function vintageTimeline(
     const priceEntry = findEntry(fields, /price/i);
     const price =
       priceEntry === undefined ? undefined : asNumber(priceEntry[1]);
+    const advisory = fields['advisory'] === true || /advisory/i.test(status);
     rows.push({
       year,
       status,
@@ -422,6 +558,7 @@ export function vintageTimeline(
       ...(price === undefined || !/cents/i.test(priceEntry?.[0] ?? '')
         ? {}
         : { priceCents: true }),
+      ...(advisory ? { advisory: true } : {}),
     });
   }
   return sortBy(rows, (row) => row.year);
@@ -506,9 +643,12 @@ export function windowAlerts(
       });
     }
   }
-  return sort(
+  const ordered = sort(
     alerts,
     (left, right) =>
       left.daysLeft - right.daysLeft || left.label.localeCompare(right.label),
+  );
+  return ordered.map((alert, index) =>
+    index === 0 ? { ...alert, earliest: true } : alert,
   );
 }

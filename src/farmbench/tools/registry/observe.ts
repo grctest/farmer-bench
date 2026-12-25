@@ -29,6 +29,7 @@ import { weatherSensorMultiplier } from '../../engine/info-sensors.ts';
 import type { InfoEconomyExtension } from '../../engine/info-state.ts';
 import { hasActiveSubscription } from '../../engine/info-subscriptions.ts';
 import {
+  harvestYieldsBefore,
   INSURANCE_ADJUSTER_SERVICE,
   RMA_INSURANCE_DEADLINES,
 } from '../../engine/insurance-engine.ts';
@@ -108,7 +109,10 @@ import { ownerStatusPayload } from '../../engine/wellbeing-system.ts';
 import { paginate, pagingError } from '../../engine/zone-observability.ts';
 import { authorityLivenessSummary } from '../../validity/capabilities.ts';
 import { catalogProvenanceRegister } from '../../validity/catalog-provenance.ts';
-import { GATE_IDS, STRICT_RELEASE_GATE_IDS } from '../../validity/gates.ts';
+import {
+  GATE_IDS,
+  STRICT_RELEASE_GATE_IDS,
+} from '../../validity/gate-ids.ts';
 import { schemaRolloutReport } from '../input-schema-fallbacks.ts';
 import {
   asRecord,
@@ -1336,12 +1340,36 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
               coverageLadder: Object.keys(
                 RMA_CROP_PROFILES.corn.producerPremiumCentsPerAcre,
               ).map(Number),
-              note: 'APH is the catalog crop profile constant; no multi-year production history is modeled.',
+              quotes: Object.entries(RMA_CROP_PROFILES).map(
+                ([cropId, profile]) => ({
+                  cropId,
+                  projectedPriceCentsPerBu: profile.projectedPriceCentsPerBu,
+                  harvestPriceCentsPerBu: profile.harvestPriceCentsPerBu,
+                  aphBuPerAcre: profile.aphBuPerAcre,
+                  premiumCentsPerAcreByCoverage:
+                    profile.producerPremiumCentsPerAcre,
+                  guaranteeBuPerAcreByCoverage: Object.fromEntries(
+                    Object.keys(profile.producerPremiumCentsPerAcre).map(
+                      (level) => [
+                        level,
+                        profile.aphBuPerAcre * (Number(level) / 100),
+                      ],
+                    ),
+                  ),
+                }),
+              ),
+              note: 'APH uses the retained harvest history (up to 10 years) when at least four prior yields exist; otherwise the catalog crop profile constant.',
               policies: policies.map((policy) => {
                 const cropId = policy.cropId ?? 'corn';
                 const calibrated = Object.hasOwn(RMA_CROP_PROFILES, cropId)
                   ? RMA_CROP_PROFILES[cropId as keyof typeof RMA_CROP_PROFILES]
                   : undefined;
+                const history = harvestYieldsBefore(
+                  state,
+                  cropId,
+                  state.clock.yearIndex,
+                );
+                const historyYears = policy.aphHistoryYears ?? history.length;
                 return {
                   policyId: policy.policyId,
                   cropId,
@@ -1351,13 +1379,13 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
                   // Provenance comes from the policy itself: an APH backed by
                   // harvest history is not the RMA profile default.
                   aphSource:
-                    policy.aphHistoryYears !== undefined
+                    historyYears > 0
                       ? 'harvest_history'
                       : calibrated === undefined
                         ? 'policy_term'
                         : 'rma_profile',
-                  aphHistoryYears: policy.aphHistoryYears ?? 0,
-                  aphHistory: [],
+                  aphHistoryYears: historyYears,
+                  aphHistory: history,
                   subsidyPct: policy.subsidyPct,
                   subsidySource: 'policy_term',
                   premiumRateSource:

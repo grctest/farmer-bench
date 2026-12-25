@@ -9,6 +9,14 @@ export interface MachineChoice {
   readonly condition?: number;
   readonly outOfService?: boolean;
   readonly repairTimeDays?: number;
+  readonly engineHours?: number;
+  readonly hoursUntilService?: number;
+  readonly serviceDue?: boolean;
+  readonly coldStartRiskPct?: number;
+  readonly resaleValueCents?: number;
+  readonly openJobQuoteCents?: number;
+  readonly openJobConditionGain?: number;
+  readonly openJobReadyDay?: number;
 }
 
 export function machineChoices(machines: readonly unknown[]): MachineChoice[] {
@@ -20,6 +28,12 @@ export function machineChoices(machines: readonly unknown[]): MachineChoice[] {
         : typeof record['id'] === 'string'
           ? record['id']
           : `machine-${index + 1}`;
+    const jobs = Array.isArray(record['workshopJobs'])
+      ? record['workshopJobs'].map(asRecord)
+      : [];
+    const openJob = jobs.find((entry) => entry['complete'] !== true);
+    const numberValue = (value: unknown): number | undefined =>
+      typeof value === 'number' && Number.isFinite(value) ? value : undefined;
     return {
       id,
       ...(typeof record['name'] === 'string' ? { name: record['name'] } : {}),
@@ -30,6 +44,54 @@ export function machineChoices(machines: readonly unknown[]): MachineChoice[] {
       ...(typeof record['repairTimeDays'] === 'number'
         ? { repairTimeDays: record['repairTimeDays'] }
         : {}),
+      ...(numberValue(record['engineHours']) === undefined
+        ? {}
+        : { engineHours: numberValue(record['engineHours']) as number }),
+      ...(numberValue(record['hoursUntilService']) === undefined
+        ? {}
+        : {
+            hoursUntilService: numberValue(
+              record['hoursUntilService'],
+            ) as number,
+          }),
+      ...(record['serviceDue'] === true ? { serviceDue: true } : {}),
+      ...(numberValue(record['coldStartRiskPct']) === undefined
+        ? {}
+        : {
+            coldStartRiskPct: numberValue(record['coldStartRiskPct']) as number,
+          }),
+      ...(numberValue(record['resaleValueCents']) === undefined
+        ? {}
+        : {
+            resaleValueCents: numberValue(
+              record['resaleValueCents'],
+            ) as number,
+          }),
+      ...(openJob === undefined
+        ? {}
+        : {
+            ...(numberValue(openJob['quoteCents']) === undefined
+              ? {}
+              : {
+                  openJobQuoteCents: numberValue(
+                    openJob['quoteCents'],
+                  ) as number,
+                }),
+            ...(numberValue(openJob['conditionGain']) === undefined
+              ? {}
+              : {
+                  openJobConditionGain: numberValue(
+                    openJob['conditionGain'],
+                  ) as number,
+                }),
+            ...(numberValue(openJob['readyDay']) === undefined
+              ? {}
+              : {
+                  openJobReadyDay: numberValue(
+                    openJob['readyDay'],
+                  ) as number,
+                }),
+          }),
     };
   });
 }
@@ -71,6 +133,34 @@ export function machinePlan(
         value: `${machine.repairTimeDays} days`,
       });
     }
+    if (machine.hoursUntilService !== undefined) {
+      lines.push({
+        label: 'Next service',
+        value: `${machine.hoursUntilService} h`,
+        tone: machine.serviceDue === true ? 'danger' : 'warning',
+      });
+    }
+    if (machine.coldStartRiskPct !== undefined && machine.coldStartRiskPct > 0) {
+      lines.push({
+        label: 'Cold-start risk',
+        value: `${Math.round(machine.coldStartRiskPct)}%`,
+        tone: machine.coldStartRiskPct >= 25 ? 'danger' : 'warning',
+      });
+    }
+    if (machine.openJobQuoteCents !== undefined) {
+      lines.push({
+        label: 'Open workshop job',
+        value: `$${(machine.openJobQuoteCents / 100).toFixed(2)}${
+          machine.openJobConditionGain === undefined
+            ? ''
+            : ` · +${machine.openJobConditionGain}%`
+        }${
+          machine.openJobReadyDay === undefined
+            ? ''
+            : ` · ready day ${machine.openJobReadyDay}`
+        }`,
+      });
+    }
   }
   if (action !== undefined) {
     lines.push({ label: 'Operation', value: action.label });
@@ -82,6 +172,17 @@ export function machinePlan(
   }
   if (machine?.outOfService === true) {
     warnings.push('Out of service: repair it before booking work.');
+  }
+  if (machine?.serviceDue === true) {
+    warnings.push('Routine service is due; book it before the next pass.');
+  }
+  if (
+    machine?.coldStartRiskPct !== undefined &&
+    machine.coldStartRiskPct >= 25
+  ) {
+    warnings.push(
+      'Cold-start risk is high: lay the machine up or buy winter diesel.',
+    );
   }
   const id = action === undefined ? '' : `${action.id} ${action.toolName}`;
   if (/sell/i.test(id)) {

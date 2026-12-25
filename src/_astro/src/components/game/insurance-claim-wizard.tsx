@@ -9,9 +9,11 @@ import {
   type InsurancePlanInput,
   insurancePlan,
   policyChoices,
+  policyInsuredAcres,
 } from '@/game/insurance-plan';
 import type { GameActionView } from '@/game/types';
 import { initialWizard, wizardReducer } from '@/game/wizard';
+import { titleCase } from '@/lib/format';
 
 // @lat: [[web-client#Web client#Components#Insurance claim wizard]]
 const CLAIM_ACTION = /insur|claim|adjust|file|apprais/i;
@@ -42,11 +44,21 @@ export function InsuranceClaimWizard({
       ? undefined
       : Object.entries(policy.fields).find(([key]) => /acre/i.test(key));
   const defaultAcres = typeof acreField?.[1] === 'number' ? acreField[1] : 0;
-  const acresValue = acres ?? defaultAcres;
+  const insuredAcres = policyInsuredAcres(policy);
+  const acresValue = Math.min(
+    acres ?? defaultAcres,
+    insuredAcres ?? Number.POSITIVE_INFINITY,
+  );
   const matches = actions.filter((entry) =>
     CLAIM_ACTION.test(`${entry.toolName} ${entry.label}`),
   );
-  const action = matches.find((entry) => entry.available) ?? matches[0];
+  const cropLoss = matches.find(
+    (entry) => entry.toolName === 'report_crop_loss',
+  );
+  const action =
+    (cropLoss?.available === true
+      ? cropLoss
+      : (matches.find((entry) => entry.available) ?? cropLoss ?? matches[0]));
   const input: InsurancePlanInput = {
     policy,
     acres: acresValue,
@@ -100,8 +112,14 @@ export function InsuranceClaimWizard({
           }))}
           note="The claim form opens with this policy and acreage. The engine prices any indemnity."
           footer={
-            plan.warnings.length === 0 ? null : (
+            plan.warnings.length === 0 && (action === undefined || action.available) ? null : (
               <div className="space-y-1 text-[11px]">
+                {action !== undefined && !action.available ? (
+                  <p className="text-destructive">
+                    {action.reason ??
+                      'This claim action is not available in this phase.'}
+                  </p>
+                ) : null}
                 {plan.warnings.map((warning, index) => (
                   <p key={`${index}-${warning}`} className="text-destructive">
                     {warning}
@@ -124,10 +142,20 @@ export function InsuranceClaimWizard({
             </p>
           ) : (
             <ul className="space-y-0.5">
-              {policies.map((entry) => (
+              {policies.map((entry) => {
+                const crop =
+                  entry.fields['cropId'] ??
+                  entry.fields['crop'] ??
+                  entry.fields['crop_id'];
+                const coverage =
+                  entry.fields['coverageLevel'] ??
+                  entry.fields['coveragePct'] ??
+                  entry.fields['coverage'];
+                return (
                 <li key={`${entry.kind}:${entry.id}`}>
                   <button
                     type="button"
+                    title={entry.id}
                     aria-pressed={entry.id === policy?.id}
                     onClick={() => {
                       setPolicyId(entry.id);
@@ -135,7 +163,18 @@ export function InsuranceClaimWizard({
                     }}
                     className="flex w-full flex-wrap items-baseline gap-2 rounded px-2 py-1 text-left text-xs hover:bg-muted aria-pressed:bg-muted"
                   >
-                    <span className="font-mono">{entry.id}</span>
+                    {crop === undefined ? null : (
+                      <span className="font-medium">
+                        {titleCase(String(crop).replaceAll('_', ' '))}
+                      </span>
+                    )}
+                    {coverage === undefined ? null : (
+                      <span>
+                        {String(coverage).includes('%')
+                          ? String(coverage)
+                          : `${String(coverage)}% coverage`}
+                      </span>
+                    )}
                     <span>{entry.label ?? entry.kind}</span>
                     {entry.status === undefined ? null : (
                       <span className="text-muted-foreground">
@@ -144,7 +183,8 @@ export function InsuranceClaimWizard({
                     )}
                   </button>
                 </li>
-              ))}
+                );
+              })}
             </ul>
           )}
         </div>
@@ -175,13 +215,25 @@ export function InsuranceClaimWizard({
               id="claim-acres"
               type="number"
               min={0}
+              {...(insuredAcres === undefined ? {} : { max: insuredAcres })}
               className="w-24"
               value={String(acresValue)}
               onChange={(event) =>
-                setAcres(Math.max(0, Number(event.target.value)))
+                setAcres(
+                  Math.min(
+                    Math.max(0, Number(event.target.value)),
+                    insuredAcres ?? Number.POSITIVE_INFINITY,
+                  ),
+                )
               }
             />
           </label>
+          {insuredAcres === undefined ? null : (
+            <p className="text-[11px] text-muted-foreground">
+              The policy insures {insuredAcres} acres; the claim is bounded to
+              that coverage.
+            </p>
+          )}
           <label
             htmlFor="claim-note"
             className="flex items-center gap-2 text-xs"
@@ -190,11 +242,14 @@ export function InsuranceClaimWizard({
             <Input
               id="claim-note"
               placeholder="What happened?"
-              maxLength={160}
+              maxLength={240}
               value={note}
               onChange={(event) => setNote(event.target.value)}
             />
           </label>
+          <p className="text-[11px] text-muted-foreground">
+            {note.length} / 240 characters
+          </p>
         </div>
       )}
     </ChoreWizard>

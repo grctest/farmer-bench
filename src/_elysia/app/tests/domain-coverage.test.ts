@@ -58,8 +58,14 @@ describe('domain capability desk slice', () => {
       expect(REAL_DOMAINS.has(row.domain)).toBe(true);
       expect(Number.isInteger(row.tools)).toBe(true);
       expect(row.tools).toBeGreaterThanOrEqual(0);
+      expect(Number.isInteger(row.toolsTotal)).toBe(true);
+      expect(row.toolsTotal ?? 0).toBeGreaterThanOrEqual(row.tools);
       expect(Number.isInteger(row.opportunities)).toBe(true);
       expect(row.opportunities).toBeGreaterThanOrEqual(0);
+      expect(Number.isInteger(row.opportunitiesTotal)).toBe(true);
+      expect(row.opportunitiesTotal ?? 0).toBeGreaterThanOrEqual(
+        row.opportunities,
+      );
       if (row.active) {
         expect(['present', 'missing']).toContain(row.state);
       } else {

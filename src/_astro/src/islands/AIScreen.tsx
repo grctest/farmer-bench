@@ -565,6 +565,10 @@ function AIScreenInner() {
                       </option>
                     ))}
                   </select>
+                  <p className="mt-1 text-[11px] text-muted-foreground">
+                    Perturbation only rewrites wording, names, order or units;
+                    prices, rules and results stay unchanged.
+                  </p>
                 </div>
                 <div className="text-sm">
                   <span className="mb-1 block text-muted-foreground">

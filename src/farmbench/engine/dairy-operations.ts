@@ -35,6 +35,7 @@ import {
   dayOrdinal,
   machineDelivered,
   machineGrounded,
+  machineLaidUpForYear,
   machineWorkRateFactor,
 } from './machinery.ts';
 import { registerHerdIncident } from './species-husbandry.ts';
@@ -516,7 +517,13 @@ export function bulkTankServiceable(
   day: number,
 ): boolean {
   if (tank === undefined) return false;
-  if (tank.outOfService === true || machineGrounded(tank)) return false;
+  if (
+    tank.outOfService === true ||
+    machineGrounded(tank) ||
+    machineLaidUpForYear(tank, yearIndex)
+  ) {
+    return false;
+  }
   return machineDelivered(tank, yearIndex, day);
 }
 

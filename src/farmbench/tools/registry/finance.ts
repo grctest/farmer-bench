@@ -2193,6 +2193,12 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       description:
         'Return the co-op equity value derived from farm state. Caller equityCents and haircutPct are ignored and reported in ignoredArgs.',
+      inputSchema: schemaWithExtraArgs('get_coop_equity', 'finance', {
+        equityCents: { type: 'number' },
+        equity_cents: { type: 'number' },
+        haircutPct: { type: 'number' },
+        haircut_pct: { type: 'number' },
+      }),
       invoke: (state, args) => {
         const input = asRecord(args);
         const ignoredArgs = ['equityCents', 'haircutPct'].filter(

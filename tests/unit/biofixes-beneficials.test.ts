@@ -12,10 +12,15 @@ import {
 import {
   activeBeneficialReleaseView,
   BENEFICIAL_PROFILES,
+  beneficialCapSummary,
+  beneficialFieldEligibility,
   beneficialInputProductId,
+  beneficialTargetKind,
   cropRelevantBeneficialSuppression,
   isActiveBeneficialRelease,
+  isBeneficialWindowTruncated,
   releaseBeneficials,
+  strongestBeneficialRelease,
 } from '../../src/farmbench/engine/beneficials.ts';
 import type { SimClock } from '../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../src/farmbench/engine/facade.ts';
@@ -280,8 +285,14 @@ describe('biofixes: beneficial releases', () => {
         id: 'B-VIEW',
         beneficialId: 'lady_beetle',
         targetPestIds: ['soybean_aphid'],
+        targetKind: 'pest',
         daysRemaining: 21,
+        untilDay: 40,
+        windowTruncated: false,
         suppression: 0.65,
+        provenanceId: 'beneficial-lady-beetle-release-band',
+        provisional: true,
+        consumedLotId: null,
         enablingTool: 'release_beneficials',
       },
     ]);
@@ -398,5 +409,125 @@ describe('biofixes: beneficial releases', () => {
       const source = findSource(SOURCE_REGISTER, id);
       expect(source?.confidence).toBe('low');
     }
+  });
+
+  test('target kind, cap summary and strongest release are observable', () => {
+    const state = withField('F-001', {
+      cropStand: valuedStand('soybean'),
+      beneficials: [
+        {
+          id: 'B-LOW',
+          beneficialId: 'lady_beetle',
+          releasedYearIndex: 1,
+          releasedDay: 1,
+          untilDay: 40,
+        },
+        {
+          id: 'B-HIGH',
+          beneficialId: 'parasitic_wasp',
+          releasedYearIndex: 1,
+          releasedDay: 1,
+          untilDay: 30,
+        },
+      ],
+    });
+    const field = state.fields.find((item) => item.id === 'F-001');
+    if (field === undefined) throw new Error('missing field');
+    expect(beneficialTargetKind('lady_beetle')).toBe('pest');
+    expect(beneficialCapSummary(field, clock)).toEqual({
+      active: 2,
+      max: 6,
+      remaining: 4,
+    });
+    expect(strongestBeneficialRelease(field, clock)).toMatchObject({
+      id: 'B-HIGH',
+      beneficialId: 'parasitic_wasp',
+      efficacy: 0.4,
+    });
+  });
+
+  test('field eligibility names the crop and cap refusals', () => {
+    const state = withField('F-001', {
+      cropStand: valuedStand('soybean'),
+    });
+    const field = state.fields.find((item) => item.id === 'F-001');
+    if (field === undefined) throw new Error('missing field');
+    expect(
+      beneficialFieldEligibility(field, 'lady_beetle', clock),
+    ).toMatchObject({ eligible: true, cropId: 'soybean' });
+    expect(
+      beneficialFieldEligibility(field, 'parasitic_wasp', clock),
+    ).toMatchObject({
+      eligible: false,
+      reason: 'INCOMPATIBLE_BENEFICIAL',
+      cropId: 'soybean',
+    });
+    const full = withField('F-001', {
+      cropStand: valuedStand('soybean'),
+      beneficials: Array.from({ length: 6 }, (_, index) => ({
+        id: `B-FULL-${index}`,
+        beneficialId: 'lady_beetle',
+        releasedYearIndex: 1,
+        releasedDay: 1,
+        untilDay: 40,
+      })),
+    });
+    const fullField = full.fields.find((item) => item.id === 'F-001');
+    if (fullField === undefined) throw new Error('missing field');
+    expect(
+      beneficialFieldEligibility(fullField, 'lady_beetle', clock),
+    ).toMatchObject({ eligible: false, reason: 'RECORD_CAP_EXCEEDED' });
+  });
+
+  test('a window clipped at the year boundary is flagged as truncated', () => {
+    const release = {
+      id: 'B-LATE',
+      beneficialId: 'lady_beetle',
+      releasedYearIndex: 1,
+      releasedDay: 350,
+      untilDay: 365,
+    };
+    expect(isBeneficialWindowTruncated(release)).toBe(true);
+    const early = {
+      id: 'B-EARLY',
+      beneficialId: 'lady_beetle',
+      releasedYearIndex: 1,
+      releasedDay: 10,
+      untilDay: 39,
+    };
+    expect(isBeneficialWindowTruncated(early)).toBe(false);
+  });
+
+  test('a consumed beneficial lot is recorded on the persisted release', () => {
+    const state = withField('F-001', {
+      cropStand: valuedStand('soybean'),
+    });
+    const productId = beneficialInputProductId('lady_beetle');
+    const withLot = {
+      ...state,
+      inventory: [
+        ...state.inventory,
+        {
+          id: 'LOT-BEN-1',
+          productId,
+          quantity: 3,
+          unit: 'unit',
+          valueCents: 5400,
+        },
+      ],
+    };
+    const result = releaseBeneficials(
+      withLot as unknown as typeof state,
+      'F-001',
+      'lady_beetle',
+      clock,
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const field = result.state.fields.find((item) => item.id === 'F-001');
+    if (field === undefined) throw new Error('missing field');
+    expect(field.beneficials?.[0]?.consumedLotId).toBe('LOT-BEN-1');
+    const view = activeBeneficialReleaseView(field, clock);
+    expect(view[0]?.consumedLotId).toBe('LOT-BEN-1');
   });
 });

@@ -661,6 +661,20 @@ export function pestProfileIdsForPressure(
 }
 
 /**
+ * Crop ids the shared Sclerotinia profile covers (dry bean and sunflower).
+ * Purpose: both host crops share one soilborne pathogen, so every readout and
+ * settlement gate must ask this authority instead of hard-coding dry bean.
+ */
+export function sclerotiniaHostCropIds(): readonly string[] {
+  return PEST_PROFILES['dry_bean_sclerotinia']?.cropIds ?? [];
+}
+
+/** True when the shared Sclerotinia profile applies to this crop. */
+export function sclerotiniaAffectsCrop(cropId: string | undefined): boolean {
+  return cropId !== undefined && sclerotiniaHostCropIds().includes(cropId);
+}
+
+/**
  * Sclerotinia pressure published to both settlement and observation.
  * Purpose: one wetness-shaped value drives the dry-bean disease grade, the
  * spray advisory and the field status readout. Owner: pests; Sync: threshold
@@ -800,7 +814,7 @@ export function pestObservationAlerts(
     alerts.push({
       id: `pest:threshold:${field.id}:${profile.id}`,
       kind: 'event',
-      message: `${profile.name} on ${field.id} at ${Math.round(pressure * 100)}% exceeds the economic threshold; scout_field then spray_field`,
+      message: `${profile.name} on ${field.id} at ${Math.round(pressure * 100)}% exceeds the economic threshold; scout to confirm, then treat`,
       severity: pressure >= 0.55 ? 'high' : 'medium',
       enablingTool: 'spray_field',
       // IPM-06: a flat per-acre proxy is advisory only and never a settlement
@@ -1084,8 +1098,6 @@ export function pestTreatmentDecision(input: {
   readonly profile: PestProfile;
   readonly pressure: number;
   readonly cropValueCentsPerAcre: number;
-  readonly treatmentCostCentsPerAcre?: number;
-  readonly efficacy?: number;
   readonly stageSusceptible?: boolean;
 }): PestTreatmentDecision {
   if (
@@ -1098,14 +1110,8 @@ export function pestTreatmentDecision(input: {
     throw new RangeError('pest pressure must be finite and non-negative');
   }
   const profile = input.profile;
-  const cost = Math.max(
-    0,
-    input.treatmentCostCentsPerAcre ?? profile.treatmentCostCentsPerAcre,
-  );
-  const efficacy = Math.max(
-    0,
-    Math.min(1, input.efficacy ?? profile.treatmentEfficacy),
-  );
+  const cost = Math.max(0, profile.treatmentCostCentsPerAcre);
+  const efficacy = Math.max(0, Math.min(1, profile.treatmentEfficacy));
   const pressure = Math.max(0, Math.min(1, input.pressure));
   const stageFactor = input.stageSusceptible === false ? 0 : 1;
   const preventableLossPct =
@@ -1124,8 +1130,6 @@ export function pestTreatmentDecision(input: {
       profile,
       cropValueCentsPerAcre: input.cropValueCentsPerAcre,
       pressure,
-      treatmentCostCentsPerAcre: cost,
-      efficacy,
     }).preventableLossCentsPerAcre * stageFactor;
   return {
     economicThreshold: Math.round(economicThreshold * 1000) / 1000,
@@ -1253,8 +1257,6 @@ export function pestLossBand(input: {
   readonly profile: PestProfile;
   readonly cropValueCentsPerAcre: number;
   readonly pressure?: number;
-  readonly treatmentCostCentsPerAcre?: number;
-  readonly efficacy?: number;
 }): PestLossBand {
   if (
     !Number.isFinite(input.cropValueCentsPerAcre) ||
@@ -1266,14 +1268,8 @@ export function pestLossBand(input: {
   if (!Number.isFinite(input.pressure ?? 1)) {
     throw new RangeError('pest pressure must be finite');
   }
-  const efficacy = Math.max(
-    0,
-    Math.min(1, input.efficacy ?? input.profile.treatmentEfficacy),
-  );
-  const cost = Math.max(
-    0,
-    input.treatmentCostCentsPerAcre ?? input.profile.treatmentCostCentsPerAcre,
-  );
+  const efficacy = Math.max(0, Math.min(1, input.profile.treatmentEfficacy));
+  const cost = Math.max(0, input.profile.treatmentCostCentsPerAcre);
   const maxLoss = Math.max(0, Math.min(1, input.profile.maxYieldLossPct));
   const untreatedLossPct = Math.round(pressure * maxLoss * 10_000) / 10_000;
   const treatedLossPct =
@@ -1353,7 +1349,7 @@ export function projectResistanceTrajectory(input: {
  * without inventing a hidden calendar. Observation only.
  */
 export interface CropSprayWindowRule {
-  readonly cropId: 'dry_bean' | 'barley' | 'potato';
+  readonly cropId: 'dry_bean' | 'sunflower' | 'barley' | 'potato';
   readonly profileId:
     | 'dry_bean_sclerotinia'
     | 'fusarium_head_blight'
@@ -1371,6 +1367,18 @@ export const CROP_SPRAY_WINDOWS: Readonly<
 > = Object.freeze({
   dry_bean: {
     cropId: 'dry_bean',
+    profileId: 'dry_bean_sclerotinia',
+    enablingTool: 'spray_field',
+    startsBeforeFloweringDays: 7,
+    endsAfterFloweringDays: 10,
+    actionPressure:
+      PEST_PROFILES['dry_bean_sclerotinia']?.actionThreshold ?? 0.2,
+  },
+  // Sunflower settles through the same Sclerotinia harvest branch
+  // (`sclerotiniaHarvestSettlement`), so its protectant window uses the same
+  // dry_bean_sclerotinia band and timing offsets.
+  sunflower: {
+    cropId: 'sunflower',
     profileId: 'dry_bean_sclerotinia',
     enablingTool: 'spray_field',
     startsBeforeFloweringDays: 7,
@@ -1457,7 +1465,7 @@ export function cropSprayWindowAlert(input: {
     id: `crop:spray_window:${input.cropId}:${input.fieldId}`,
     kind: 'event',
     severity: pressure >= 0.5 ? 'high' : 'medium',
-    message: `${input.fieldId} ${input.cropId} ${cropName} fungicide window closes day ${deadlineDay}: pressure ${Math.round(pressure * 100)}% (action ${Math.round(rule.actionPressure * 100)}%); book spray_field before the window closes`,
+    message: `${input.fieldId} ${input.cropId} ${cropName} fungicide window closes day ${deadlineDay}: pressure ${Math.round(pressure * 100)}% (action ${Math.round(rule.actionPressure * 100)}%); treat before the window closes`,
     deadlineDay,
     enablingTool: rule.enablingTool,
     data: {

@@ -22,6 +22,7 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
+import { toolCapabilityLabel } from '@/game/entity-label';
 import { orderAlerts } from '@/game/alert-order';
 import { asRecord, summaryOf } from '@/game/format.ts';
 import { toolLabel } from '@/game/tool-labels';
@@ -311,12 +312,13 @@ function TurnsTab({
   highlightId?: string;
 }) {
   const listRef = useListRef(null);
+  const [showAll, setShowAll] = useState(false);
   const rowHeight = useDynamicRowHeight({
     defaultRowHeight: TURN_ROW_HEIGHT,
   });
   const virtual = entries.length > VIRTUALIZE_AT;
   const groups = new Map<string, JournalEntry[]>();
-  for (const entry of virtual ? entries : entries.slice(0, 10)) {
+  for (const entry of virtual || showAll ? entries : entries.slice(0, 10)) {
     const key = `Day ${entry.day} · ${entry.phase}`;
     const list = groups.get(key) ?? [];
     list.push(entry);
@@ -482,9 +484,16 @@ function TurnsTab({
           {entries.length} turns.
         </p>
       ) : entries.length > 10 ? (
-        <p className="text-[10px] text-muted-foreground">
-          Showing 10 of {entries.length} turns.
-        </p>
+        <div className="flex flex-wrap items-center gap-1 text-[10px] text-muted-foreground">
+          <span>Showing {showAll ? entries.length : 10} of {entries.length} turns.</span>
+          <button
+            type="button"
+            onClick={() => setShowAll(!showAll)}
+            className="rounded border px-1.5 py-0.5 hover:bg-muted"
+          >
+            {showAll ? 'Show first 10' : `Show all ${entries.length}`}
+          </button>
+        </div>
       ) : null}
     </div>
   );
@@ -536,7 +545,7 @@ function InboxEntryContent({
   return (
     <>
       <div className="flex flex-wrap items-center gap-1.5">
-        <Badge variant="secondary">{toolLabel(entry.tool)}</Badge>
+        <Badge variant="secondary">{toolCapabilityLabel(entry.tool)}</Badge>
         {entry.ok === undefined ? null : (
           <Badge variant={entry.ok ? 'outline' : 'destructive'}>
             {entry.ok ? 'done' : 'refused'}
@@ -669,6 +678,7 @@ export function InboxTab({
   onOpenJournalRow?: (entryId: string) => void;
 }) {
   const listRef = useListRef(null);
+  const [showAll, setShowAll] = useState(false);
   const rowHeight = useDynamicRowHeight({
     defaultRowHeight: INBOX_ROW_HEIGHT,
   });
@@ -676,7 +686,7 @@ export function InboxTab({
     return <p className="text-xs text-muted-foreground">Nothing yet.</p>;
   }
   const virtual = entries.length > VIRTUALIZE_AT;
-  const shown = virtual ? entries : entries.slice(0, 10);
+  const shown = virtual || showAll ? entries : entries.slice(0, 10);
   // The journal row for an inbox entry shares the envelope's state hash; an
   // older entry without a hash simply has no row to link.
   const journalRowFor = (entry: InboxEntryView): JournalEntry | undefined =>
@@ -745,9 +755,20 @@ export function InboxTab({
         </ul>
       )}
       {entries.length > shown.length ? (
-        <p className="mt-1 text-[10px] text-muted-foreground">
-          Showing {shown.length} of {entries.length} inbox entries.
-        </p>
+        <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px] text-muted-foreground">
+          <span>
+            Showing {shown.length} of {entries.length} inbox entries.
+          </span>
+          {virtual ? null : (
+            <button
+              type="button"
+              onClick={() => setShowAll(!showAll)}
+              className="rounded border px-1.5 py-0.5 hover:bg-muted"
+            >
+              {showAll ? 'Show first 10' : `Show all ${entries.length}`}
+            </button>
+          )}
+        </div>
       ) : virtual ? (
         <p className="mt-1 text-[10px] text-muted-foreground">
           {entries.length} inbox entries.

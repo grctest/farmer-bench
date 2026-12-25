@@ -120,6 +120,15 @@ const prefill = (
   return key === undefined ? {} : { [key]: record.id };
 };
 
+/** Next band threshold above the current standing score. */
+function nextBandHint(score: number): string {
+  if (score >= 85) return 'Top band reached.';
+  if (score < 15) return 'Next band: strained at 15.';
+  if (score < 35) return 'Next band: neutral at 35.';
+  if (score < 65) return 'Next band: friendly at 65.';
+  return 'Next band: ally at 85.';
+}
+
 const hints = (record: EntityRecordView): readonly string[] => {
   const fields = record.fields ?? {};
   const score = standingOf(record);
@@ -130,7 +139,7 @@ const hints = (record: EntityRecordView): readonly string[] => {
   const standingHint =
     score === undefined
       ? ''
-      : `Standing: ${titleCase(bandFor(score))} at ${score}/100. ${outlook(score)}`;
+      : `Standing: ${titleCase(bandFor(score))} at ${score}/100. ${outlook(score)} ${nextBandHint(score)}`;
   const complaintHint =
     complaints === undefined
       ? ''
@@ -184,8 +193,10 @@ function RecordRow({ record, active, onPick }: RowProps) {
         onClick={onPick}
         className={`${ROW} ${active ? 'bg-muted' : ''}`}
       >
-        <span className="font-mono">{record.id}</span>
-        {record.label && <span className={MUTED}>{record.label}</span>}
+        <span title={record.id}>
+          {record.label ?? titleCase(record.id.replaceAll('_', ' '))}
+        </span>
+        {record.label && <span className={MUTED}>{record.id}</span>}
         {score !== undefined && (
           <>
             <span className={`ml-auto ${MUTED}`}>{score}</span>
@@ -211,16 +222,17 @@ function SelectedRecord({ record, context }: SelectedProps) {
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
-        <span className="font-mono text-sm">
-          {record.kind} · {record.id}
+        <span title={`${record.kind} ${record.id}`}>
+          {record.label ??
+            `${titleCase(record.kind)} ${titleCase(record.id.replaceAll('_', ' '))}`}
         </span>
         <Button
           variant="outline"
           className="ml-auto"
-          aria-label={`Copy id ${record.id}`}
+          aria-label={`Copy reference ${record.id}`}
           onClick={() => void navigator.clipboard?.writeText(record.id)}
         >
-          Copy id
+          Copy reference
         </Button>
       </div>
       <FieldList entries={fields} />
@@ -305,6 +317,8 @@ export function NeighboursDesk({ context, actions, onOpenAction }: DeskProps) {
         records={context.records}
         community={community}
         actions={actions}
+        heading="Counterparty directory"
+        scopeNote="Shared with the Office counterparty directory; the relationship board below narrows to neighbours, competitors and community organisations."
         onOpenAction={onOpenAction}
       />
 
@@ -497,7 +511,8 @@ export function NeighboursDesk({ context, actions, onOpenAction }: DeskProps) {
                   <h3 className={HEADING}>
                     {titleCase(drawer.kind)} capacity ({drawer.rows.length})
                   </h3>
-                  <table className="w-full text-xs">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
                     <caption className="sr-only">
                       {titleCase(drawer.kind)} capacity by record
                     </caption>
@@ -571,6 +586,7 @@ export function NeighboursDesk({ context, actions, onOpenAction }: DeskProps) {
                       ))}
                     </tbody>
                   </table>
+                  </div>
                 </div>
               ))}
               {elevator === undefined ? null : ownerUnits.length === 0 ? (
@@ -580,7 +596,8 @@ export function NeighboursDesk({ context, actions, onOpenAction }: DeskProps) {
               ) : (
                 <div>
                   <h3 className={HEADING}>NPC contractor shares (declared)</h3>
-                  <table className="w-full text-xs">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
                     <caption className="sr-only">
                       Declared contractor capacity shares by NPC owner
                     </caption>
@@ -607,7 +624,7 @@ export function NeighboursDesk({ context, actions, onOpenAction }: DeskProps) {
                             scope="row"
                             className="py-1 text-left font-normal"
                           >
-                            {owner.ownerId}
+                            {titleCase(owner.ownerId.replaceAll('_', ' '))}
                           </th>
                           <td className="py-1 text-right tabular-nums">
                             {owner.bookedUnits}
@@ -619,6 +636,7 @@ export function NeighboursDesk({ context, actions, onOpenAction }: DeskProps) {
                       ))}
                     </tbody>
                   </table>
+                  </div>
                 </div>
               )}
               <p className="text-[10px] text-muted-foreground">
@@ -641,37 +659,39 @@ export function NeighboursDesk({ context, actions, onOpenAction }: DeskProps) {
           {basis.length === 0 ? (
             <p className={`text-sm ${MUTED}`}>No basis quotes reported.</p>
           ) : (
-            <table className="w-full text-xs">
-              <caption className="sr-only">Basis quotes by buyer</caption>
-              <thead>
-                <tr className="border-b text-left text-muted-foreground">
-                  <th scope="col" className="py-1 font-medium">
-                    Buyer
-                  </th>
-                  <th scope="col" className="py-1 text-right font-medium">
-                    Basis
-                  </th>
-                  <th scope="col" className="py-1 font-medium">
-                    Status
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {basis.map((row) => (
-                  <tr key={row.id} className="border-t border-border/50">
-                    <th scope="row" className="py-1 text-left font-normal">
-                      {row.buyer}
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <caption className="sr-only">Basis quotes by buyer</caption>
+                <thead>
+                  <tr className="border-b text-left text-muted-foreground">
+                    <th scope="col" className="py-1 font-medium">
+                      Buyer
                     </th>
-                    <td className="py-1 text-right tabular-nums">
-                      {row.basisCents === undefined
-                        ? 'not published'
-                        : money(row.basisCents)}
-                    </td>
-                    <td className="py-1">{row.status ?? 'not reported'}</td>
+                    <th scope="col" className="py-1 text-right font-medium">
+                      Basis
+                    </th>
+                    <th scope="col" className="py-1 font-medium">
+                      Status
+                    </th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {basis.map((row) => (
+                    <tr key={row.id} className="border-t border-border/50">
+                      <th scope="row" className="py-1 text-left font-normal">
+                        {row.buyer}
+                      </th>
+                      <td className="py-1 text-right tabular-nums">
+                        {row.basisCents === undefined
+                          ? 'not published'
+                          : money(row.basisCents)}
+                      </td>
+                      <td className="py-1">{row.status ?? 'not reported'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
           <p className="text-[10px] text-muted-foreground">
             {BASIS_ATTRIBUTION_NOTE}
@@ -689,7 +709,7 @@ export function NeighboursDesk({ context, actions, onOpenAction }: DeskProps) {
             <ul className="space-y-0.5 text-xs">
               {tightRows.map(({ kind, row, available }) => (
                 <li key={`${kind}:${row.id}`}>
-                  {titleCase(kind)} {row.id}
+                  {titleCase(kind)} {titleCase(row.id.replaceAll('_', ' '))}
                   {row.day === undefined ? '' : ` on day ${row.day}`} has{' '}
                   {available} left.
                   {row.owner === undefined

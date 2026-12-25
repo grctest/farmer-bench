@@ -12,6 +12,7 @@ import {
   advanceCompetitorDayEconomics,
   competitorBookedUnitsForPct,
   competitorOpeningEconomics,
+  npcCapacityNavAdjustmentForArena,
 } from '../engine/competitor-arena.ts';
 
 export {
@@ -288,8 +289,10 @@ export function relativeNavRanking(
   if (!Number.isFinite(farmNavCents)) {
     throw new RangeError('farm NAV must be finite');
   }
+  const adjustedFarmNav =
+    farmNavCents + npcCapacityNavAdjustmentForArena(arena, farmNavCents);
   const rows = [
-    { id: farmId, name: 'Farm', navCents: farmNavCents, isFarm: true },
+    { id: farmId, name: 'Farm', navCents: adjustedFarmNav, isFarm: true },
     ...arena.competitors.map((competitor) => ({
       id: competitor.id,
       name: competitor.name,
@@ -307,10 +310,11 @@ export function relativeNavRanking(
       ...row,
       rank,
       relativeToFarmPct:
-        farmNavCents === 0
+        adjustedFarmNav === 0
           ? 0
           : Math.round(
-              ((row.navCents - farmNavCents) / Math.abs(farmNavCents)) * 10_000,
+              ((row.navCents - adjustedFarmNav) / Math.abs(adjustedFarmNav)) *
+                10_000,
             ) / 100,
     };
   });

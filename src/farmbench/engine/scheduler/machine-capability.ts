@@ -401,6 +401,27 @@ export function machineCapabilityVerdict(
   const attachment = attachmentId
     ? machines.find((entry) => entry.id === attachmentId)
     : undefined;
+  // A loader bucket/blade/forks is a loader implement, not a generic tractor
+  // attachment: without a loader power unit the pairing has no mount and must
+  // fail closed instead of granting a construct capability.
+  if (
+    attachment !== undefined &&
+    attachment.kind === 'loader' &&
+    boundEquip !== undefined &&
+    boundEquip.kind !== 'loader'
+  ) {
+    return {
+      ok: false,
+      code: 'IMPLEMENT_INCOMPATIBLE',
+      data: {
+        operation: order.operation,
+        machineId: machine.machineId,
+        attachmentId: attachment.id,
+        reason: 'loader attachment requires a loader power unit',
+        enablingTool: 'configure_machine',
+      },
+    };
+  }
   // A construct job can name the exact catalog attachment (or its kind) it was
   // priced for. Fleet-wide `construct` capability is not enough: a grading
   // blade cannot silently stand in for a bucket on a bucket-scoped job.

@@ -402,6 +402,8 @@ describe('rent-lot reserve fallback', () => {
       (candidate) => candidate.id === 'auction_home_place_rent',
     );
     expect(lot?.reserveCentsPerAcre).toBe(28_000);
-    expect(lot?.engineReserveCentsPerAcre).toBe(650);
+    // No purchase price means no soil/cycle quote: the engine reserve is
+    // reported absent instead of falling back to the opening bid.
+    expect(lot?.engineReserveCentsPerAcre).toBeUndefined();
   });
 });

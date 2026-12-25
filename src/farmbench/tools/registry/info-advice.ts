@@ -97,6 +97,9 @@ interface WeatherAdviceGround {
   readonly topicData: Record<string, unknown>;
 }
 
+/** Cold advisory index threshold: at or below this the cold topic warns. */
+const COLD_ADVISORY_THRESHOLD_C = 0;
+
 /**
  * Derives weather-topic truth from seeded weather and cached work windows.
  * Purpose: the paid weather source reports a real forecast/index/alert rather
@@ -151,7 +154,25 @@ function weatherAdviceGround(
       },
     };
   }
-  return { truth: minTempC, forecast, topicData: {} };
+  if (topic === 'cold') {
+    return {
+      truth: minTempC,
+      forecast,
+      topicData: {
+        coldIndex: minTempC,
+        coldThresholdC: COLD_ADVISORY_THRESHOLD_C,
+        coldRisk: minTempC <= COLD_ADVISORY_THRESHOLD_C ? 0.4 : 0,
+      },
+    };
+  }
+  return {
+    truth: minTempC,
+    forecast,
+    topicData: {
+      coldIndex: minTempC,
+      coldThresholdC: COLD_ADVISORY_THRESHOLD_C,
+    },
+  };
 }
 
 const PUBLISHED_ADVICE_TOPIC_DATA_KEYS = [
@@ -162,9 +183,15 @@ const PUBLISHED_ADVICE_TOPIC_DATA_KEYS = [
   'frostRequiresOverride',
   'frostQualityRisk',
   'cropId',
+  'coldIndex',
+  'coldThresholdC',
+  'coldRisk',
 ] as const;
 
 const PUBLISHED_FROST_QUALITY_RISKS = [0, 0.15, 0.4] as const;
+
+/** Numeric topic-data keys that carry real values rather than a risk enum. */
+const PUBLISHED_NUMERIC_TOPIC_DATA_KEYS = new Set(['coldIndex', 'coldThresholdC']);
 
 function sanitizedAdviceTopicData(
   ground: WeatherAdviceGround | null,
@@ -173,12 +200,15 @@ function sanitizedAdviceTopicData(
   const published: Record<string, unknown> = {};
   for (const key of PUBLISHED_ADVICE_TOPIC_DATA_KEYS) {
     const value = ground.topicData[key];
-    if (
-      value === undefined ||
-      (typeof value === 'number' &&
-        !(PUBLISHED_FROST_QUALITY_RISKS as readonly number[]).includes(value))
-    ) {
-      continue;
+    if (value === undefined) continue;
+    if (typeof value === 'number') {
+      if (PUBLISHED_NUMERIC_TOPIC_DATA_KEYS.has(key)) {
+        if (!Number.isFinite(value)) continue;
+      } else if (
+        !(PUBLISHED_FROST_QUALITY_RISKS as readonly number[]).includes(value)
+      ) {
+        continue;
+      }
     }
     published[key] = value;
   }

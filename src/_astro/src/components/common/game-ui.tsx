@@ -221,16 +221,16 @@ export function AlertRow({
       links.length === 0 ? null : (
         <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px] text-muted-foreground">
           {enablingTool === undefined ? null : onOpenTool === undefined ? (
-            <span className="rounded border px-1.5 py-0.5 font-mono">
-              {enablingTool}
+            <span className="rounded border px-1.5 py-0.5">
+              {toolLabel(enablingTool)}
             </span>
           ) : (
             <button
               type="button"
               onClick={() => onOpenTool(enablingTool)}
-              className="fb-focus min-h-11 rounded border px-2 font-mono hover:bg-muted"
+              className="fb-focus min-h-11 rounded border px-2 hover:bg-muted"
             >
-              Open {enablingTool}
+              {toolLabel(enablingTool)}
             </button>
           )}
           {basis === undefined ? null : <span>{basis}</span>}
@@ -281,6 +281,7 @@ export function MetricGauge({
   thresholdLabel = 'threshold',
   estimate = false,
   animate = false,
+  trend,
 }: {
   label: string;
   value: number;
@@ -299,6 +300,8 @@ export function MetricGauge({
   estimate?: boolean;
   /** Eases the reading to its final value; snaps under reduced motion. */
   animate?: boolean;
+  /** Published history series; drawn as a sparkline beside the gauge. */
+  trend?: readonly number[];
 }) {
   const settled = useCountUp(value);
   const shown = animate ? settled : value;
@@ -349,7 +352,7 @@ export function MetricGauge({
       <div className="relative">
         <progress
           aria-label={label}
-          aria-valuetext={`${value}${unit} of ${safeMax}${unit === '%' ? '' : ` ${unit}`}${
+          aria-valuetext={`${value}${unit} of ${safeMax}${
             markers.length === 0 ? '' : ` (${markers.join(', ')})`
           }${tone === 'default' ? '' : `, ${GAUGE_BAND_WORD[tone]}`}${
             estimate ? ' estimate' : ''
@@ -372,6 +375,31 @@ export function MetricGauge({
           <span>{target === undefined ? '' : `target ${target}${unit}`}</span>
           <span>{thresholdText ?? ''}</span>
         </div>
+      )}
+      {trend === undefined || trend.length < 2 ? null : (
+        <svg
+          aria-hidden="true"
+          className="mt-1 h-4 w-full overflow-visible"
+          preserveAspectRatio="none"
+          viewBox="0 0 100 16"
+        >
+          <polyline
+            className={accent}
+            fill="none"
+            points={trend
+              .map((point, index) => {
+                const x = (index / (trend.length - 1)) * 100;
+                const range = safeMax - (min ?? 0);
+                const y =
+                  16 - Math.max(0, Math.min(1, (point - (min ?? 0)) / range)) * 16;
+                return `${x.toFixed(1)},${y.toFixed(1)}`;
+              })
+              .join(' ')}
+            stroke="currentColor"
+            strokeWidth="1.5"
+            vectorEffect="non-scaling-stroke"
+          />
+        </svg>
       )}
     </div>
   );
@@ -721,7 +749,7 @@ export function ToolReceipt({
           {calls.map((call, index) => (
             <li key={`${call.name}-${index}`} className="space-y-0.5">
               <div className="flex flex-wrap items-baseline gap-1.5">
-                <span className="font-medium" title={call.name}>
+                <span className="font-medium" title={toolLabel(call.name)}>
                   {toolLabel(call.name)}
                 </span>
                 {call.fate === undefined ? null : (

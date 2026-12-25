@@ -203,6 +203,25 @@ describe('FieldStandCard', () => {
     expect(text).toContain('target 30000 plants/ac');
   });
 
+  test('reports stand GDD progress from the published fields', () => {
+    const text = textOf(
+      createElement(FieldStandCard, {
+        context: contextWith([
+          {
+            fieldId: 'F-1',
+            crop: { id: 'corn' },
+            standGddAccrued: 1240,
+            gddFraction: 0.62,
+          },
+        ]),
+      }),
+    );
+    expect(text).toContain('GDD progress');
+    expect(text).toContain('62%');
+    expect(text).toContain('1,240 GDD');
+    expect(text).toContain('progress, not a stage');
+  });
+
   test('reads flower cuts taken, expected and GDD to the next cut', () => {
     const text = textOf(
       createElement(FieldStandCard, {
@@ -297,6 +316,21 @@ describe('FieldStandCard', () => {
       }),
     );
     expect(text).not.toContain('Establishment credit');
+  });
+
+  test('shows a growth stage ribbon from the engine stage words', () => {
+    const text = textOf(
+      createElement(FieldStandCard, {
+        context: contextWith([
+          {
+            fieldId: 'F-1',
+            crop: { id: 'corn', stage: 'Flowering V12' },
+          },
+        ]),
+      }),
+    );
+    expect(text).toContain('Flowering');
+    expect(text).toContain('Flowering V12');
   });
 });
 

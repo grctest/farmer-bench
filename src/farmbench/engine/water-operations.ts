@@ -10,6 +10,7 @@ import { infrastructureKindFactor } from './infrastructure-assets.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { waterFreezeFraction } from './livestock-reserves.ts';
 import { frostBufferC } from './protected-cultivation.ts';
+import { setOutletBlocked } from './tile-drainage.ts';
 import type { FarmState } from './state/types.ts';
 import type { IrrigationEventState } from './state/water-state.ts';
 import {
@@ -804,7 +805,17 @@ export function setDrainageBlocked(
     };
   return {
     ok: true,
-    state,
+    state: {
+      ...state,
+      fields: state.fields.map((item) =>
+        item.id === fieldId && item.drainage !== undefined
+          ? {
+              ...item,
+              drainage: setOutletBlocked(item.drainage, blocked),
+            }
+          : item,
+      ),
+    },
     data: { id: fieldId, costCents: 0, outletBlocked: blocked },
   };
 }

@@ -11,9 +11,11 @@ import {
   CARE_EXPENSE_ACCOUNTS,
   CARE_TASK_SPECS,
   type CareTask,
+  creditCareReserves,
   isCareTask,
   recordCareTask,
 } from './care.ts';
+import { isRationProduct } from './livestock-ration.ts';
 import type { SimClock } from './clock.ts';
 import {
   BASE_POOL_CREW_DAYS,
@@ -590,6 +592,55 @@ export function workerCommittedToSprayDuty(
   );
 }
 
+/**
+ * Records a duty care task with the same feed/water guards as the manual
+ * husbandry path: feed needs a real kg ration lot (credited against it), water
+ * needs an operating water_system.
+ */
+function guardedDutyCareTask(
+  state: FarmState,
+  herdId: string,
+  task: CareTask,
+  clock: SimClock,
+): { readonly ok: true; readonly state: FarmState } | { readonly ok: false; readonly code: string; readonly enablingTool: string } {
+  if (task === 'feed') {
+    const feedLot = state.inventory.find(
+      (lot) =>
+        lot.unit === 'kg' &&
+        lot.quantity > 0 &&
+        isRationProduct(lot.productId),
+    );
+    if (feedLot === undefined) {
+      return { ok: false, code: 'PREREQUISITE', enablingTool: 'order_input' };
+    }
+    const recorded = recordCareTask(state, herdId, task, clock);
+    return {
+      ok: true,
+      state: creditCareReserves(recorded, herdId, task, {
+        inventoryLotId: feedLot.id,
+      }),
+    };
+  }
+  if (task === 'water') {
+    const waterSystem = state.structures.find(
+      (structure) => structure.id === 'water_system',
+    );
+    if (waterSystem === undefined) {
+      return {
+        ok: false,
+        code: 'PREREQUISITE',
+        enablingTool: 'repair_infrastructure_asset',
+      };
+    }
+    const recorded = recordCareTask(state, herdId, task, clock);
+    return {
+      ok: true,
+      state: creditCareReserves(recorded, herdId, task, {}),
+    };
+  }
+  return { ok: true, state: recordCareTask(state, herdId, task, clock) };
+}
+
 /** Completes one duty manually, attributing it to a named worker. */
 export function runDutyRound(
   state: FarmState,
@@ -616,16 +667,25 @@ export function runDutyRound(
   if (state.finance.cashCents < spec.costCents) {
     return { ok: false, state, code: 'INSUFFICIENT_FUNDS' };
   }
+  const guarded =
+    duty.herdId === undefined
+      ? null
+      : guardedDutyCareTask(state, duty.herdId, duty.task, clock);
+  if (guarded !== null && !guarded.ok) {
+    return {
+      ok: false,
+      state,
+      code: guarded.code,
+      data: { enablingTool: guarded.enablingTool, workerId },
+    };
+  }
   let next = pay(
-    state,
+    guarded === null ? state : guarded.state,
     clock,
     spec.costCents,
     `${spec.label} (duty ${duty.id})`,
     CARE_EXPENSE_ACCOUNTS[duty.task],
   );
-  if (duty.herdId !== undefined) {
-    next = recordCareTask(next, duty.herdId, duty.task, clock);
-  }
   const id = nextDutyCompletionId(clock, duty.id, current?.completions ?? []);
   const completions = [
     ...(current?.completions ?? []),
@@ -825,7 +885,28 @@ export function advanceStandingDuties(
       noShowProb: noShowProbFor(state, workerId),
     });
     if (status !== 'no_show' && duty.herdId !== undefined) {
-      next = recordCareTask(next, duty.herdId, duty.task, state.clock);
+      const guarded = guardedDutyCareTask(next, duty.herdId, duty.task, state.clock);
+      if (guarded.ok) {
+        next = guarded.state;
+      } else {
+        next = {
+          ...next,
+          notices: [
+            ...next.notices,
+            {
+              id: uniqueNoticeId(
+                `NOTICE-DUTY-PREREQUISITE-${state.clock.yearIndex}-${state.clock.day}-${workerId}-${duty.id}`,
+                next.notices,
+              ),
+              day: state.clock.day,
+              yearIndex: state.clock.yearIndex,
+              phase: state.clock.phase,
+              code: 'DUTY_UNAVAILABLE',
+              message: `${duty.task} duty skipped for ${workerId}: ${guarded.code} (${guarded.enablingTool})`,
+            },
+          ],
+        };
+      }
     }
     if (status === 'no_show' || status === 'late') {
       const seam = next.workerSeams?.find(

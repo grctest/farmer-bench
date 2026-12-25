@@ -13,14 +13,14 @@ import {
   closeExpiredLandAuctions,
   expireRentRenegotiations,
 } from './lease-engine.ts';
-import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { accountBalanceCents, hasLedgerOnceKey, postLedgerEntry } from './ledger.ts';
 import {
   createMarketState,
   FUTURES_MAINTENANCE_MARGIN_RATE,
   marketPrice,
 } from './markets.ts';
 import { expireNegotiationSessions } from './negotiation.ts';
-import {
+import { crpConservationConflict } from './programs.ts';import {
   optionExpired,
   optionInTheMoney,
   optionMaintenanceMarginPct,
@@ -259,7 +259,17 @@ export function advanceFinancialLifecycles(
       );
       if (program !== undefined) {
         const paymentCents = ecosystemSettlementCents(record, program);
-        if (paymentCents > 0) {
+        const claimYear =
+          record.lastVerificationYearIndex ?? record.startedYearIndex;
+        const onceKey = ecosystemSettlementOnceKey(record);
+        const conflict =
+          crpConservationConflict(next, record.fieldId ?? '', claimYear) !==
+          undefined;
+        if (
+          paymentCents > 0 &&
+          !conflict &&
+          !hasLedgerOnceKey(ledger, onceKey)
+        ) {
           ledger = postLedgerEntry(
             ledger,
             clock,
@@ -276,7 +286,7 @@ export function advanceFinancialLifecycles(
                 amountCents: paymentCents,
               },
             ],
-            ecosystemSettlementOnceKey(record),
+            onceKey,
           );
           cashChanged = true;
           settledEcosystemIds.push(record.id);

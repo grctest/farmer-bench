@@ -84,7 +84,9 @@ export const workforceToolEntries: readonly OrderedToolDefinition[] = [
                   data: { ...hiredData, specialty },
                 }
               : {
-                  state: assigned.state,
+                  // A rejected combined hire+specialty must not leave the
+                  // worker or its cash charge behind: return the pre-hire state.
+                  state,
                   code: assigned.code,
                   data: { workerId, specialty },
                 };

@@ -255,12 +255,16 @@ export function deliverySlotsForDest(
   catalog: ToolInvocationContext['catalog'] | undefined,
   dest: string,
 ): readonly string[] {
+  const canonical = canonicalDeliveryDest(dest);
   const channelId =
-    dest === 'coop_contract' ? 'coop_contract' : 'spot_elevator';
-  return (
-    catalog?.markets.channels.find((channel) => channel.id === channelId)
-      ?.delivery_slots ?? []
-  );
+    canonical === 'elevator' || canonical.length === 0
+      ? 'spot_elevator'
+      : canonical;
+  const channels = catalog?.markets.channels ?? [];
+  const channel =
+    channels.find((candidate) => candidate.id === channelId) ??
+    channels.find((candidate) => candidate.id === 'spot_elevator');
+  return channel?.delivery_slots ?? [];
 }
 
 /** Maps a clock phase to the catalog delivery slot it represents. */
@@ -339,9 +343,18 @@ function withFarmSlotReservation(
   day: number,
   yearIndex: number,
   bushels: number,
+  dest?: string,
 ): FarmState {
   const arena = state.competitors;
   if (arena?.elevatorSlots === undefined) return state;
+  // Only the shared elevator arena carries slots: a processor, co-op or
+  // direct-channel booking must not be stamped onto the elevator queue.
+  if (
+    dest !== undefined &&
+    !SHARED_ELEVATOR_RECEIVING_KEYS.has(canonicalDeliveryDest(dest))
+  ) {
+    return state;
+  }
   const slotId = `SLOT-${yearIndex}-${String(day).padStart(3, '0')}`;
   const slots = arena.elevatorSlots.map((slot) =>
     slot.id === slotId
@@ -1437,6 +1450,12 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        // The destination channel owns the booking unit: a florist slot is
+        // booked in bunches, everything else in bushels.
+        const deliveryUnit =
+          dest === 'florist_direct' || dest === 'flower_cull'
+            ? 'bunch'
+            : 'bu';
         const item = {
           id: nextDeliveryId(state),
           dueDay,
@@ -1445,7 +1464,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           amountCents: null,
           productId: dest,
           quantity: bushels,
-          unit: 'bu',
+          unit: deliveryUnit,
         };
         return {
           state: withFarmSlotReservation(
@@ -1453,6 +1472,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             dueDay,
             dueYearIndex,
             bushels,
+            dest,
           ),
           code: 'OK',
           data: item,

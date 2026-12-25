@@ -41,6 +41,7 @@ import {
   HONEY_STORAGE_DEFAULTS,
 } from './apiary-quality.ts';
 import {
+  carryoverPlantBackDays,
   DEFAULT_HERBICIDE_CARRYOVER,
   DEFAULT_WEED_SEEDBANK,
   weedStageFromSeedbank,
@@ -53,7 +54,11 @@ import {
   rentedHivesForField,
   requiredHivesPerAcre,
 } from './bees.ts';
-import { activeBeneficialReleaseView } from './beneficials.ts';
+import {
+  activeBeneficialReleaseView,
+  beneficialCapSummary,
+  strongestBeneficialRelease,
+} from './beneficials.ts';
 import {
   crpPaymentDay,
   FSA_DEADLINE_BASIS_DAY,
@@ -133,12 +138,15 @@ import {
 } from './livestock-ration.ts';
 import { REPORTABLE_STANDSTILL_DAYS } from './livestock-reportable.ts';
 import {
+  conditionTrendIsFalling,
   DEFAULT_ALERT_DAILY_FEED_KG_PER_HEAD,
   DEFAULT_ALERT_DAILY_WATER_L_PER_HEAD,
   DEFAULT_ALERT_T_MIN_C,
+  hungerTierForShare,
   NOMINAL_FEED_VALUE_CENTS_PER_KG,
   reserveAlerts,
   reserveQualityReport,
+  thirstTierForShare,
 } from './livestock-reserves.ts';
 import {
   herdWelfare,
@@ -185,13 +193,18 @@ import {
 } from './perennial-blocks.ts';
 import {
   cropSprayWindowAlert,
+  cropSprayWindowFor,
   leafWetnessHours,
+  PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE,
   PEST_PROFILES,
+  pestCropValueCentsPerAcre,
   pestDegreeDayPressure,
   pestDegreeDayShare,
   pestScoutingAccumulatedPressure,
+  pestTreatmentDecision,
   profileForCropState,
   sclerotiniaDiseasePressure,
+  type PestCropValueInput,
 } from './pests.ts';
 import { daysPastMaturityForStand } from './phenology.ts';
 import {
@@ -216,6 +229,7 @@ import { carryOverFieldMarkers } from './scheduler/carry-over.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
 import {
   applyLime,
+  decayHerbicideCarryover,
   DENITRIFICATION_ONSET_WFPS,
   LIME_NEUTRAL_PH,
   PH_OPTIMAL_BAND,
@@ -298,9 +312,20 @@ import {
 } from './weather.ts';
 import { aerationEquilibriumMoisturePct } from './drying.ts';
 import {
+  BIRD_DAMAGE_MAX_PCT,
+  BIRD_DAMAGE_PCT_PER_DAY,
   birdDamagePctForExposure,
+  economicThresholdForSpecies,
+  freshWildlifeObservation,
   observedWildlifePressureStatus,
+  WILDLIFE_CONTROLS,
+  WILDLIFE_IDS,
+  WILDLIFE_PROFILES,
+  wildlifeControlStatus,
   wildlifeDamageRemainingForSpecies,
+  wildlifeExposureDaysForSpecies,
+  wildlifeFieldFactor,
+  wildlifeVulnerableOnDay,
 } from './wildlife.ts';
 import { lodgingPercentFromWeather } from './yield.ts';
 
@@ -427,6 +452,12 @@ export function previousDayResult(
       operation: order.operation,
       fieldId: order.fieldId,
       acres: order.acres,
+      ...(order.areaRateAcH === undefined
+        ? {}
+        : { areaRateAcH: order.areaRateAcH }),
+      ...(order.lastProgressHours === undefined
+        ? {}
+        : { lastProgressHours: order.lastProgressHours }),
     }))
     .sort(byId);
   const notices = state.notices
@@ -3642,6 +3673,12 @@ export function resolvedForecastOutcomes(
 export function fieldDecisionProjection(
   field: FarmState['fields'][number],
   state: FarmState,
+  seed?: string,
+  catalog?: {
+    readonly crops: {
+      readonly crops: readonly (PestCropValueInput & { readonly id: string })[];
+    };
+  },
 ) {
   const rights = state.water?.rights ?? [];
   const stand = field.cropStand;
@@ -4060,6 +4097,24 @@ export function fieldDecisionProjection(
           sourceId: serviceRight?.id ?? selected?.id ?? 'none',
           kind,
           flowPerHour: Math.round(flowLpm * 60 * 100) / 100,
+          annualLimitMl:
+            Math.round((serviceRight?.annualLimitMl ?? 0) * 100) / 100,
+          usedMl: Math.round((serviceRight?.usedMl ?? 0) * 100) / 100,
+          remainingMl:
+            Math.round(
+              Math.max(
+                0,
+                (serviceRight?.annualLimitMl ?? 0) -
+                  (serviceRight?.usedMl ?? 0),
+              ) * 100,
+            ) / 100,
+          dailyCapacityMm:
+            field.acres > 0
+              ? Math.round(
+                  ((flowLpm * 1_440) / (field.acres * LITRES_PER_ACRE_MM)) *
+                    100,
+                ) / 100
+              : 0,
           tariffCentsPerUnit:
             servedSource === undefined
               ? 0
@@ -4113,6 +4168,13 @@ export function fieldDecisionProjection(
     // uses, so an expired release never advertises a stale suppression win.
     // The catalogue in v6.catalogues remains the authority for static profiles.
     beneficialReleases: activeBeneficialReleaseView(field, state.clock),
+    beneficialCap: beneficialCapSummary(field, state.clock),
+    ...(() => {
+      const strongest = strongestBeneficialRelease(field, state.clock);
+      return strongest === undefined
+        ? {}
+        : { strongestBeneficialRelease: strongest };
+    })(),
     // The block view is state-derived: a field without a block publishes no
     // phantom crop, and the enabling tool follows the persisted care stamps.
     ...(() => {
@@ -4129,8 +4191,27 @@ export function fieldDecisionProjection(
               bearsWithinHorizon: block.bearsWithinHorizon,
               cropLoadPct: block.cropLoadPct,
               targetCropLoadPct: block.targetCropLoadPct,
+              trainingSystem: block.trainingSystem,
+              chillRequiredHours: block.chillRequiredHours,
+              chillAccumulatedHours: block.chillAccumulatedHours,
+              bearing: block.bearing,
+              netBookValueCents: block.netBookValueCents,
+              standHealthPct: block.standHealthPct,
+              diseasePressurePct: block.diseasePressurePct,
+              frostInjuryPct: block.frostInjuryPct,
               lastPruneYearIndex: block.lastPruneYearIndex,
               lastThinYearIndex: block.lastThinYearIndex,
+              biennialStrengthPct: block.biennialStrengthPct,
+              pruneStartDay: block.pruneStartDay,
+              pruneEndDay: block.pruneEndDay,
+              thinStartDay: block.thinStartDay,
+              thinEndDay: block.thinEndDay,
+              establishmentCostCentsPerAcre:
+                block.establishmentCostCentsPerAcre,
+              bearingGrossRevenueCentsPerAcre:
+                block.bearingGrossRevenueCentsPerAcre,
+              paybackYears: block.paybackYears,
+              paybackBeyondHorizon: block.paybackBeyondHorizon,
               enablingTool: block.nextTool,
               basis: 'advisory-projection' as const,
               settlementInput: false as const,
@@ -4149,16 +4230,19 @@ export function fieldDecisionProjection(
       ? {}
       : (() => {
           const status = observedWildlifePressureStatus(field, state.clock);
+          const fresh = freshWildlifeObservation(field, state.clock);
           // The same engine functions the harvest settlement calls, in the
           // same order: this is the bird-exposure share the lot will persist
           // as `birdDamagePct`, not a second formula.
+          const daysPastMaturity =
+            stand === undefined ? 0 : harvestDelayDays(stand, state.clock);
           const birdDamagePct = clampHarvestLossPct(
             stand?.cropId === 'sunflower'
               ? Math.max(
                   stand.birdDamagePct ?? 0,
                   birdDamagePctForExposure({
                     cropId: stand.cropId,
-                    daysPastMaturity: harvestDelayDays(stand, state.clock),
+                    daysPastMaturity,
                     nettingRemaining:
                       1 -
                       wildlifeDamageRemainingForSpecies(
@@ -4177,6 +4261,108 @@ export function fieldDecisionProjection(
               confidencePct: status.confidencePct,
               stale: status.stale,
               ...(birdDamagePct <= 0 ? {} : { birdDamagePct }),
+              // Sunflower bird exposure carries its band, exposure start and
+              // loss-to-date read from the same cap/rate the lot settles with.
+              ...(stand?.cropId === 'sunflower'
+                ? {
+                    birdExposure: {
+                      damagePct: birdDamagePct,
+                      maxPct: BIRD_DAMAGE_MAX_PCT,
+                      ratePctPerDay: BIRD_DAMAGE_PCT_PER_DAY,
+                      daysPastMaturity: Math.max(0, daysPastMaturity),
+                      exposureStartDay: Math.max(
+                        1,
+                        state.clock.day - Math.max(0, daysPastMaturity),
+                      ),
+                      band:
+                        birdDamagePct >= 20
+                          ? ('high' as const)
+                          : birdDamagePct >= 8
+                            ? ('moderate' as const)
+                            : ('low' as const),
+                      enablingTool: 'install_wildlife_control',
+                    },
+                  }
+                : {}),
+              // Per-species breakdown: fresh scouting values, the seasonal
+              // vulnerability window and remaining control suppression so a
+              // desk can name which species drives the damage without
+              // re-reading the engine profile table.
+              species: WILDLIFE_IDS.map((speciesId) => {
+                const profile = WILDLIFE_PROFILES[speciesId];
+                const thresholdControl = Object.values(WILDLIFE_CONTROLS)
+                  .filter((control) =>
+                    (control.targetIds as readonly string[]).includes(
+                      speciesId,
+                    ),
+                  )
+                  .sort((left, right) =>
+                    left.costCentsPerAcre === right.costCentsPerAcre
+                      ? compareCodeUnits(left.id, right.id)
+                      : left.costCentsPerAcre - right.costCentsPerAcre,
+                  )[0];
+                return {
+                  id: speciesId,
+                  name: profile.name,
+                  pressure:
+                    fresh === undefined ? null : (fresh.values[speciesId] ?? 0),
+                  vulnerableToday: wildlifeVulnerableOnDay(
+                    speciesId,
+                    field,
+                    state.clock,
+                  ),
+                  vulnerableFromDay: profile.vulnerableFromDay,
+                  vulnerableToDay: profile.vulnerableToDay,
+                  peakDay: profile.peakDay,
+                  daysUntilWindow: Math.max(
+                    0,
+                    profile.vulnerableFromDay - state.clock.day,
+                  ),
+                  daysLeftInWindow:
+                    state.clock.day >= profile.vulnerableFromDay &&
+                    state.clock.day <= profile.vulnerableToDay
+                      ? profile.vulnerableToDay - state.clock.day
+                      : 0,
+                  daysUntilPeak: profile.peakDay - state.clock.day,
+                  exposureDays: wildlifeExposureDaysForSpecies(speciesId),
+                  damageRemaining:
+                    Math.round(
+                      wildlifeDamageRemainingForSpecies(
+                        field,
+                        speciesId,
+                        state.clock,
+                      ) * 1000,
+                    ) / 1000,
+                  // The economic threshold prices one named control; disclose
+                  // which one so the figure is never read as a general
+                  // break-even for every device.
+                  threshold: {
+                    pressure: economicThresholdForSpecies(speciesId),
+                    controlId: thresholdControl?.id ?? null,
+                    controlName: thresholdControl?.name ?? null,
+                    controlCostCentsPerAcre:
+                      thresholdControl?.costCentsPerAcre ?? null,
+                    controlEfficacyPct:
+                      thresholdControl === undefined
+                        ? null
+                        : Math.round(thresholdControl.efficacy * 100),
+                    controlTargetsOnlySpecies:
+                      thresholdControl === undefined
+                        ? false
+                        : thresholdControl.targetIds.length === 1,
+                  },
+                };
+              }),
+              // Installed controls with decayed efficacy, days left and
+              // habituation from the engine's one `controlEfficacy` clock.
+              controls: (field.wildlife.controls ?? []).map((control) =>
+                wildlifeControlStatus(control, state.clock),
+              ),
+              ...(seed === undefined
+                ? {}
+                : {
+                    fieldFactor: wildlifeFieldFactor(field, state.clock, seed),
+                  }),
               basis: 'advisory-projection' as const,
               settlementInput: false as const,
               enablingTool: 'get_wildlife_status',
@@ -4187,9 +4373,8 @@ export function fieldDecisionProjection(
     // `provisional` and `label`, so an estimate/low profile can never be read
     // as calibrated settlement truth (P-02-5).
     ...(() => {
-      const pressure = pestScoutingAccumulatedPressure(
-        field.scoutingHistory ?? [],
-      );
+      const history = field.scoutingHistory ?? [];
+      const pressure = pestScoutingAccumulatedPressure(history);
       if (!(pressure > 0)) return {};
       const profile = profileForCropState(
         stand?.cropId ?? '',
@@ -4200,6 +4385,31 @@ export function fieldDecisionProjection(
         },
       );
       if (profile === undefined) return {};
+      // The break-even pressure is the economic threshold, not the action
+      // threshold: it is published beside the scout reading so the desk does
+      // not have to describe it in a sentence.
+      const crop = catalog?.crops.crops.find(
+        (candidate) => candidate.id === stand?.cropId,
+      );
+      const catalogValue = pestCropValueCentsPerAcre(crop ?? null);
+      const usingFlatProxy = catalogValue === undefined;
+      const cropValueCentsPerAcre =
+        catalogValue ?? PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE;
+      const decision = pestTreatmentDecision({
+        profile,
+        pressure,
+        cropValueCentsPerAcre,
+      });
+      const latest = history.reduce<(typeof history)[number] | undefined>(
+        (chosen, entry) =>
+          chosen === undefined ||
+          entry.yearIndex * 365 + entry.day >
+            chosen.yearIndex * 365 + chosen.day
+            ? entry
+            : chosen,
+        undefined,
+      );
+      const clockOrdinal = state.clock.yearIndex * 365 + state.clock.day;
       return {
         pestPressure: {
           profileId: profile.id,
@@ -4207,6 +4417,24 @@ export function fieldDecisionProjection(
           kind: profile.kind,
           pressure: Math.round(pressure * 1000) / 1000,
           actionThreshold: profile.actionThreshold,
+          economicThreshold: decision.economicThreshold,
+          preventableLossCentsPerAcre: decision.preventableLossCentsPerAcre,
+          netBenefitCentsPerAcre: decision.netBenefitCentsPerAcre,
+          treatmentCostCentsPerAcre: decision.treatmentCostCentsPerAcre,
+          cropValueCentsPerAcre,
+          cropValueBasis: usingFlatProxy
+            ? ('provisional_flat_proxy' as const)
+            : ('catalog' as const),
+          ...(latest === undefined
+            ? {}
+            : {
+                scoutingYearIndex: latest.yearIndex,
+                scoutingDay: latest.day,
+                scoutingAgeDays: Math.max(
+                  0,
+                  clockOrdinal - (latest.yearIndex * 365 + latest.day),
+                ),
+              }),
           degreeDayShare:
             Math.round(
               pestDegreeDayShare(profile, stand?.gddAccrued ?? 0) * 1000,
@@ -4215,6 +4443,81 @@ export function fieldDecisionProjection(
           basis: 'advisory-projection' as const,
           settlementInput: false as const,
           enablingTool: 'scout_field',
+        },
+      };
+    })(),
+    // Herbicide carryover band and decay horizon: the persisted 0..1 value is
+    // published beside its band word, engine plant-back days and the days its
+    // own decay curve needs to reach the clear band.
+    ...(() => {
+      const carryover = field.herbicideCarryover;
+      if (carryover === undefined) return {};
+      const band: 'clear' | 'low' | 'caution' | 'restricted' =
+        carryover < 0.1
+          ? 'clear'
+          : carryover < 0.4
+            ? 'low'
+            : carryover < 0.7
+              ? 'caution'
+              : 'restricted';
+      let daysToSafe = 0;
+      let remaining = carryover;
+      while (remaining >= 0.1 && daysToSafe < 3650) {
+        remaining = decayHerbicideCarryover(
+          remaining,
+          field.soil.organicMatterPct,
+          1,
+        );
+        daysToSafe += 1;
+      }
+      return {
+        herbicideCarryover: Math.round(carryover * 1000) / 1000,
+        herbicideCarryoverBand: band,
+        herbicidePlantBackDays: carryoverPlantBackDays(carryover),
+        herbicideDaysToSafe: Math.min(3650, daysToSafe),
+      };
+    })(),
+    // Crop-bound protectant window: the flowering-derived opening and deadline
+    // beside a verdict word, so the label catalog is not a static fact sheet.
+    ...(() => {
+      const cropId = stand?.cropId;
+      if (cropId === undefined) return {};
+      const rule = cropSprayWindowFor(cropId);
+      if (rule === undefined) return {};
+      const floweringDay = stand?.predictedFloweringDay;
+      if (floweringDay === undefined) return {};
+      const startDay = Math.max(
+        1,
+        Math.min(365, floweringDay - rule.startsBeforeFloweringDays),
+      );
+      const deadlineDay = Math.max(
+        1,
+        Math.min(365, floweringDay + rule.endsAfterFloweringDays),
+      );
+      const day = state.clock.day;
+      const status: 'upcoming' | 'open' | 'closed' =
+        day < startDay ? 'upcoming' : day > deadlineDay ? 'closed' : 'open';
+      const daysToOpen = Math.max(0, startDay - day);
+      const daysRemaining = Math.max(0, deadlineDay - day);
+      const verdict: 'green' | 'amber' | 'red' =
+        status === 'open'
+          ? 'green'
+          : status === 'upcoming' && daysToOpen <= 7
+            ? 'amber'
+            : 'red';
+      return {
+        protectantWindow: {
+          profileId: rule.profileId,
+          windowStartDay: startDay,
+          deadlineDay,
+          status,
+          verdict,
+          daysToOpen,
+          daysRemaining,
+          actionPressure: rule.actionPressure,
+          enablingTool: rule.enablingTool,
+          basis: 'advisory-projection' as const,
+          settlementInput: false as const,
         },
       };
     })(),
@@ -4444,6 +4747,7 @@ export function herdDecisionProjection(
       band: welfareBand(welfare.score),
       premiumMultiplier: welfarePremiumMultiplier(welfare.score),
       eligible: welfare.meetsMinimumStandard,
+      basis: 'persisted-state' as const,
       // Component scores come from the one welfare report, so the herd tile
       // can show why a band is low instead of only the band.
       components: {
@@ -4467,12 +4771,92 @@ export function herdDecisionProjection(
     },
     nutrition: {
       conditionScore: herd.conditionScore ?? null,
+      conditionTrendFalling: conditionTrendIsFalling(
+        herd.conditionScoreHistory,
+      ),
+      basis: 'advisory-projection' as const,
       feedDaysRemaining: reserve.feedDaysRemaining,
       waterDaysRemaining: reserve.waterDaysRemaining,
       frozenWaterFraction:
         Math.round(reserve.frozenWaterFraction * 1000) / 1000,
+      waterReserveL: herd.waterReserveL ?? 0,
+      // Stock-water trough state: spaces, flow, heating and the drinkable
+      // share, published so the water desk can show one trough per herd
+      // instead of a generic chore.
+      waterQuality: {
+        qualityScore: herd.waterQuality?.qualityScore ?? null,
+        frozenFraction:
+          Math.round((herd.waterQuality?.frozenFraction ?? 0) * 1000) / 1000,
+        ...(herd.waterQuality?.troughSpaces === undefined
+          ? {}
+          : { troughSpaces: herd.waterQuality.troughSpaces }),
+        ...(herd.waterQuality?.flowLpm === undefined
+          ? {}
+          : { flowLpm: herd.waterQuality.flowLpm }),
+        heated: herd.waterQuality?.heated === true,
+        ...(herd.waterQuality?.testedYearIndex === undefined
+          ? {}
+          : { testedYearIndex: herd.waterQuality.testedYearIndex }),
+        ...(herd.waterQuality?.testedDay === undefined
+          ? {}
+          : { testedDay: herd.waterQuality.testedDay }),
+      },
+      // Per-head feed/water coverage and the published tier language, from
+      // the same allocator settlement uses (never a desk-side threshold).
+      feedShare: (() => {
+        const need =
+          Math.max(1, herd.head) * DEFAULT_ALERT_DAILY_FEED_KG_PER_HEAD;
+        return (
+          Math.round(Math.min(1, reserve.usableFeedKg / need) * 1000) / 1000
+        );
+      })(),
+      waterShare: (() => {
+        const need =
+          Math.max(1, herd.head) * DEFAULT_ALERT_DAILY_WATER_L_PER_HEAD;
+        return (
+          Math.round(Math.min(1, reserve.usableWaterL / need) * 1000) / 1000
+        );
+      })(),
+      hungerTier: hungerTierForShare(
+        Math.min(
+          1,
+          reserve.usableFeedKg /
+            (Math.max(1, herd.head) * DEFAULT_ALERT_DAILY_FEED_KG_PER_HEAD),
+        ),
+      ),
+      thirstTier: thirstTierForShare(
+        Math.min(
+          1,
+          reserve.usableWaterL /
+            (Math.max(1, herd.head) * DEFAULT_ALERT_DAILY_WATER_L_PER_HEAD),
+        ),
+      ),
       readyForMarket: cohort?.readyForMarket ?? null,
     },
+    // Cold/wet newborn read: cohort head, bedding age and falling-condition
+    // trend beside the generic alert so a warning names numbers, not copy.
+    ...(herd.colostrum?.newborns === undefined &&
+    herd.care?.lastBeddingDay === undefined
+      ? {}
+      : {
+          newbornCare: {
+            cohortHead: herd.colostrum?.newborns ?? 0,
+            beddingAgeDays:
+              herd.care?.lastBeddingDay === undefined
+                ? null
+                : Math.max(0, clock.day - herd.care.lastBeddingDay),
+            beddingDry:
+              herd.care?.lastBeddingDay === undefined
+                ? null
+                : clock.day - herd.care.lastBeddingDay <= 2,
+            shelterKind: herd.shelterKind ?? null,
+            conditionTrendFalling: conditionTrendIsFalling(
+              herd.conditionScoreHistory,
+            ),
+            basis: 'advisory-projection' as const,
+            enablingTool: 'manage_livestock',
+          },
+        }),
     ...(ration === undefined ? {} : { ration }),
     /** Daily enterprise flow from the one published reference helper. */
     dailyOutput: enterpriseDailyOutput(herd.speciesId, herd.head),
@@ -4596,6 +4980,47 @@ export function herdDecisionProjection(
       daysRemaining: arrival.blocked ? arrival.daysRemaining : 0,
       quarantined: herd.disease?.quarantined === true,
     },
+    // Outbreak driver beside the money surface: pathogen, severity, days left
+    // and within-herd prevalence from the persisted disease record.
+    ...(herd.disease === undefined
+      ? {}
+      : {
+          outbreak: {
+            pathogen: herd.disease.pathogen,
+            severity: herd.disease.severity,
+            daysRemaining: herd.disease.daysRemaining,
+            quarantined: herd.disease.quarantined,
+            basis: 'persisted-state' as const,
+            withinHerdPrevalencePct:
+              (
+                herd.disease as {
+                  readonly withinHerdPrevalencePct?: number;
+                }
+              ).withinHerdPrevalencePct ?? null,
+            enablingTool: 'manage_livestock',
+          },
+        }),
+    // Recent predation event rows with predator id, kind and head so the
+    // introduction event can name its multiplier source.
+    ...((herd.predation?.events.length ?? 0) === 0
+      ? {}
+      : {
+          recentPredationEvents: (herd.predation?.events ?? [])
+            .slice(-5)
+            .map((event) => ({
+              id: event.id,
+              predatorId: event.predatorId,
+              kind: event.kind,
+              head: event.head,
+              day: event.day,
+              ageDays: Math.max(
+                0,
+                (clock.yearIndex - event.yearIndex) * 365 +
+                  clock.day -
+                  event.day,
+              ),
+            })),
+        }),
     // Sire-EPD growth is published only for a resolved recorded sire so a
     // no-sire flock's projection stays byte-for-byte unchanged.
     ...(() => {
@@ -4622,9 +5047,29 @@ export function herdDecisionProjection(
 
 export function crewPayRampProjection(worker: WorkerState, state: FarmState) {
   const compliance = labourComplianceObservation(state);
+  const withheldPayCents = worker.withheldPayCents ?? 0;
+  const holdTask =
+    withheldPayCents <= 0
+      ? undefined
+      : (state.taskAssignments ?? []).find(
+          (task) =>
+            task.workerId === worker.id &&
+            ((task.status === 'failed' && task.reviewState === undefined) ||
+              task.reviewState === 'reviewed_bad'),
+        );
   return {
     payAccruedCents: worker.payAccruedCents,
-    withheldPayCents: worker.withheldPayCents ?? 0,
+    withheldPayCents,
+    ...(withheldPayCents <= 0
+      ? {}
+      : {
+          withheldReason:
+            holdTask === undefined
+              ? 'unreconciled wage escrow awaiting review'
+              : `critical task ${holdTask.id} failed and is withheld pending review`,
+          withheldTaskId: holdTask?.id ?? null,
+          withheldReleaseTool: 'verify_task',
+        }),
     payrollOverdueDays: state.labour?.payrollOverdueDays ?? 0,
     assessedPenaltyCents: compliance.assessedPenaltyCents,
     lastPenaltyNight: compliance.lastPenaltyNight,
@@ -4652,6 +5097,44 @@ export function labourComplianceObservation(state: FarmState) {
       ? notice
       : latest;
   }, undefined);
+  const unfiledMarkers = (state.programsState?.applications ?? []).filter(
+    (item) => item.startsWith('labour_filing_unfiled:'),
+  );
+  const obligations =
+    state.extendedSystems?.labourCompliance?.obligations ?? [];
+  const unfiledForms = unfiledMarkers.flatMap((marker) => {
+    const [, yearText, filingId] = marker.split(':');
+    const requirement = LABOUR_FILING_REQUIREMENTS.find(
+      (entry) => entry.id === filingId,
+    );
+    if (requirement === undefined || filingId === undefined) return [];
+    const yearIndex = Number(yearText);
+    const safeYear = Number.isSafeInteger(yearIndex)
+      ? yearIndex
+      : state.clock.yearIndex;
+    const charged = obligations.find(
+      (entry) => entry.filingId === filingId && entry.yearIndex === safeYear,
+    );
+    const current = safeYear === state.clock.yearIndex;
+    return [
+      {
+        filingId,
+        name: requirement.name,
+        yearIndex: safeYear,
+        dueDay: requirement.dueDay,
+        daysUntilDue: current
+          ? Math.max(0, requirement.dueDay - state.clock.day)
+          : 0,
+        daysOverdue: current
+          ? Math.max(0, state.clock.day - requirement.dueDay)
+          : 0,
+        dailyPenaltyCents: requirement.dailyPenaltyCents,
+        penaltyCapCents: requirement.penaltyCapCents,
+        chargedCents: charged?.chargedCents ?? 0,
+        enablingTool: 'file_labour_compliance',
+      },
+    ];
+  });
   return {
     assessedPenaltyCents: state.labour?.payrollPenaltyAssessedCents ?? 0,
     lastPenaltyNight:
@@ -4659,9 +5142,8 @@ export function labourComplianceObservation(state: FarmState) {
         ? null
         : { yearIndex: lastNotice.yearIndex, day: lastNotice.day },
     penaltyNoticeCount: penaltyNotices.length,
-    unfiledMarkers: (state.programsState?.applications ?? []).filter((item) =>
-      item.startsWith('labour_filing_unfiled:'),
-    ),
+    unfiledMarkers,
+    unfiledForms,
     enablingTool: 'get_labour_compliance_status',
     freshAsOfDay: state.clock.day,
   };

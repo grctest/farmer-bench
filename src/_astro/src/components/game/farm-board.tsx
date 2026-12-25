@@ -140,7 +140,7 @@ function FieldCard({
   const expired =
     field.sensors?.some((sensor) => sensor.expired === true) ?? false;
   const title = [
-    `Field ${field.id}`,
+    `Field ${field.label}`,
     field.crop ?? 'fallow',
     field.stage,
     field.acres === undefined ? undefined : `${field.acres} acres`,
@@ -178,7 +178,7 @@ function FieldCard({
       </div>
       <div className="space-y-1 p-2">
         <div className="flex items-baseline justify-between gap-1">
-          <span className="font-mono text-sm font-semibold">{field.id}</span>
+          <span className="truncate text-sm font-semibold">{field.label}</span>
           <span className="truncate text-xs text-muted-foreground">
             {field.crop ?? 'fallow'}
           </span>
@@ -226,7 +226,7 @@ function HerdCard({
     herd.welfareBand === undefined ? undefined : `welfare ${herd.welfareBand}`,
   ].filter(isDefined);
   const title = [
-    `Herd ${herd.id}`,
+    `Herd ${herd.label}`,
     species,
     herd.head === undefined ? undefined : `${herd.head} head`,
     herd.healthBand === undefined
@@ -255,7 +255,7 @@ function HerdCard({
       )}`}
     >
       <div className="flex items-baseline justify-between gap-1">
-        <span className="font-mono text-sm font-semibold">{herd.id}</span>
+        <span className="truncate text-sm font-semibold">{herd.label}</span>
         {herd.head === undefined ? null : (
           <span className="text-xs tabular-nums text-muted-foreground">
             {herd.head} head
@@ -420,7 +420,7 @@ function inspectLine(
     const field = fields.find((entry) => entry.id === id);
     if (field === undefined) return 'Field not found.';
     return joined([
-      `Field ${field.id}`,
+      `Field ${field.label}`,
       field.crop ?? 'fallow',
       field.stage,
       field.acres === undefined ? undefined : `${field.acres} ac`,
@@ -433,7 +433,7 @@ function inspectLine(
     const herd = herds.find((entry) => entry.id === id);
     if (herd === undefined) return 'Herd not found.';
     return joined([
-      `Herd ${herd.id}`,
+      `Herd ${herd.label}`,
       speciesLabel(herd.species),
       herd.head === undefined ? undefined : `${herd.head} head`,
       herd.healthBand === undefined

@@ -108,6 +108,7 @@ function rowFromFacts(
   role: string | undefined,
   facts: Facts,
 ): CounterpartyRow {
+  const name = firstString(facts, /(^|\.)(name|displayName)$/i);
   const standing = firstNumber(facts, /standing|trust|relationship/i);
   const band = firstString(facts, /band|rating|tier/i);
   const reputationScore = firstNumber(facts, /reputation|score/i);
@@ -119,6 +120,7 @@ function rowFromFacts(
   return {
     id,
     kind,
+    ...(name === undefined ? {} : { name }),
     ...(role === undefined ? {} : { role }),
     ...(standing === undefined ? {} : { standing }),
     ...(band === undefined ? {} : { band }),
@@ -138,6 +140,7 @@ function mergeRows(
   base: CounterpartyRow,
   extra: CounterpartyRow,
 ): CounterpartyRow {
+  const name = base.name ?? extra.name;
   const role = base.role ?? extra.role;
   const standing = base.standing ?? extra.standing;
   const band = base.band ?? extra.band;
@@ -154,6 +157,7 @@ function mergeRows(
   return {
     id: base.id,
     kind,
+    ...(name === undefined ? {} : { name }),
     ...(role === undefined ? {} : { role }),
     ...(standing === undefined ? {} : { standing }),
     ...(band === undefined ? {} : { band }),
@@ -234,6 +238,7 @@ function communityRows(community: unknown): CounterpartyRow[] {
 export interface CounterpartyRow {
   readonly id: string;
   readonly kind: string;
+  readonly name?: string;
   readonly role?: string;
   readonly standing?: number;
   readonly band?: string;

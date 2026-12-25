@@ -30,8 +30,6 @@ const PRIORITY = {
 
 const MAX_SUGGESTIONS = 8;
 
-const STORE_GRAIN_ACTION_ID = 'store-grain';
-
 function asRecord(value: unknown): UnknownRecord {
   return typeof value === 'object' && value !== null
     ? (value as UnknownRecord)
@@ -281,8 +279,8 @@ export function buildSuggestions(
       makeSuggestion({
         id: 'bin-heating',
         title: 'A lot is heating',
-        detail: `${lotId} ${reasons.join(' and ')}.`,
-        actionId: STORE_GRAIN_ACTION_ID,
+        detail: `${lotId} ${reasons.join(' and ')}. Dry or aerate it before it spoils.`,
+        actionId: 'dry-grain',
         priority: PRIORITY.risk,
       }),
     );

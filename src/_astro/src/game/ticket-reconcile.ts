@@ -7,6 +7,10 @@ export interface TicketReconciliation {
   readonly differenceCents?: number;
   readonly matches?: boolean;
   readonly postedTo?: string;
+  /** Grade the ticket settled at, when published. */
+  readonly grade?: string;
+  /** Total dockage (discount) cents the ticket quoted, when published. */
+  readonly dockageCents?: number;
 }
 
 type Scalar = string | number | boolean;
@@ -56,11 +60,19 @@ export function reconcileTicket(
     return postedTo === undefined ? undefined : { postedTo };
   }
   const differenceCents = postedCents - netCents;
+  const grade = textIn(fields, /^grade$|grade/i);
+  const dockageCents = numberIn(
+    fields,
+    /dockage|discount.?cents|discountCents|shrink.?cents/i,
+    /pct|percent|rate/i,
+  );
   return {
     netCents,
     postedCents,
     differenceCents,
     matches: Math.abs(differenceCents) <= 1,
     ...(postedTo === undefined ? {} : { postedTo }),
+    ...(grade === undefined ? {} : { grade }),
+    ...(dockageCents === undefined ? {} : { dockageCents }),
   };
 }

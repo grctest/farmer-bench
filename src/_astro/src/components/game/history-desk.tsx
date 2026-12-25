@@ -41,7 +41,7 @@ const TABS: readonly { id: HistoryTab; label: string }[] = [
   { id: 'transcript', label: 'Transcript' },
   { id: 'prompt-budget', label: 'Advisor view' },
   { id: 'timeline', label: 'Timeline' },
-  { id: 'chains', label: 'Chains' },
+  { id: 'chains', label: 'Failure chain' },
   { id: 'inbox', label: 'Inbox' },
   { id: 'console', label: 'Session console' },
   { id: 'rollback', label: 'Rollback' },
@@ -271,8 +271,8 @@ function TimelinePanel({ timeline }: { timeline: Resource<TimelineView> }) {
               if (entry === undefined) return null;
               return (
                 <>
-                  <span className="w-14 shrink-0 font-mono text-xs text-muted-foreground">
-                    t{entry.tick}
+                  <span className="w-20 shrink-0 font-mono text-xs text-muted-foreground">
+                    tick {entry.tick}
                   </span>
                   <Badge
                     variant={entry.kind === 'event' ? 'secondary' : 'outline'}
@@ -499,6 +499,25 @@ function PromptBudgetRow({ turn }: { turn: PromptBudgetTurnView }) {
           Trimmed in order: {turn.trimmedSections.join(' → ')}
         </p>
       )}
+      {turn.budgetChars === undefined &&
+      turn.toolSchemaChars === undefined &&
+      turn.outputReserveChars === undefined ? null : (
+        <p className="mt-1 text-[11px] text-muted-foreground tabular-nums">
+          {[
+            turn.budgetChars === undefined
+              ? undefined
+              : `budget ${formatChars(turn.budgetChars)}`,
+            turn.toolSchemaChars === undefined
+              ? undefined
+              : `tool schemas ${formatChars(turn.toolSchemaChars)}`,
+            turn.outputReserveChars === undefined
+              ? undefined
+              : `output reserve ${formatChars(turn.outputReserveChars)}`,
+          ]
+            .filter((part): part is string => part !== undefined)
+            .join(' · ')}
+        </p>
+      )}
       <div className="mt-1 flex flex-wrap gap-1">
         {turn.alertsDropped === undefined ? null : (
           <Badge variant="outline">{turn.alertsDropped} alerts dropped</Badge>
@@ -513,11 +532,17 @@ function PromptBudgetRow({ turn }: { turn: PromptBudgetTurnView }) {
             {turn.collapsedRounds} rounds collapsed
           </Badge>
         )}
-        {(turn.droppedCriticalAlertIds ?? []).map((id) => (
-          <Badge key={`alert-${id}`} variant="outline">
-            alert {id}
-          </Badge>
-        ))}
+        {(turn.droppedCriticalAlertIds ?? []).map((id, index) => {
+          const tool = turn.droppedCriticalEnablingTools?.[index];
+          return (
+            <Badge key={`alert-${id}`} variant="outline">
+              alert {id}
+              {tool === undefined
+                ? ''
+                : ` → ${toolCapabilityLabel(tool)}`}
+            </Badge>
+          );
+        })}
         {(turn.droppedDeadlineAlertIds ?? []).map((id) => (
           <Badge key={`deadline-${id}`} variant="outline">
             deadline {id}
@@ -525,7 +550,7 @@ function PromptBudgetRow({ turn }: { turn: PromptBudgetTurnView }) {
         ))}
         {(turn.droppedCriticalEnablingTools ?? []).map((tool) => (
           <Badge key={`tool-${tool}`} variant="outline">
-            tool {tool}
+            tool {toolCapabilityLabel(tool)}
           </Badge>
         ))}
       </div>
@@ -557,6 +582,10 @@ function PromptBudgetPanel({
   return (
     <Card size="sm">
       <CardContent className="space-y-3">
+        <p className="text-[11px] text-muted-foreground">
+          This is the AI advisor&apos;s prompt budget: how many characters fit
+          in its context window each turn.
+        </p>
         <div className="flex flex-wrap items-center gap-1.5">
           <Badge variant="outline">budget: {budgetSourceLabel(budget)}</Badge>
           {budget.budgetChars === undefined ? null : (
@@ -569,9 +598,16 @@ function PromptBudgetPanel({
               {budget.contextTokens} context tokens
             </Badge>
           )}
-          <Badge variant={budget.degraded ? 'destructive' : 'secondary'}>
+          <Badge
+            variant="outline"
+            className={
+              budget.degraded
+                ? 'border-amber-500 text-amber-700'
+                : undefined
+            }
+          >
             {budget.degraded
-              ? 'Fallback window - the advisor saw less than usual'
+              ? 'Fallback window - the advisor saw less than usual (set an explicit budget in the run config to avoid this)'
               : 'Discovered window'}
           </Badge>
         </div>
@@ -686,6 +722,13 @@ function SnapshotDrawer({
   practice: boolean;
 }) {
   const rows = snapshots?.data?.commitRows ?? [];
+  const seenSnapshots = new Set<string>();
+  const duplicateSnapshots = new Set<string>();
+  for (const row of rows) {
+    const key = `${row.tick}-${row.stateHash}`;
+    if (seenSnapshots.has(key)) duplicateSnapshots.add(key);
+    seenSnapshots.add(key);
+  }
   return (
     <section aria-label="Committed snapshots" className="space-y-1">
       <h4 className="text-xs font-medium">Snapshots</h4>
@@ -717,11 +760,17 @@ function SnapshotDrawer({
               renderRow={(index) => {
                 const row = rows[index];
                 if (row === undefined) return null;
+                const duplicate = duplicateSnapshots.has(
+                  `${row.tick}-${row.stateHash}`,
+                );
                 return (
                   <>
                     <Badge variant={index === 0 ? 'secondary' : 'outline'}>
                       {index === 0 ? 'latest' : `#${row.seq}`}
                     </Badge>
+                    {duplicate ? (
+                      <Badge variant="destructive">duplicate</Badge>
+                    ) : null}
                     <span className="tabular-nums">
                       day {row.day} · {row.phase}
                     </span>
@@ -741,6 +790,14 @@ function SnapshotDrawer({
                   : `${row.seq}-${row.stateHash}`;
               }}
             />
+          )}
+          {rows.length === 0 ? null : (
+            <p className="text-xs tabular-nums text-muted-foreground">
+              Hash chain:{' '}
+              {duplicateSnapshots.size === 0
+                ? 'valid — all committed state hashes are unique'
+                : `invalid — ${duplicateSnapshots.size} duplicate state hash${duplicateSnapshots.size === 1 ? '' : 'es'} found`}
+            </p>
           )}
           <p className="text-xs tabular-nums text-muted-foreground">
             {snapshots.data.commitTotal > rows.length
@@ -940,7 +997,7 @@ function ChainMapPanel({ community }: { community: unknown }) {
       <Card size="sm">
         <CardContent className="space-y-2">
           <div className="flex flex-wrap items-center gap-1.5">
-            <h3 className="text-sm font-semibold">Chain map</h3>
+            <h3 className="text-sm font-semibold">Failure chain</h3>
             <Badge variant="outline">{hops.length} hop(s)</Badge>
           </div>
           <p className="text-xs text-muted-foreground">

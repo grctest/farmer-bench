@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { EntityRecordView } from '@/api/types.ts';
 import { MetricGauge } from '@/components/common/game-ui';
 import { Badge } from '@/components/ui/badge';
@@ -15,7 +15,6 @@ import {
   fillWord,
   massStrip,
   mmpMeter,
-  mmpStatus,
   penaltyNotices,
 } from '@/game/manure-plan';
 import { liveMetricsFor } from '@/game/record-context';
@@ -25,6 +24,15 @@ import type { DeskProps } from './desk-types';
 import { ManureSpreadWizard } from './manure-spread-wizard';
 
 // @lat: [[web-client#Web client#Components#Manure desk]]
+/** An engine id in player words; keep the raw id in a title for support. */
+function plainId(id: string): string {
+  return id
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .split(/[_.:/-]+/)
+    .filter((part) => part.length > 0)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
+    .join(' ');
+}
 const MANURE_KIND =
   /manure|waste|nutrient|lagoon|pit|stockpile|compost|application|windrow|facility|haul/i;
 const STRUCTURE_KIND =
@@ -274,10 +282,13 @@ function FacilityCard({
       <div className="flex flex-wrap items-baseline gap-2">
         <span className="font-medium">{facility.label}</span>
         <Badge variant="outline">{facility.kind}</Badge>
-        <span className="ml-auto font-mono">{facility.id}</span>
+        <span className="ml-auto flex items-baseline gap-1" title={facility.id}>
+          {plainId(facility.id)}
+          <span className={`text-[10px] ${MUTED}`}>{facility.id}</span>
+        </span>
       </div>
       <MetricGauge
-        label={`${facility.label} fill`}
+        label={`${facility.label} fill (${fillWord(facility.fillPct)})`}
         value={facility.fillPct}
         tone={fillTone(facility.fillPct)}
       />
@@ -395,8 +406,9 @@ function ComparisonTable({ hub }: { hub: ManureView }) {
         reason="The engine publishes days-to-full as an estimate, not a daily level projection."
       />
       <p className={`${MUTED}`}>
-        Stockpile runoff risk: not modelled by the engine. Pits and lagoons are
-        covered stores.
+        The engine publishes no quantitative runoff score for a stockpile; a
+        stockpile at 90% fill or more is flagged as exposed to runoff below.
+        Pits and lagoons are covered stores.
       </p>
     </div>
   );
@@ -552,7 +564,10 @@ function CompostPanel({
               className="space-y-1 rounded border p-2 text-xs"
             >
               <div className="flex flex-wrap items-center gap-1">
-                <span className="font-mono font-semibold">{windrow.id}</span>
+                <span className="font-semibold" title={windrow.id}>
+                  {plainId(windrow.id)}
+                  <span className={`ml-1 text-[10px] ${MUTED}`}>{windrow.id}</span>
+                </span>
                 <Badge
                   variant={
                     windrow.stage === 'ready'
@@ -730,7 +745,8 @@ function LandReturnPanel({ hub }: { hub: ManureView | undefined }) {
             <ul className="space-y-0.5 text-xs">
               {rows.map((row) => (
                 <li key={row.id} className="flex flex-wrap gap-2">
-                  <span className="font-mono">{row.id}</span>
+                  <span title={row.id}>{plainId(row.id)}</span>
+                  <span className={`text-[10px] ${MUTED}`}>{row.id}</span>
                   <span>{row.fieldId}</span>
                   <span className="tabular-nums">day {row.day}</span>
                   <span className="tabular-nums">
@@ -773,17 +789,28 @@ function CompliancePanel({
   );
   return (
     <div className="space-y-2">
+      <p className={`text-[11px] ${MUTED}`}>
+        Simulation only — no real permit filing is submitted from this game.
+      </p>
       <div className="rounded border p-2 text-xs">
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-medium">
-            {hub.mmp.planFiled ? 'MMP filed' : 'MMP not filed'}
+            {hub.mmp.planFiled
+              ? 'MMP filed'
+              : meter.au !== undefined &&
+                  hub.mmp.thresholdAu !== undefined &&
+                  meter.au < hub.mmp.thresholdAu
+                ? `Not required yet - ${meter.au} AU of ${hub.mmp.thresholdAu}`
+                : 'MMP not filed'}
           </span>
           {hub.mmp.annualUpdateOverdue ? (
             <Badge variant="destructive">annual update overdue</Badge>
           ) : hub.mmp.annualUpdateDue ? (
             <Badge variant="outline">annual update due</Badge>
-          ) : (
+          ) : hub.mmp.planFiled ? (
             <Badge variant="secondary">compliant</Badge>
+          ) : (
+            <Badge variant="outline">filing not published this turn</Badge>
           )}
           <span className="ml-auto tabular-nums">
             {meter.au === undefined ? 'AU not published' : `${meter.au} AU`}
@@ -823,7 +850,7 @@ function CompliancePanel({
         </dl>
         <NotPublished
           field="Fee quote"
-          reason="get_mmp_status quotes the current initial and annual fee with its minimum and cap."
+          reason="The MMP status read quotes the current initial and annual fee with its minimum and cap."
         />
       </div>
       <div className="rounded border p-2 text-xs">
@@ -872,8 +899,34 @@ function CompliancePanel({
         </p>
         <NotPublished
           field="Construction review"
-          reason="get_mmp_status reports whether a construction permit review applies at the current AU."
+          reason="The MMP status read reports whether a construction permit review applies at the current AU."
         />
+      </div>
+      <div className="rounded border p-2 text-xs">
+        <h4 className={LABEL}>Winter-spread variance</h4>
+        {hub.winterVariance === undefined ? (
+          <p className={MUTED}>
+            No emergency DNR variance recorded for this crop year. A winter
+            spread without one is cut by the engine and records a violation.
+          </p>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2">
+            <span>
+              {hub.winterVariance.status === 'active'
+                ? 'Active for this crop year'
+                : 'Expired'}
+              {' · '}issued day {hub.winterVariance.issuedDay}, year{' '}
+              {hub.winterVariance.issuedYearIndex}
+            </span>
+            <Badge
+              variant={
+                hub.winterVariance.status === 'active' ? 'secondary' : 'outline'
+              }
+            >
+              {hub.winterVariance.status}
+            </Badge>
+          </div>
+        )}
       </div>
       {hub.unpublished.map((entry) => (
         <NotPublished
@@ -1009,6 +1062,12 @@ function WasteBoard({
         {notices.length === 0 ? null : (
           <section className="space-y-1">
             <h4 className={LABEL}>Notices</h4>
+            {notices.length > 6 ? (
+              <p className={`text-[11px] ${MUTED}`}>
+                Showing the first 6 of {notices.length} notices; the projection
+                is capped and repeats on the next turn.
+              </p>
+            ) : null}
             {notices.slice(0, 6).map((notice) => {
               const action = actions.find(
                 (entry) => entry.toolName === notice.enablingTool,
@@ -1153,7 +1212,8 @@ function WasteBoard({
                     key={`${fine.id}-${fine.amountCents}`}
                     className="flex flex-wrap gap-2"
                   >
-                    <span className="font-mono">{fine.id}</span>
+                    <span title={fine.id}>{plainId(fine.id)}</span>
+                    <span className={`text-[10px] ${MUTED}`}>{fine.id}</span>
                     <span>day {fine.day}</span>
                     <span className="tabular-nums">
                       {money(fine.amountCents)}
@@ -1183,9 +1243,11 @@ export function ManureDesk({
   const [selected, setSelected] = useState<EntityRecordView | undefined>();
   const [spreadOpen, setSpreadOpen] = useState(false);
   const [tab, setTab] = useState<HubTab>('storage');
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const hub = manureDesk(context);
   const manureRecords = context.records.filter((r) => MANURE_KIND.test(r.kind));
-  const mmp = mmpStatus(context.records);
+  const mmpAu = hub?.mmp.lastFiling?.animalUnitCapacity;
+  const mmpFeeCents = hub?.mmp.lastFiling?.feeCents;
   const structures = manureRecords.filter((r) => STRUCTURE_KIND.test(r.kind));
   let storedVolume = 0;
   let daysToFull: number | undefined;
@@ -1257,14 +1319,17 @@ export function ManureDesk({
           <Badge variant="secondary">Days to full: {round(daysToFull)}</Badge>
         )}
         <Badge variant="secondary">Open waste duties: {wasteDuties}</Badge>
-        {mmp?.au === undefined ? null : (
+        {mmpAu === undefined ? null : (
           <Badge variant="secondary">
-            MMP {mmp.au}
-            {mmp.auCap === undefined ? '' : ` / ${mmp.auCap}`} AU
+            MMP {mmpAu}
+            {hub?.mmp.thresholdAu === undefined
+              ? ''
+              : ` / ${hub.mmp.thresholdAu}`}{' '}
+            AU
           </Badge>
         )}
-        {mmp?.feeCents === undefined ? null : (
-          <Badge variant="secondary">Annual fee {money(mmp.feeCents)}</Badge>
+        {mmpFeeCents === undefined ? null : (
+          <Badge variant="secondary">Annual fee {money(mmpFeeCents)}</Badge>
         )}
       </header>
       {(() => {
@@ -1314,14 +1379,37 @@ export function ManureDesk({
       <WasteBoard context={context} hub={hub} actions={actions} open={open} />
 
       <div role="tablist" aria-label="Manure sections" className={TAB_LIST}>
-        {HUB_TABS.map((entry) => (
+        {HUB_TABS.map((entry, index) => (
           <button
             key={entry.id}
+            ref={(node) => {
+              tabRefs.current[index] = node;
+            }}
             type="button"
             role="tab"
+            tabIndex={entry.id === tab ? 0 : -1}
             aria-selected={entry.id === tab}
             aria-controls={`manure-panel-${entry.id}`}
             onClick={() => setTab(entry.id)}
+            onKeyDown={(event) => {
+              const current = HUB_TABS.findIndex((item) => item.id === tab);
+              let next: number | undefined;
+              if (event.key === 'ArrowRight') {
+                next = (current + 1) % HUB_TABS.length;
+              } else if (event.key === 'ArrowLeft') {
+                next = (current - 1 + HUB_TABS.length) % HUB_TABS.length;
+              } else if (event.key === 'Home') {
+                next = 0;
+              } else if (event.key === 'End') {
+                next = HUB_TABS.length - 1;
+              }
+              if (next === undefined) return;
+              const target = HUB_TABS[next];
+              if (target === undefined) return;
+              event.preventDefault();
+              setTab(target.id);
+              tabRefs.current[next]?.focus();
+            }}
             className={`fb-focus rounded border px-2 py-1 text-xs ${
               entry.id === tab
                 ? 'bg-foreground text-background'
@@ -1409,7 +1497,8 @@ export function ManureDesk({
                               onClick={() => setSelected(record)}
                               className="flex w-full flex-wrap items-baseline gap-2 rounded px-2 py-1 text-left text-xs hover:bg-muted aria-pressed:bg-muted"
                             >
-                              <span className="font-mono">{record.id}</span>
+                              <span title={record.id}>{plainId(record.id)}</span>
+                              <span className={`text-[10px] ${MUTED}`}>{record.id}</span>
                               {record.label === undefined ? null : (
                                 <span className={MUTED}>{record.label}</span>
                               )}
@@ -1446,7 +1535,10 @@ export function ManureDesk({
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant="outline">{selected.kind}</Badge>
-                  <span className="font-mono text-sm">{selected.id}</span>
+                  <span title={selected.id}>
+                    {selected.label ?? plainId(selected.id)}
+                  </span>
+                  <span className={`text-[10px] ${MUTED}`}>{selected.id}</span>
                   <Button
                     size="sm"
                     variant="outline"

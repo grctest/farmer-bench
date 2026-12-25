@@ -127,6 +127,12 @@ export interface DairyHerdRow {
   readonly calvingDueDay?: number;
   readonly calvingDueYearIndex?: number;
   readonly lactationDay?: number;
+  /** Milking routine persisted on the herd, from the parlour crew readout. */
+  readonly milkingsPerDay?: number;
+  /** Today's milking blocks and whether each one was done or missed. */
+  readonly milkingsDue?: number;
+  readonly milkingsDone?: number;
+  readonly milkingsMissed?: number;
   readonly productUnits?: number;
   readonly withdrawal?: DairyWithdrawal;
   readonly healthPct?: number;
@@ -158,6 +164,101 @@ export interface DairyHerdRow {
     readonly remainingTicks?: number;
     readonly daysRemaining?: number;
   };
+  /** Grade the quality desk published for this herd's milk. */
+  readonly milkGrade?: string | null;
+  /** Yield multiplier the engine applies for missed milking sessions. */
+  readonly missedMilkingFactor?: number;
+}
+
+export type SccBand = 'clean' | 'elevated' | 'mastitis' | 'reject';
+
+/** SCC bands mirroring MILK_SCC_THRESHOLDS (values are thousands of cells/mL). */
+export const SCC_BAND_ELEVATED_MAX = 200;
+export const SCC_BAND_MASTITIS_MAX = 250;
+export const SCC_BAND_REJECT_MAX = 750;
+
+/**
+ * Display band for a herd somatic cell count. The engine's own thresholds are
+ * mirrored so a "clean" reading is never already flagged; the engine remains
+ * the authority for price adjustments and rejection.
+ */
+export function sccBand(scc: number | null | undefined): SccBand | undefined {
+  if (scc === undefined || scc === null || !Number.isFinite(scc)) {
+    return undefined;
+  }
+  if (scc >= SCC_BAND_REJECT_MAX) return 'reject';
+  if (scc >= SCC_BAND_MASTITIS_MAX) return 'mastitis';
+  if (scc > SCC_BAND_ELEVATED_MAX) return 'elevated';
+  return 'clean';
+}
+
+/** Human label for an SCC band, so meaning is never carried by color alone. */
+export function sccBandLabel(band: SccBand): string {
+  return match(band)
+    .with('clean', () => 'Clean')
+    .with('elevated', () => 'Elevated')
+    .with('mastitis', () => 'Mastitis range')
+    .with('reject', () => 'Reject range')
+    .exhaustive();
+}
+
+/** Display milestones mirrored from the engine's calibrated lactation. */
+export const LACTATION_CYCLE_DAYS = 305;
+export const LACTATION_DRY_OFF_DAY = 245;
+export const LACTATION_DRY_PERIOD_DAYS = 60;
+
+export type LactationPhase = 'fresh' | 'mid' | 'late' | 'dry';
+
+export interface LactationCalendar {
+  readonly day: number;
+  readonly phase: LactationPhase;
+  /** Days until the engine's dry-off point; absent once the herd is dry. */
+  readonly daysToDryOff?: number;
+  /** Progress through the 305-day cycle, clamped to 0..100. */
+  readonly progressPct: number;
+}
+
+/**
+ * Where a herd sits in the 305-day lactation cycle. Display guidance only:
+ * the engine owns dry-off and calving outcomes; a missing day yields undefined.
+ */
+export function lactationCalendar(
+  lactationDay: number | undefined,
+): LactationCalendar | undefined {
+  if (
+    lactationDay === undefined ||
+    !Number.isFinite(lactationDay) ||
+    lactationDay < 0
+  ) {
+    return undefined;
+  }
+  const day = Math.floor(lactationDay);
+  const phase: LactationPhase =
+    day >= LACTATION_DRY_OFF_DAY
+      ? 'dry'
+      : day < 100
+        ? 'fresh'
+        : day < 200
+          ? 'mid'
+          : 'late';
+  return {
+    day,
+    phase,
+    ...(day >= LACTATION_DRY_OFF_DAY
+      ? {}
+      : { daysToDryOff: LACTATION_DRY_OFF_DAY - day }),
+    progressPct: Math.min(100, Math.round((day / LACTATION_CYCLE_DAYS) * 100)),
+  };
+}
+
+/** Human label for a lactation phase. */
+export function lactationPhaseLabel(phase: LactationPhase): string {
+  return match(phase)
+    .with('fresh', () => 'Fresh')
+    .with('mid', () => 'Mid-lactation')
+    .with('late', () => 'Late-lactation')
+    .with('dry', () => 'Dry period')
+    .exhaustive();
 }
 
 export interface MilkSummary {
@@ -229,12 +330,19 @@ function withdrawalOf(value: unknown): DairyWithdrawal | undefined {
 export function dairyHerdRows(
   herds: readonly unknown[],
   parlourCrew: readonly unknown[] = [],
+  qualityRows: readonly unknown[] = [],
 ): readonly DairyHerdRow[] {
   const crewByHerd = new Map<string, Record<string, unknown>>();
   for (const raw of parlourCrew) {
     const crew = asRecord(raw);
     const herdId = asText(crew['herdId']);
     if (herdId !== undefined) crewByHerd.set(herdId, crew);
+  }
+  const qualityByHerd = new Map<string, Record<string, unknown>>();
+  for (const raw of qualityRows) {
+    const qualityRow = asRecord(raw);
+    const herdId = asText(qualityRow['herdId']);
+    if (herdId !== undefined) qualityByHerd.set(herdId, qualityRow);
   }
   const rows: DairyHerdRow[] = [];
   for (const raw of herds) {
@@ -276,6 +384,11 @@ export function dairyHerdRows(
       typeof sccRaw === 'number' ? sccRaw : sccRaw === null ? null : undefined;
     const qualifiedCrew = asNumber(parlour?.['qualifiedCrew']);
     const mastitisCases = asNumber(parlour?.['mastitisCases']);
+    const milkingsPerDay =
+      asNumber(herd['milkingsPerDay']) ?? asNumber(parlour?.['milkingsDue']);
+    const milkingsDue = asNumber(parlour?.['milkingsDue']);
+    const milkingsDone = asNumber(parlour?.['milkingsDone']);
+    const milkingsMissed = asNumber(parlour?.['milkingsMissed']);
     const nextStep = asText(parlour?.['enablingTool']);
     const milkRecord = asRecord(herd['milk']);
     const fatPct = asNumber(milkRecord['fatPct']);
@@ -298,6 +411,19 @@ export function dairyHerdRows(
     const holdUntil = holdRecord['untilTick'];
     const holdRemainingTicks = asNumber(holdRecord['remainingTicks']);
     const holdDaysRemaining = asNumber(holdRecord['daysRemaining']);
+    const qualityRow = qualityByHerd.get(id);
+    const milkGradeRaw = qualityRow?.['milkGrade'];
+    const milkGrade =
+      typeof milkGradeRaw === 'string'
+        ? milkGradeRaw
+        : milkGradeRaw === null
+          ? null
+          : undefined;
+    const missedFactorRaw = qualityRow?.['missedMilkingFactor'];
+    const missedMilkingFactor =
+      typeof missedFactorRaw === 'number' && Number.isFinite(missedFactorRaw)
+        ? missedFactorRaw
+        : undefined;
     const milkHold =
       Object.keys(holdRecord).length === 0
         ? undefined
@@ -328,6 +454,10 @@ export function dairyHerdRows(
       ...(calvingDueDay === undefined ? {} : { calvingDueDay }),
       ...(calvingDueYearIndex === undefined ? {} : { calvingDueYearIndex }),
       ...(lactationDay === undefined ? {} : { lactationDay }),
+      ...(milkingsPerDay === undefined ? {} : { milkingsPerDay }),
+      ...(milkingsDue === undefined ? {} : { milkingsDue }),
+      ...(milkingsDone === undefined ? {} : { milkingsDone }),
+      ...(milkingsMissed === undefined ? {} : { milkingsMissed }),
       ...(productUnits === undefined ? {} : { productUnits }),
       ...(withdrawal === undefined ? {} : { withdrawal }),
       ...(healthPct === undefined ? {} : { healthPct }),
@@ -345,6 +475,8 @@ export function dairyHerdRows(
       ...(nextStep === undefined ? {} : { nextStep }),
       ...(milk === undefined ? {} : { milk }),
       ...(milkHold === undefined ? {} : { milkHold }),
+      ...(milkGrade === undefined ? {} : { milkGrade }),
+      ...(missedMilkingFactor === undefined ? {} : { missedMilkingFactor }),
     });
   }
   return rows;
@@ -523,4 +655,60 @@ export function milkSaleGate(row: DairyHerdRow): SaleGateView {
     blocked: blocks.some((block) => block.status === 'blocked'),
     blocks,
   };
+}
+
+/** Today's milking blocks as the parlour crew readout counts them. */
+export interface MilkingSchedule {
+  readonly due: number;
+  readonly done: number;
+  readonly missed: number;
+  readonly pending: number;
+}
+
+/**
+ * A day strip for the milking blocks: done, missed and still pending. Every
+ * count is a published parlour field; a schedule is absent until the due count
+ * is reported, never synthesised from the routine.
+ */
+export function milkingSchedule(
+  row: Pick<
+    DairyHerdRow,
+    'milkingsDue' | 'milkingsDone' | 'milkingsMissed'
+  >,
+): MilkingSchedule | undefined {
+  const due = row.milkingsDue;
+  if (due === undefined || !Number.isFinite(due) || due < 0) return undefined;
+  const done = Math.min(due, Math.max(0, row.milkingsDone ?? 0));
+  const missed = Math.min(due - done, Math.max(0, row.milkingsMissed ?? 0));
+  return {
+    due,
+    done,
+    missed,
+    pending: Math.max(0, due - done - missed),
+  };
+}
+
+/**
+ * The consequence line for a missed milking, naming the published yield
+ * multiplier and the mastitis risk. Absent when no block was missed.
+ */
+export function missedMilkingNote(
+  row: Pick<
+    DairyHerdRow,
+    'milkingsMissed' | 'missedMilkingFactor' | 'mastitisCases'
+  >,
+): string | undefined {
+  if (row.milkingsMissed === undefined || row.milkingsMissed <= 0) {
+    return undefined;
+  }
+  const parts = [
+    `Missed ${row.milkingsMissed} milking${row.milkingsMissed === 1 ? '' : 's'} today.`,
+  ];
+  if (row.missedMilkingFactor !== undefined) {
+    parts.push(
+      `Yield runs at ×${Math.round(row.missedMilkingFactor * 100) / 100} until the next good block.`,
+    );
+  }
+  parts.push('Mastitis pressure rises with every miss.');
+  return parts.join(' ');
 }

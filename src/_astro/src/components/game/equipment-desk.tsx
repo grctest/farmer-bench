@@ -42,6 +42,8 @@ import {
   rollingWindow,
   serviceMarker,
   shopCompare,
+  shopPartsBoard,
+  workshopJobsBoard,
 } from '@/game/machine-dossier';
 import { liveMetricsFor, type RecordMetric } from '@/game/record-context';
 import { money, titleCase } from '@/lib/format';
@@ -104,6 +106,14 @@ function machineRecord(machine: Record<string, unknown>): EntityRecordView {
       typeof value === 'boolean'
     )
       fields[key] = value;
+  }
+  const cropScope = machine['cropScope'];
+  if (
+    Array.isArray(cropScope) &&
+    cropScope.length > 0 &&
+    cropScope.every((entry) => typeof entry === 'string')
+  ) {
+    fields['cropScope'] = (cropScope as string[]).join(', ');
   }
   const name = typeof machine['name'] === 'string' ? machine['name'] : id;
   return { kind: 'machine', id, label: name, fields };
@@ -311,6 +321,8 @@ function MachineRow({
     typeof availableReading === 'number' ? availableReading : undefined;
   const grainBu = fields['grainTankBu'];
   const grainCapacityBu = fields['grainTankCapacityBu'];
+  const cropScope =
+    typeof fields['cropScope'] === 'string' ? fields['cropScope'] : undefined;
   const daysToArrival =
     availableDay === undefined ? undefined : availableDay - currentDay;
   const name = record.label ?? record.id;
@@ -367,6 +379,9 @@ function MachineRow({
         )}
         {openOrders === undefined || openOrders === 0 ? null : (
           <Badge variant="outline">{openOrders} jobs</Badge>
+        )}
+        {cropScope === undefined ? null : (
+          <Badge variant="outline">Crops: {cropScope}</Badge>
         )}
       </button>
       {condition === undefined ? null : (
@@ -556,6 +571,9 @@ export function EquipmentDesk({
     if (machineId === undefined || riskPct === undefined || riskPct <= 0) {
       return [];
     }
+    const exposed = context.machines.find(
+      (entry) => entry.machineId === machineId,
+    );
     return [
       {
         machineId,
@@ -568,6 +586,8 @@ export function EquipmentDesk({
             ? machine['condition']
             : undefined,
         winterDiesel: winterDieselMachineIds.has(machineId),
+        coldExposureCount: exposed?.coldExposureCount,
+        lastColdExposureDay: exposed?.lastColdExposureDay,
       },
     ];
   });
@@ -593,6 +613,11 @@ export function EquipmentDesk({
             : undefined,
         freezing: machine['freezing'] === true,
         laidUp: machine['laidUp'] === true,
+        bay:
+          typeof machine['layUpStructureId'] === 'string'
+            ? (entityNames.get(machine['layUpStructureId']) ??
+              machine['layUpStructureId'])
+            : undefined,
         winterDiesel: winterDieselMachineIds.has(machineId),
       },
     ];
@@ -617,10 +642,15 @@ export function EquipmentDesk({
   const selectedAutomation = automations.find(
     (choice) => choice.id === automationId,
   );
+  const sliceRuleBound = (id: string): boolean | undefined =>
+    automationSlice.assets.find((asset) => asset.assetId === id)?.ruleBound;
   const selectedAutomationPlan =
     selectedAutomation === undefined
       ? undefined
-      : automationPlan(selectedAutomation);
+      : automationPlan(
+          selectedAutomation,
+          sliceRuleBound(selectedAutomation.id),
+        );
   const fuel = context.desks?.equipment?.fuel;
   const refuelAction = actions.find((action) => action.toolName === 'refuel');
   const refuelMachineKey = refuelAction?.propertyKeys.find((key) =>
@@ -648,6 +678,9 @@ export function EquipmentDesk({
   const baleForageAction = actions.find(
     (action) => action.id === 'bale-forage',
   );
+  const manageForageAction = actions.find(
+    (action) => action.id === 'manage-forage',
+  );
   const machineFuelCapacity = new Map(
     context.machines.map(asRecord).flatMap((machine) => {
       const id = machine['machineId'];
@@ -656,6 +689,9 @@ export function EquipmentDesk({
         ? ([[id, capacity]] as const)
         : [];
     }),
+  );
+  const machinesWithoutTank = context.machines.filter(
+    (machine) => (machine.fuelCapacityL ?? 0) <= 0,
   );
   const fuelPausedOrders = context.workOrders
     .map(asRecord)
@@ -752,11 +788,19 @@ export function EquipmentDesk({
   const machineFuelRate = new Map(
     context.machines.flatMap((machine) => {
       const rate =
-        machine.equipmentId === undefined
+        machine.fuelLPerHour ??
+        (machine.equipmentId === undefined
           ? undefined
-          : dealerFuelRate.get(machine.equipmentId);
+          : dealerFuelRate.get(machine.equipmentId));
       return rate === undefined ? [] : ([[machine.machineId, rate]] as const);
     }),
+  );
+  const machineSpeed = new Map(
+    context.machines.flatMap((machine) =>
+      machine.workingSpeedKph === undefined
+        ? []
+        : ([[machine.machineId, machine.workingSpeedKph]] as const),
+    ),
   );
 
   const needle = query.trim().toLowerCase();
@@ -892,6 +936,28 @@ export function EquipmentDesk({
           ...(rawMachine ?? {}),
         };
   const machineFields = asRecord(machineDetail);
+  const shopParts =
+    selectedMachineId === undefined ? [] : shopPartsBoard(machineDetail);
+  const shopJobs =
+    selectedMachineId === undefined ? [] : workshopJobsBoard(machineDetail);
+  const pausedOrderIds = Array.isArray(machineFields['pausedWorkOrderIds'])
+    ? machineFields['pausedWorkOrderIds'].filter(
+        (entry): entry is string => typeof entry === 'string',
+      )
+    : [];
+  const machineCropScope: string[] = (() => {
+    const raw = machineFields['cropScope'];
+    if (typeof raw === 'string') {
+      return raw
+        .split(',')
+        .map((entry) => entry.trim())
+        .filter((entry) => entry.length > 0);
+    }
+    if (Array.isArray(raw)) {
+      return raw.filter((entry): entry is string => typeof entry === 'string');
+    }
+    return [];
+  })();
   const implementId =
     typeof machineFields['attachmentId'] === 'string'
       ? machineFields['attachmentId']
@@ -1065,6 +1131,18 @@ export function EquipmentDesk({
     /attachment|implement/i.test(key),
   );
   const shopRows = mergeQuotes(quotes, shopCompare(machineDetail));
+  const shopRowsHaveCondition = shopRows.some(
+    (quote) => quote.conditionAfter !== undefined,
+  );
+  const shopRowsHaveResale = shopRows.some(
+    (quote) => quote.resaleAfterCents !== undefined,
+  );
+  const shopRowsHaveValueGain = shopRows.some(
+    (quote) => quote.valueGainCents !== undefined,
+  );
+  const shopRowsHaveNetNav = shopRows.some(
+    (quote) => quote.netNavCents !== undefined,
+  );
   const linkedFieldId =
     (['installedFieldId', 'fieldId', 'lastFieldId']
       .map((key) => machineFields[key])
@@ -1158,6 +1236,22 @@ export function EquipmentDesk({
           ...(dossier.bookCents === undefined
             ? []
             : [{ label: 'Book value', value: money(dossier.bookCents) }]),
+          ...(typeof machineFields['ageYears'] === 'number'
+            ? [
+                {
+                  label: 'Age',
+                  value: `${machineFields['ageYears']} years`,
+                },
+              ]
+            : []),
+          ...(typeof machineFields['acquiredDay'] === 'number'
+            ? [
+                {
+                  label: 'Acquired',
+                  value: `year ${machineFields['acquiredYearIndex'] ?? 0}, day ${machineFields['acquiredDay']}`,
+                },
+              ]
+            : []),
         ];
   const repairEntries: RecordMetric[] =
     repair === undefined
@@ -1176,6 +1270,41 @@ export function EquipmentDesk({
             ? []
             : [{ label: 'Downtime', value: `${repair.days} days` }]),
         ];
+  const repairHistoryRecord = asRecord(machineFields['repairHistory']);
+  const repairHistoryEntries: RecordMetric[] = [
+    ...(typeof repairHistoryRecord['completedRepairs'] === 'number'
+      ? [
+          {
+            label: 'Completed repairs',
+            value: `${repairHistoryRecord['completedRepairs']}`,
+          },
+        ]
+      : []),
+    ...(typeof repairHistoryRecord['completedServices'] === 'number'
+      ? [
+          {
+            label: 'Completed services',
+            value: `${repairHistoryRecord['completedServices']}`,
+          },
+        ]
+      : []),
+    ...(typeof repairHistoryRecord['repairSpendCents'] === 'number'
+      ? [
+          {
+            label: 'Repair spend',
+            value: money(repairHistoryRecord['repairSpendCents']),
+          },
+        ]
+      : []),
+    ...(typeof repairHistoryRecord['openJobs'] === 'number'
+      ? [
+          {
+            label: 'Open shop jobs',
+            value: `${repairHistoryRecord['openJobs']}`,
+          },
+        ]
+      : []),
+  ];
   const dossierEmpty =
     dossier !== undefined &&
     dossier.condition === undefined &&
@@ -1502,6 +1631,7 @@ export function EquipmentDesk({
                 {fuel.machines.map((machine) => {
                   const capacity = machineFuelCapacity.get(machine.machineId);
                   const rate = machineFuelRate.get(machine.machineId);
+                  const speed = machineSpeed.get(machine.machineId);
                   const burnHours =
                     rate === undefined || rate <= 0
                       ? undefined
@@ -1529,6 +1659,7 @@ export function EquipmentDesk({
                                 ? ''
                                 : ` · ~${burnHours} h usable (est.)`
                             }`}
+                        {speed === undefined ? '' : ` · ${speed} km/h`}
                       </span>
                       {machine.lowReserve ? (
                         <Badge variant="destructive">
@@ -1562,6 +1693,16 @@ export function EquipmentDesk({
                 })}
               </ul>
             )}
+            {machinesWithoutTank.length === 0 ? null : (
+              <p className={`text-[11px] ${MUTED}`}>
+                No fuel tank fitted or published:{' '}
+                {machinesWithoutTank
+                  .map((machine) => machine.name)
+                  .join(', ')}
+                . These units draw no diesel and are left off the tank
+                readings above.
+              </p>
+            )}
             {fuelPausedOrders.length === 0 ? null : (
               <div className="space-y-1 rounded border border-warning/40 bg-warning/10 px-2 py-1">
                 {fuelPausedOrders.map((order) => {
@@ -1587,9 +1728,14 @@ export function EquipmentDesk({
                       className="flex flex-wrap items-baseline gap-2"
                     >
                       <span>
-                        Held: out of fuel - {operation} order{' '}
-                        <span className="font-mono">{orderId}</span>
-                        {machineId === undefined ? '' : ` on ${machineId}`}{' '}
+                        Held: out of fuel - {operation} order
+                        {machineId === undefined
+                          ? ''
+                          : ` on ${
+                              machineRecords.find(
+                                (entry) => entry.id === machineId,
+                              )?.label ?? 'a machine'
+                            }`}{' '}
                         keeps its place.
                       </span>
                       {refuelAction === undefined ? null : (
@@ -1782,6 +1928,16 @@ export function EquipmentDesk({
                           Winter diesel not published
                         </span>
                       )}
+                      {machine.coldExposureCount === undefined ||
+                      machine.coldExposureCount === 0 ? null : (
+                        <Badge variant="secondary">
+                          {machine.coldExposureCount} cold night
+                          {machine.coldExposureCount === 1 ? '' : 's'} charged
+                          {machine.lastColdExposureDay === undefined
+                            ? ''
+                            : ` · last day ${machine.lastColdExposureDay}`}
+                        </Badge>
+                      )}
                       <span className="ml-auto flex gap-1.5">
                         {refuelAction === undefined ? null : (
                           <Button
@@ -1898,6 +2054,9 @@ export function EquipmentDesk({
                         : `${Math.round(machine.riskPct)}%`}
                       {' · '}shelter{' '}
                       {machine.laidUp ? 'stored for the season' : 'not published'}
+                      {machine.bay === undefined ? null : (
+                        <> {' · '}bay {machine.bay}</>
+                      )}
                     </p>
                   </div>
                 ))}
@@ -2111,7 +2270,7 @@ export function EquipmentDesk({
               </CardHeader>
               <CardContent className="space-y-3">
                 <section
-                  aria-label={`Dossier for ${selected.label ?? 'selected machine'}`}
+                  aria-label={`Dossier for ${selected?.label ?? 'selected machine'}`}
                   className="space-y-2"
                 >
                   {dossier.condition === undefined ? null : (
@@ -2132,6 +2291,19 @@ export function EquipmentDesk({
                         : ` (${rolling.daysLeft} d)`}
                     </Badge>
                   ) : null}
+                  {machineCropScope.length === 0 ? null : (
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                      <Badge variant="outline">Crop scope</Badge>
+                      {machineCropScope.map((crop) => (
+                        <span
+                          key={crop}
+                          className="rounded bg-muted px-1.5 py-0.5 text-[10px]"
+                        >
+                          {titleCase(crop)}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                   {dossier.fuelPct === undefined ? null : (
                     <div>
                       <MetricGauge
@@ -2537,6 +2709,9 @@ export function EquipmentDesk({
                   ) : (
                     <FieldList entries={repairEntries} />
                   )}
+                  {repairHistoryEntries.length === 0 ? null : (
+                    <FieldList entries={repairHistoryEntries} />
+                  )}
                   {repairDays === undefined ||
                   machineCatalog?.leadTimeDays === undefined ? null : (
                     <p className="mt-1 text-xs">
@@ -2596,9 +2771,68 @@ export function EquipmentDesk({
                         .join(' · ')}
                     </p>
                   )}
-                  <p className={`mt-1 text-[10px] ${MUTED}`}>
-                    Condition after and book value after: not published.
-                  </p>
+                  {shopParts.length === 0 ? null : (
+                    <p className={`mt-1 text-[10px] ${MUTED}`}>
+                      Shop parts:{' '}
+                      {shopParts
+                        .map(
+                          (part) =>
+                            `${part.label}: ${part.onHand} on hand${
+                              part.inbound === 0
+                                ? ''
+                                : `, ${part.inbound} inbound${
+                                    part.arrivesDay === undefined
+                                      ? ''
+                                      : ` (day ${part.arrivesDay})`
+                                  }`
+                            }`,
+                        )
+                        .join(' · ')}
+                    </p>
+                  )}
+                  {shopJobs.length === 0 ? (
+                    <p className={`mt-1 text-[10px] ${MUTED}`}>
+                      Condition after and book value after: not published.
+                    </p>
+                  ) : (
+                    <ul className="mt-1 space-y-0.5 text-[10px]">
+                      {shopJobs.slice(0, 4).map((job) => {
+                        const conditionAfter =
+                          selectedCondition === undefined
+                            ? job.conditionGain
+                            : Math.min(
+                                100,
+                                selectedCondition + job.conditionGain,
+                              );
+                        return (
+                          <li
+                            key={job.jobId}
+                            className="flex flex-wrap items-baseline gap-1.5"
+                            title={job.jobId}
+                          >
+                            <Badge variant={job.complete ? 'outline' : 'secondary'}>
+                              {job.kind}
+                              {job.complete ? ' done' : ' open'}
+                            </Badge>
+                            <span className="tabular-nums">
+                              {money(job.quoteCents)} · {job.labourHours} h ·{' '}
+                              +{job.conditionGain}% condition →{' '}
+                              {conditionAfter}% · ready day {job.readyDay}
+                            </span>
+                            {job.partId === undefined ? null : (
+                              <span className={MUTED}>{job.partId}</span>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                  {pausedOrderIds.length === 0 ? null : (
+                    <p className={`mt-1 text-[10px] ${MUTED}`}>
+                      Paused work orders waiting on this machine:{' '}
+                      {pausedOrderIds.join(', ')}.
+                    </p>
+                  )}
                   {onOpenDesk === undefined ? null : (
                     <Button
                       size="sm"
@@ -2620,8 +2854,7 @@ export function EquipmentDesk({
                           key={row.orderId}
                           className="flex flex-wrap items-baseline gap-1.5"
                         >
-                          <span className="font-mono">{row.orderId}</span>
-                          <span>{row.operation}</span>
+                          <span title={row.orderId}>{row.operation}</span>
                           <Badge variant="outline">{row.status}</Badge>
                           {row.fieldId === undefined ? null : (
                             <span className={MUTED}>{row.fieldId}</span>
@@ -2713,7 +2946,7 @@ export function EquipmentDesk({
                   ) : (
                     <div className="space-y-1">
                       <CalendarStrip
-                        label={`Booking calendar for ${selected.label ?? 'selected machine'}`}
+                        label={`Booking calendar for ${selected?.label ?? 'selected machine'}`}
                         days={capacity}
                       />
                       <ul className="space-y-0.5 text-xs">
@@ -2722,9 +2955,14 @@ export function EquipmentDesk({
                             key={booking.id}
                             className="flex flex-wrap items-baseline gap-2"
                           >
-                            <span className="font-mono">{booking.id}</span>
+                            <span title={booking.id}>Booking</span>
                             {booking.fieldId === undefined ? null : (
-                              <span className={MUTED}>{booking.fieldId}</span>
+                              <span
+                                className={MUTED}
+                                title={booking.fieldId}
+                              >
+                                {entityNames.get(booking.fieldId) ?? 'field'}
+                              </span>
                             )}
                             <Badge variant="outline">{booking.status}</Badge>
                             {booking.dueDay === undefined ? null : (
@@ -2767,6 +3005,14 @@ export function EquipmentDesk({
                             quote.days === undefined
                               ? ''
                               : ` · ${quote.days} days`
+                          }${
+                            quote.conditionAfter === undefined
+                              ? ''
+                              : ` · condition ${Math.round(quote.conditionAfter)}%`
+                          }${
+                            quote.netNavCents === undefined
+                              ? ''
+                              : ` · net NAV ${money(quote.netNavCents)}`
                           }`,
                         }))}
                       />
@@ -2794,6 +3040,38 @@ export function EquipmentDesk({
                             >
                               Days
                             </th>
+                            {shopRowsHaveCondition ? (
+                              <th
+                                scope="col"
+                                className="py-1 text-right font-medium"
+                              >
+                                Condition after
+                              </th>
+                            ) : null}
+                            {shopRowsHaveResale ? (
+                              <th
+                                scope="col"
+                                className="py-1 text-right font-medium"
+                              >
+                                Resale after
+                              </th>
+                            ) : null}
+                            {shopRowsHaveValueGain ? (
+                              <th
+                                scope="col"
+                                className="py-1 text-right font-medium"
+                              >
+                                NAV uplift
+                              </th>
+                            ) : null}
+                            {shopRowsHaveNetNav ? (
+                              <th
+                                scope="col"
+                                className="py-1 text-right font-medium"
+                              >
+                                Net NAV
+                              </th>
+                            ) : null}
                           </tr>
                         </thead>
                         <tbody>
@@ -2807,6 +3085,7 @@ export function EquipmentDesk({
                                 className="py-1 text-left font-normal"
                               >
                                 {quote.vendor ?? '—'}
+                                {quote.express === true ? ' (express)' : ''}
                               </th>
                               <td className="py-1 text-right">
                                 {money(quote.totalCents)}
@@ -2814,6 +3093,34 @@ export function EquipmentDesk({
                               <td className="py-1 text-right">
                                 {quote.days ?? '—'}
                               </td>
+                              {shopRowsHaveCondition ? (
+                                <td className="py-1 text-right">
+                                  {quote.conditionAfter === undefined
+                                    ? '—'
+                                    : `${Math.round(quote.conditionAfter)}%`}
+                                </td>
+                              ) : null}
+                              {shopRowsHaveResale ? (
+                                <td className="py-1 text-right">
+                                  {quote.resaleAfterCents === undefined
+                                    ? '—'
+                                    : money(quote.resaleAfterCents)}
+                                </td>
+                              ) : null}
+                              {shopRowsHaveValueGain ? (
+                                <td className="py-1 text-right">
+                                  {quote.valueGainCents === undefined
+                                    ? '—'
+                                    : money(quote.valueGainCents)}
+                                </td>
+                              ) : null}
+                              {shopRowsHaveNetNav ? (
+                                <td className="py-1 text-right">
+                                  {quote.netNavCents === undefined
+                                    ? '—'
+                                    : money(quote.netNavCents)}
+                                </td>
+                              ) : null}
                             </tr>
                           ))}
                         </tbody>
@@ -2880,14 +3187,59 @@ export function EquipmentDesk({
                         },
                       ]}
                     />
+                    {auction.estimate === undefined ? null : (
+                      <FieldList
+                        entries={[
+                          {
+                            label: 'Book basis',
+                            value: money(auction.estimate.bookCents),
+                          },
+                          {
+                            label: 'Hammer estimate',
+                            value: money(auction.estimate.hammerCents),
+                          },
+                          {
+                            label: 'Commission',
+                            value: money(auction.estimate.commissionCents),
+                          },
+                          {
+                            label: 'Transport',
+                            value: money(auction.estimate.transportCents),
+                          },
+                          {
+                            label: 'Net after fees',
+                            value: money(auction.estimate.netCents),
+                          },
+                          ...(auction.estimate.marketDay === undefined
+                            ? []
+                            : [
+                                {
+                                  label: 'Priced as of',
+                                  value: `year ${auction.estimate.marketYearIndex ?? 0}, day ${auction.estimate.marketDay}`,
+                                },
+                              ]),
+                        ]}
+                      />
+                    )}
                     {dossier?.resaleCents === undefined ? null : (
                       <p className={`text-xs ${MUTED}`}>
                         Resale value {money(dossier.resaleCents)}
                         {dossier.bookCents === undefined
                           ? ''
                           : ` · book value ${money(dossier.bookCents)}`}
-                        . Hammer price, commission, transport and net after fees
-                        are not published.
+                        {auction.estimate === undefined
+                          ? '. Hammer price, commission, transport and net after fees are not published.'
+                          : '.'}
+                      </p>
+                    )}
+                    {dossier?.resaleCents === undefined ||
+                    repair?.totalCents === undefined ? null : (
+                      <p className={`text-xs ${MUTED}`}>
+                        Recovery value: repair outlay{' '}
+                        {money(repair.totalCents)} against resale{' '}
+                        {money(dossier.resaleCents)} — net{' '}
+                        {money(repair.totalCents - dossier.resaleCents)} to
+                        recover by repairing.
                       </p>
                     )}
                   </div>
@@ -2937,6 +3289,9 @@ export function EquipmentDesk({
                   : (context.desks?.equipment?.dealerMachines ?? []).find(
                       (machine) => machine.id === loaderEquipmentId,
                     );
+              const loaderMachine = context.machines.find(
+                (entry) => entry.machineId === loader.id,
+              );
               const attachmentGroups = new Map<
                 string,
                 EntityRecordView[]
@@ -3003,9 +3358,18 @@ export function EquipmentDesk({
                     {fields['serviceDue'] === true ? (
                       <Badge variant="secondary">Service due</Badge>
                     ) : null}
-                    {loaderCatalog?.payloadTons === undefined ? null : (
+                    {loaderCatalog?.payloadTons === undefined &&
+                    loaderMachine?.ratedLoadT === undefined ? null : (
                       <Badge variant="outline">
-                        rated load {loaderCatalog.payloadTons} t
+                        rated load{' '}
+                        {loaderMachine?.ratedLoadT ??
+                          loaderCatalog?.payloadTons}{' '}
+                        t
+                      </Badge>
+                    )}
+                    {loaderMachine?.workingSpeedKph === undefined ? null : (
+                      <Badge variant="outline">
+                        {loaderMachine.workingSpeedKph} km/h
                       </Badge>
                     )}
                     <span className={`ml-auto ${MUTED}`}>
@@ -3032,6 +3396,12 @@ export function EquipmentDesk({
                         .map(capabilityLabel)
                         .join(', ')}
                       .
+                    </p>
+                  )}
+                  {loaderMachine?.suitableConstructTasks === undefined ? null : (
+                    <p className={`text-[10px] ${MUTED}`}>
+                      Construct tasks:{' '}
+                      {loaderMachine.suitableConstructTasks.join(', ')}.
                     </p>
                   )}
                   <p className={`text-[10px] ${MUTED}`}>
@@ -3066,6 +3436,9 @@ export function EquipmentDesk({
                                   ).find(
                                     (machine) => machine.id === equipmentId,
                                   );
+                            const attachmentMachine = context.machines.find(
+                              (entry) => entry.machineId === attachment.id,
+                            );
                             const mounted = mountedId === attachment.id;
                             const condition =
                               typeof attachmentFields['condition'] === 'number'
@@ -3113,17 +3486,27 @@ export function EquipmentDesk({
                                     </Badge>
                                   ) : null}
                                 </div>
-                                {catalog === undefined ? null : (
+                                {catalog === undefined &&
+                                attachmentMachine === undefined ? null : (
                                   <p className={`text-[10px] ${MUTED}`}>
-                                    {catalog.payloadTons === undefined
+                                    {attachmentMachine?.ratedLoadT ??
+                                    catalog?.payloadTons === undefined
                                       ? ''
-                                      : `Rated load ${catalog.payloadTons} t · `}
+                                      : `Rated load ${
+                                          attachmentMachine?.ratedLoadT ??
+                                          catalog?.payloadTons
+                                        } t · `}
                                     Job fit:{' '}
-                                    {catalog.capabilities.length === 0
+                                    {catalog === undefined ||
+                                    catalog.capabilities.length === 0
                                       ? 'Not published'
                                       : catalog.capabilities
                                           .map(capabilityLabel)
                                           .join(', ')}
+                                    {attachmentMachine?.suitableConstructTasks ===
+                                    undefined
+                                      ? ''
+                                      : ` · Construct tasks: ${attachmentMachine.suitableConstructTasks.join(', ')}`}
                                   </p>
                                 )}
                                 <p
@@ -3202,7 +3585,7 @@ export function EquipmentDesk({
               </h4>
               <ul className="space-y-0.5">
                 {automations.map((choice) => {
-                  const plan = automationPlan(choice);
+                  const plan = automationPlan(choice, sliceRuleBound(choice.id));
                   const status = planValue(plan, 'Status');
                   const rule = planValue(plan, 'Rule');
                   const powerLine = planValue(plan, 'Power kW');
@@ -3219,10 +3602,9 @@ export function EquipmentDesk({
                         }
                         className={`flex w-full flex-wrap items-baseline gap-1.5 rounded px-2 py-1 text-left text-xs hover:bg-muted ${active ? 'bg-muted' : ''}`}
                       >
-                        <span className="font-mono">{choice.id}</span>
-                        {choice.label === undefined ? null : (
-                          <span className={MUTED}>{choice.label}</span>
-                        )}
+                        <span title={choice.id}>
+                          {choice.label ?? titleCase(choice.kind)}
+                        </span>
                         <span className={`text-[11px] ${MUTED}`}>
                           {titleCase(choice.kind)}
                         </span>
@@ -3410,7 +3792,11 @@ export function EquipmentDesk({
                         <span>
                           Target:{' '}
                           {asset.targetId === undefined
-                            ? 'none bound'
+                            ? /pivot|irrigation/i.test(
+                                `${asset.kind} ${asset.label}`,
+                              )
+                              ? 'no pivot in view'
+                              : 'none bound'
                             : (entityNames.get(asset.targetId) ??
                               'target not in view')}
                         </span>
@@ -3497,7 +3883,9 @@ export function EquipmentDesk({
                   return (
                     <li key={entry.kind} className="rounded border p-2 text-xs">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-mono">{entry.kind}</span>
+                        <span title={entry.kind}>
+                          {titleCase(entry.kind.replace(/[_-]+/g, ' '))}
+                        </span>
                         {entry.rules.length === 0 ? (
                           <Badge variant="outline">no rule</Badge>
                         ) : (
@@ -3531,7 +3919,7 @@ export function EquipmentDesk({
                       </p>
                       {entry.rules.length === 0 ? null : (
                         <ul className="mt-1 space-y-0.5">
-                          {entry.rules.map((rule) => {
+                          {entry.rules.map((rule, index) => {
                             const target =
                               rule.fieldId ?? rule.herdId ?? rule.assetId;
                             return (
@@ -3539,8 +3927,11 @@ export function EquipmentDesk({
                                 key={rule.ruleId}
                                 className="flex flex-wrap items-center gap-1.5"
                               >
-                                <span className="font-mono text-[11px]">
-                                  {rule.ruleId}
+                                <span
+                                  className="text-[11px]"
+                                  title={rule.ruleId}
+                                >
+                                  Rule {index + 1}
                                 </span>
                                 <Badge
                                   variant={
@@ -3639,6 +4030,14 @@ export function EquipmentDesk({
                     >
                       <div className="flex flex-wrap items-center gap-1.5">
                         <Badge variant="outline">day {entry.day}</Badge>
+                        {entry.assetId === undefined ? null : (
+                          <Badge
+                            variant="outline"
+                            title={entry.assetId}
+                          >
+                            {entityNames.get(entry.assetId) ?? 'asset'}
+                          </Badge>
+                        )}
                         <Badge
                           variant={
                             entry.outcome === 'delivered'
@@ -3721,8 +4120,11 @@ export function EquipmentDesk({
               </h2>
               <dl className="grid grid-cols-2 gap-x-3 text-xs">
                 <dt className={MUTED}>Asset</dt>
-                <dd className="text-right font-mono">
-                  {context.desks.equipment.dryer.id}
+                <dd
+                  className="text-right"
+                  title={context.desks.equipment.dryer.id}
+                >
+                  On-farm grain dryer
                 </dd>
                 <dt className={MUTED}>Throughput</dt>
                 <dd className="text-right tabular-nums">
@@ -4042,6 +4444,11 @@ export function EquipmentDesk({
                     {lot.storageLabel === undefined ? null : (
                       <span className={MUTED}>{lot.storageLabel}</span>
                     )}
+                    {lot.storageStructureId === undefined ? null : (
+                      <Badge variant="outline">
+                        structure {lot.storageStructureId}
+                      </Badge>
+                    )}
                     {lot.daysStored === undefined ? null : (
                       <span className={`tabular-nums ${MUTED}`}>
                         {lot.daysStored} d stored
@@ -4087,9 +4494,25 @@ export function EquipmentDesk({
                     <span className={`ml-auto tabular-nums ${MUTED}`}>
                       {money(Math.round(lot.valueCentsPerKg * lot.quantityKg))}
                     </span>
-                    <span className={`font-mono text-[10px] ${MUTED}`}>
-                      {lot.lotId}
-                    </span>
+                    {manageForageAction === undefined ? null : (
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        disabled={!manageForageAction.available}
+                        title={
+                          manageForageAction.reason ??
+                          'Send this lot to the forage lab for a measured RFV'
+                        }
+                        onClick={() =>
+                          onOpenAction(manageForageAction.id, {
+                            action: 'test',
+                            lotId: lot.lotId,
+                          })
+                        }
+                      >
+                        Test lot
+                      </Button>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -4202,9 +4625,10 @@ export function EquipmentDesk({
                       <tr key={row.id} className="border-b border-border/50">
                         <th
                           scope="row"
-                          className="py-1 text-left font-mono font-normal"
+                          className="py-1 text-left font-normal"
+                          title={row.id}
                         >
-                          {row.id}
+                          {row.label ?? titleCase(row.id.replace(/[_-]+/g, ' '))}
                         </th>
                         <td className="py-1 text-right">
                           {row.serviceDueDay ?? '—'}
@@ -4240,7 +4664,10 @@ export function EquipmentDesk({
               <div className="flex flex-wrap gap-1.5">
                 {backups.map((id) => (
                   <Badge key={id} variant="outline" className="gap-1">
-                    <span className="font-mono">{id}</span>
+                    <span title={id}>
+                      {entityNames.get(id) ??
+                        titleCase(id.replace(/[_-]+/g, ' '))}
+                    </span>
                     <span className={MUTED}>standby</span>
                   </Badge>
                 ))}

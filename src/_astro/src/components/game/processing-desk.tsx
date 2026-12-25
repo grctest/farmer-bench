@@ -39,6 +39,16 @@ type Entry = { readonly label: string; readonly value: Fact };
 
 const copyId = (id: string) => void navigator.clipboard?.writeText(id);
 
+/** An engine id in player words; keep the raw id in a title for support. */
+function plainId(id: string): string {
+  return id
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .split(/[_.:/-]+/)
+    .filter((part) => part.length > 0)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
+    .join(' ');
+}
+
 function formatValue(key: string, value: Fact): string {
   if (typeof value === 'boolean') return value ? 'yes' : 'no';
   if (typeof value !== 'number') return value;
@@ -238,6 +248,10 @@ function SalePanel({
   return (
     <div className="space-y-0.5 rounded border border-border/60 p-1.5">
       <p className="font-medium">Sale (read-only)</p>
+      <p className="text-[11px] text-muted-foreground">
+        Long hold is a visible choice: aging a finished lot can raise its value
+        but risks spoilage past its shelf life.
+      </p>
       <p className="tabular-nums">
         {money(price)}/kg
         {lot === undefined
@@ -437,7 +451,7 @@ function CapacityPlanner({
               ) : (
                 <p className="tabular-nums">
                   {entry.lots
-                    .map((lot) => `${lot.lotId} ${lot.kg} kg`)
+                    .map((lot) => `${plainId(lot.lotId)} ${lot.kg} kg`)
                     .join(' · ')}
                 </p>
               )}
@@ -450,7 +464,7 @@ function CapacityPlanner({
             <ul className="space-y-0.5">
               {plan.leftovers.map((lot, index) => (
                 <li key={`${lot.lotId}-${index}`}>
-                  <span className="font-mono">{lot.lotId}</span>{' '}
+                  <span title={lot.lotId}>{plainId(lot.lotId)}</span>{' '}
                   <span className="tabular-nums">{lot.kg} kg</span> -{' '}
                   <span className={MUTED}>{lot.reason}</span>
                 </li>
@@ -520,8 +534,13 @@ function PackhouseCard({
         <ul className="space-y-0.5 text-xs">
           {packhouse.lines.map((line) => (
             <li key={line.id} className="flex flex-wrap items-baseline gap-2">
-              <span className="font-mono">{line.id}</span>
-              <span>{titleCase(line.kind)}</span>
+              <span className="font-medium">{titleCase(line.kind)}</span>
+              <span
+                className="text-[10px] text-muted-foreground"
+                title={line.id}
+              >
+                {plainId(line.id)}
+              </span>
               <span className="tabular-nums">
                 {line.capacityKgPerDay - line.remainingKg} /{' '}
                 {line.capacityKgPerDay} kg today
@@ -570,7 +589,7 @@ function PackhouseCard({
                   }`}
                 >
                   <div className="flex flex-wrap items-baseline gap-2">
-                    <span className="font-mono">{lot.lotId}</span>
+                    <span title={lot.lotId}>{plainId(lot.lotId)}</span>
                     <Badge variant="outline">{lot.grade ?? 'ungraded'}</Badge>
                     <span className="tabular-nums">
                       {Math.max(0, daysLeft)} of {lot.shelfLifeDays} days left
@@ -786,7 +805,7 @@ export function ProcessingDesk(props: DeskProps) {
           {compare.length <= 1 ? null : (
             <div className="rounded border border-border/60 p-1.5 text-xs">
               <p className="font-medium">
-                Which earns more for {compareLot?.id}?
+                Which earns more for {compareLot === undefined ? 'this lot' : plainId(compareLot.id)}?
               </p>
               <ul className="space-y-0.5">
                 {compare.map((row) => (
@@ -861,9 +880,9 @@ export function ProcessingDesk(props: DeskProps) {
                             onClick={() => setSelected(record)}
                             className="flex w-full flex-wrap items-baseline gap-2 rounded px-2 py-1 text-left text-xs hover:bg-muted aria-pressed:bg-muted"
                           >
-                            <span className="font-mono">{record.id}</span>
+                            <span title={record.id}>{record.label ?? plainId(record.id)}</span>
                             {record.label === undefined ? null : (
-                              <span className={MUTED}>{record.label}</span>
+                              <span className={MUTED}>{plainId(record.id)}</span>
                             )}
                             {record.fields?.['spoiled'] === true ? (
                               <Badge variant="destructive">spoiled</Badge>
@@ -890,15 +909,17 @@ export function ProcessingDesk(props: DeskProps) {
               <>
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant="outline">{selected.kind}</Badge>
-                  <span className="font-mono text-sm">{selected.id}</span>
+                  <span title={selected.id}>
+                    {selected.label ?? plainId(selected.id)}
+                  </span>
                   <Button
                     size="sm"
                     variant="outline"
                     className="ml-auto"
-                    aria-label={`Copy id ${selected.id}`}
+                    aria-label={`Copy reference ${selected.id}`}
                     onClick={() => copyId(selected.id)}
                   >
-                    Copy id
+                    Copy reference
                   </Button>
                 </div>
                 <FieldList entries={fieldEntries} />

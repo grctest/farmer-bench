@@ -487,6 +487,33 @@ export function deskKpis(tab: string, context: TurnContext): KpiItem[] {
           },
     );
   }
+  const filing = context.deadlines
+    .map(asRecord)
+    .filter((deadline) => typeof deadline['daysUntil'] === 'number')
+    .filter((deadline) =>
+      /filing|tax|report|program|acreage/i.test(
+        String(deadline['kind'] ?? ''),
+      ),
+    )
+    .sort(
+      (left, right) => Number(left['daysUntil']) - Number(right['daysUntil']),
+    )[0];
+  const filingDays = filing?.['daysUntil'];
+  items.push(
+    filing === undefined || typeof filingDays !== 'number'
+      ? {
+          label: 'Filing due',
+          value: 'Not published',
+          basis: 'not-published',
+          detail: 'No filing deadline is scheduled.',
+        }
+      : {
+          label: 'Filing due',
+          value: filingDays < 0 ? `${-filingDays}d late` : `${filingDays}d`,
+          basis: 'settled',
+          detail: titleCase(String(filing['kind'] ?? 'filing')),
+        },
+  );
   return items;
 }
 
@@ -643,6 +670,10 @@ export function OfficeDialog({
   const dialogRef = useFocusTrap<HTMLDivElement>(open);
   const [tab, setTab] = useState('overview');
   const [query, setQuery] = useState('');
+  const [recordStatusFacet, setRecordStatusFacet] = useState<
+    'open' | 'all' | 'closed'
+  >('open');
+  const [recordSeverityFacet, setRecordSeverityFacet] = useState<string>('all');
   const [selected, setSelected] = useState<
     { kind: string; id: string } | undefined
   >();
@@ -664,20 +695,69 @@ export function OfficeDialog({
   }, [open, focusKind, focusId, focusTab]);
   if (!open || context === undefined) return null;
   const config = TABS.find((entry) => entry.id === tab) ?? TABS[0];
-  const records = (context.records ?? []).filter((record) => {
+  const CLOSED_RECORD_STATUSES = new Set([
+    'closed',
+    'settled',
+    'completed',
+    'cancelled',
+    'canceled',
+    'resolved',
+    'expired',
+    'rejected',
+  ]);
+  const recordField = (
+    record: EntityRecordView,
+    key: string,
+  ): string | number | boolean | undefined => record.fields?.[key];
+  const tabRecords = (context.records ?? []).filter((record) => {
     if (tab !== 'overview' && tab !== 'records' && config?.kind !== undefined) {
       return config.kind.test(record.kind);
     }
     return true;
   });
-  const shown = records
-    .filter(
-      (record) =>
-        needle === '' ||
-        record.id.toLowerCase().includes(needle) ||
-        (record.label ?? '').toLowerCase().includes(needle),
-    )
-    .slice(0, 300);
+  const faceted = tabRecords.filter((record) => {
+    const status = String(recordField(record, 'status') ?? '').toLowerCase();
+    if (
+      recordStatusFacet === 'open' &&
+      CLOSED_RECORD_STATUSES.has(status)
+    ) {
+      return false;
+    }
+    if (
+      recordStatusFacet === 'closed' &&
+      !CLOSED_RECORD_STATUSES.has(status)
+    ) {
+      return false;
+    }
+    if (
+      recordSeverityFacet !== 'all' &&
+      String(recordField(record, 'severity') ?? '').toLowerCase() !==
+        recordSeverityFacet
+    ) {
+      return false;
+    }
+    return (
+      needle === '' ||
+      record.id.toLowerCase().includes(needle) ||
+      (record.label ?? '').toLowerCase().includes(needle)
+    );
+  });
+  const deadlineOf = (record: EntityRecordView): number => {
+    const value = recordField(record, 'daysUntil');
+    return typeof value === 'number' && Number.isFinite(value)
+      ? value
+      : Number.POSITIVE_INFINITY;
+  };
+  const sortedRecords = [...faceted].sort(
+    (left, right) =>
+      deadlineOf(left) - deadlineOf(right) || left.id.localeCompare(right.id),
+  );
+  const cap = 300;
+  const shown = sortedRecords.slice(0, cap);
+  const allKindCounts = new Map<string, number>();
+  for (const record of sortedRecords) {
+    allKindCounts.set(record.kind, (allKindCounts.get(record.kind) ?? 0) + 1);
+  }
   const grouped = new Map<string, EntityRecordView[]>();
   for (const record of shown) {
     const list = grouped.get(record.kind) ?? [];
@@ -737,8 +817,8 @@ export function OfficeDialog({
       listRef.current?.scrollToRow({ index });
     }
   };
-  const kindCounts = [...grouped.entries()]
-    .map(([kind, entries]) => ({ kind, count: entries.length }))
+  const kindCounts = [...allKindCounts.entries()]
+    .map(([kind, count]) => ({ kind, count }))
     .sort((left, right) => right.count - left.count)
     .slice(0, 12);
   const inventory = new Map<
@@ -908,6 +988,43 @@ export function OfficeDialog({
                       value={query}
                       onChange={(event) => setQuery(event.target.value)}
                     />
+                    <div className="mt-1 flex flex-wrap items-center gap-1 text-[11px]">
+                      {(['open', 'all', 'closed'] as const).map((facet) => (
+                        <Button
+                          key={facet}
+                          size="xs"
+                          type="button"
+                          variant={
+                            recordStatusFacet === facet ? 'default' : 'outline'
+                          }
+                          onClick={() => setRecordStatusFacet(facet)}
+                        >
+                          {facet}
+                        </Button>
+                      ))}
+                      {['all', 'critical', 'high', 'warning', 'low'].map(
+                        (facet) => (
+                          <Button
+                            key={facet}
+                            size="xs"
+                            type="button"
+                            variant={
+                              recordSeverityFacet === facet
+                                ? 'default'
+                                : 'outline'
+                            }
+                            onClick={() => setRecordSeverityFacet(facet)}
+                          >
+                            {facet}
+                          </Button>
+                        ),
+                      )}
+                      {sortedRecords.length > cap ? (
+                        <span className="ml-auto text-muted-foreground">
+                          Showing first {cap} of {sortedRecords.length} records
+                        </span>
+                      ) : null}
+                    </div>
                   </div>
                   <div className="min-h-0 flex-1 p-2">
                     {grouped.size === 0 ? (

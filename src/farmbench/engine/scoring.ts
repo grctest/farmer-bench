@@ -5,11 +5,14 @@
  */
 
 import { sumBy, uniqueBy } from 'remeda';
+import ecosystemProgramsCatalog from '../catalog/data/ecosystem-markets/programs.json' with {
+  type: 'json',
+};
 import type { EcosystemProgram } from '../catalog/schemas.ts';
 import { canonicalHash } from '../core/canonical.ts';
 import { AUTOMATION_ASSET_PROFILES } from './automation-assets.ts';
 import { certificationStatusFromState } from './certifications.ts';
-import { NPC_CUSTOM_WORK_NAV_BPS_AT_FULL_CAPACITY } from './competitor-arena.ts';
+import { npcCapacityNavAdjustmentForArena } from './competitor-arena.ts';
 import { coopEquityValueCents } from './coop.ts';
 import {
   growingCropValueCents,
@@ -23,6 +26,7 @@ import { type InsolvencyRecovery, insolvencyRecovery } from './fsa.ts';
 import { SENSOR_CATALOG, sensorResidualCents } from './info-sensors.ts';
 import { addInfoDays, compareInfoDates } from './info-state.ts';
 import { landEnterpriseNavBucket } from './land-enterprises.ts';
+import { effectiveDrainageCoefficientMmPerDay } from './tile-drainage.ts';
 import {
   LEASE_INSTALLMENT_DAYS,
   remainingContractedLeaseRentCents,
@@ -97,6 +101,10 @@ export interface NavBreakdown {
   readonly infrastructureAssetNavCents?: number;
   /** Condition-priced residual of registered manure storage facilities; already inside `structures`. */
   readonly manureFacilityNavCents?: number;
+  /** Condition- and effective-coefficient-priced tile drainage; already inside `structures`. */
+  readonly fieldTileNavCents?: number;
+  /** Signed occupancy adjustment from the shared NPC elevator window. */
+  readonly npcCapacityAdjustmentCents?: number;
   /** Filing-fee exposure retained while a compliance record is inside its retention window; already inside `obligations`. */
   readonly complianceLiabilityNavCents?: number;
   /** Weaned-head premium published by the livestock growth authority; priced at the livestock haircut. */
@@ -149,6 +157,8 @@ export const NAV_BUCKET_BASES = {
   certificationNavCents: 'basis',
   infrastructureAssetNavCents: 'basis',
   manureFacilityNavCents: 'basis',
+  fieldTileNavCents: 'basis',
+  npcCapacityAdjustmentCents: 'basis',
   complianceLiabilityNavCents: 'par',
   landEnterpriseReceivable: 'par',
   leaseRentLiability: 'par',
@@ -231,6 +241,14 @@ export const NAV_BUCKET_PRODUCERS = {
     seam: 'extendedSystems.manureStorage.facilities',
     optIn: false,
   },
+  fieldTileNavCents: {
+    seam: 'fields[].drainage installed tile (install basis x condition x effective/design coefficient)',
+    optIn: false,
+  },
+  npcCapacityAdjustmentCents: {
+    seam: 'competitors.elevatorSlots pooled occupancy (npcCapacityNavAdjustmentForArena)',
+    optIn: false,
+  },
   complianceLiabilityNavCents: {
     seam: 'extendedSystems.compliance.manureManagementPlan.filings',
     optIn: false,
@@ -301,6 +319,10 @@ function defaultEcosystemCreditsCents(
   }, 0);
 }
 
+/** Shipped ecosystem programme catalog used when a caller supplies no pricer programs. */
+const SHIPPED_ECOSYSTEM_PROGRAMS =
+  ecosystemProgramsCatalog.programs as unknown as readonly EcosystemProgram[];
+
 /** Default pricers binding the NAV fold to the canonical domain valuations. */
 const defaultPricers: AssetPricers = {
   coopEquity: (state) =>
@@ -308,7 +330,9 @@ const defaultPricers: AssetPricers = {
   cropValues: (state) => cropAssetValues(state),
   accountBalance: (state, account) =>
     accountBalanceCents(state.ledger, account),
-  ecosystemCredits: (state) => defaultEcosystemCreditsCents(state),
+  ecosystemPrograms: SHIPPED_ECOSYSTEM_PROGRAMS,
+  ecosystemCredits: (state) =>
+    defaultEcosystemCreditsCents(state, SHIPPED_ECOSYSTEM_PROGRAMS),
 };
 
 /** Raw (unhaircut) bucket sums feeding the single NAV assembly. */
@@ -335,6 +359,7 @@ interface RawNavSums {
   readonly certificationNavCents: number;
   readonly infrastructureAssetNavCents: number;
   readonly manureFacilityNavCents: number;
+  readonly fieldTileNavCents: number;
   readonly complianceLiabilityNavCents: number;
   readonly quality: EnvironmentalQualityBreakdown;
   readonly landEnterprise: number;
@@ -794,6 +819,30 @@ function refusedLotNavHaircutCents(state: FarmState): number {
   return haircut;
 }
 
+/** Condition- and effective-coefficient-priced residue of installed tile drainage. */
+function fieldTileValueCents(state: FarmState): number {
+  let total = 0;
+  for (const field of state.fields) {
+    const drainage = field.drainage;
+    if (!drainage?.tileInstalled || drainage.tile === null) continue;
+    const design = drainage.tile.drainageCoefficientMmPerDay;
+    if (!Number.isFinite(design) || design <= 0) continue;
+    const condition = Math.max(0, Math.min(1, drainage.tileCondition ?? 1));
+    const effective = Math.max(
+      0,
+      Math.min(design, effectiveDrainageCoefficientMmPerDay(drainage)),
+    );
+    const ratio = effective / design;
+    total += Math.round(
+      drainage.tile.installCostCentsPerAcre *
+        drainage.acres *
+        condition *
+        ratio,
+    );
+  }
+  return total;
+}
+
 /** Collects raw bucket sums once; haircuts are applied later by assembleNav. */
 function collectRawSums(
   state: FarmState,
@@ -831,13 +880,15 @@ function collectRawSums(
       ? infrastructureAssetNavCents
       : infrastructureAssetNavValueCents(state, linkedInfrastructureAssetIds);
   const manureFacilityNavCents = manureFacilityNavValueCents(state);
+  const fieldTileNavCents = fieldTileValueCents(state);
   const structures =
     (state.structures as readonly StructureWithBasis[]).reduce(
       (total, structure) => total + structureNavBasisCents(structure),
       0,
     ) +
     unlinkedInfrastructureAssetNavCents +
-    manureFacilityNavCents;
+    manureFacilityNavCents +
+    fieldTileNavCents;
   const livestock = state.livestock.reduce(
     (runningTotal, herd) => runningTotal + herd.valueCents,
     0,
@@ -911,6 +962,7 @@ function collectRawSums(
     environmentalQuality: quality.totalCents,
     infrastructureAssetNavCents,
     manureFacilityNavCents,
+    fieldTileNavCents,
     complianceLiabilityNavCents,
     certificationNavCents:
       state.extendedSystems?.certifications?.applications.reduce(
@@ -994,6 +1046,7 @@ function assembleNav(
           sums.environmentalQuality -
             positiveQualityCents * (1 - qualityHaircut),
         )) + structureConditionAdjustmentCents;
+  const fieldTileNavCents = apply(sums.fieldTileNavCents, 'structures');
   const certificationNavCents =
     sums.certificationNavCents <= 0
       ? sums.certificationNavCents
@@ -1047,6 +1100,8 @@ function assembleNav(
     certificationNavCents,
     infrastructureAssetNavCents: sums.infrastructureAssetNavCents,
     manureFacilityNavCents: sums.manureFacilityNavCents,
+    fieldTileNavCents,
+    npcCapacityAdjustmentCents: 0,
     complianceLiabilityNavCents: sums.complianceLiabilityNavCents,
     landEnterpriseReceivable,
     leaseRentLiability,
@@ -1308,22 +1363,12 @@ export function forcedLiquidationNav(
   return forcedLiquidationBreakdown(state, pricers, openingState).total;
 }
 
-function npcCapacityNavAdjustmentCents(
+/** Signed pooled-occupancy NAV adjustment for one state. */
+export function npcCapacityNavAdjustmentCents(
   state: FarmState,
   navTotalCents: number,
 ): number {
-  const arena = state.competitors;
-  if (arena === undefined || !(navTotalCents > 0)) return 0;
-  let capacityUnits = 0;
-  let bookedUnits = 0;
-  for (const slot of arena.elevatorSlots ?? []) {
-    capacityUnits += Math.max(0, slot.capacityUnits);
-    bookedUnits += Math.max(0, Math.min(slot.capacityUnits, slot.bookedUnits));
-  }
-  if (capacityUnits <= 0) return 0;
-  const occupancy = Math.min(1, bookedUnits / capacityUnits);
-  const bps = Math.round(occupancy * NPC_CUSTOM_WORK_NAV_BPS_AT_FULL_CAPACITY);
-  return -Math.round((navTotalCents * bps) / 10_000);
+  return npcCapacityNavAdjustmentForArena(state.competitors, navTotalCents);
 }
 
 function withNpcCapacityAdjustment(
@@ -1333,9 +1378,20 @@ function withNpcCapacityAdjustment(
   if (adjustmentCents === 0) return nav;
   return {
     ...nav,
-    environmentalQuality: (nav.environmentalQuality ?? 0) + adjustmentCents,
+    npcCapacityAdjustmentCents: adjustmentCents,
     total: nav.total + adjustmentCents,
   };
+}
+
+/** Applies the state's pooled-occupancy adjustment and names the bucket. */
+export function withNpcCapacityAdjustmentForState(
+  nav: NavBreakdown,
+  state: FarmState,
+): NavBreakdown {
+  return withNpcCapacityAdjustment(
+    nav,
+    npcCapacityNavAdjustmentCents(state, nav.total),
+  );
 }
 
 // @lat: [[architecture#Architecture#Run lifecycle#Run scoring]]
@@ -1375,10 +1431,9 @@ export function scoreFarmRun(
   const terminalForced = shared
     ? openingForced
     : forcedLiquidationBreakdown(terminalState, pricers, openingState);
-  const openingAdjustment = npcCapacityNavAdjustmentCents(
-    openingState,
-    openingHolding.total,
-  );
+  // The occupancy cost is charged once, at settlement: the opening mark is
+  // the start-of-run holding value and must not carry a terminal occupancy fee.
+  const openingAdjustment = 0;
   const terminalBasis =
     resolvedOutcome === 'completed' ? terminalHolding : terminalForced;
   const terminalAdjustment = npcCapacityNavAdjustmentCents(
@@ -1458,6 +1513,7 @@ export function navAssetTotalCents(breakdown: NavBreakdown): number {
     (breakdown.margin ?? 0) +
     (breakdown.ecosystemCredits ?? breakdown.ecosystemCreditsNavCents ?? 0) +
     (breakdown.environmentalQuality ?? 0) +
+    (breakdown.npcCapacityAdjustmentCents ?? 0) +
     (breakdown.certificationNavCents ?? 0)
   );
 }

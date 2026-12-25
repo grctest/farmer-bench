@@ -258,6 +258,17 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
         if (!binding.ok) {
           return { state, code: binding.code, data: binding.data };
         }
+        if (binding.machine.machineId === machine.machineId) {
+          return {
+            state,
+            code: 'IMPLEMENT_INCOMPATIBLE',
+            data: {
+              machineId,
+              attachmentId: attachmentArg,
+              reason: 'a machine cannot be its own attachment',
+            },
+          };
+        }
         attachmentEquipmentId = binding.machine.equipmentId ?? attachmentArg;
         const found = catalogMachines?.find(
           (entry) => entry.id === attachmentEquipmentId,
@@ -290,6 +301,17 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
         const binding = resolveFleetBinding(state, headerArg, 'headerId');
         if (!binding.ok) {
           return { state, code: binding.code, data: binding.data };
+        }
+        if (binding.machine.machineId === machine.machineId) {
+          return {
+            state,
+            code: 'IMPLEMENT_INCOMPATIBLE',
+            data: {
+              machineId,
+              headerId: headerArg,
+              reason: 'a machine cannot carry itself as its own header',
+            },
+          };
         }
         const headerEquipmentId = binding.machine.equipmentId ?? headerArg;
         const found = catalogMachines?.find(
@@ -345,6 +367,26 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
       const boundEquip = machine.equipmentId
         ? catalogMachines?.find((entry) => entry.id === machine.equipmentId)
         : undefined;
+      const attachmentMount = effectiveAttachmentRec?.mount ?? null;
+      if (
+        effectiveAttachmentRec !== undefined &&
+        attachmentMount !== null &&
+        attachmentMount !== 'self_propelled' &&
+        boundEquip !== undefined &&
+        boundEquip.kind !== attachmentMount
+      ) {
+        return {
+          state,
+          code: 'IMPLEMENT_INCOMPATIBLE',
+          data: {
+            machineId,
+            attachmentId: effectiveAttachmentRec.id,
+            mount: attachmentMount,
+            powerUnitKind: boundEquip.kind ?? null,
+            reason: `attachment mounts on a ${attachmentMount}, not a ${boundEquip.kind ?? 'unknown'} power unit`,
+          },
+        };
+      }
       const check = checkMachineConfigure({
         powerHp: boundEquip?.power_hp ?? null,
         requiredPowerHp: effectiveAttachmentRec?.required_power_hp ?? null,

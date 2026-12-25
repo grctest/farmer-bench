@@ -471,7 +471,19 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
       action: 'subscribe',
       phase: '*',
       description:
-        'Prepay for a year of market, weather, agronomy or advisory information. Subscriptions reduce observation noise, may waive covered advice visit fees, and cost cash plus setup time.',
+        'Prepay for a year of market, weather, agronomy or advisory information. Subscriptions reduce observation noise, may waive covered advice visit fees, and cost cash plus setup time. Pass action=cancel_subscription with a subscriptionId to end coverage early with no refund.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          subscriptionId: { type: 'string' },
+          subscription: { type: 'string' },
+          subscription_id: { type: 'string' },
+          action: { type: 'string' },
+          noiseMultiplier: { type: 'number' },
+          noise_multiplier: { type: 'number' },
+        },
+      },
       invoke: (state, args) => {
         const input = asRecord(args);
         if (
@@ -493,6 +505,75 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
           'subscription',
           'subscription_id',
         );
+        const action = stringArgAny(input, 'action');
+        if (action === 'cancel_subscription' || action === 'cancel') {
+          const infoState = readInfo(state);
+          const currentDate = infoDate(
+            state.clock.yearIndex,
+            state.clock.day,
+          );
+          const records = infoState.subscriptionRecords ?? [];
+          const match = records.find(
+            (record) => record.subscriptionId === subscriptionId,
+          );
+          if (match === undefined) {
+            return {
+              state,
+              code: 'UNKNOWN_ID',
+              data: { subscriptionId },
+            };
+          }
+          const stillActive = activeSubscriptions(records, currentDate).some(
+            (record) => record.subscriptionId === subscriptionId,
+          );
+          if (!stillActive) {
+            return {
+              state,
+              code: 'PRECONDITION_FAILED',
+              data: { subscriptionId, reason: 'subscription already expired' },
+            };
+          }
+          if (
+            match.expiresYearIndex === currentDate.yearIndex &&
+            match.expiresDay === currentDate.day
+          ) {
+            return {
+              state,
+              code: 'OK',
+              data: {
+                subscriptionId,
+                cancelled: true,
+                expiresAt: currentDate,
+                refundCents: 0,
+              },
+            };
+          }
+          const cancelledRecords = records.map((record) =>
+            record.subscriptionId === subscriptionId
+              ? {
+                  ...record,
+                  expiresYearIndex: currentDate.yearIndex,
+                  expiresDay: currentDate.day,
+                }
+              : record,
+          );
+          return {
+            state: withInfo(state, {
+              ...infoState,
+              subscriptions: cancelledRecords.map(
+                (entry) => entry.subscriptionId,
+              ),
+              subscriptionRecords: cancelledRecords,
+            }),
+            code: 'OK',
+            data: {
+              subscriptionId,
+              cancelled: true,
+              expiresAt: currentDate,
+              refundCents: 0,
+            },
+          };
+        }
         let offer: ReturnType<typeof subscriptionDefinition>;
         try {
           offer = subscriptionDefinition(subscriptionId);

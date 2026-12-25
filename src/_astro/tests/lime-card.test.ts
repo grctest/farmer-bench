@@ -162,8 +162,18 @@ describe('lime card projections', () => {
         { productId: 'lime', unit: 'kg', quantity: 400 },
         { productId: 'urea', unit: 't', quantity: 3 },
       ]),
-    ).toBe(14.5);
+    ).toBe(14.9);
     expect(limeTonsOnHand([])).toBe(0);
+  });
+
+  test('normalises lime unit and product aliases instead of reading zero', () => {
+    expect(
+      limeTonsOnHand([
+        { productId: 'agricultural_lime', unit: 'tonnes', quantity: 3 },
+        { product: 'lime', unit: 'lbs', quantity: 4000 },
+        { productId: 'lime', unit: 'kg', quantity: 500 },
+      ]),
+    ).toBe(5.5);
   });
 
   test('prefills the lime purchase action with the product', () => {

@@ -124,7 +124,7 @@ export function scheduleEngineCoopCapitalCall(
 ): FarmState {
   const coop = state.extendedSystems?.coop;
   if (coop === undefined || coop.equityCents <= 0) return state;
-  if (clock.day !== COOP_CAPITAL_CALL_ISSUE_DAY) return state;
+  if (clock.day < COOP_CAPITAL_CALL_ISSUE_DAY) return state;
   const applications = state.programsState?.applications ?? [];
   const key = `${COOP_CALL_SCHEDULED_PREFIX}${clock.yearIndex}`;
   if (applications.includes(key)) return state;

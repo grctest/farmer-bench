@@ -125,9 +125,15 @@ export function boundSalesSlices(
 export function grainStorageView(state: FarmState): StorageObservation {
   const structures = state.structures ?? [];
   const lots = state.inventory ?? [];
+  const infrastructureAssets =
+    state.extendedSystems?.infrastructure?.assets ?? [];
   const structureRows = structures
     .slice(0, MAX_STORAGE_SLICE_ROWS)
     .map((structure) => {
+      const linkedAssetId = structure.infrastructureAssetId ?? structure.id;
+      const linkedAsset = infrastructureAssets.find(
+        (asset) => asset.id === linkedAssetId,
+      );
       const assigned = lots.filter(
         (lot) =>
           lot.storageStructureId === structure.id &&
@@ -178,6 +184,12 @@ export function grainStorageView(state: FarmState): StorageObservation {
         ...(structure.floodProtected === undefined
           ? {}
           : { floodProtected: structure.floodProtected }),
+        ...(linkedAsset === undefined
+          ? {}
+          : {
+              inspectionDueDay: linkedAsset.dueDay,
+              inspectionDue: state.clock.day >= linkedAsset.dueDay,
+            }),
         riskSummary: {
           heating: readouts.some((readout) => readout.siloHeatingRisk),
           sampleGradeSuspected: readouts.some(
@@ -215,6 +227,11 @@ export function grainStorageView(state: FarmState): StorageObservation {
           )
         : undefined;
     const flower = flowerLot ? quality?.flowerQuality : undefined;
+    const aerationEquilibriumTargetPct = (
+      lot as {
+        readonly aerationEquilibriumTargetPct?: number;
+      }
+    ).aerationEquilibriumTargetPct;
     return {
       lotId: lot.id,
       productId: lot.productId,
@@ -285,6 +302,33 @@ export function grainStorageView(state: FarmState): StorageObservation {
                 ? 'sell_spot'
                 : 'store_grain',
           }),
+      ...(quality?.storedYearIndex === undefined
+        ? {}
+        : { storedYearIndex: quality.storedYearIndex }),
+      ...(quality?.storedDay === undefined
+        ? {}
+        : { storedDay: quality.storedDay }),
+      ...(lot.grainHumidityPct === undefined
+        ? {}
+        : { grainHumidityPct: lot.grainHumidityPct }),
+      ...(aerationEquilibriumTargetPct === undefined
+        ? {}
+        : { aerationEquilibriumTargetPct }),
+      ...(lot.lastAerationAir === undefined
+        ? {}
+        : {
+            aerationAirTemperatureC: lot.lastAerationAir.airTemperatureC,
+            aerationRelativeHumidityPct:
+              lot.lastAerationAir.relativeHumidityPct,
+          }),
+      ...(lot.aerationFanHoursDay === state.clock.day &&
+      lot.aerationFanHoursYearIndex === state.clock.yearIndex
+        ? { aerationFanHoursUsedToday: lot.aerationFanHoursOnDay ?? 0 }
+        : {}),
+      ...(lot.donRiskPct === undefined ? {} : { donRiskPct: lot.donRiskPct }),
+      ...(lot.fusariumRejected === undefined
+        ? {}
+        : { fusariumRejected: lot.fusariumRejected }),
       ...(flowerLot
         ? {
             flowerGrade: flower?.grade ?? lot.grade ?? null,

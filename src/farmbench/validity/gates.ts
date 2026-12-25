@@ -31,24 +31,16 @@ const REFERENCE_CROP_YEAR_DAYS = DAYS_PER_CROP_YEAR;
 const REFERENCE_TICKS = REFERENCE_CROP_YEAR_DAYS * PHASES.length;
 // @lat: [[scoring#Scoring and benchmark#Rankability and validity gates]]
 // @lat: [[validity#Validity#Publication gates]]
-/** Every validity gate id, in evaluation order: the one enumeration source. */
-export const GATE_IDS = [
-  'V1',
-  'V2',
-  'V3',
-  'V4',
-  'V5',
-  'V6',
-  'V7',
-  'V8',
-  'V9',
-  'V10',
-  'V11',
-  'V12',
-  'V13',
-] as const;
-
-export type ValidityGateId = (typeof GATE_IDS)[number];
+export {
+  GATE_IDS,
+  STRICT_RELEASE_GATE_IDS,
+  type ValidityGateId,
+} from './gate-ids.ts';
+import {
+  GATE_IDS,
+  STRICT_RELEASE_GATE_IDS,
+  type ValidityGateId,
+} from './gate-ids.ts';
 
 /** Structured validity gate result exchanged between gates callers. */
 export interface ValidityGateResult {
@@ -388,9 +380,6 @@ const MANDATORY_GATE_IDS: readonly ValidityGateId[] = GATE_IDS.filter(
 );
 
 // @lat: [[validity#Validity#Publication and validity#Default and strict publication profiles]]
-/** Gate ids required by the strict release profile. */
-export const STRICT_RELEASE_GATE_IDS: readonly ValidityGateId[] = GATE_IDS;
-
 /** True only when every strict-release gate id is present. */
 export function isStrictReleaseProfile(
   presentIds: readonly ValidityGateId[],

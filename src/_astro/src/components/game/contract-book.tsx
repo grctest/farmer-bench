@@ -279,6 +279,92 @@ function ContractsTab({
         />
       )}
       <div className="space-y-0.5 border-t border-border/50 pt-1 text-[11px]">
+        {book.deliveryBookings === undefined ||
+        book.deliveryBookings.length === 0 ? null : (
+          <div>
+            <h4 className={HEADING}>
+              Delivery bookings ({book.deliveryBookings.length})
+            </h4>
+            <table className="w-full text-[11px]">
+              <thead>
+                <tr className={`text-left ${MUTED}`}>
+                  <th scope="col">Buyer</th>
+                  <th scope="col">Product</th>
+                  <th scope="col" className="text-right">
+                    Qty
+                  </th>
+                  <th scope="col">Due</th>
+                  <th scope="col">Window</th>
+                  <th scope="col" className="text-right">
+                    Miss penalty
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="tabular-nums">
+                {book.deliveryBookings.map((booking) => (
+                  <tr key={booking.bookingId} className={TABLE_ROW}>
+                    <td>{titleCase(booking.buyer.replaceAll('_', ' '))}</td>
+                    <td>{titleCase(booking.productId.replaceAll('_', ' '))}</td>
+                    <td className="text-right">
+                      {booking.quantity} {booking.unit ?? ''}
+                    </td>
+                    <td>{cropDay(booking.dueYearIndex, booking.dueDay)}</td>
+                    <td
+                      className={
+                        booking.overdue ? 'text-destructive' : undefined
+                      }
+                    >
+                      {booking.overdue
+                        ? `missed by ${Math.abs(booking.daysUntilDue)} day${Math.abs(booking.daysUntilDue) === 1 ? '' : 's'}`
+                        : booking.daysUntilDue === 0
+                          ? 'due today'
+                          : `in ${booking.daysUntilDue} day${booking.daysUntilDue === 1 ? '' : 's'}`}
+                    </td>
+                    <td className="text-right">
+                      {money(booking.penaltyCents)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className={`text-[10px] ${MUTED}`}>
+              A missed delivery window posts{' '}
+              {book.deliveryMissPenaltyCentsPerBu === undefined
+                ? 'the published per-bushel penalty'
+                : `${money(book.deliveryMissPenaltyCentsPerBu)}/bu`}{' '}
+              to cash and lowers that buyer's standing.
+            </p>
+          </div>
+        )}
+        {book.defaults === undefined || book.defaults.length === 0 ? null : (
+          <div>
+            <h4 className={HEADING}>Defaults ({book.defaults.length})</h4>
+            <ul className="space-y-0.5">
+              {book.defaults.map((entry) => (
+                <li
+                  key={entry.contractId}
+                  className="flex flex-wrap items-baseline gap-2"
+                >
+                  <span>
+                    {titleCase((entry.buyer ?? 'unknown').replaceAll('_', ' '))}
+                  </span>
+                  {entry.cropId === undefined ||
+                  entry.cropId === null ? null : (
+                    <span className={MUTED}>
+                      {titleCase(entry.cropId.replaceAll('_', ' '))}
+                    </span>
+                  )}
+                  <span className={`ml-auto tabular-nums ${MUTED}`}>
+                    {money(entry.amountCents)} face ·{' '}
+                    {book.buyerDefaultHaircutPct === undefined
+                      ? 'haircut applied'
+                      : `${Math.round(book.buyerDefaultHaircutPct * 100)}% haircut ${money(entry.haircutCents)}`}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         <div className="flex flex-wrap items-baseline gap-2">
           <span className={MUTED}>Settlement receipts posted</span>
           <span className="ml-auto tabular-nums">
@@ -506,6 +592,9 @@ function NegotiationResponseBubble({
   session: NegotiationSessionView;
 }) {
   const response = negotiationResponse(session);
+  const latestHeld = [...negotiationProbeLedger(session)]
+    .reverse()
+    .find((row) => row.held);
   return (
     <div className="mt-1 rounded border border-border/50 p-1.5" role="status">
       <div className="flex flex-wrap items-baseline gap-2 text-[11px]">
@@ -515,6 +604,13 @@ function NegotiationResponseBubble({
         <span>{response.headline}</span>
       </div>
       <p className={`mt-0.5 text-[10px] ${MUTED}`}>{response.detail}</p>
+      {latestHeld === undefined ? null : (
+        <p className="mt-0.5 text-[10px] text-destructive">
+          What changed: round {latestHeld.round}{' '}
+          {latestHeld.by === 'farmer' ? 'your offer' : 'the counter'} —{' '}
+          {latestHeld.note}
+        </p>
+      )}
     </div>
   );
 }

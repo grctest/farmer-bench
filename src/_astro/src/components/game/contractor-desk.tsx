@@ -251,17 +251,19 @@ function VerificationPanel(p: {
           {view.rows.map((row) => (
             <li key={row.id} className="rounded border p-1.5">
               <div className="flex flex-wrap items-baseline gap-2">
-                <span className="font-mono">{row.workOrderId}</span>
+                <span className="font-medium">{row.sourceLabel}</span>
+                <span className={`text-[10px] ${MUTED}`} title={row.workOrderId}>
+                  {row.workOrderId}
+                </span>
                 <span className="font-medium">{row.statusLabel}</span>
                 {row.checkKind === undefined ? null : (
                   <span className={MUTED}>{checkKindLabel(row.checkKind)}</span>
                 )}
               </div>
               <p className={`text-[11px] ${MUTED}`}>
-                {row.sourceLabel}
                 {row.reworkHours === undefined
                   ? ''
-                  : ` · rework ${row.reworkHours} h`}
+                  : `rework ${row.reworkHours} h`}
                 {row.day === undefined
                   ? ''
                   : ` · day ${row.day}${row.yearIndex === undefined ? '' : ` y${row.yearIndex}`}`}
@@ -388,6 +390,10 @@ export function ContractorDesk({ context, actions, onOpenAction }: DeskProps) {
           </Badge>
         ))}
       </header>
+      <p className="text-[11px] text-muted-foreground">
+        Audits and certification checks are random — there is no inspector
+        button to press.
+      </p>
 
       {wizardOpen ? (
         <ContractorBookingWizard
@@ -432,6 +438,11 @@ export function ContractorDesk({ context, actions, onOpenAction }: DeskProps) {
               >
                 Book
               </Button>
+              {hire?.available === false && (hire.reason ?? hire.description) ? (
+                <p className="basis-full text-[11px] text-warning">
+                  {hire.reason ?? hire.description}
+                </p>
+              ) : null}
             </div>
           ))}
           <div className="border-t pt-2">
@@ -449,6 +460,16 @@ export function ContractorDesk({ context, actions, onOpenAction }: DeskProps) {
                   {a.label}
                 </Button>
               ))}
+              {quick
+                .filter((a) => !a.available)
+                .map((a) => (
+                  <p
+                    key={`${a.id}-reason`}
+                    className="basis-full text-[11px] text-warning"
+                  >
+                    {a.label}: {a.reason ?? a.description}
+                  </p>
+                ))}
               {quick.length === 0 && (
                 <p className={`text-sm ${MUTED}`}>
                   No contractor actions available.

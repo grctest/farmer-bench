@@ -150,6 +150,11 @@ export function stockingDensityAuHa(
   return (herd.head * herd.animalUnitPerHead) / (pastureAcres * 0.404686);
 }
 
+/** Hard ceiling on the overstocking condition penalty, in condition points. */
+export const OVERSTOCKING_CONDITION_PENALTY_CAP = 2;
+/** Hard ceiling on the daily mortality uplift from sustained overstocking. */
+export const OVERSTOCKING_MORTALITY_UPLIFT_CAP = 0.05;
+
 /**
  * Overstocking penalty in condition-score points: zero at or below the
  * sustainable density, rising linearly to 2 points at double stocking.
@@ -167,7 +172,10 @@ export function overstockingConditionPenalty(
     throw new RangeError('stocking densities must be finite and positive');
   }
   if (densityAuHa <= sustainableAuHa) return 0;
-  return Math.min(2, ((densityAuHa - sustainableAuHa) / sustainableAuHa) * 2);
+  return Math.min(
+    OVERSTOCKING_CONDITION_PENALTY_CAP,
+    ((densityAuHa - sustainableAuHa) / sustainableAuHa) * 2,
+  );
 }
 
 /** Additional daily mortality probability under sustained overstocking. */
@@ -176,7 +184,7 @@ export function overstockingMortalityUplift(
   sustainableAuHa: number,
 ): number {
   const penalty = overstockingConditionPenalty(densityAuHa, sustainableAuHa);
-  return Math.min(0.05, penalty * 0.01);
+  return Math.min(OVERSTOCKING_MORTALITY_UPLIFT_CAP, penalty * 0.01);
 }
 
 /** Hay yield in kg from rainfall and nitrogen over the cutting acres. */

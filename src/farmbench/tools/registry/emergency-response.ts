@@ -65,17 +65,31 @@ export const emergencyResponseToolEntries: readonly OrderedToolDefinition[] = [
             description:
               'One outstanding playbook action id (flood: move_machinery, sandbag, pump).',
           },
+          assetIds: {
+            type: 'array',
+            items: { type: 'string' },
+            description:
+              'Optional machine or structure ids the flood action protects; omitted protects every candidate asset.',
+          },
+          asset_ids: { type: 'array', items: { type: 'string' } },
         },
       },
       invoke: (state, args) => {
         const input = asRecord(args);
         const incidentId = stringArgAny(input, 'incidentId', 'incident_id');
         const action = stringArgAny(input, 'action');
+        const rawAssetIds = input['assetIds'] ?? input['asset_ids'];
+        const assetIds = Array.isArray(rawAssetIds)
+          ? rawAssetIds.filter(
+              (value): value is string => typeof value === 'string',
+            )
+          : undefined;
         const result = respondToIncident(
           state,
           incidentId,
           action,
           state.clock,
+          assetIds,
         );
         if (!result.ok) {
           return { state, code: result.code, data: { incidentId, action } };

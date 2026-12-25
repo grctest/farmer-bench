@@ -966,10 +966,25 @@ export function workOrderFuelBurnL(input: WorkOrderBurnInput): number {
     terrainUplift,
   );
   if (roadBurnL !== null) return roadBurnL;
+  const implementId =
+    progressedOrder === undefined
+      ? undefined
+      : workingMachineId(state, progressedOrder, progressedOrder.machineId);
+  const implementMachine =
+    implementId === undefined || implementId === machine.machineId
+      ? undefined
+      : state.machinery.machines.find(
+          (candidate) => candidate.machineId === implementId,
+        );
   const uplift = Math.min(
     1,
-    regimeFuelUplift(machine, operation, clock, input.effectData) +
-      terrainUplift,
+    regimeFuelUplift(
+      machine,
+      operation,
+      clock,
+      input.effectData,
+      implementMachine,
+    ) + terrainUplift,
   );
   return machineFuelBurnL(hours, fuelRateLPerHour(machine, equipment), uplift);
 }
@@ -1033,10 +1048,16 @@ function regimeFuelUplift(
   operation: string,
   clock: SimClock,
   effectData?: WorkOrderEffectData,
+  implement?: FarmState['machinery']['machines'][number],
 ): number {
   const now = dayOrdinal(clock.yearIndex, clock.day);
+  // Planter, sprayer and combine calibration stamps live on the implement,
+  // not the power unit: read the bound working machine when one exists and
+  // fall back to the power unit only when no implement is bound.
+  const stampFor = (kind: CalibrationKind): number | undefined =>
+    implement?.calibrationDays?.[kind] ?? machine.calibrationDays?.[kind];
   const overdue = (kind: CalibrationKind): boolean =>
-    calibrationOverdue(kind, machine.calibrationDays?.[kind], now);
+    calibrationOverdue(kind, stampFor(kind), now);
   const calibration = calibrationFuelUpliftPct({
     planterOverdue: operation === 'plant' && overdue('planter'),
     sprayerOverdue: operation === 'spray' && overdue('sprayer'),
@@ -1606,6 +1627,19 @@ function applyCombineLoss(state: FarmState, clock: SimClock): FarmState {
       machine.calibrationDays?.['combine'],
       now,
     );
+    if (combineOverdue) {
+      next = addNoticeOnce(next, {
+        id: `NOTICE-COMBINE-UNCALIBRATED-${clock.yearIndex}-${clock.day}-${machine.machineId}`,
+        day: clock.day,
+        yearIndex: clock.yearIndex,
+        phase: clock.phase,
+        code: 'COMBINE_UNCALIBRATED',
+        message:
+          `Combine ${machine.machineId} is past its calibration interval: ` +
+          'rotor loss and fuel uplift apply until it is recalibrated; use calibrate_equipment with kind combine',
+        enablingTool: 'calibrate_equipment',
+      });
+    }
     // A calibrated combine with in-window settings loses nothing; an overdue
     // debit costs the base rotor loss, and out-of-window settings add more.
     const rawLoss = combineRotorLossPct(settings);
@@ -1747,7 +1781,8 @@ function rollMachineFireIgnition(
         (order.lastProgressHours ?? 0) > 0 &&
         (order.machineId === machine.machineId ||
           workingMachineId(state, order, order.machineId) ===
-            machine.machineId),
+            machine.machineId ||
+          workingHeaderMachineId(state, order) === machine.machineId),
     );
     if (!worked) continue;
     const draw = uniform(

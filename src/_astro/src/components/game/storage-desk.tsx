@@ -200,7 +200,7 @@ function LotPassportPanel({
 }) {
   const [openLot, setOpenLot] = useState<string>();
   if (lots.length === 0) {
-    return <p className={`text-sm ${MUTED}`}>No grain lots are in storage.</p>;
+    return <p className={`text-sm ${MUTED}`}>No storage lots are reported.</p>;
   }
   return (
     <div className="space-y-1">
@@ -348,6 +348,13 @@ function StorageHints({
   const hold = factValue(facts, ['hold', 'onHold', 'held', 'holdReason']);
   const humidity =
     lot?.holdingRhPct ?? factValue(facts, ['holdingRhPct', 'humidity']);
+  const storedDay = lot?.storedDay;
+  const storedYearIndex = lot?.storedYearIndex;
+  const donRiskPct = lot?.donRiskPct;
+  const aerationTarget = lot?.aerationEquilibriumTargetPct;
+  const aerationAirTemp = lot?.aerationAirTemperatureC;
+  const aerationRh = lot?.aerationRelativeHumidityPct;
+  const fanHoursToday = lot?.aerationFanHoursUsedToday;
   const guidance = storageGuidance({
     lotId: typeof facts['lotId'] === 'string' ? facts['lotId'] : 'lot',
     productId: typeof product === 'string' ? product : 'unknown',
@@ -372,6 +379,31 @@ function StorageHints({
   add('Grade', grade);
   add('Structure', structure);
   add('Clamp', clamp);
+  add(
+    'In storage since',
+    storedDay === undefined
+      ? undefined
+      : storedYearIndex === undefined
+        ? `day ${storedDay}`
+        : `day ${storedDay}, year ${storedYearIndex}`,
+  );
+  add('DON risk', donRiskPct === undefined ? undefined : `${donRiskPct}%`);
+  add(
+    'Aeration target',
+    aerationTarget === undefined
+      ? undefined
+      : `${aerationTarget}% moisture equilibrium`,
+  );
+  add(
+    'Aeration air',
+    aerationAirTemp === undefined || aerationRh === undefined
+      ? undefined
+      : `${aerationAirTemp} °C · ${aerationRh}% RH`,
+  );
+  add(
+    'Fan hours today',
+    fanHoursToday === undefined ? undefined : `${fanHoursToday} h`,
+  );
 
   // The engine owns every storage gate; this panel only repeats what the lot
   // projection published, and says so when a gate is not projected.
@@ -394,6 +426,23 @@ function StorageHints({
   }
   if (lot?.oilseed === true) {
     flag(false, 'Oilseed lot: the engine applies its stricter heating gate.');
+  }
+  if (lot?.fusariumRejected === true) {
+    flag(
+      true,
+      'Fusarium/DON: the harvest risk gate rejected this lot for malting grade.',
+    );
+  } else if (donRiskPct !== undefined && donRiskPct > 0) {
+    flag(
+      false,
+      `DON risk: field pressure ${donRiskPct}% is carried on this lot.`,
+    );
+  }
+  if (aerationTarget !== undefined) {
+    flag(
+      false,
+      `Aeration: fan target is ${aerationTarget}% moisture equilibrium.`,
+    );
   }
   if (moisture === undefined || moisture === null) {
     // Absent is not zero and not dry: say the reading is missing.
@@ -694,6 +743,14 @@ function StructureDetail({
                       : ` / ${lot.wetHoldingLimitHours}h`}
                   </Badge>
                 ) : null}
+                {lot.donRiskPct !== undefined && lot.donRiskPct > 0 ? (
+                  <Badge variant="secondary">DON {lot.donRiskPct}%</Badge>
+                ) : null}
+                {lot.storedDay === undefined ? null : (
+                  <Badge variant="outline">
+                    in storage since day {lot.storedDay}
+                  </Badge>
+                )}
                 {lot.grade === undefined || lot.grade === null ? null : (
                   <Badge variant="outline">grade {lot.grade}</Badge>
                 )}
@@ -720,6 +777,21 @@ export function StorageDesk({
     structureId === undefined
       ? undefined
       : storage?.structures.find((entry) => entry.id === structureId);
+  const storageAlertRows = [
+    ...(storage?.alerts ?? []),
+    ...(storage?.clampAlerts ?? []).map((alert) => ({
+      id: alert.id,
+      code: alert.code,
+      message: alert.message,
+      enablingTool: alert.enablingTool ?? 'manage_storage',
+    })),
+    ...(storage?.rootHoldingAlerts ?? []).map((alert) => ({
+      id: alert.id,
+      code: alert.code ?? 'ROOT_HOLDING_WINDOW',
+      message: alert.message,
+      enablingTool: alert.enablingTool,
+    })),
+  ];
   const storageRecords = context.records.filter((record) =>
     STORAGE_KIND.test(record.kind),
   );
@@ -986,6 +1058,19 @@ export function StorageDesk({
                                 : 'not flood protected'}
                             </Badge>
                           )}
+                          {structure.inspectionDueDay === undefined ? null : (
+                            <Badge
+                              variant={
+                                structure.inspectionDue === true
+                                  ? 'destructive'
+                                  : 'outline'
+                              }
+                            >
+                              {structure.inspectionDue === true
+                                ? `inspection due (day ${structure.inspectionDueDay})`
+                                : `inspect by day ${structure.inspectionDueDay}`}
+                            </Badge>
+                          )}
                           {structure.riskSummary?.heating === true ? (
                             <Badge variant="destructive">heating</Badge>
                           ) : null}
@@ -1023,9 +1108,9 @@ export function StorageDesk({
                 structureNames={structureNames}
               />
             </div>
-            {(storage.alerts ?? []).length === 0 ? null : (
+            {storageAlertRows.length === 0 ? null : (
               <ul className="space-y-0.5 text-xs text-destructive">
-                {storage.alerts?.map((alert) => {
+                {storageAlertRows.map((alert) => {
                   const action = actions.find(
                     (entry) => entry.toolName === alert.enablingTool,
                   );
@@ -1126,6 +1211,9 @@ export function StorageDesk({
                             : ''}
                           {(lot.mycotoxinRiskIndex ?? 0) > 0
                             ? `mycotoxin risk ${lot.mycotoxinRiskIndex} `
+                            : ''}
+                          {lot.donRiskPct !== undefined && lot.donRiskPct > 0
+                            ? `DON risk ${lot.donRiskPct}% `
                             : ''}
                           {(lot.storageLossPct ?? 0) > 0
                             ? `storage loss ${lot.storageLossPct}%`

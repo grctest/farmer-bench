@@ -123,12 +123,20 @@ export const valueAddedToolEntries: readonly OrderedToolDefinition[] = [
         const input = asRecord(args);
         const lineId = stringArgAny(input, 'lineId', 'line_id');
         const lotId = stringArgAny(input, 'lotId', 'lot_id');
+        // Validate the line before any refused-lot disposal so a bad line id
+        // cannot destroy a lot as a side effect of a rejected call.
+        const lineOwned = (state.extendedSystems?.valueAdded?.lines ?? []).some(
+          (line) => line.id === lineId,
+        );
+        if (!lineOwned) {
+          return { state, code: 'UNKNOWN_ID', data: { lineId, lotId } };
+        }
         const refusedDisposal = disposeRefusedLotForProcessing(state, lotId);
         if (refusedDisposal !== null) {
           return refusedDisposal.ok
             ? {
                 state: refusedDisposal.state,
-                code: 'OK',
+                code: 'QUALITY_REFUSED',
                 data: refusedDisposal.data,
               }
             : { state, code: refusedDisposal.code, data: { lineId, lotId } };

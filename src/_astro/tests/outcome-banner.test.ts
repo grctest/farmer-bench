@@ -33,6 +33,15 @@ function result(overrides: Partial<PreviewResult> = {}): PreviewResult {
 }
 
 describe('OutcomeBanner', () => {
+  test('renders the envelope status word when one is published', () => {
+    const text = textOf(
+      createElement(OutcomeBanner, {
+        result: { ...result(), status: 'queued' } as unknown as PreviewResult,
+      }),
+    );
+    expect(text).toContain('Queued');
+  });
+
   test('ok outcome says done and stays a quiet status', () => {
     const window = render(createElement(OutcomeBanner, { result: result() }));
     const text = window.document.body.textContent ?? '';
@@ -70,7 +79,6 @@ describe('OutcomeBanner', () => {
       'VALIDATION_ERROR',
       'APPROVAL_REQUIRED',
       'LIMIT_REACHED',
-      'BANKRUPT',
     ]) {
       const window = render(
         createElement(OutcomeBanner, {
@@ -84,6 +92,132 @@ describe('OutcomeBanner', () => {
           ?.getAttribute('data-outcome'),
       ).toBe('held');
     }
+  });
+
+  test('a bankruptcy is a terminal state, not a routine held guard', () => {
+    const window = render(
+      createElement(OutcomeBanner, {
+        result: result({
+          ok: false,
+          code: 'BANKRUPT',
+          stateChanged: false,
+        }),
+      }),
+    );
+    const text = window.document.body.textContent ?? '';
+    expect(text).toContain('The farm is out of money');
+    expect(text).not.toContain('The guard held');
+    expect(
+      window.document
+        .querySelector('[data-outcome]')
+        ?.getAttribute('data-outcome'),
+    ).toBe('failed');
+  });
+
+  test('a thrown preview shows the engine message instead of the error code', () => {
+    const text = textOf(
+      createElement(OutcomeBanner, {
+        result: result({
+          ok: false,
+          code: 'ERROR',
+          message: 'Field F-9 was not found in this session.',
+          stateChanged: false,
+        }),
+      }),
+    );
+    expect(text).toContain('Field F-9 was not found in this session.');
+    expect(text).toContain('That did not go through');
+  });
+
+  test('a tillage call names the system the engine returned', () => {
+    const text = textOf(
+      createElement(OutcomeBanner, {
+        result: result({
+          ok: true,
+          code: 'OK',
+          details: { fieldId: 'F-1', system: 'no_till' },
+        }),
+      }),
+    );
+    expect(text).toContain('no_till tillage');
+  });
+
+  test('a raw tool detail row is not repeated beside the next step', () => {
+    const text = textOf(
+      createElement(OutcomeBanner, {
+        result: result({
+          ok: false,
+          code: 'PHASE_NOT_ALLOWED',
+          stateChanged: false,
+          details: { tool: 'advance_one_day', nextEnablingTool: 'advance_one_day' },
+        }),
+      }),
+    );
+    expect(text).not.toContain('Tool\n');
+    expect(text).toContain('Next valid action');
+  });
+
+  test('a structured window detail reads as a day range, not an object', () => {
+    const text = textOf(
+      createElement(OutcomeBanner, {
+        result: result({
+          ok: true,
+          code: 'OK',
+          details: { expectedWindow: { startDay: 4, endDay: 9 } } as unknown as PreviewResult['details'],
+        }),
+      }),
+    );
+    expect(text).toContain('day 4-9');
+    expect(text).not.toContain('[object Object]');
+  });
+
+  test('a kg/ha detail carries its unit and a human label', () => {
+    const text = textOf(
+      createElement(OutcomeBanner, {
+        result: result({
+          ok: true,
+          code: 'OK',
+          details: { nitrogenCreditKgHa: 24 },
+        }),
+      }),
+    );
+    expect(text).toContain('Nitrogen Credit Kg Ha');
+    expect(text).toContain('24 kg/ha');
+  });
+
+  test('a wrapped refusal names the specific residue code in its details', () => {
+    const text = textOf(
+      createElement(OutcomeBanner, {
+        result: result({
+          ok: false,
+          code: 'PRECONDITION_FAILED',
+          stateChanged: false,
+          details: {
+            code: 'PLANT_BACK_RESIDUE',
+            requiredDays: 14,
+            elapsedDays: 3,
+          },
+        }),
+      }),
+    );
+    expect(text).toContain('Residue blocked the planter.');
+    expect(text).toContain('Clear it or slow down and replant the skipped rows.');
+    expect(text).toContain('PRECONDITION_FAILED · PLANT_BACK_RESIDUE');
+  });
+
+  test('a dotted filing key reads as the leaf name and formatted amount', () => {
+    const text = textOf(
+      createElement(OutcomeBanner, {
+        result: result({
+          ok: true,
+          code: 'OK',
+          details: { 'election.taxDueCents': 1_200 },
+        }),
+      }),
+    );
+    expect(text).toContain('Tax Due Cents');
+    expect(text).toContain('$12.00');
+    expect(text).not.toContain('election.taxDueCents');
   });
 
   test('a committed copper poisoning says it harmed the herd', () => {
@@ -160,7 +294,7 @@ describe('OutcomeBanner', () => {
       }),
     );
     const button = window.document.querySelector('button');
-    expect(button?.textContent).toContain('advance_one_day');
+    expect(button?.textContent).toContain('Advance One Day');
     expect(
       window.document
         .querySelector('[data-outcome]')
@@ -178,7 +312,7 @@ describe('OutcomeBanner', () => {
         onOpenTool: () => undefined,
       }),
     );
-    expect(direct).toContain('manage_herd');
+    expect(direct).toContain('Herd management');
     const next = textOf(
       createElement(OutcomeBanner, {
         result: {
@@ -189,7 +323,7 @@ describe('OutcomeBanner', () => {
         onOpenTool: () => undefined,
       }),
     );
-    expect(next).toContain('sell_spot');
+    expect(next).toContain('Market and contracts');
   });
 
   test('the headline and explanation come before the raw code', () => {
@@ -244,7 +378,7 @@ describe('OutcomeBanner', () => {
       }),
     );
     expect(text).toContain('margin call is open');
-    expect(text).toContain('deposit_futures_margin');
+    expect(text).toContain('Deposit Futures Margin');
   });
 
   test('a turn result classifies through its tool results', () => {
@@ -311,6 +445,27 @@ describe('OutcomeBanner receipt', () => {
       }),
     );
     expect(text.match(/no_till/g)?.length).toBe(1);
+  });
+
+  test('weather and multiplier details carry their units', () => {
+    const text = textOf(
+      createElement(OutcomeBanner, {
+        result: result({
+          details: {
+            rainfallMm: 12,
+            'forecast.0.precipMm': 4,
+            'forecast.0.tMinC': 6.5,
+            'forecast.0.windMs': 3.2,
+            eggHousingPremium: 1.2,
+          },
+        }),
+      }),
+    );
+    expect(text).toContain('12 mm');
+    expect(text).toContain('4 mm');
+    expect(text).toContain('6.5 °C');
+    expect(text).toContain('3.2 m/s');
+    expect(text).toContain('×1.2');
   });
 });
 
@@ -424,8 +579,8 @@ describe('OutcomeBanner evidence witness', () => {
     );
     const text = window.document.body.textContent ?? '';
     expect(text).toContain('Ignored');
-    expect(text).toContain('priceCents');
-    expect(text).toContain('grade');
+    expect(text).toContain('Price Cents');
+    expect(text).toContain('Grade');
     expect(
       window.document.querySelectorAll('.line-through').length,
     ).toBe(2);

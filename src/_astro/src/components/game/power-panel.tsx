@@ -30,6 +30,8 @@ export interface PowerVerbAction {
   readonly label: string;
   readonly toolName: string;
   readonly available: boolean;
+  readonly reason?: string;
+  readonly description?: string;
 }
 
 const MUTED = 'text-muted-foreground';
@@ -97,8 +99,8 @@ function fuelTone(pct: number): 'success' | 'warning' | 'danger' {
 function AssetRow({ asset }: { asset: PowerAsset }) {
   return (
     <tr className="border-b border-border/50">
-      <th scope="row" className="py-1 text-left font-mono font-normal">
-        {asset.id}
+      <th scope="row" className="py-1 text-left font-normal">
+        <span title={asset.id}>{asset.label ?? asset.id}</span>
       </th>
       <td className="py-1">{asset.kind}</td>
       <td className="py-1 text-right">
@@ -149,10 +151,10 @@ function PowerSeamBlock({
     );
   }
   const refuel = actions?.find(
-    (action) => action.toolName === 'refuel_generator' && action.available,
+    (action) => action.toolName === 'refuel_generator',
   );
   const reportOutage = actions?.find(
-    (action) => action.toolName === 'report_grid_outage' && action.available,
+    (action) => action.toolName === 'report_grid_outage',
   );
   const nights = seam.nightsLeft;
   const gaugeMax =
@@ -187,6 +189,18 @@ function PowerSeamBlock({
         </dd>
         <dt className={MUTED}>Automation load</dt>
         <dd className="text-right">{seam.installedAutomationLoadKw} kW</dd>
+        {seam.generatorKw === undefined ? null : (
+          <>
+            <dt className={MUTED}>Covered load (est.)</dt>
+            <dd className="text-right">
+              {Math.min(
+                seam.generatorKw,
+                seam.installedAutomationLoadKw,
+              )}{' '}
+              of {seam.installedAutomationLoadKw} kW
+            </dd>
+          </>
+        )}
         <dt className={MUTED}>Reserve at this load</dt>
         <dd className="text-right">
           <PublishedValue value={seam.generatorReserveHours} unit="h" />
@@ -260,26 +274,44 @@ function PowerSeamBlock({
         )}
       </div>
       {refuel === undefined && reportOutage === undefined ? null : (
-        <div className="flex flex-wrap gap-2">
-          {refuel === undefined || onOpenAction === undefined ? null : (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => onOpenAction(refuel.id)}
-            >
-              Refuel generator
-            </Button>
-          )}
-          {reportOutage === undefined || onOpenAction === undefined ? null : (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => onOpenAction(reportOutage.id)}
-            >
-              Report outage
-            </Button>
-          )}
-        </div>
+        <>
+          <div className="flex flex-wrap gap-2">
+            {refuel === undefined || onOpenAction === undefined ? null : (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!refuel.available}
+                title={refuel.reason ?? refuel.description}
+                onClick={() => onOpenAction(refuel.id)}
+              >
+                Refuel generator
+              </Button>
+            )}
+            {reportOutage === undefined || onOpenAction === undefined ? null : (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!reportOutage.available}
+                title={reportOutage.reason ?? reportOutage.description}
+                onClick={() => onOpenAction(reportOutage.id)}
+              >
+                Report outage
+              </Button>
+            )}
+          </div>
+          {refuel !== undefined && !refuel.available ? (
+            <p className={`text-[11px] ${MUTED}`}>
+              Refuel unavailable:{' '}
+              {refuel.reason ?? 'no reason published for this session.'}
+            </p>
+          ) : null}
+          {reportOutage !== undefined && !reportOutage.available ? (
+            <p className={`text-[11px] ${MUTED}`}>
+              Outage report unavailable:{' '}
+              {reportOutage.reason ?? 'no reason published for this session.'}
+            </p>
+          ) : null}
+        </>
       )}
     </div>
   );

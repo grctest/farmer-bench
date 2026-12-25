@@ -79,6 +79,9 @@ export interface HerdSnapshot extends HerdChoice {
   readonly newbornHead?: unknown;
   readonly coldWetRisk?: unknown;
   readonly flyRiskBand?: unknown;
+  readonly lamenessScore?: unknown;
+  readonly lamenessBand?: unknown;
+  readonly movementCertificate?: unknown;
   readonly predationRiskBand?: unknown;
   readonly predationProtectionPct?: unknown;
   readonly predationRecoverySteps?: unknown;
@@ -104,6 +107,12 @@ export interface HerdCareRow {
   /** Daily health points charged while the herd is neglected. */
   readonly healthPenaltyPerDay?: number;
   readonly dueDay?: number;
+  /** Earliest care reason with the stamp that set its due day. */
+  readonly lastDone?: {
+    readonly reason: string;
+    readonly yearIndex: number;
+    readonly day: number;
+  } | null;
   readonly enablingTool?: string;
   readonly blockedCapabilities: readonly string[];
   readonly alternatives: readonly string[];
@@ -135,6 +144,20 @@ export function herdCareRows(readiness: unknown): HerdCareRow[] {
     const beddingAgeDays = asNumber(row['beddingAgeDays']);
     const healthPenaltyPerDay = asNumber(row['healthPenaltyPerDay']);
     const dueDay = asNumber(row['dueDay']);
+    const rawLastDone = asRecord(row['lastDone']);
+    const lastDoneReason = asText(rawLastDone['reason']);
+    const lastDoneYear = asNumber(rawLastDone['yearIndex']);
+    const lastDoneDay = asNumber(rawLastDone['day']);
+    const lastDone =
+      lastDoneReason === undefined ||
+      lastDoneYear === undefined ||
+      lastDoneDay === undefined
+        ? null
+        : {
+            reason: lastDoneReason,
+            yearIndex: lastDoneYear,
+            day: lastDoneDay,
+          };
     const enablingTool = asText(row['enablingTool']);
     const diagnostics = Array.isArray(row['diagnostics'])
       ? row['diagnostics'].flatMap((rawDiagnostic) => {
@@ -177,6 +200,7 @@ export function herdCareRows(readiness: unknown): HerdCareRow[] {
           ? {}
           : { healthPenaltyPerDay }),
         ...(dueDay === undefined ? {} : { dueDay }),
+        ...(lastDone === null ? {} : { lastDone }),
         ...(enablingTool === undefined ? {} : { enablingTool }),
         blockedCapabilities: asTextList(row['blockedCapabilities']),
         alternatives: asTextList(row['alternatives']),
@@ -707,7 +731,7 @@ export function herdConditionBand(herd: HerdSnapshot): HerdConditionBand {
   if (value === undefined) {
     return {
       band: 'unknown',
-      label: 'Unknown',
+      label: 'Not tested',
       tone: 'muted',
       ...(conditionScore === undefined ? {} : { conditionScore }),
       detail: `No health or welfare reading reported (not tested); this is not a pass.${conditionNote}${trendNote}`,
@@ -958,7 +982,16 @@ export function saleGate(
         }
       : { id: 'quarantine', label: 'Quarantine', status: 'open' },
     withdrawal === undefined
-      ? { id: 'withdrawal', label: 'Treatment withdrawal', status: 'open' }
+      ? herd.withdrawal === undefined &&
+        withdrawalClocks(herd, records).length === 0
+        ? {
+            id: 'withdrawal',
+            label: 'Treatment withdrawal',
+            status: 'not-published',
+            detail:
+              'Withdrawal state is not reported; treat the herd as still in withdrawal.',
+          }
+        : { id: 'withdrawal', label: 'Treatment withdrawal', status: 'open' }
       : {
           id: 'withdrawal',
           label: 'Treatment withdrawal',
@@ -986,13 +1019,35 @@ export function saleGate(
             }; a sale refused after an evasion can carry a fine.`,
           },
         ]),
-    {
-      id: 'certificate',
-      label: 'Movement certificate',
-      status: 'not-published',
-      detail:
-        'The herd observation carries no movement certificate; the engine checks it at sale time.',
-    },
+    (() => {
+      const certificate = asRecord(herd.movementCertificate);
+      const movementId =
+        typeof certificate['movementId'] === 'string'
+          ? certificate['movementId']
+          : undefined;
+      const certificateId =
+        typeof certificate['certificateId'] === 'string'
+          ? certificate['certificateId']
+          : undefined;
+      if (movementId === undefined) {
+        return {
+          id: 'certificate' as const,
+          label: 'Movement certificate',
+          status: 'not-published' as const,
+          detail:
+            'The herd observation carries no movement record; the engine checks a certificate at sale time.',
+        };
+      }
+      return {
+        id: 'certificate' as const,
+        label: 'Movement certificate',
+        status: certificateId === undefined ? ('warn' as const) : ('open' as const),
+        detail:
+          certificateId === undefined
+            ? `Movement ${movementId} carries no certificate id; the sale gate can refuse it.`
+            : `Movement ${movementId} carries certificate ${certificateId}.`,
+      };
+    })(),
     {
       id: 'traceability',
       label: 'Traceability',
@@ -1278,7 +1333,8 @@ export function speciesSellable(speciesId: string | undefined): boolean {
 export interface EggLayReadout {
   readonly uncollectedEggs: number;
   readonly layingHead: number;
-  readonly layMultiplier: number;
+  /** Absent when the observation does not publish a lay multiplier. */
+  readonly layMultiplier?: number;
   readonly enablingTool?: string;
 }
 
@@ -1299,7 +1355,7 @@ export function eggLayReadout(herd: HerdSnapshot): EggLayReadout | undefined {
   return {
     uncollectedEggs: uncollectedEggs ?? 0,
     layingHead: layingHead ?? 0,
-    layMultiplier: layMultiplier ?? 1,
+    ...(layMultiplier === undefined ? {} : { layMultiplier }),
     ...(enablingTool === undefined ? {} : { enablingTool }),
   };
 }
@@ -1951,7 +2007,10 @@ export function speciesHeaderFacts(herd: HerdSnapshot): readonly HerdLine[] {
     if (eggs !== undefined) {
       push('Eggs ready', String(eggs.uncollectedEggs));
       push('Laying head', String(eggs.layingHead));
-      push('Lay multiplier', `×${eggs.layMultiplier}`);
+      push(
+        'Lay multiplier',
+        eggs.layMultiplier === undefined ? undefined : `×${eggs.layMultiplier}`,
+      );
     }
     const flock = flockReadout(herd);
     push(

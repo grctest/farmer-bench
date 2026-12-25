@@ -134,7 +134,7 @@ function curtailmentShareForRight(right: WaterAllocationState): number {
 }
 
 /** Remaining volume of a held right after curtailment and use. */
-function remainingMlForRight(right: WaterAllocationState): number {
+export function remainingMlForRight(right: WaterAllocationState): number {
   return Math.max(
     0,
     allocatedMlForRight(right) * (1 - curtailmentShareForRight(right)) -

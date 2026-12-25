@@ -383,8 +383,8 @@ describe('virtualized market surfaces', () => {
     );
     expect(listItems().length).toBeGreaterThan(0);
     expect(listItems().length).toBeLessThan(120);
-    expect(document.body.textContent).toContain('B-000');
-    expect(document.body.textContent).not.toContain('B-119');
+    expect(document.body.textContent).toContain('Buyer 1');
+    expect(document.body.textContent).not.toContain('Buyer 120');
   });
 
   test('buyer comparison table virtualizes once the lot has many buyers', async () => {
@@ -410,7 +410,7 @@ describe('virtualized market surfaces', () => {
     );
     expect(listItems().length).toBeGreaterThan(0);
     expect(listItems().length).toBeLessThan(120);
-    expect(document.body.textContent).toContain('LOT-000');
+    expect(document.body.textContent).toContain('Lot 1');
     expect(document.body.textContent).not.toContain('LOT-119');
     await interact(() =>
       fireEvent.click(

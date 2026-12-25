@@ -2,8 +2,12 @@ import { describe, expect, test } from 'bun:test';
 import {
   dairyHerdRows,
   dumpThresholdText,
+  lactationCalendar,
+  lactationPhaseLabel,
   milkSaleGate,
   milkSummary,
+  sccBand,
+  sccBandLabel,
   tankBand,
   tankBandLabel,
   tankMarkText,
@@ -432,5 +436,40 @@ describe('milk hold honesty', () => {
     expect(hold?.status).toBe('blocked');
     expect(hold?.detail).toContain('not published');
     expect(hold?.daysRemaining).toBeUndefined();
+  });
+});
+
+describe('SCC bands', () => {
+  test('mirrors the engine thresholds and never bands a missing count', () => {
+    expect(sccBand(undefined)).toBeUndefined();
+    expect(sccBand(null)).toBeUndefined();
+    expect(sccBand(150)).toBe('clean');
+    expect(sccBand(200)).toBe('clean');
+    expect(sccBand(201)).toBe('elevated');
+    expect(sccBand(250)).toBe('mastitis');
+    expect(sccBand(749)).toBe('mastitis');
+    expect(sccBand(750)).toBe('reject');
+    expect(sccBandLabel('elevated')).toBe('Elevated');
+    expect(sccBandLabel('reject')).toBe('Reject range');
+  });
+});
+
+describe('lactation calendar', () => {
+  test('places a herd in the 305-day cycle with dry-off at 245', () => {
+    expect(lactationCalendar(undefined)).toBeUndefined();
+    expect(lactationCalendar(90)).toEqual({
+      day: 90,
+      phase: 'fresh',
+      daysToDryOff: 155,
+      progressPct: 30,
+    });
+    expect(lactationCalendar(245)).toEqual({
+      day: 245,
+      phase: 'dry',
+      progressPct: 80,
+    });
+    expect(lactationCalendar(245)?.daysToDryOff).toBeUndefined();
+    expect(lactationPhaseLabel('mid')).toBe('Mid-lactation');
+    expect(lactationPhaseLabel('dry')).toBe('Dry period');
   });
 });

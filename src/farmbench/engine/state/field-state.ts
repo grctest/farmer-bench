@@ -294,6 +294,8 @@ export interface BeneficialRelease {
   readonly releasedYearIndex: number;
   readonly releasedDay: number;
   readonly untilDay: number;
+  /** Inventory lot consumed by this release, when one was drawn down. */
+  readonly consumedLotId?: string;
 }
 
 /** One bounded managed orchard or vineyard block on a field. */

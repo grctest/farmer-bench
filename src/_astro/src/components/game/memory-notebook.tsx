@@ -83,6 +83,7 @@ export function MemoryNotebook({
   const [reason, setReason] = useState<ReasonFilter>('all');
   const [pendingRestore, setPendingRestore] = useState<string | undefined>();
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
 
   if (memory === undefined) {
     return (
@@ -288,10 +289,17 @@ export function MemoryNotebook({
                   className="ml-auto"
                   disabled={visible.length === 0}
                   onClick={() => {
-                    if (copyText(exportText)) setCopied(true);
+                    if (copyText(exportText)) {
+                      setCopyFailed(false);
+                      setCopied(true);
+                      window.setTimeout(() => setCopied(false), 2000);
+                    } else {
+                      setCopyFailed(true);
+                      setCopied(false);
+                    }
                   }}
                 >
-                  {copied ? 'Copied' : 'Copy visible'}
+                  {copied ? 'Copied' : copyFailed ? 'Copy failed' : 'Copy visible'}
                 </Button>
               </div>
               {visible.length === 0 ? (
@@ -315,7 +323,9 @@ export function MemoryNotebook({
                             {titleCase(entry.section)}
                           </Badge>
                           {entry.entryId === undefined ? null : (
-                            <span className="font-mono">{entry.entryId}</span>
+                            <span title={entry.entryId}>
+                              {titleCase(entry.entryId.replaceAll('_', ' '))}
+                            </span>
                           )}
                           <Badge
                             variant={
@@ -324,7 +334,7 @@ export function MemoryNotebook({
                                 : 'destructive'
                             }
                           >
-                            {entry.reason}
+                            {titleCase(entry.reason)}
                           </Badge>
                           <span className="text-muted-foreground">
                             {stampLabel(entry.stamp, yearIndex)}

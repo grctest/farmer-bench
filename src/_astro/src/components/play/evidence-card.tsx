@@ -273,8 +273,7 @@ export function CatalogProvenanceSection({
       <dl className="grid gap-x-4 gap-y-1 md:grid-cols-2">
         <dt className="text-muted-foreground">Required constants covered</dt>
         <dd className="tabular-nums">
-          {register.coverage.covered} / {register.coverage.required} (
-          {Math.round(register.coverage.coveragePct)}%)
+          {register.coverage.covered} / {register.coverage.required}
         </dd>
         <dt className="text-muted-foreground">Missing from the register</dt>
         <dd className="text-xs">

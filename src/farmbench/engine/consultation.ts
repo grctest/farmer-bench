@@ -109,6 +109,8 @@ export const MAX_CONSULTATIONS = 24;
 export const MAX_CONSULTS_PER_SPECIALIST = 6;
 /** Minimum free-text brief length for a useful answer. */
 export const MIN_BRIEF_CHARS = 12;
+/** Maximum free-text brief length retained on a consult record. */
+export const MAX_BRIEF_CHARS = 4000;
 /** Days a paid reply remains usable as an input to a downstream gate. */
 export const STALE_ADVICE_DAYS = 90;
 /** Bounded window in which an identical brief counts as the same request. */
@@ -422,7 +424,21 @@ export function requestConsultation(
   if (trimmed.length < MIN_BRIEF_CHARS) {
     return { ok: false, state, code: 'VALIDATION_ERROR' };
   }
-  const storedBrief = trimmed.slice(0, 500);
+  if (trimmed.length > MAX_BRIEF_CHARS) {
+    return {
+      ok: false,
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        field: 'brief',
+        reason: `brief exceeds the ${MAX_BRIEF_CHARS}-character limit`,
+        length: trimmed.length,
+        maxLength: MAX_BRIEF_CHARS,
+        specialistId,
+      },
+    };
+  }
+  const storedBrief = trimmed;
   const requests = consultationsFor(state);
   if (
     requestKey !== undefined &&

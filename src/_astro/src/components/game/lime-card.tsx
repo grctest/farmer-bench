@@ -4,6 +4,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { asRecord } from '@/game/format.ts';
+import { fieldEntityLabel } from '@/game/entity-label';
 import type { GameActionView } from '@/game/types';
 import type { DeskProps } from './desk-types';
 
@@ -114,14 +115,35 @@ export function limeSpreaderRows(
   });
 }
 
+/** Convert a published inventory unit to lime tons; unknown units contribute 0. */
+function limeTonsIn(unit: unknown, quantity: number): number {
+  const normalized = typeof unit === 'string' ? unit.trim().toLowerCase() : '';
+  if (['t', 'ton', 'tons', 'tonne', 'tonnes'].includes(normalized)) {
+    return quantity;
+  }
+  if (['kg', 'kgs', 'kilogram', 'kilograms'].includes(normalized)) {
+    return quantity / 1000;
+  }
+  if (['lb', 'lbs', 'pound', 'pounds'].includes(normalized)) {
+    return quantity / 2000;
+  }
+  return 0;
+}
+
+function isLimeProduct(record: Record<string, unknown>): boolean {
+  const id = record['productId'] ?? record['product'] ?? record['name'];
+  return typeof id === 'string' && /lime/i.test(id);
+}
+
 /** Lime tons on hand from the bounded inventory projection. */
 export function limeTonsOnHand(inventory: readonly unknown[]): number {
   let tons = 0;
   for (const raw of inventory) {
     const record = asRecord(raw);
-    if (record['productId'] !== 'lime' || record['unit'] !== 't') continue;
+    if (!isLimeProduct(record)) continue;
     const quantity = numberOf(record, 'quantity');
-    if (quantity !== undefined) tons += quantity;
+    if (quantity === undefined) continue;
+    tons += limeTonsIn(record['unit'], quantity);
   }
   return Math.round(tons * 1000) / 1000;
 }
@@ -280,10 +302,23 @@ export function LimeCard({
                 row.tonsPerAcre > 0 &&
                 kitted.length > 0 &&
                 row.status !== 'at-ceiling';
+              const spreadReason =
+                kitted.length === 0
+                  ? 'Add the lime kit to a spreader first'
+                  : row.tonsPerAcre === undefined || row.tonsPerAcre <= 0
+                    ? 'No lime rate is recommended for this field'
+                    : row.status === 'at-ceiling'
+                      ? 'Soil pH is already at the ceiling'
+                      : limeAction?.reason;
               return (
                 <li key={row.fieldId} className="space-y-1 rounded border p-2">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="font-mono text-xs">{row.fieldId}</span>
+                    <span className="text-xs font-medium">
+                      {fieldEntityLabel({
+                        fieldId: row.fieldId,
+                        acres: row.acres,
+                      })}
+                    </span>
                     <Badge variant={verdict.variant}>{verdict.label}</Badge>
                     {row.stale ? (
                       <Badge variant="destructive">Lime stale</Badge>
@@ -299,14 +334,7 @@ export function LimeCard({
                         variant="outline"
                         className="ml-auto"
                         disabled={!canSpread}
-                        title={
-                          kitted.length === 0
-                            ? 'Add the lime kit to a spreader first'
-                            : row.tonsPerAcre === undefined ||
-                                row.tonsPerAcre <= 0
-                              ? 'No lime rate is recommended for this field'
-                              : limeAction.reason
-                        }
+                        title={spreadReason}
                         onClick={() =>
                           onOpenAction(
                             limeAction.id,
@@ -318,9 +346,17 @@ export function LimeCard({
                       </Button>
                     )}
                   </div>
+                  {canSpread || spreadReason === undefined ? null : (
+                    <p className="text-[10px] text-muted-foreground">
+                      {spreadReason}
+                    </p>
+                  )}
                   {row.ph === undefined ? null : (
                     <MetricGauge
-                      label={`pH · ${row.fieldId}`}
+                      label={`pH · ${fieldEntityLabel({
+                        fieldId: row.fieldId,
+                        acres: row.acres,
+                      })}`}
                       value={row.ph}
                       max={14}
                       unit=""
@@ -348,7 +384,7 @@ export function LimeCard({
                     row.ph === undefined ||
                     row.expectedPh === undefined
                       ? ''
-                      : ` · pH ${row.ph} -> ${row.expectedPh} (est. +${row.expectedPhDelta})`}
+                      : ` · pH ${row.ph} -> ${row.expectedPh} (forecast +${row.expectedPhDelta}, assuming incorporation)`}
                   </p>
                 </li>
               );
@@ -357,7 +393,12 @@ export function LimeCard({
         )}
         {acidic.length === 0 ? null : (
           <p className="text-[11px] text-muted-foreground">
-            Most acidic: {acidic[0]?.fieldId} at pH {acidic[0]?.ph}.
+            Most acidic:{' '}
+            {fieldEntityLabel({
+              fieldId: acidic[0]?.fieldId ?? '',
+              acres: acidic[0]?.acres,
+            })}{' '}
+            at pH {acidic[0]?.ph}.
           </p>
         )}
         {kitted.length > 0 ||

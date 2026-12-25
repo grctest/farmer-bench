@@ -58,6 +58,34 @@ describe('lot quality', () => {
     expect(byLabel.get('Quote as of')?.value).toBe('day 12');
   });
 
+  test('reports a stale market close as the quote age', () => {
+    const stale: SaleableLotView = {
+      ...lot,
+      quoteYearIndex: 0,
+      quoteDay: 9,
+      quoteAgeDays: 3,
+    };
+    const lines = lotQuality(stale, { currentDay: 12 });
+    const quote = lines.find((line) => line.label === 'Quote as of');
+    expect(quote?.value).toBe('day 9');
+    expect(quote?.reason).toBe('stale by 3 days');
+    expect(quote?.tone).toBe('warning');
+  });
+
+  test('a same-day close reads as current instead of unpriced staleness', () => {
+    const fresh: SaleableLotView = {
+      ...lot,
+      quoteYearIndex: 0,
+      quoteDay: 12,
+      quoteAgeDays: 0,
+    };
+    const lines = lotQuality(fresh, { currentDay: 12 });
+    const quote = lines.find((line) => line.label === 'Quote as of');
+    expect(quote?.value).toBe('day 12');
+    expect(quote?.reason).toBe('current with the day-close market');
+    expect(quote?.tone).toBe('muted');
+  });
+
   test('omits absent factors instead of inventing them', () => {
     const bare: SaleableLotView = {
       lotId: 'LOT-2',
@@ -75,8 +103,18 @@ describe('lot quality', () => {
       sampleGradeSuspected: false,
       enablingTool: 'sell_spot',
     };
-    const labels = lotQuality(bare).map((line) => line.label);
-    expect(labels).toEqual(['Base price', 'Net quote']);
+    const lines = lotQuality(bare);
+    const labels = lines.map((line) => line.label);
+    expect(labels).toEqual([
+      'Base price',
+      'Net quote',
+      'Protein',
+      'Mycotoxin risk',
+      'Enabling action',
+    ]);
+    const byLabel = new Map(lines.map((line) => [line.label, line]));
+    expect(byLabel.get('Protein')?.value).toBe('not published');
+    expect(byLabel.get('Mycotoxin risk')?.value).toBe('no test result');
   });
 
   test('names flower detail as not published instead of inventing it', () => {
@@ -90,9 +128,74 @@ describe('lot quality', () => {
     expect(line?.reason).toContain('vase life');
   });
 
+  test('names the flower grade and pendant detail instead of inventing them', () => {
+    const lines = lotQuality({
+      ...lot,
+      cropId: 'sunflower_flowers',
+      unit: 'bunch',
+      flowerGrade: 'Fancy',
+    });
+    expect(lines.find((entry) => entry.label === 'Flower grade')?.value).toBe(
+      'Fancy',
+    );
+    const line = lines.find((entry) => entry.label === 'Flower detail');
+    expect(line?.value).toBe('not published');
+    expect(line?.reason).toContain('vase life');
+  });
+
+  test('surfaces harvest sprout damage, DON risk and fusarium refusal', () => {
+    const lines = lotQuality({
+      ...lot,
+      sproutDamagePct: 12,
+      donRiskPct: 6,
+      fusariumRejected: true,
+    });
+    const byLabel = new Map(lines.map((entry) => [entry.label, entry]));
+    expect(byLabel.get('Sprout damage')?.value).toBe('12%');
+    expect(byLabel.get('Sprout damage')?.tone).toBe('warning');
+    expect(byLabel.get('DON risk')?.value).toBe('6%');
+    expect(byLabel.get('DON risk')?.tone).toBe('danger');
+    expect(byLabel.get('Fusarium')?.value).toBe('rejected');
+  });
+
+  test('a clean sprout reading is muted not hidden', () => {
+    const lines = lotQuality({ ...lot, sproutDamagePct: 0 });
+    const sprout = lines.find((entry) => entry.label === 'Sprout damage');
+    expect(sprout?.value).toBe('0%');
+    expect(sprout?.tone).toBe('muted');
+  });
+
   test('warns about bin mixing only when dockage is positive', () => {
     expect(mixingWarning(lot)).toContain('Bin mixing dockage 2%');
     expect(mixingWarning({ ...lot, binMixingDockagePct: 0 })).toBeUndefined();
+  });
+
+  test('shows the wet-holding spoilage clock from the published limit', () => {
+    const lines = lotQuality({
+      ...lot,
+      wetHoldingHours: 2,
+      wetHoldingLimitHours: 6,
+    });
+    const wet = lines.find((entry) => entry.label === 'Wet holding');
+    expect(wet?.reason).toBe('4h before spoilage risk');
+
+    const past = lotQuality({
+      ...lot,
+      wetHoldingHours: 8,
+      wetHoldingLimitHours: 6,
+    });
+    expect(
+      past.find((entry) => entry.label === 'Wet holding')?.reason,
+    ).toContain('spoilage risk reached');
+
+    const unknown = lotQuality({
+      ...lot,
+      wetHoldingHours: 2,
+      wetHoldingLimitHours: null,
+    });
+    expect(unknown.find((entry) => entry.label === 'Wet holding')?.reason).toBe(
+      'days-to-risk not published',
+    );
   });
 });
 
@@ -190,6 +293,35 @@ describe('buyer comparison', () => {
     expect(byId.get('MILL-2')?.netEstimateCents).toBe(420);
   });
 
+  test('applies published payment terms so the comparison is not standing-only', () => {
+    const rows = buyerComparison(
+      { ...lot, netQuoteCentsPerUnit: 500, buyerStandingMultiplier: 1 },
+      [
+        {
+          counterpartyId: 'NET-30',
+          score: 60,
+          band: 'neutral',
+          priceMultiplier: 1,
+          termsMultiplier: 0.97,
+          deliveryMissPenaltyCents: 1000,
+        },
+        {
+          counterpartyId: 'CASH',
+          score: 60,
+          band: 'neutral',
+          priceMultiplier: 1,
+          termsMultiplier: 1,
+          deliveryMissPenaltyCents: 0,
+        },
+      ],
+    );
+    const byId = new Map(rows.map((row) => [row.counterpartyId, row]));
+    expect(byId.get('NET-30')?.netAfterTermsCents).toBe(485);
+    expect(byId.get('NET-30')?.netAfterPenaltyCents).toBe(-515);
+    expect(byId.get('CASH')?.netAfterTermsCents).toBe(500);
+    expect(rows[0]?.counterpartyId).toBe('CASH');
+  });
+
   test('is empty when the lot has no standing multiplier', () => {
     expect(
       buyerComparison(
@@ -257,7 +389,12 @@ describe('storageLotPassport', () => {
     const passport = storageLotPassport({ lotId: 'LOT-1', productId: 'wheat' });
     expect(passport.flags).toEqual([]);
     expect(passport.rows).toEqual([
-      { label: 'Quality', value: 'not reported' },
+      {
+        label: 'Mycotoxin risk',
+        value: 'no test result',
+        reason: 'a clean lot and an untested lot both publish no index',
+        tone: 'muted',
+      },
     ]);
 
     const clean = storageLotPassport({
@@ -267,6 +404,30 @@ describe('storageLotPassport', () => {
       holdingTempC: 12,
     });
     expect(clean.flags).toEqual([]);
+  });
+
+  test('names the mycotoxin band and the 50 sample-grade gate', () => {
+    const passport = storageLotPassport({
+      lotId: 'LOT-MTOX',
+      productId: 'wheat',
+      mycotoxinRiskIndex: 62,
+    });
+    const row = passport.rows.find((entry) => entry.label === 'Mycotoxin risk');
+    expect(row?.tone).toBe('danger');
+    expect(row?.reason).toContain('50 sample-grade gate');
+  });
+
+  test('treats a cut sunflower bunch as flowers, not grain', () => {
+    const passport = storageLotPassport({
+      lotId: 'LOT-SUN',
+      productId: 'sunflower',
+      unit: 'bunch',
+      moisturePct: 80,
+    });
+    const moisture = passport.rows.find((entry) => entry.label === 'Moisture');
+    expect(moisture?.value).toBe('80%');
+    expect(moisture?.reason).toBeUndefined();
+    expect(passport.flags).toEqual([]);
   });
 });
 
@@ -300,6 +461,17 @@ describe('storageGuidance', () => {
     expect(wet.risks.join(' ')).toContain('19%');
     expect(wet.risks.join(' ')).toContain('15%');
     expect(wet.actionHint).toContain('aer');
+  });
+
+  test('names the dry-bean drying-air ceiling', () => {
+    const bean = storageGuidance({
+      lotId: 'LOT-B',
+      productId: 'dry_bean',
+      unit: 'bu',
+      moisturePct: 17,
+    });
+    expect(bean.className).toBe('grain');
+    expect(bean.drying).toContain('35 °C');
   });
 
   test('flags grain heating only from a reported warm temperature', () => {

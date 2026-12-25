@@ -315,6 +315,9 @@ export function assignGuardian(
   if (dog.speciesId !== 'guardian_dog' && dog.speciesId !== 'dog') {
     return { ok: false, state, code: 'NOT_A_GUARDIAN_DOG' };
   }
+  if (herdId === guardianHerdId) {
+    return { ok: false, state, code: 'GUARDIAN_SELF_ASSIGNED' };
+  }
   if (dog.head <= 0) {
     return { ok: false, state, code: 'GUARDIAN_NOT_LIVE' };
   }

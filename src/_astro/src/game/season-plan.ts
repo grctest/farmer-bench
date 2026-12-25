@@ -66,6 +66,18 @@ function windowText(window: PlantingCalendarWindow): string {
   return `${MONTHS[window.startMonth - 1] ?? window.startMonth} ${window.startDay} - ${MONTHS[window.endMonth - 1] ?? window.endMonth} ${window.endDay}`;
 }
 
+const JAN_MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+function janDayText(day: number): string {
+  let remaining = Math.max(1, Math.floor(day));
+  let month = 0;
+  while (month < 11 && remaining > (JAN_MONTH_DAYS[month] ?? 31)) {
+    remaining -= JAN_MONTH_DAYS[month] ?? 31;
+    month += 1;
+  }
+  return `${MONTHS[month]} ${remaining}`;
+}
+
 export function cropPlan(
   field: FieldChoice | undefined,
   action: GameActionView | undefined,
@@ -132,12 +144,15 @@ export function cropPlan(
         tone: 'info',
       });
     }
-    // The final insurance day is engine-owned and not projected into this
-    // view yet; say so rather than invent a date.
+    // The final insurance day comes from the engine's RMA profiles; say so
+    // rather than invent a date when the field view does not carry one.
     lines.push({
       label: 'Insurance deadline',
-      value: 'not published to this view',
-      tone: 'muted',
+      value:
+        field?.finalPlantingDay === undefined
+          ? 'not published to this view'
+          : `day ${field.finalPlantingDay} (${janDayText(field.finalPlantingDay)})`,
+      tone: field?.finalPlantingDay === undefined ? 'muted' : 'info',
     });
     if (field?.soilTemperatureC !== undefined) {
       const gate = field.minSoilTempC;

@@ -28,6 +28,15 @@ const lot = {
 };
 
 describe('sale estimate', () => {
+  test('settles the estimate net last, like the elevator ticket', () => {
+    const estimate = estimateSale(lot);
+    const labels = estimate.rows.map((row) => row.label);
+    expect(labels.at(-1)).toBe('Net quote');
+    expect(labels.indexOf('Gross at base price')).toBeLessThan(
+      labels.indexOf('Net quote'),
+    );
+  });
+
   test('itemizes the haircut and totals to net', () => {
     const estimate = estimateSale(lot);
     expect(estimate.haircutCentsPerUnit).toBe(12);

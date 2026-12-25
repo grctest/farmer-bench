@@ -143,8 +143,13 @@ function DealerRow({
           className="flex w-full flex-wrap items-baseline gap-2 text-left"
         >
           <span className="font-medium">{machine.name}</span>
-          <span className="rounded border px-1 text-[10px] uppercase">
-            {machine.tier}
+          <span
+            className="rounded border px-1 text-[10px] uppercase"
+            title="Tier gate for this machine"
+          >
+            {/^T\d+$/i.test(machine.tier)
+              ? `Tier ${machine.tier.slice(1)}`
+              : machine.tier}
           </span>
           {machine.powerHp === undefined ? null : (
             <span className="text-xs tabular-nums">{machine.powerHp} hp</span>
@@ -319,6 +324,11 @@ export function ShopDialog({
             <p className="text-sm text-muted-foreground">
               Cash {money(context.finance.cashCents)} · delivery follows each
               machine's lead time
+            </p>
+            <p className="text-[11px] text-muted-foreground">
+              What it does: adds the item to the farm. What it does not do:
+              machinery is not usable until delivered, seeds only plant seed,
+              and inputs are consumed by operations — none of them sell.
             </p>
           </div>
           <Button size="sm" variant="outline" onClick={onClose}>

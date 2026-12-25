@@ -32,6 +32,8 @@ export interface PowerSummary {
 
 export interface ServiceQueueRow {
   readonly id: string;
+  /** Player-facing asset name when the record publishes one. */
+  readonly label?: string;
   readonly serviceDueDay?: number;
   readonly daysLeft?: number;
   readonly feeCents?: number;
@@ -106,6 +108,16 @@ function idOf(raw: unknown, index: number): string {
     }
   }
   return `asset-${index + 1}`;
+}
+
+function labelOf(raw: unknown): string | undefined {
+  const record = asRecord(raw);
+  const label = record['label'];
+  if (typeof label === 'string' && label.length > 0) return label;
+  const fieldLabel = fieldsOf(raw)['label'];
+  return typeof fieldLabel === 'string' && fieldLabel.length > 0
+    ? fieldLabel
+    : undefined;
 }
 
 function kindOf(raw: unknown): string {
@@ -194,6 +206,8 @@ export function automationChoices(
 
 export function automationPlan(
   asset: AutomationAsset | undefined,
+  /** Authoritative rule-bound state from the automation slice, when it has one. */
+  ruleBoundOverride?: boolean,
 ): AutomationPlan {
   const lines: PlanLine[] = [];
   const warnings: string[] = [];
@@ -201,7 +215,8 @@ export function automationPlan(
 
   const fields = fieldsOf(asset);
   const ruleHit = Object.entries(fields).find(([key]) => RULE_KEY.test(key));
-  const ruleBound = ruleHit !== undefined && !isEmpty(ruleHit[1]);
+  const ruleBound =
+    ruleBoundOverride ?? (ruleHit !== undefined && !isEmpty(ruleHit[1]));
   if (!ruleBound) warnings.push(UNBOUND_RULE);
 
   const used = new Set<string>();
@@ -298,6 +313,7 @@ export function serviceQueue(records: readonly unknown[]): ServiceQueueRow[] {
     }
     rows.push({
       id: idOf(raw, index),
+      ...(labelOf(raw) === undefined ? {} : { label: labelOf(raw) }),
       ...(serviceDueDay === undefined ? {} : { serviceDueDay }),
       ...(daysLeft === undefined ? {} : { daysLeft }),
       ...(feeCents === undefined ? {} : { feeCents }),
@@ -331,6 +347,8 @@ export interface AutomationLogEntry {
   /** Plain-language verdict; a no-op never reads as applied work. */
   readonly outcomeLabel: string;
   readonly enablingTool?: string;
+  /** Automation asset the notice came from, parsed from the engine notice id. */
+  readonly assetId?: string;
 }
 
 /** Codes that report a deliberate no-op rather than real work. */
@@ -396,10 +414,22 @@ export function automationLogEntries(
           ? 'delivered'
           : 'notice';
     const enablingTool = record['enablingTool'];
+    const noticeId = record['id'];
+    const assetId =
+      typeof noticeId === 'string' && noticeId.startsWith('NOTICE-AUTO-EFFECT-')
+        ? (() => {
+            const rest = noticeId.slice('NOTICE-AUTO-EFFECT-'.length);
+            const marker = `-${code}`;
+            const at = rest.indexOf(marker);
+            return at > 0 ? rest.slice(0, at) : undefined;
+          })()
+        : typeof record['assetId'] === 'string'
+          ? record['assetId']
+          : undefined;
     entries.push({
       id:
-        typeof record['id'] === 'string'
-          ? record['id']
+        typeof noticeId === 'string'
+          ? noticeId
           : `${code}-${String(day)}-${index}`,
       day,
       code,
@@ -412,6 +442,7 @@ export function automationLogEntries(
       ...(typeof enablingTool === 'string' && enablingTool.length > 0
         ? { enablingTool }
         : {}),
+      ...(assetId === undefined ? {} : { assetId }),
     });
   });
   return sort(

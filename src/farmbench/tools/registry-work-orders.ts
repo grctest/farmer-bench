@@ -1,7 +1,19 @@
 /** Implements crop, field, and fertilizer work-order creation and activation. */
 
 import { kilogramsPerHectareToPoundsPerAcre } from '../core/units.ts';
-import { firstTankMixConflict } from '../engine/application-constraints.ts';
+import {
+  CROP_PROTECTION_LABELS,
+  CROP_STAGE_LADDER,
+  firstTankMixConflict,
+  stageAllowed,
+} from '../engine/application-constraints.ts';
+import { fieldMoaResistance } from '../engine/agronomy.ts';
+import { fishPondForField } from '../engine/animal-enterprises.ts';
+import {
+  pestGuildForProduct,
+  pestTreatmentChargeCents,
+  treatmentProfileForGuild,
+} from '../engine/pests.ts';
 import { MIN_BALE_RESIDUE_KG_HA } from '../engine/crop-operations.ts';
 import { isHeterogeneousField } from '../engine/crop-zones.ts';
 import { applyEffects } from '../engine/effects.ts';
@@ -906,6 +918,20 @@ export function createOperationWorkOrder(
   const field = state.fields.find((item) => item.id === fieldId);
   if (field === undefined) {
     return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+  }
+  // A field reserved by a fish pond cannot carry a crop work order: refuse
+  // before booking and name the pond read that explains why.
+  const pond = fishPondForField(state, fieldId);
+  if (pond !== undefined) {
+    return {
+      state,
+      code: 'FIELD_UNAVAILABLE',
+      data: {
+        fieldId,
+        pondId: pond.id,
+        enablingTool: 'get_fish_pond_status',
+      },
+    };
   }
   if (!WORK_ORDER_OPERATIONS.includes(operation as never)) {
     return { state, code: 'VALIDATION_ERROR', data: { operation } };
@@ -2336,6 +2362,35 @@ export function createSprayWorkOrder(
   });
   const flagged = labelChecks.state;
   const warnings = labelChecks.warnings;
+  // The Night settles the spray charge from the field's crop profile; refuse a
+  // booking the farm cannot cover so the charge cannot drive cash negative.
+  const sprayGuild = pestGuildForProduct(productId);
+  const sprayCropId = field.cropStand?.cropId;
+  const sprayProfile =
+    sprayGuild === undefined || sprayCropId === undefined
+      ? undefined
+      : treatmentProfileForGuild({ cropId: sprayCropId, guild: sprayGuild });
+  if (sprayProfile !== undefined) {
+    const requiredCents = pestTreatmentChargeCents(sprayProfile, acres);
+    const availableCreditCents = Math.max(
+      0,
+      state.finance.operatingLineCents - state.finance.debtCents,
+    );
+    if (requiredCents > state.finance.cashCents + availableCreditCents) {
+      return {
+        state,
+        code: 'INSUFFICIENT_FUNDS',
+        data: {
+          fieldId,
+          productId,
+          requiredCents,
+          cashCents: state.finance.cashCents,
+          availableCreditCents,
+          enablingTool: 'borrow_operating_line',
+        },
+      };
+    }
+  }
   // One booked unit value for the product on hand: completion prices an
   // over-application shortfall from the lots it actually consumed, and this
   // stamp is the fallback when it consumed none.
@@ -2398,6 +2453,14 @@ export function createSprayWorkOrder(
     sprayZones.zones === undefined &&
     (field.zones as readonly { id: string }[] | undefined) !== undefined &&
     isHeterogeneousField(field.zones as never);
+  const sprayLabel = CROP_PROTECTION_LABELS[productId];
+  const lateApplication = !stageAllowed(
+    growthStageAtApplication,
+    CROP_STAGE_LADDER,
+    sprayLabel?.stageCutoffStage,
+  );
+  const moaResistance = fieldMoaResistance(flagged.workOrders, fieldId);
+  const weedSeedbank = field.weedSeedbank ?? 0.15;
   return {
     ...booked,
     data: {
@@ -2412,6 +2475,12 @@ export function createSprayWorkOrder(
         fieldId,
         state.clock,
       ),
+      resistance: Math.round(moaResistance * 100) / 100,
+      seedbankPct: Math.round(weedSeedbank * 1000) / 10,
+      ...(growthStageAtApplication === undefined
+        ? {}
+        : { growthStage: growthStageAtApplication }),
+      ...(lateApplication ? { lateApplication: true } : {}),
       ...(sprayHetero
         ? {
             notices: [

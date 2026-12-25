@@ -312,7 +312,9 @@ describe('zoned harvest parity: sclerotinia', () => {
       sprays: [],
     });
     expect(unsprayed.diseasePressure).toBeCloseTo(0.6, 10);
-    expect(unsprayed.diseaseFactor).toBeCloseTo(0.85, 10);
+    // Pressure 0.6 is above the 0.55 timing band: a missed protectant window
+    // applies the 0.6 sample value factor on top of the 0.85 severity factor.
+    expect(unsprayed.diseaseFactor).toBeCloseTo(0.6, 10);
     expect(unsprayed.diseaseGrade).toBe('sample');
     const protectedRow = sclerotiniaHarvestSettlement({
       cropId: 'dry_bean',

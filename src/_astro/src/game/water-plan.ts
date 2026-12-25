@@ -89,6 +89,8 @@ export type WaterSourceKind = 'well' | 'river' | 'pivot';
 
 export interface WaterSourceRow {
   readonly id: string;
+  /** Player-facing name the record carries, when it has one. */
+  readonly label?: string;
   readonly kind: WaterSourceKind;
   readonly lpm?: number;
   readonly annualMl?: number;
@@ -158,6 +160,7 @@ export function waterSources(
     const row: WaterSourceRow = {
       id: record.id,
       kind,
+      ...(record.label === undefined ? {} : { label: record.label }),
       ...(lpm === undefined ? {} : { lpm }),
       ...(annualMl === undefined ? {} : { annualMl }),
       ...(reliabilityPct === undefined ? {} : { reliabilityPct }),
@@ -496,6 +499,8 @@ export interface DroughtBand {
   readonly pctOfNormal?: number;
   readonly source?: string;
   readonly tone: DroughtTone;
+  /** Plain-language band word: Normal / Moderate drought / Severe drought. */
+  readonly label?: string;
 }
 
 function findNumber(
@@ -646,6 +651,82 @@ export function rightExpiryNotice(
     label: `${years} year${years === 1 ? '' : 's'} left`,
     tone: 'future',
   };
+}
+
+export interface StockWaterRow {
+  readonly herdId: string;
+  readonly head?: number;
+  readonly waterReserveL?: number;
+  readonly waterDaysRemaining?: number;
+  readonly frozenWaterFraction?: number;
+  /** Number-plus-word frozen share, e.g. "40% · half frozen". */
+  readonly frozenShareText?: string;
+  readonly troughSpaces?: number;
+  readonly flowLpm?: number;
+  readonly heated?: boolean;
+  readonly qualityScore?: number | null;
+  /** Freeze verdict: heated, unheated, or no trough record. */
+  readonly freezeState: 'heated' | 'unheated' | 'not reported';
+}
+
+function frozenShareWord(fraction: number): string {
+  if (fraction <= 0) return 'none frozen';
+  if (fraction < 0.25) return 'light freeze';
+  if (fraction < 0.6) return 'half frozen';
+  return 'mostly frozen';
+}
+
+/**
+ * Stock-water trough rows from the herd observation's nutrition block: each
+ * herd's trough spaces, flow, heater status and frozen share. Every value is
+ * read from the published observation; an absent record stays absent.
+ */
+export function stockWaterRows(herds: readonly unknown[]): StockWaterRow[] {
+  const rows: StockWaterRow[] = [];
+  for (const raw of herds) {
+    const herd = asRecord(raw);
+    const herdId =
+      typeof herd['id'] === 'string' && herd['id'].length > 0
+        ? herd['id']
+        : undefined;
+    if (herdId === undefined) continue;
+    const nutrition = asRecord(herd['nutrition']);
+    if (Object.keys(nutrition).length === 0) continue;
+    const water = asRecord(nutrition['waterQuality']);
+    const head = numeric(herd['head']);
+    const waterReserveL = numeric(nutrition['waterReserveL']);
+    const waterDaysRemaining = numeric(nutrition['waterDaysRemaining']);
+    const frozen = numeric(nutrition['frozenWaterFraction']);
+    const troughSpaces = numeric(water['troughSpaces']);
+    const flowLpm = numeric(water['flowLpm']);
+    const heated =
+      typeof water['heated'] === 'boolean' ? water['heated'] : undefined;
+    const qualityScore = numeric(water['qualityScore']);
+    const freezeState: StockWaterRow['freezeState'] =
+      troughSpaces === undefined && heated === undefined
+        ? 'not reported'
+        : heated === true
+          ? 'heated'
+          : 'unheated';
+    rows.push({
+      herdId,
+      ...(head === undefined ? {} : { head }),
+      ...(waterReserveL === undefined ? {} : { waterReserveL }),
+      ...(waterDaysRemaining === undefined ? {} : { waterDaysRemaining }),
+      ...(frozen === undefined ? {} : { frozenWaterFraction: frozen }),
+      ...(frozen === undefined
+        ? {}
+        : {
+            frozenShareText: `${Math.round(frozen * 100)}% · ${frozenShareWord(frozen)}`,
+          }),
+      ...(troughSpaces === undefined ? {} : { troughSpaces }),
+      ...(flowLpm === undefined ? {} : { flowLpm }),
+      ...(heated === undefined ? {} : { heated }),
+      ...(qualityScore === undefined ? {} : { qualityScore }),
+      freezeState,
+    });
+  }
+  return rows;
 }
 
 export interface WinterisationChecklistRow {
@@ -997,6 +1078,10 @@ export function zoneFactors(fields: readonly unknown[]): ZoneFactorRow[] {
 
 export interface SensorConfidenceRow {
   readonly sensorId: string;
+  /** Player-facing name the record carries, when it has one. */
+  readonly label?: string;
+  /** Field the sensor sits on, when the record publishes one. */
+  readonly fieldId?: string;
   readonly confidencePct?: number;
   readonly lastReadDay?: number;
   readonly status?: string;
@@ -1024,6 +1109,12 @@ export function sensorConfidence(
     if (!sensorish) continue;
 
     const sensorId = record.id;
+    const fieldId =
+      typeof fields['fieldId'] === 'string'
+        ? fields['fieldId']
+        : typeof fields['field_id'] === 'string'
+          ? fields['field_id']
+          : undefined;
     const confidenceEntry = numberEntryMatching(
       entries,
       /confidence|accuracy/i,
@@ -1048,6 +1139,8 @@ export function sensorConfidence(
 
     const row: SensorConfidenceRow = {
       sensorId,
+      ...(record.label === undefined ? {} : { label: record.label }),
+      ...(fieldId === undefined ? {} : { fieldId }),
       ...(confidencePct === undefined ? {} : { confidencePct }),
       ...(lastReadDay === undefined ? {} : { lastReadDay }),
       ...(status === undefined ? {} : { status }),
@@ -1086,6 +1179,12 @@ export function droughtBand(fields: readonly unknown[]): DroughtBand {
     source: found.key,
     tone:
       pctOfNormal >= 80 ? 'success' : pctOfNormal >= 50 ? 'warning' : 'danger',
+    label:
+      pctOfNormal >= 80
+        ? 'Normal'
+        : pctOfNormal >= 50
+          ? 'Moderate drought'
+          : 'Severe drought',
   };
 }
 
@@ -1094,6 +1193,10 @@ export interface WaterServiceView {
   readonly sourceId: string;
   readonly kind: string;
   readonly flowPerHour?: number;
+  readonly annualLimitMl?: number;
+  readonly usedMl?: number;
+  readonly remainingMl?: number;
+  readonly dailyCapacityMm?: number;
   readonly tariffCentsPerUnit?: number;
   readonly tariffUnit?: string;
   readonly reliabilityPct?: number;
@@ -1134,6 +1237,10 @@ export function waterServiceView(
     if (fieldId === undefined) continue;
     const curtailment = asRecord(service['curtailment']);
     const flowPerHour = numeric(service['flowPerHour']);
+    const annualLimitMl = numeric(service['annualLimitMl']);
+    const usedMl = numeric(service['usedMl']);
+    const remainingMl = numeric(service['remainingMl']);
+    const dailyCapacityMm = numeric(service['dailyCapacityMm']);
     const tariffCentsPerUnit = numeric(service['tariffCentsPerUnit']);
     const reliabilityPct = numeric(service['reliabilityPct']);
     const curtailmentRightPct = numeric(curtailment['rightPct']);
@@ -1153,6 +1260,10 @@ export function waterServiceView(
         typeof service['sourceId'] === 'string' ? service['sourceId'] : 'none',
       kind: typeof service['kind'] === 'string' ? service['kind'] : 'unknown',
       ...(flowPerHour === undefined ? {} : { flowPerHour }),
+      ...(annualLimitMl === undefined ? {} : { annualLimitMl }),
+      ...(usedMl === undefined ? {} : { usedMl }),
+      ...(remainingMl === undefined ? {} : { remainingMl }),
+      ...(dailyCapacityMm === undefined ? {} : { dailyCapacityMm }),
       ...(tariffCentsPerUnit === undefined ? {} : { tariffCentsPerUnit }),
       ...(typeof service['tariffUnit'] === 'string'
         ? { tariffUnit: service['tariffUnit'] }
@@ -1431,6 +1542,8 @@ export function blockedAccessRows(
 /** One energy installation with the structure condition that derates it. */
 export interface EnergySiteRow {
   readonly id: string;
+  /** Player-facing name the record carries, when it has one. */
+  readonly label?: string;
   readonly technology?: string;
   readonly fieldId?: string;
   readonly acres?: number;
@@ -1447,6 +1560,10 @@ export interface EnergySiteRow {
   readonly settlementDueDay?: number;
   /** True when the last settlement belongs to the current crop year. */
   readonly settledThisYear?: boolean;
+  /** The day's solar resource (MJ/m2) the engine metered production from. */
+  readonly solarMjToday?: number;
+  /** Today's metered production for a solar site, when the engine publishes it. */
+  readonly todayKwh?: number;
 }
 
 const ENERGY_SITE_KIND = /^energy.?site$/i;
@@ -1487,6 +1604,8 @@ export function energySiteRows(
     const lastSettledKwhGenerated = numeric(fields['lastSettledKwhGenerated']);
     const lastSettledYearIndex = numeric(fields['lastSettledYearIndex']);
     const settlementDueDay = numeric(fields['settlementDueDay']);
+    const solarMjToday = numeric(fields['solarMjToday']);
+    const todayKwh = numeric(fields['todayKwh']);
     const currentYearIndex =
       yearIndex !== undefined && Number.isFinite(yearIndex)
         ? yearIndex
@@ -1498,6 +1617,7 @@ export function energySiteRows(
     return [
       {
         id: record.id,
+        ...(record.label === undefined ? {} : { label: record.label }),
         ...(technology === undefined ? {} : { technology }),
         ...(fieldId === undefined ? {} : { fieldId }),
         ...(acres === undefined ? {} : { acres }),
@@ -1515,6 +1635,8 @@ export function energySiteRows(
         ...(lastSettledYearIndex === undefined ? {} : { lastSettledYearIndex }),
         ...(settlementDueDay === undefined ? {} : { settlementDueDay }),
         ...(settledThisYear === undefined ? {} : { settledThisYear }),
+        ...(solarMjToday === undefined ? {} : { solarMjToday }),
+        ...(todayKwh === undefined ? {} : { todayKwh }),
       },
     ];
   });

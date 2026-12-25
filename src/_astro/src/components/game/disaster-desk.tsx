@@ -3,7 +3,7 @@ import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import type { DisasterDeskView } from '@/game/desk-views';
 import { toolLabel } from '@/game/tool-labels';
-import { money } from '@/lib/format';
+import { money, titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types';
 
 // @lat: [[web-client#Web client#Components#Disaster desk]]
@@ -86,7 +86,7 @@ export function DisasterEventCard({
             ? 'warning'
             : 'info'
       }
-      hint={`Days active ${event.daysActive} · ${event.daysRemaining} day${event.daysRemaining === 1 ? '' : 's'} remaining${event.compoundFactor === undefined ? '' : ` · compound ×${event.compoundFactor}`}${event.campaignId === undefined ? '' : ` · campaign ${event.campaignId}`}`}
+      hint={`Started day ${event.startDay} · ${event.daysActive} day${event.daysActive === 1 ? '' : 's'} active · ${event.daysRemaining} day${event.daysRemaining === 1 ? '' : 's'} remaining${event.compoundFactor === undefined ? '' : ` · compound ×${event.compoundFactor}`}${event.campaignId === undefined ? '' : ` · campaign ${event.campaignId}`}`}
     >
       <p className={`text-xs ${MUTED}`}>
         Affects {event.affectedSystems.join(', ') || 'no system reported'}.
@@ -121,7 +121,10 @@ export function DisasterEventCard({
               {(event.documents ?? []).map((document) => (
                 <li key={document} className="flex items-center gap-2">
                   <input type="checkbox" checked readOnly tabIndex={-1} />
-                  <span className="font-mono">{document}</span>
+                  <span title={document}>
+                    {titleCase(document.replaceAll('_', ' '))}
+                  </span>
+                  <span className={`text-[10px] ${MUTED}`}>{document}</span>
                   <span className={MUTED}>filed</span>
                 </li>
               ))}
@@ -133,7 +136,10 @@ export function DisasterEventCard({
                     readOnly
                     tabIndex={-1}
                   />
-                  <span className="font-mono">{document}</span>
+                  <span title={document}>
+                    {titleCase(document.replaceAll('_', ' '))}
+                  </span>
+                  <span className={`text-[10px] ${MUTED}`}>{document}</span>
                   <span className="text-destructive">missing</span>
                 </li>
               ))}
@@ -172,7 +178,7 @@ export function ResponseRecap({
       hint="Advisory - no payment and no loss removed. The engine grades actions, not dollars."
     >
       <p className="text-xs">
-        Containment rate{' '}
+        Share of incidents contained{' '}
         <span className="tabular-nums">{response.containmentRatePct}%</span> ·
         grade{' '}
         <span className={MUTED}>
@@ -187,7 +193,10 @@ export function ResponseRecap({
           {response.incidents.map((incident) => (
             <li key={incident.id} className="rounded border p-2">
               <p className="flex flex-wrap items-baseline gap-2">
-                <span className="font-mono">{incident.id}</span>
+                <span title={incident.id}>
+                  {titleCase(incident.id.replaceAll('_', ' '))}
+                </span>
+                <span className={`text-[10px] ${MUTED}`}>{incident.id}</span>
                 <Badge variant="outline">{incident.kind}</Badge>
                 <Badge
                   variant={
@@ -211,8 +220,10 @@ export function ResponseRecap({
                 <Cents value={incident.lossPerDayCents} />
               </p>
               <p>
-                Taken: {incident.actionsTaken.join(', ') || 'none'} · remaining:{' '}
-                {incident.remainingActions.join(', ') || 'none'}
+                Taken:{' '}
+                {incident.actionsTaken.map(toolLabel).join(', ') || 'none'} ·
+                remaining:{' '}
+                {incident.remainingActions.map(toolLabel).join(', ') || 'none'}
               </p>
             </li>
           ))}

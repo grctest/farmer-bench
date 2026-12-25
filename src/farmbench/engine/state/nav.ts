@@ -6,8 +6,10 @@ import {
   type DetailedNavBreakdown,
   type FarmOutcome,
   forcedLiquidationBreakdown,
+  type NavBreakdown,
   type NavBucketBasis,
   navBasisLabels,
+  npcCapacityNavAdjustmentCents,
   scoreFarmRun,
 } from '../scoring.ts';
 import type { FarmState } from './types.ts';
@@ -31,8 +33,17 @@ export function openingNavCents(state: FarmState): number {
 // @lat: [[state-model#State model#NAV views]]
 /** Computes one NAV basis for a state, labeling the result with its basis and per-bucket bases. */
 export function navFor(state: FarmState, basis: NavBasis): NavValue {
-  const breakdown =
+  const raw =
     basis === 'holding' ? computeNav(state) : forcedLiquidationBreakdown(state);
+  const adjustment = npcCapacityNavAdjustmentCents(state, raw.total);
+  const breakdown: NavBreakdown =
+    adjustment === 0
+      ? raw
+      : {
+          ...raw,
+          npcCapacityAdjustmentCents: adjustment,
+          total: raw.total + adjustment,
+        };
   return {
     cents: assertSafeInteger(breakdown.total, 'operating NAV'),
     basis,

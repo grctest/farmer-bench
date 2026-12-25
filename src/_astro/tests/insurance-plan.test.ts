@@ -4,6 +4,7 @@ import {
   claimCauses,
   insurancePlan,
   policyChoices,
+  policyInsuredAcres,
 } from '../src/game/insurance-plan.ts';
 import { money } from '../src/lib/format.ts';
 
@@ -124,5 +125,22 @@ describe('insurance plan', () => {
     expect(line?.value).toContain('estimate');
     expect(line?.value).toContain(money(123_400));
     expect(line?.value).not.toBe(money(123_400));
+  });
+
+  test('exposes the insured acreage bound for the claim form', () => {
+    expect(
+      policyInsuredAcres(
+        policy({
+          kind: 'policy',
+          id: 'POL-7',
+          fields: { insuredAcres: 120 },
+        }),
+      ),
+    ).toBe(120);
+    expect(
+      policyInsuredAcres(
+        policy({ kind: 'policy', id: 'POL-8', fields: {} }),
+      ),
+    ).toBeUndefined();
   });
 });

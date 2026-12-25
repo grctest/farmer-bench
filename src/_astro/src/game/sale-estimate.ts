@@ -116,12 +116,12 @@ export function estimateSale(
             kind: 'debit' as const,
           },
         ]),
-    { label: 'Net quote', value: `${money(net)}/${lot.unit}` },
     {
       label: 'Gross at base price',
       value: money(grossCents),
       kind: 'credit' as const,
     },
+    { label: 'Net quote', value: `${money(net)}/${lot.unit}` },
   ];
   const ladder: SaleLadderRow[] = [
     { label: 'Base', value: `${money(base)}/${lot.unit}` },

@@ -209,28 +209,39 @@ describe('CC7-007: cracked-grain dockage is charged once', () => {
 });
 
 describe('CC7-004: on-board fuel burn is not charged to cash twice', () => {
-  test('a regime machine credits inventory for burn, not cash', () => {
+  test('an on-board-tank machine posts wear only; fuel was expensed at refuel', () => {
     const state = matureState();
     const order = harvestOrder(state, {});
-    const after = postWorkOrderCosts(state, order, 20, 0);
+    const after = postWorkOrderCosts(state, order, 20, 0.5);
     const posting = after.ledger.postings.at(-1);
     expect(posting?.entries).toBeDefined();
     expect(
       posting?.entries.some(
         (entry) => entry.accountId === 'fuel' && entry.direction === 'debit',
       ),
-    ).toBe(true);
+    ).toBe(false);
     expect(
       posting?.entries.some(
         (entry) =>
           entry.accountId === 'inventory' && entry.direction === 'credit',
+      ),
+    ).toBe(false);
+    expect(
+      posting?.entries.some(
+        (entry) => entry.accountId === 'repairs' && entry.direction === 'debit',
       ),
     ).toBe(true);
     expect(
       posting?.entries.some(
         (entry) => entry.accountId === 'cash' && entry.direction === 'credit',
       ),
-    ).toBe(false);
+    ).toBe(true);
+  });
+
+  test('a zero-burn, zero-wear pass on an on-board-tank machine posts nothing', () => {
+    const state = matureState();
+    const order = harvestOrder(state, {});
+    expect(postWorkOrderCosts(state, order, 20, 0)).toBe(state);
   });
 
   test('a non-regime machine still credits cash for burn', () => {

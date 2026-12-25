@@ -181,6 +181,7 @@ export function releaseBeneficials(
     releasedYearIndex: clock.yearIndex,
     releasedDay: clock.day,
     untilDay: Math.min(365, clock.day + profile.persistenceDays - 1),
+    ...(lot === undefined ? {} : { consumedLotId: lot.id }),
   };
   const ledger = postLedgerEntry(
     state.ledger,
@@ -239,6 +240,117 @@ export function beneficialProvenanceId(beneficialId: BeneficialId): string {
   return `beneficial-${registerId[beneficialId]}-release-band`;
 }
 
+/** What a beneficial targets. Every published profile targets pest guilds;
+ * disease-targeted beneficials are not published yet. Purpose: lets a surface
+ * label a release card as a pest release instead of inventing a target kind. */
+export function beneficialTargetKind(
+  _beneficialId: BeneficialId,
+): 'pest' | 'disease' {
+  return 'pest';
+}
+
+/** True when the persisted window was clipped at the crop-year boundary. */
+export function isBeneficialWindowTruncated(
+  release: BeneficialRelease,
+): boolean {
+  const profile = isBeneficialId(release.beneficialId)
+    ? BENEFICIAL_PROFILES[release.beneficialId]
+    : undefined;
+  if (profile === undefined) return false;
+  return release.releasedDay + profile.persistenceDays - 1 > 365;
+}
+
+/** Per-field cap summary so a surface can count active releases against the
+ * same active-window predicate and constant the handler enforces. */
+export function beneficialCapSummary(
+  field: FieldState,
+  clock: SimClock,
+): {
+  readonly active: number;
+  readonly max: number;
+  readonly remaining: number;
+} {
+  const active = (field.beneficials ?? []).filter((release) =>
+    isActiveBeneficialRelease(release, clock),
+  ).length;
+  return {
+    active,
+    max: MAX_BENEFICIAL_RELEASES_PER_FIELD,
+    remaining: Math.max(0, MAX_BENEFICIAL_RELEASES_PER_FIELD - active),
+  };
+}
+
+/** The strongest active release on a field (highest efficacy), or undefined
+ * when none are active. Purpose: surfaces can name the release carrying the
+ * field's suppression instead of leaving overlapping releases unexplained. */
+export function strongestBeneficialRelease(
+  field: FieldState,
+  clock: SimClock,
+): {
+  readonly id: string;
+  readonly beneficialId: string;
+  readonly efficacy: number;
+  readonly targetPestIds: readonly string[];
+} | undefined {
+  let best:
+    | {
+        readonly id: string;
+        readonly beneficialId: string;
+        readonly efficacy: number;
+        readonly targetPestIds: readonly string[];
+      }
+    | undefined;
+  for (const release of (field.beneficials ?? []).filter((candidate) =>
+    isActiveBeneficialRelease(candidate, clock),
+  )) {
+    const profile = isBeneficialId(release.beneficialId)
+      ? BENEFICIAL_PROFILES[release.beneficialId]
+      : undefined;
+    if (profile === undefined) continue;
+    if (best === undefined || profile.efficacy > best.efficacy) {
+      best = {
+        id: release.id,
+        beneficialId: release.beneficialId,
+        efficacy: profile.efficacy,
+        targetPestIds: profile.targetPestIds,
+      };
+    }
+  }
+  return best;
+}
+
+/** Advisory per-field eligibility for one beneficial, mirroring the handler's
+ * gates so a picker can disable incompatible fields with a reason. */
+export function beneficialFieldEligibility(
+  field: FieldState,
+  beneficialId: BeneficialId,
+  clock: SimClock,
+): {
+  readonly eligible: boolean;
+  readonly reason?: string;
+  readonly cropId?: string;
+} {
+  if (!isBeneficialId(beneficialId)) {
+    return { eligible: false, reason: 'UNKNOWN_PRODUCT' };
+  }
+  const cropId = field.cropStand?.cropId;
+  if (cropId === undefined) {
+    return { eligible: false, reason: 'NO_ACTIVE_CROP' };
+  }
+  if (!beneficialTargetsCrop(beneficialId, cropId)) {
+    return { eligible: false, reason: 'INCOMPATIBLE_BENEFICIAL', cropId };
+  }
+  if (
+    beneficialCapSummary(field, clock).remaining <= 0
+  ) {
+    return { eligible: false, reason: 'RECORD_CAP_EXCEEDED', cropId };
+  }
+  if (beneficialReleasedToday(field, beneficialId, clock)) {
+    return { eligible: false, reason: 'RELEASED_TODAY', cropId };
+  }
+  return { eligible: true, cropId };
+}
+
 /** Agent-facing projection of one field's active releases. Purpose: field
  * status and scouting can disclose release id, targets, days remaining and the
  * same suppression factor settlement uses. Owner: this module; Sync: use the
@@ -250,8 +362,14 @@ export function activeBeneficialReleaseView(
   readonly id: string;
   readonly beneficialId: string;
   readonly targetPestIds: readonly string[];
+  readonly targetKind: 'pest' | 'disease';
   readonly daysRemaining: number;
+  readonly untilDay: number;
+  readonly windowTruncated: boolean;
   readonly suppression: number;
+  readonly provenanceId: string | null;
+  readonly provisional: boolean;
+  readonly consumedLotId: string | null;
   readonly enablingTool: string;
 }[] {
   return (field.beneficials ?? [])
@@ -264,11 +382,26 @@ export function activeBeneficialReleaseView(
         id: release.id,
         beneficialId: release.beneficialId,
         targetPestIds: profile?.targetPestIds ?? [],
+        targetKind: isBeneficialId(release.beneficialId)
+          ? beneficialTargetKind(release.beneficialId)
+          : ('pest' as const),
         daysRemaining: release.untilDay - clock.day + 1,
+        untilDay: release.untilDay,
+        windowTruncated: isBeneficialWindowTruncated(release),
         suppression:
           profile === undefined
             ? 1
-            : beneficialFieldFactor(field, clock, profile.targetPestIds[0]),
+            : profile.targetPestIds.reduce(
+                (factor, pestId) =>
+                  Math.min(factor, beneficialSuppression(field, pestId, clock)),
+                1,
+              ),
+        provenanceId:
+          isBeneficialId(release.beneficialId)
+            ? beneficialProvenanceId(release.beneficialId)
+            : null,
+        provisional: isBeneficialId(release.beneficialId),
+        consumedLotId: release.consumedLotId ?? null,
         enablingTool: 'release_beneficials',
       };
     });

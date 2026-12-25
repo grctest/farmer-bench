@@ -38,10 +38,13 @@ export function HaulSettleWizard({
   const lot = lots.find((entry) => entry.lotId === lotId) ?? lots[0];
   const booking = bookings.find((entry) => entry.id === bookingId);
   const stage = deliveryStage(booking?.status);
-  const quantity =
+  const rawQuantity =
     quantityText === ''
       ? (lot?.quantity ?? 0)
       : Math.max(0, Number(quantityText) || 0);
+  const quantity = lot === undefined
+    ? Math.floor(rawQuantity)
+    : Math.min(lot.quantity, Math.floor(rawQuantity));
   const elevator = sales?.elevator;
   const estimate =
     lot === undefined
@@ -204,6 +207,8 @@ export function HaulSettleWizard({
               type="number"
               aria-label="Quantity to deliver"
               min={0}
+              max={lot?.quantity ?? undefined}
+              step={1}
               value={quantityText === '' ? (lot?.quantity ?? '') : quantityText}
               onChange={(event) => setQuantityText(event.target.value)}
               className="w-28 rounded border bg-background px-2 py-1"

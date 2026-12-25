@@ -1197,6 +1197,8 @@ export interface ZoneHarvestInput {
   readonly beeHazardLoss?: boolean;
   /** Calibrated shatter readout stamped on the zoned harvest report. */
   readonly shatterFactor?: number;
+  /** Acknowledged wrong-header pass: shells and cracks like the field path. */
+  readonly headerMismatch?: boolean;
 }
 
 /** A per-zone commodity lot with grade/moisture/dock provenance. */
@@ -1493,6 +1495,7 @@ export function harvestZone(
     grade,
     valueCentsPerUnit,
     ...(input.combineLossPct === undefined ? {} : { combineLossApplied: true }),
+    ...(input.headerMismatch === true ? { headerMismatch: true } : {}),
     ...(storageQuality === undefined ? {} : { storageQuality }),
     ...(input.sproutDamagePct === undefined
       ? {}

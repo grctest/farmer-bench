@@ -138,9 +138,30 @@ describe('destination board', () => {
     }
   });
 
+  test('keeps every published slot so the board can report truncation', () => {
+    const slots = Array.from({ length: 9 }, (_, index) => ({
+      slotId: `SLOT-0-01${index}`,
+      elevatorId: 'shared',
+      day: index + 1,
+      capacityUnits: 1000,
+      bookedUnits: 0,
+      farmBookedUnits: 0,
+      availableUnits: 1000,
+    }));
+    const board = destinationBoard({
+      ...elevator,
+      slots,
+      capacityUnits: 9000,
+      bookedUnits: 0,
+    });
+    expect(board.totalRows).toBe(9);
+    expect(board.rows).toHaveLength(7);
+  });
+
   test('an absent elevator slice still reports what is missing', () => {
     const board = destinationBoard(undefined);
     expect(board.rows).toEqual([]);
+    expect(board.totalRows).toBe(0);
     expect(board.capacityUnits).toBeUndefined();
     expect(board.notPublished.length).toBeGreaterThan(0);
   });

@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { asRecord } from '@/game/format.ts';
+import { fieldEntityLabel } from '@/game/entity-label';
 import {
   fieldIdOf,
   harvestLots,
@@ -233,6 +234,7 @@ export function PestDesk({ context, actions, onOpenAction }: DeskProps) {
     wildlifeCat,
     context.records,
     context.session.day,
+    context.fields,
   );
   const wildlifeChips = wildlifeFieldChips(context.fields);
   const scoutedFieldId =
@@ -880,7 +882,7 @@ export function PestDesk({ context, actions, onOpenAction }: DeskProps) {
                       >
                         {releaseFieldIds.map((fieldId) => (
                           <option key={fieldId} value={fieldId}>
-                            {fieldId}
+                            {fieldEntityLabel({ fieldId })}
                           </option>
                         ))}
                       </select>
@@ -1356,6 +1358,11 @@ export function PestDesk({ context, actions, onOpenAction }: DeskProps) {
                           : 'fresh'}
                     {chip.ageDays === null ? '' : ` · ${chip.ageDays} d`}
                   </Badge>
+                  {chip.confidencePct === null ? null : (
+                    <span className={MUTED}>
+                      confidence {chip.confidencePct}%
+                    </span>
+                  )}
                   {chip.birdDamagePct === undefined ? null : (
                     <span className={MUTED}>
                       bird damage {chip.birdDamagePct}%
@@ -1418,10 +1425,12 @@ export function PestDesk({ context, actions, onOpenAction }: DeskProps) {
                           key={`${kind}:${entry.id}`}
                           className="flex flex-wrap items-baseline gap-2"
                         >
-                          <span className="font-mono">{entry.id}</span>
-                          {entry.label === undefined ? null : (
-                            <span className={MUTED}>{entry.label}</span>
-                          )}
+                          <span>
+                            {entry.label ?? titleCase(kind)}
+                          </span>
+                          <span className="font-mono text-[10px] text-muted-foreground">
+                            {entry.id}
+                          </span>
                         </li>
                       ))}
                       {group.records.length > 8 ? (
@@ -1877,12 +1886,61 @@ function CropProtectionDrawer({
         {view === 'decide' ? (
           <div className="space-y-2 rounded border p-2 text-xs">
             <ThresholdMeter status={threshold} identity={selected.name} />
+            {selected.economicThreshold === undefined ? null : (
+              <div className="flex items-baseline justify-between text-[11px]">
+                <span className={MUTED}>
+                  Economic threshold (break-even)
+                </span>
+                <span className="tabular-nums">
+                  {Math.round(selected.economicThreshold * 1000) / 10}%
+                </span>
+              </div>
+            )}
             <p className={MUTED}>
               Published action threshold {selected.actionThreshold} - an
-              advisory trigger. The scout&apos;s economic threshold is
-              today&apos;s break-even from crop value, efficacy and cost, and is
-              only in the scout result.
+              advisory trigger.
+              {selected.economicThreshold === undefined
+                ? " The scout's economic threshold is today's break-even from crop value, efficacy and cost, and is only in the scout result."
+                : " The economic threshold is today's break-even from crop value, efficacy and cost."}
             </p>
+            {selected.scoutingAgeDays === undefined ? null : (
+              <p className={MUTED}>
+                Scouting read{' '}
+                {selected.scoutingAgeDays === 0
+                  ? 'today'
+                  : `${selected.scoutingAgeDays} day(s) ago`}
+                .
+              </p>
+            )}
+            {selected.protectantWindow === undefined ? (
+              <p className={MUTED}>
+                Protectant window: not published for this crop yet.
+              </p>
+            ) : (
+              <div className="flex items-baseline justify-between text-[11px]">
+                <span className={MUTED}>
+                  Protectant window · day {selected.protectantWindow.windowStartDay}
+                  –{selected.protectantWindow.deadlineDay}
+                </span>
+                <Badge
+                  variant={
+                    selected.protectantWindow.verdict === 'green'
+                      ? 'secondary'
+                      : selected.protectantWindow.verdict === 'amber'
+                        ? 'outline'
+                        : 'destructive'
+                  }
+                  className="text-[10px]"
+                >
+                  {selected.protectantWindow.status}
+                  {selected.protectantWindow.status === 'upcoming'
+                    ? ` in ${selected.protectantWindow.daysToOpen}d`
+                    : selected.protectantWindow.status === 'open'
+                      ? ` · ${selected.protectantWindow.daysRemaining}d left`
+                      : ''}
+                </Badge>
+              </div>
+            )}
             {selected.susceptibleStages === undefined ? (
               <p className={MUTED}>Susceptible stages not published.</p>
             ) : (
@@ -1912,7 +1970,12 @@ function CropProtectionDrawer({
                 : 'Degree days are an advisory forecast, not a loss estimate. '}
               {selected.leafWetnessThresholdHours === undefined
                 ? ''
-                : `Leaf-wetness threshold ${selected.leafWetnessThresholdHours} h/day; accumulated wetness hours are not published here.`}
+                : `Leaf-wetness threshold ${selected.leafWetnessThresholdHours} h/day`}
+              {selected.leafWetnessThresholdHours === undefined
+                ? ''
+                : selected.leafWetnessHours === undefined
+                  ? '; accumulated wetness hours are not published here.'
+                  : `; accumulated wetness ${selected.leafWetnessHours} h.`}
             </p>
             {selected.pressure === undefined ? (
               <p className={MUTED}>

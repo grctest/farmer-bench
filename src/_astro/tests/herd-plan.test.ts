@@ -298,11 +298,11 @@ describe('herd condition band', () => {
     });
   });
 
-  test('reports unknown without inventing a value', () => {
+  test('reports not tested without inventing a value', () => {
     const band = herdConditionBand(herd());
     expect(band).toMatchObject({
       band: 'unknown',
-      label: 'Unknown',
+      label: 'Not tested',
       tone: 'muted',
     });
     expect(band.value).toBeUndefined();

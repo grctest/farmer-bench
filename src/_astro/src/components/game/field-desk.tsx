@@ -9,6 +9,8 @@ import { Input } from '@/components/ui/input';
 import { fieldRisk } from '@/game/crop-plan';
 import { asRecord } from '@/game/format.ts';
 import { explainCode } from '@/game/language';
+import { fieldEntityLabel } from '@/game/entity-label';
+import { spreadWindow } from '@/game/manure-plan';
 import { wildlifeFieldChips } from '@/game/pest-plan';
 import { liveMetricsFor, type RecordMetric } from '@/game/record-context';
 import { sensorRows } from '@/game/sensor-plan';
@@ -101,7 +103,11 @@ const HINT_GROUPS: readonly { label: string; pattern: RegExp }[] = [
   },
   {
     label: 'Pest & weeds',
-    pattern: /pest|weed|disease|insect|scout|pressure|seedbank/i,
+    pattern: /pest|weed|insect|scout|pressure|seedbank/i,
+  },
+  {
+    label: 'Crop health',
+    pattern: /disease|blight|rust|mildew|rot|health|infection/i,
   },
 ];
 
@@ -366,7 +372,9 @@ export function GreenhouseBoard({
           {houses.map((house) => (
             <div key={house.fieldId} className="rounded border p-2 text-xs">
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="font-mono font-semibold">{house.fieldId}</span>
+                <span className="font-semibold">
+                  {fieldEntityLabel({ fieldId: house.fieldId })}
+                </span>
                 {house.mode === undefined ? null : (
                   <Badge variant="outline">{house.mode}</Badge>
                 )}
@@ -424,6 +432,7 @@ export function GreenhouseBoard({
                     variant="outline"
                     className="mt-1 min-h-11"
                     disabled={!action.available}
+                    aria-label={`${action.label} for ${fieldEntityLabel({ fieldId: house.fieldId })}`}
                     title={action.reason ?? action.description}
                     onClick={() =>
                       onOpenAction(action.id, { field_id: house.fieldId })
@@ -491,12 +500,15 @@ export function CompanionRibbon({
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <span className="font-medium">Companion cover</span>
         {rows.map((row) => (
-          <Badge key={row.fieldId} variant="outline" className="font-mono">
-            {row.fieldId} · {row.companionId}
+          <Badge key={row.fieldId} variant="outline">
+            {fieldEntityLabel({ fieldId: row.fieldId })} ·{' '}
+            {titleCase(row.companionId)} companion
           </Badge>
         ))}
         <span className="text-muted-foreground">
-          Nitrogen credit settles when the companion is terminated or grazed.
+          Nitrogen credit settles when the companion is terminated or grazed;
+          termination yields no grain or straw, and the nurse crop competes
+          with the main crop for light and water while it stands.
         </span>
         {related.map((action) => (
           <span key={action.id} className="flex flex-col items-start gap-0.5">
@@ -554,6 +566,12 @@ export interface ZoneRow {
   readonly stripNeutral?: boolean;
   /** Burn-adjusted nutrient quality from the Night close, 0-1. */
   readonly nutrientQuality?: number;
+  /** Share of the zone worked by the latest recorded pass, 0-1. */
+  readonly coverageFraction?: number;
+  /** Product named by the latest recorded pass on this zone. */
+  readonly coverageProduct?: string;
+  /** True when the latest pass worked the whole zone. */
+  readonly coverageComplete?: boolean;
 }
 
 function stripRangeText(
@@ -588,6 +606,10 @@ export function zoneRows(context: TurnContext): ZoneRow[] {
     }
   >();
   const nutrient = new Map<string, number>();
+  const coverage = new Map<
+    string,
+    { readonly fraction: number; readonly product: string }
+  >();
   for (const field of context.spatial?.fields ?? []) {
     for (const strip of field.strips ?? []) {
       const range = stripRangeText(strip.strips);
@@ -600,6 +622,14 @@ export function zoneRows(context: TurnContext): ZoneRow[] {
     }
     for (const [zoneId, value] of Object.entries(field.nutrientQByZone ?? {})) {
       nutrient.set(`${field.fieldId}:${zoneId}`, value);
+    }
+    for (const application of field.applications ?? []) {
+      if (application.workedFraction === undefined) continue;
+      const key = `${field.fieldId}:${application.zoneId}`;
+      coverage.set(key, {
+        fraction: application.workedFraction,
+        product: application.productId,
+      });
     }
   }
   const committed = new Set(
@@ -666,6 +696,15 @@ export function zoneRows(context: TurnContext): ZoneRow[] {
               ...(strip.range === undefined ? {} : { stripRange: strip.range }),
             }),
         ...(nutrientQuality === undefined ? {} : { nutrientQuality }),
+        ...(() => {
+          const covered = coverage.get(`${fieldId}:${zone['id']}`);
+          if (covered === undefined) return {};
+          return {
+            coverageFraction: covered.fraction,
+            coverageProduct: covered.product,
+            coverageComplete: covered.fraction >= 0.999,
+          };
+        })(),
         ...(committed.has(`${fieldId}:${zone['id']}`)
           ? { committed: true }
           : {}),
@@ -932,13 +971,18 @@ export function ZoneBoard({
                 <th scope="col" className="px-1 py-0.5 text-right">
                   Nutrient
                 </th>
+                <th scope="col" className="px-1 py-0.5 text-right">
+                  Coverage
+                </th>
               </tr>
             </thead>
             <tbody>
               {visibleRows.map((row) => (
                 <tr key={`${row.fieldId}:${row.id}`} className="border-t">
-                  <td className="px-1 py-0.5 font-mono">{row.fieldId}</td>
-                  <td className="px-1 py-0.5 font-mono">{row.id}</td>
+                  <td className="px-1 py-0.5">
+                    {fieldEntityLabel({ fieldId: row.fieldId })}
+                  </td>
+                  <td className="px-1 py-0.5">Zone {row.id}</td>
                   <td className="px-1 py-0.5 text-right tabular-nums">
                     {row.acres}
                   </td>
@@ -999,6 +1043,20 @@ export function ZoneBoard({
                       ? 'not published'
                       : `${Math.round(row.nutrientQuality * 1000) / 10}%`}
                   </td>
+                  <td className="px-1 py-0.5 text-right tabular-nums">
+                    {row.coverageFraction === undefined ? (
+                      'not reported'
+                    ) : (
+                      <span title={row.coverageProduct}>
+                        {Math.round(row.coverageFraction * 100)}%
+                        {row.coverageComplete === true ? (
+                          <Badge variant="secondary" className="ml-1">
+                            complete
+                          </Badge>
+                        ) : null}
+                      </span>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -1022,7 +1080,9 @@ export function ZoneBoard({
         {zeroRows.length === 0 ? null : (
           <p className="text-[11px]">
             <Badge variant="outline">zero rows</Badge>{' '}
-            {zeroRows.map((row) => `${row.fieldId} ${row.id}`).join(', ')}{' '}
+            {zeroRows
+              .map((row) => `${fieldEntityLabel({ fieldId: row.fieldId })} Zone ${row.id}`)
+              .join(', ')}{' '}
             {zeroRows.length === 1 ? 'is' : 'are'} too small for a cell at this
             detail;{' '}
             {zeroRows.length === 1 ? 'it contributes' : 'they contribute'}{' '}
@@ -1054,7 +1114,7 @@ export function ZoneBoard({
               const bandText = overlay.bands
                 .map(
                   (band) =>
-                    `${band.zoneId} ${band.rows} row${band.rows === 1 ? '' : 's'} (${bandRange(band)})${colRange(band)}`,
+                    `Zone ${band.zoneId} ${band.rows} row${band.rows === 1 ? '' : 's'} (${bandRange(band)})${colRange(band)}`,
                 )
                 .join(' · ');
               const headlandRows = overlay.headlandRows ?? 0;
@@ -1070,8 +1130,8 @@ export function ZoneBoard({
                     ) / 10;
               return (
                 <div key={overlay.fieldId} className="space-y-0.5">
-                  <p className="font-mono text-[10px] text-muted-foreground">
-                    {overlay.fieldId}
+                  <p className="text-[10px] text-muted-foreground">
+                    {fieldEntityLabel({ fieldId: overlay.fieldId })}
                   </p>
                   {overlay.unavailable !== undefined ? (
                     <p className="text-[11px] text-muted-foreground">
@@ -1082,7 +1142,7 @@ export function ZoneBoard({
                       <div
                         className="flex h-3 w-full overflow-hidden rounded border"
                         role="img"
-                        aria-label={`${overlay.fieldId} strips: ${bandText}${headlandRows > 0 ? ` · headland ${headlandRows} rows${headlandAcres === undefined ? '' : ` (~${headlandAcres} ac)`}` : ''}`}
+                        aria-label={`${fieldEntityLabel({ fieldId: overlay.fieldId })} strips: ${bandText}${headlandRows > 0 ? ` · headland ${headlandRows} rows${headlandAcres === undefined ? '' : ` (~${headlandAcres} ac)`}` : ''}`}
                       >
                         {overlay.bands.map((band, index) => (
                           <div
@@ -1193,16 +1253,25 @@ export function ZoneBoard({
         {zoneTools.length === 0 ? null : (
           <div className="flex flex-wrap gap-1.5">
             {zoneTools.map((action) => (
-              <Button
+              <span
                 key={action.id}
-                size="sm"
-                variant="outline"
-                disabled={!action.available}
-                title={action.reason ?? action.description}
-                onClick={() => onOpenAction(action.id)}
+                className="flex flex-col items-start gap-0.5"
               >
-                {action.label}
-              </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!action.available}
+                  title={action.reason ?? action.description}
+                  onClick={() => onOpenAction(action.id)}
+                >
+                  {action.label}
+                </Button>
+                {action.available || action.reason === undefined ? null : (
+                  <span className="max-w-56 text-[10px] text-muted-foreground">
+                    {action.reason}
+                  </span>
+                )}
+              </span>
             ))}
           </div>
         )}
@@ -1236,6 +1305,8 @@ export interface FieldEnvironmentRow {
   readonly rootingDepthCm?: number;
   readonly residueKgHa?: number;
   readonly infiltrationCapacityMmPerHour?: number;
+  /** Saturated flow rate derived from the soil texture class. */
+  readonly hydraulicConductivityMmPerHour?: number;
   readonly microclimate?: {
     readonly relativeElevationM?: number;
     readonly frostPocketOffsetC?: number;
@@ -1245,12 +1316,17 @@ export interface FieldEnvironmentRow {
   };
   readonly trafficable?: boolean;
   readonly trafficabilityReason?: string;
+  readonly spreadWarnings?: readonly string[];
   readonly sprayStop?: {
     readonly workWindowStatus: string;
     readonly workWindowCode: string;
     readonly driftCode?: string;
     readonly driftRisk?: number;
     readonly driftTolerance?: number;
+    readonly driftBand?: {
+      readonly band: 'low' | 'moderate' | 'high';
+      readonly requiredBufferM: number;
+    };
     readonly enablingTool?: string;
     readonly forecast?: {
       readonly targetDay: number;
@@ -1306,6 +1382,8 @@ export function fieldEnvironmentRows(
       return typeof value === 'string' && value.length > 0 ? value : undefined;
     };
     const drift = asRecord(spray['driftDecision']);
+    const driftBand = asRecord(spray['driftBand']);
+    const driftBandWord = driftBand['band'];
     const forecast = asRecord(spray['forecastBand']);
     const band = (key: string): ForecastBand | undefined => {
       const raw = asRecord(forecast[key]);
@@ -1348,6 +1426,19 @@ export function fieldEnvironmentRows(
             ...(typeof drift['tolerance'] !== 'number'
               ? {}
               : { driftTolerance: drift['tolerance'] }),
+            ...(driftBandWord === 'low' ||
+            driftBandWord === 'moderate' ||
+            driftBandWord === 'high'
+              ? {
+                  driftBand: {
+                    band: driftBandWord,
+                    requiredBufferM:
+                      typeof driftBand['requiredBufferM'] === 'number'
+                        ? driftBand['requiredBufferM']
+                        : 0,
+                  },
+                }
+              : {}),
             ...(sprayText('enablingTool') === undefined
               ? {}
               : { enablingTool: sprayText('enablingTool') }),
@@ -1406,6 +1497,13 @@ export function fieldEnvironmentRows(
               'infiltrationCapacityMmPerHour',
             ),
           }),
+      ...(number('hydraulicConductivityMmPerHour') === undefined
+        ? {}
+        : {
+            hydraulicConductivityMmPerHour: number(
+              'hydraulicConductivityMmPerHour',
+            ),
+          }),
       ...(elevation === undefined &&
       frost === undefined &&
       drydown === undefined &&
@@ -1431,6 +1529,9 @@ export function fieldEnvironmentRows(
         ? {}
         : { trafficabilityReason: text('trafficabilityReason') }),
       ...(sprayStop === undefined ? {} : { sprayStop }),
+      ...(spreadWindow(row).length === 0
+        ? {}
+        : { spreadWarnings: spreadWindow(row) }),
     };
   });
 }
@@ -1496,14 +1597,16 @@ export function FieldEnvironmentBoard({ context }: { context: TurnContext }) {
           );
         })()}
         <div className="grid gap-2 md:grid-cols-2">
-          {rows.map((row) => (
+          {rows.map((row) => {
+            const fieldLabel = fieldEntityLabel({ fieldId: row.fieldId });
+            return (
             <section
               key={row.fieldId}
-              aria-label={`Field environment for ${row.fieldId}`}
+              aria-label={`Field environment for ${fieldLabel}`}
               className="space-y-1 rounded border p-2 text-xs"
             >
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="font-mono font-semibold">{row.fieldId}</span>
+                <span className="font-semibold">{fieldLabel}</span>
                 {row.soilTexture === undefined ? null : (
                   <Badge variant="outline">{row.soilTexture}</Badge>
                 )}
@@ -1545,7 +1648,9 @@ export function FieldEnvironmentBoard({ context }: { context: TurnContext }) {
               {row.compaction === undefined &&
               row.deepCompaction === undefined &&
               row.rootingDepthCm === undefined &&
-              row.residueKgHa === undefined ? (
+              row.residueKgHa === undefined &&
+              row.infiltrationCapacityMmPerHour === undefined &&
+              row.hydraulicConductivityMmPerHour === undefined ? (
                 <p className={ENV_ROW}>Soil structure not published.</p>
               ) : (
                 <p className={ENV_ROW}>
@@ -1563,11 +1668,40 @@ export function FieldEnvironmentBoard({ context }: { context: TurnContext }) {
                     row.residueKgHa === undefined
                       ? undefined
                       : `residue ${Math.round(row.residueKgHa)} kg/ha`,
+                    row.infiltrationCapacityMmPerHour === undefined
+                      ? undefined
+                      : `infiltration ${row.infiltrationCapacityMmPerHour} mm/h`,
+                    row.hydraulicConductivityMmPerHour === undefined
+                      ? undefined
+                      : `saturated flow ${row.hydraulicConductivityMmPerHour} mm/h`,
                   ]
                     .filter(isDefined)
                     .join(' · ')}
                   . Compaction caps how deep roots and water can go; residue
                   feeds organic matter, which speeds herbicide carryover decay.
+                </p>
+              )}
+              {row.soilTexture === undefined ? null : (
+                <p className={ENV_ROW}>
+                  {row.soilTexture} texture sets the soil&apos;s hydraulics:
+                  infiltration{' '}
+                  {row.infiltrationCapacityMmPerHour === undefined
+                    ? 'not published'
+                    : `${row.infiltrationCapacityMmPerHour} mm/h`}
+                  , saturated flow{' '}
+                  {row.hydraulicConductivityMmPerHour === undefined
+                    ? 'not published'
+                    : `${row.hydraulicConductivityMmPerHour} mm/h`}
+                  , field capacity{' '}
+                  {row.fieldCapacityMm === undefined
+                    ? 'not published'
+                    : `${Math.round(row.fieldCapacityMm)} mm`}{' '}
+                  and wilting point{' '}
+                  {row.wiltingPointMm === undefined
+                    ? 'not published'
+                    : `${Math.round(row.wiltingPointMm)} mm`}
+                  . A sandier class accepts water faster but holds less; a
+                  clayier one holds more and drains slower.
                 </p>
               )}
               <p className={ENV_ROW}>
@@ -1628,6 +1762,11 @@ export function FieldEnvironmentBoard({ context }: { context: TurnContext }) {
                   {row.trafficabilityReason}
                 </p>
               )}
+              {row.spreadWarnings === undefined ? null : (
+                <p className="text-[11px] text-warning">
+                  {row.spreadWarnings.join(' ')}
+                </p>
+              )}
               {row.sprayStop === undefined ? (
                 <p className={ENV_ROW}>Spray stop not reported.</p>
               ) : (
@@ -1645,6 +1784,20 @@ export function FieldEnvironmentBoard({ context }: { context: TurnContext }) {
                       {row.sprayStop.driftTolerance === undefined
                         ? ''
                         : ` against a ${Math.round(row.sprayStop.driftTolerance * 100)}% tolerance`}
+                      .
+                    </p>
+                  )}
+                  {row.sprayStop.driftBand === undefined ? null : (
+                    <p>
+                      Drift exposure: {row.sprayStop.driftBand.band}
+                      {row.sprayStop.driftBand.band === 'low'
+                        ? ' · clear to spray'
+                        : row.sprayStop.driftBand.band === 'moderate'
+                          ? ' · watch the wind'
+                          : ' · hold'}
+                      {row.sprayStop.driftBand.requiredBufferM > 0
+                        ? ` · ${row.sprayStop.driftBand.requiredBufferM} m buffer required by the label`
+                        : ''}
                       .
                     </p>
                   )}
@@ -1673,7 +1826,8 @@ export function FieldEnvironmentBoard({ context }: { context: TurnContext }) {
                 </div>
               )}
             </section>
-          ))}
+            );
+          })}
         </div>
         {allRows.length > 6 ? (
           <div className="flex flex-wrap items-center gap-2">
@@ -1981,7 +2135,12 @@ export function FieldDesk({ context, actions, onOpenAction }: DeskProps) {
                             <Badge variant="outline">
                               {titleCase(row.kind)}
                             </Badge>
-                            <span className="font-mono">{row.id}</span>
+                            {row.label === undefined ? null : (
+                              <span>{row.label}</span>
+                            )}
+                            <span className="font-mono text-[10px] text-muted-foreground">
+                              {row.id}
+                            </span>
                             <span className="text-muted-foreground">
                               {row.status ?? 'status not published'}
                             </span>
@@ -2032,22 +2191,29 @@ export function FieldDesk({ context, actions, onOpenAction }: DeskProps) {
                       </p>
                     )}
                     {buySensor === undefined ? null : (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="mt-1"
-                        disabled={!buySensor.available}
-                        title={buySensor.reason ?? buySensor.description}
-                        onClick={() =>
-                          onOpenAction(buySensor.id, sensorPrefill)
-                        }
-                      >
-                        {selectedSensors.length === 0
-                          ? 'Buy a sensor for this field'
-                          : expiredSensor
-                            ? 'Replace the expired sensor'
-                            : 'Add or replace a sensor'}
-                      </Button>
+                      <span className="mt-1 flex flex-col items-start gap-0.5">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={!buySensor.available}
+                          title={buySensor.reason ?? buySensor.description}
+                          onClick={() =>
+                            onOpenAction(buySensor.id, sensorPrefill)
+                          }
+                        >
+                          {selectedSensors.length === 0
+                            ? 'Buy a sensor for this field'
+                            : expiredSensor
+                              ? 'Replace the expired sensor'
+                              : 'Add or replace a sensor'}
+                        </Button>
+                        {buySensor.available ||
+                        buySensor.reason === undefined ? null : (
+                          <span className="text-[10px] text-muted-foreground">
+                            {buySensor.reason}
+                          </span>
+                        )}
+                      </span>
                     )}
                   </div>
                 )}
@@ -2062,18 +2228,27 @@ export function FieldDesk({ context, actions, onOpenAction }: DeskProps) {
           <h3 className="font-medium">Quick actions</h3>
           <div className="flex flex-wrap gap-1.5">
             {quickActions.map((action) => (
-              <Button
+              <span
                 key={action.id}
-                size="sm"
-                variant="outline"
-                disabled={!action.available}
-                title={action.reason ?? action.description}
-                onClick={() =>
-                  onOpenAction(action.id, prefillFor(action, selected))
-                }
+                className="flex flex-col items-start gap-0.5"
               >
-                {action.label}
-              </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!action.available}
+                  title={action.reason ?? action.description}
+                  onClick={() =>
+                    onOpenAction(action.id, prefillFor(action, selected))
+                  }
+                >
+                  {action.label}
+                </Button>
+                {action.available || action.reason === undefined ? null : (
+                  <span className="max-w-56 text-[10px] text-muted-foreground">
+                    {action.reason}
+                  </span>
+                )}
+              </span>
             ))}
             {quickActions.length === 0 ? (
               <p className="text-sm text-muted-foreground">

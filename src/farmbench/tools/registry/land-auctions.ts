@@ -17,6 +17,7 @@ import {
 } from '../../engine/lease-engine.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
+  PARCEL_CLOSING_COST_PCT,
   parcelClosingCostsCents,
   parcelSaleQuoteCents,
 } from '../../engine/parcel-transfers.ts';
@@ -98,14 +99,16 @@ function catalogLotStatus(
  * the same cash-rent band the bid path enforces. Owner: this tool domain.
  */
 function rentAuctionReserveCentsPerAcre(input: {
-  readonly engineReserveCentsPerAcre: number;
+  readonly engineReserveCentsPerAcre: number | undefined;
   readonly catalogRentCentsPerAcre: number | undefined;
   readonly purchasePriceCentsPerAcre: number | null;
 }): number {
   const raw =
     input.purchasePriceCentsPerAcre === null
-      ? (input.catalogRentCentsPerAcre ?? input.engineReserveCentsPerAcre)
-      : input.engineReserveCentsPerAcre;
+      ? (input.catalogRentCentsPerAcre ??
+        input.engineReserveCentsPerAcre ??
+        0)
+      : (input.engineReserveCentsPerAcre ?? 0);
   return Math.min(
     LEASE_RENT_PER_ACRE_BAND_CENTS.max,
     Math.max(LEASE_RENT_PER_ACRE_BAND_CENTS.min, Math.round(raw)),
@@ -118,7 +121,7 @@ function engineReserveCentsPerAcre(input: {
   readonly acres: number;
   readonly openingBidCents: number;
   readonly commodityCycleIndex: number;
-}): number {
+}): number | undefined {
   if (
     input.purchasePriceCentsPerAcre !== null &&
     input.purchasePriceCentsPerAcre > 0 &&
@@ -130,10 +133,9 @@ function engineReserveCentsPerAcre(input: {
       commodityCycleIndex: input.commodityCycleIndex,
     });
   }
-  return Math.max(
-    1,
-    Math.round(input.openingBidCents / Math.max(1, input.acres)),
-  );
+  // No purchase price means no soil/cycle quote exists; the opening bid is
+  // not a substitute — report the field as absent rather than mislabel it.
+  return undefined;
 }
 
 // @lat: [[tool-plumbing#Tool plumbing#System tool groups#Land and manure]]
@@ -212,7 +214,7 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
               ? undefined
               : isRent
                 ? rentAuctionReserveCentsPerAcre({
-                    engineReserveCentsPerAcre: engineQuote ?? 0,
+                    engineReserveCentsPerAcre: engineQuote,
                     catalogRentCentsPerAcre,
                     purchasePriceCentsPerAcre:
                       parcel.purchase_price_cents_per_acre,
@@ -286,10 +288,17 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
                 }),
             neighbourBidCount: neighbourBids.length,
             windowCode,
+            windowStatus:
+              windowCode === 'OK'
+                ? ('open' as const)
+                : windowCode === 'AUCTION_NOT_OPEN'
+                  ? ('upcoming' as const)
+                  : ('closed' as const),
             isOpen,
+            daysUntilOpen: Math.max(0, lot.opensDay - state.clock.day),
             daysUntilClose: isOpen
               ? Math.max(0, lot.closesDay - state.clock.day)
-              : 0,
+              : lot.closesDay - state.clock.day,
           };
         });
         return {
@@ -403,6 +412,9 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
         const reserveCentsPerAcre = isRent
           ? reserveCents
           : Math.round(reserveCents / Math.max(1, parcel.acres));
+        const gateReserveSource = isRent
+          ? 'engine_soil_cycle'
+          : 'catalog_reserve';
         const ignoredArgs = [
           'priceCents',
           'purchasePriceCents',
@@ -467,6 +479,7 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
               bidUnit,
               reserveCents,
               reserveCentsPerAcre,
+              gateReserveSource,
               engineQuoteCentsPerAcre,
               rejectionCode: 'BID_BELOW_ENGINE_RESERVE',
               reason: 'caller bid is below the engine-quoted reserve',
@@ -488,6 +501,10 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
           neighbours: neighbourBids,
           neighbourBidIncrementPct: definition.neighbour_bid_increment_pct,
         });
+        // A dry-run preview must not leak the sealed clearing outcome: return
+        // the preview flag instead of win/clearing fields.
+        const dryRun = input['dry_run'] === true;
+        const auctionOutcome = dryRun ? { previewOnly: true } : auction;
         const lotBase = {
           id: definition.id,
           parcelId: parcel.id,
@@ -519,6 +536,7 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
               bidCents,
               bidUnit,
               reserveCents: reserveCents,
+              gateReserveSource,
               engineQuoteCentsPerAcre,
               rejectionCode:
                 auction.reason === 'BELOW_RESERVE'
@@ -532,7 +550,7 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
                       auction.topNeighbourBidCentsPerAcre ?? reserveCents,
                     ),
               ignoredArgs,
-              ...auction,
+              ...auctionOutcome,
               reserveCentsPerAcre,
             },
           };
@@ -683,10 +701,11 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
               bidUnit,
               commodityCycleIndex: cycle,
               reserveCents,
+              gateReserveSource,
               engineQuoteCentsPerAcre,
               bidSource: 'first_price_sealed_bid',
               ignoredArgs,
-              ...auction,
+              ...auctionOutcome,
               reserveCentsPerAcre,
             },
           };
@@ -779,10 +798,16 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
             bidUnit,
             commodityCycleIndex: cycle,
             reserveCents,
+            gateReserveSource,
             engineQuoteCentsPerAcre,
             bidSource: 'first_price_sealed_bid',
+            cashAfterCents: accountBalanceCents(ledger, 'cash'),
+            maxBidCents: Math.floor(
+              state.finance.cashCents /
+                (1 + PARCEL_CLOSING_COST_PCT / 100),
+            ),
             ignoredArgs,
-            ...auction,
+            ...auctionOutcome,
             reserveCentsPerAcre,
           },
         };

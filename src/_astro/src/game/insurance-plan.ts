@@ -136,6 +136,16 @@ function numberValue(value: Scalar | undefined): number | undefined {
   return undefined;
 }
 
+/** Insured acreage on a policy, when the policy record publishes the bound. */
+export function policyInsuredAcres(
+  policy: PolicyChoice | undefined,
+): number | undefined {
+  if (policy === undefined) return undefined;
+  return numberValue(
+    entriesMatching(policy.fields, /insured.*acre|acre.*insured/i)[0]?.[1],
+  );
+}
+
 function indemnityEntry(
   fields: Readonly<Record<string, Scalar>>,
 ): [string, Scalar] | undefined {
@@ -204,14 +214,13 @@ export function insurancePlan(input: InsurancePlanInput): InsurancePlan {
     const claimEntries = Object.entries(policy.fields).filter(([key]) =>
       /claim/i.test(key),
     );
-    if (
-      claimEntries.some(
-        ([key, value]) =>
-          /reported|open|pending|settled|paid/i.test(key) && !isEmpty(value),
-      )
-    ) {
+    const recordedClaim = claimEntries.find(
+      ([key, value]) =>
+        /reported|open|pending|settled|paid/i.test(key) && !isEmpty(value),
+    );
+    if (recordedClaim !== undefined) {
       warnings.push(
-        'A claim is already recorded on this policy; a second claim is refused until it settles.',
+        `Already filed - see ${titleCase(recordedClaim[0])}: ${formatValue(recordedClaim[0], recordedClaim[1])}. A second claim is refused until it settles.`,
       );
     }
     for (const [key, value] of entriesMatching(policy.fields, DEADLINE_KEY)) {
@@ -238,9 +247,7 @@ export function insurancePlan(input: InsurancePlanInput): InsurancePlan {
           : `${titleCase(key)}: deadline in ${days} days.`,
       );
     }
-    const insuredAcres = numberValue(
-      entriesMatching(policy.fields, /insured.*acre|acre.*insured/i)[0]?.[1],
-    );
+    const insuredAcres = policyInsuredAcres(policy);
     if (insuredAcres !== undefined && acres > insuredAcres) {
       warnings.push(
         `Claimed acres (${acres}) exceed insured acres (${insuredAcres}); reduce the claim to ${insuredAcres} - the form should refuse more.`,

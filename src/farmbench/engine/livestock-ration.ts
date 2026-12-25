@@ -999,6 +999,7 @@ export const SPECIES_HEAT_RECOVERY_SHARE: Readonly<Record<string, number>> = {
   layer: 0.35,
   broiler: 0.35,
   swine: 0.3,
+  guardian_dog: 0.4,
 };
 
 export interface HerdHeatInput {

@@ -62,8 +62,13 @@ describe('fieldStress', () => {
     expect(chips[0]?.tone).toBe('warning');
   });
 
-  test('shows rain only when it rained in the last 24 hours', () => {
-    expect(fieldStress({ rainMmLast24h: 0, rainMmLast48h: 8 })).toEqual([]);
+  test('shows rain from either the 24-hour or 48-hour total', () => {
+    expect(fieldStress({ rainMmLast24h: 0, rainMmLast48h: 8 })).toEqual([
+      { label: 'Rain', value: '0 mm 24h · 8 mm 48h', tone: 'info' },
+    ]);
+    expect(fieldStress({ rainMmLast48h: 8 })).toEqual([
+      { label: 'Rain', value: '8 mm 48h', tone: 'info' },
+    ]);
     expect(fieldStress({ rainMmLast24h: 12.5 })).toEqual([
       { label: 'Rain', value: '12.5 mm 24h', tone: 'info' },
     ]);
@@ -509,6 +514,19 @@ describe('fieldRisk', () => {
     expect(chip?.value).toBe('Large · 90%');
     expect(chip?.tone).toBe('danger');
     expect(chip?.detail).toContain('raw seedbank stays hidden');
+  });
+
+  test('reads the herbicide carryover band and decay horizon', () => {
+    const [chip] = fieldRisk({
+      herbicideCarryover: 0.55,
+      herbicideCarryoverBand: 'caution',
+      herbicideDaysToSafe: 42,
+      herbicidePlantBackDays: 17,
+    });
+    expect(chip?.label).toBe('Herbicide carryover');
+    expect(chip?.value).toBe('Caution · 55% residue · safe in 42d');
+    expect(chip?.tone).toBe('warning');
+    expect(chip?.detail).toContain('plant-back 17 day(s)');
   });
 
   test('flags a stale wildlife observation and drops an absent one', () => {

@@ -78,6 +78,34 @@ describe('professional consultations', () => {
     ).toBe(false);
   });
 
+  test('the retained brief is bounded at the published maximum, not silently truncated', async () => {
+    const state = await base();
+    const longBrief = `Symptom narrative. ${'x'.repeat(5000)}`;
+    const rejected = requestConsultation(
+      state,
+      'vet',
+      'health',
+      longBrief,
+      state.clock,
+    );
+    expect(rejected.ok).toBe(false);
+    if (!rejected.ok) {
+      expect(rejected.code).toBe('VALIDATION_ERROR');
+      expect(rejected.data).toMatchObject({ field: 'brief', maxLength: 4000 });
+    }
+    const fullBrief = `Symptom narrative. ${'y'.repeat(3900)}`;
+    const accepted = requestConsultation(
+      state,
+      'vet',
+      'health',
+      fullBrief,
+      state.clock,
+    );
+    expect(accepted.ok).toBe(true);
+    if (!accepted.ok) throw new TypeError('request failed');
+    expect(consultationsFor(accepted.state)[0]?.brief).toBe(fullBrief);
+  });
+
   test('per-specialist cap prevents free omniscience', async () => {
     let state = await base();
     state = {

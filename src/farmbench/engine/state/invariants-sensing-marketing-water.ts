@@ -620,6 +620,10 @@ function assertInfoNetworkExtendedState(state: FarmState): void {
       !Number.isFinite(read.value) ||
       !Number.isFinite(read.errorBand) ||
       read.errorBand < 0 ||
+      (read.minTempC !== undefined &&
+        (!Number.isFinite(read.minTempC) ||
+          read.minTempC < -100 ||
+          read.minTempC > 70)) ||
       !validInfoDate(read.observedAt.yearIndex, read.observedAt.day) ||
       !validInfoDate(read.expiresAt.yearIndex, read.expiresAt.day)
     ) {

@@ -25,6 +25,7 @@ export const LOW_FUEL_PCT = 25;
 
 export interface PowerAsset {
   readonly id: string;
+  readonly label?: string;
   readonly kind: string;
   readonly kw?: number;
   readonly fuelL?: number;
@@ -284,8 +285,10 @@ function rowOf(raw: unknown, index: number, prefix: string): PowerAsset {
   const winterDiesel = winterDieselOf(fields);
   const status = statusOf(fields);
   const backup = backupOf(fields);
+  const label = textField(fields, /^(name|label|title)$/i);
   return {
     id: idOf(raw, index, prefix),
+    ...(label === undefined ? {} : { label }),
     kind: kindOf(raw) || prefix,
     ...(kw === undefined ? {} : { kw }),
     ...(fuelL === undefined ? {} : { fuelL }),

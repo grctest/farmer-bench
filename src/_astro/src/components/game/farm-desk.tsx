@@ -55,11 +55,7 @@ export function plainToolName(tool: string): string {
 }
 
 /** A player label for a linked entity: its record label, never a bare id. */
-function entityLabel(
-  context: TurnContext,
-  kind: string,
-  id: string,
-): string {
+function entityLabel(context: TurnContext, kind: string, id: string): string {
   if (kind === 'herd') {
     const herd = (context.herds ?? []).find((entry) => entry.id === id);
     if (herd !== undefined) return `${titleCase(herd.speciesId)} herd`;
@@ -262,12 +258,16 @@ export function needsYouRows(context: TurnContext): NeedsYouRow[] {
         urgency: 100,
       });
     }
+    const lastDoneDetail =
+      care.lastDone === undefined || care.lastDone === null
+        ? ''
+        : ` · last done ${care.lastDone.reason} (day ${care.lastDone.day})`;
     for (const clock of clocks) {
       rows.push({
         ...shared,
         id: `herd-care:${care.herdId}:${clock.key}`,
         label: `${herdLabel} · ${clock.label}`,
-        detail: clock.detail,
+        detail: `${clock.detail}${lastDoneDetail}`,
         urgency: clock.urgency,
       });
     }
@@ -421,9 +421,7 @@ export function opportunityGroups(
   const groups = new Map<string, OpportunityGroup['cards'][number][]>();
   for (const card of cards) {
     const domain =
-      domainByTool.get(
-        plainToolName(card.enablingTool ?? card.tool),
-      ) ??
+      domainByTool.get(plainToolName(card.enablingTool ?? card.tool)) ??
       domainByTool.get(plainToolName(card.tool)) ??
       'other';
     const bucket = groups.get(domain);
@@ -491,7 +489,9 @@ export function OpportunityBoard({
           left.domain.localeCompare(right.domain),
         )
   )
-    .filter((group) => domainFilter === undefined || group.domain === domainFilter)
+    .filter(
+      (group) => domainFilter === undefined || group.domain === domainFilter,
+    )
     .map((group) => ({
       ...group,
       cards: showAll ? group.cards : group.cards.slice(0, 8),
@@ -499,8 +499,7 @@ export function OpportunityBoard({
   const coverage = context.desks?.domainCoverage?.rows ?? [];
   const quietDomains = coverage.filter(
     (row) =>
-      row.active &&
-      !board.groups.some((group) => group.domain === row.domain),
+      row.active && !board.groups.some((group) => group.domain === row.domain),
   );
   return (
     <Card>
@@ -512,7 +511,7 @@ export function OpportunityBoard({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-          <span className="text-muted-foreground">Domain</span>
+          <span className="text-muted-foreground">Tool area</span>
           <Button
             size="sm"
             variant={domainFilter === undefined ? 'secondary' : 'outline'}
@@ -544,7 +543,7 @@ export function OpportunityBoard({
               }
             >
               <option value="rank">Engine rank</option>
-              <option value="domain">Domain name</option>
+              <option value="domain">Tool area name</option>
             </select>
           </label>
           <label className="flex min-h-11 items-center gap-1">
@@ -556,6 +555,11 @@ export function OpportunityBoard({
             Show every card in the slice
           </label>
         </div>
+        <p className="text-[11px] text-muted-foreground">
+          Grouped by the pursuing tool&apos;s registry area, which is a
+          different vocabulary from the enterprise domains in the Domains strip
+          below.
+        </p>
         {board.cards.length === 0 ? (
           <p className="text-xs text-muted-foreground">
             {(board.candidates ?? 0) > 0
@@ -571,7 +575,7 @@ export function OpportunityBoard({
             {groups.map((group) => (
               <section
                 key={group.domain}
-                aria-label={group.domain}
+                aria-label={humanDomain(group.domain)}
                 className="motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 motion-reduce:animate-none"
               >
                 <h4 className="mb-1 flex items-baseline gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
@@ -582,9 +586,7 @@ export function OpportunityBoard({
                 </h4>
                 <ul className="space-y-1">
                   {group.cards.map((card) => {
-                    const tool = plainToolName(
-                      card.enablingTool ?? card.tool,
-                    );
+                    const tool = plainToolName(card.enablingTool ?? card.tool);
                     return (
                       <li
                         key={card.id}
@@ -607,9 +609,9 @@ export function OpportunityBoard({
                           </summary>
                           <p>
                             Trigger: {card.requires}. Pursuing tool:{' '}
-                            {toolDisplayName(actions, tool)}.
-                            Value, effort, distance and expiry are not reported
-                            by the observation, so no estimate is invented here.
+                            {toolDisplayName(actions, tool)}. Value, effort,
+                            distance and expiry are not reported by the
+                            observation, so no estimate is invented here.
                           </p>
                         </details>
                         {onOpenTool !== undefined &&
@@ -647,21 +649,23 @@ export function OpportunityBoard({
             ))}
           </ul>
         )}
-        <p className="text-[11px] text-muted-foreground">
-          {board.mismatch
-            ? 'The board shows more cards than the engine counts as available - report this. '
-            : ''}
-          Showing {board.cards.length} of{' '}
-          {board.candidates === undefined ? 'not reported' : board.candidates}{' '}
-          available lever(s) in {board.groups.length} domain group(s)
-          {board.catalog === undefined
-            ? ''
-            : ` from ${board.catalog} catalogued`}
-          {' · '}
-          <span title="open get_profit_levers">
-            open the full candidate report for the rest.
-          </span>
-        </p>
+        {board.cards.length === 0 ? null : (
+          <p className="text-[11px] text-muted-foreground">
+            {board.mismatch
+              ? 'The board shows more cards than the engine counts as available - report this. '
+              : ''}
+            Showing {board.cards.length} of{' '}
+            {board.candidates === undefined ? 'not reported' : board.candidates}{' '}
+            available lever(s) in {board.groups.length} domain group(s)
+            {board.catalog === undefined
+              ? ''
+              : ` from ${board.catalog} catalogued`}
+            {' · '}
+            <span title="open get_profit_levers">
+              open the full candidate report for the rest.
+            </span>
+          </p>
+        )}
         <p className="text-[11px] text-muted-foreground">
           Expiry and per-card values are not published - a lever carries its
           tool, domain and prerequisite only.
@@ -669,6 +673,76 @@ export function OpportunityBoard({
       </CardContent>
     </Card>
   );
+}
+
+export interface ContractorBookingRow {
+  readonly id: string;
+  readonly label: string;
+  readonly detail: string;
+  readonly enablingTool?: string;
+  readonly cancelTool: string;
+  readonly recordedOnly: boolean;
+}
+
+/**
+ * One row per scheduled contractor booking, reading the published
+ * `recordedOnly`, `nextEnablingTool` and cancellation-penalty fields so a
+ * reservation never reads like completed work.
+ */
+export function contractorBookingRows(
+  context: TurnContext,
+): ContractorBookingRow[] {
+  const bookings = context.desks?.contractor?.bookings ?? [];
+  return bookings.map((booking) => {
+    const service = booking.service ?? booking.kind;
+    const parts: string[] = [];
+    if (booking.fieldId !== undefined && booking.fieldId !== null) {
+      parts.push(`field ${booking.fieldId}`);
+    }
+    if (booking.weekIndex !== undefined)
+      parts.push(`week ${booking.weekIndex}`);
+    if (booking.crewDays !== undefined) {
+      parts.push(
+        `${booking.crewDays} crew-day${booking.crewDays === 1 ? '' : 's'}`,
+      );
+    }
+    if (booking.amountCents !== null && booking.amountCents !== undefined) {
+      parts.push(money(booking.amountCents));
+    }
+    if (booking.recordedOnly === true) {
+      parts.push('recorded only - moves no grain');
+    } else if (booking.status !== undefined) {
+      parts.push(`status ${booking.status}`);
+    }
+    if (booking.enablingApplied === true) parts.push('field effect applied');
+    if (booking.enablingTool !== undefined && booking.enablingTool !== null) {
+      parts.push(`needs ${plainToolName(booking.enablingTool)}`);
+    }
+    if (
+      booking.nextEnablingTool !== undefined &&
+      booking.nextEnablingTool !== null
+    ) {
+      parts.push(`next ${plainToolName(booking.nextEnablingTool)}`);
+    }
+    if (
+      booking.cancellationPenaltyCents !== undefined &&
+      booking.cancellationPenaltyCents > 0
+    ) {
+      parts.push(`cancel fee ${money(booking.cancellationPenaltyCents)}`);
+    }
+    return {
+      id: booking.id,
+      label: `${titleCase(service.replaceAll('_', ' '))} booking`,
+      detail: parts.join(' · '),
+      ...(booking.enablingApplied === true ||
+      booking.enablingTool === undefined ||
+      booking.enablingTool === null
+        ? {}
+        : { enablingTool: booking.enablingTool }),
+      cancelTool: 'cancel_contractor_booking',
+      recordedOnly: booking.recordedOnly === true,
+    };
+  });
 }
 
 /**
@@ -700,6 +774,8 @@ export function FarmDesk({
   const domains = context.domains ?? [];
   const coverage = context.desks?.domainCoverage?.rows ?? [];
   const careRows = herdCareRows(context.desks?.readiness);
+  const bookings = contractorBookingRows(context);
+  const manure = context.desks?.manure;
   const structures = context.desks?.infrastructure?.structures ?? [];
   const assets = context.desks?.infrastructure?.assets ?? [];
   const estate = [
@@ -785,8 +861,7 @@ export function FarmDesk({
               className="min-h-11 px-2 text-xs"
               disabled
               title={
-                action?.reason ??
-                'This verb is not in the current action list.'
+                action?.reason ?? 'This verb is not in the current action list.'
               }
             >
               {toolDisplayName(actions, tool)} · blocked
@@ -887,7 +962,8 @@ export function FarmDesk({
                     )}
                     {care.disease === undefined ? null : (
                       <Badge variant="destructive">
-                        {care.disease.pathogen} · severity {care.disease.severity}
+                        {care.disease.pathogen} · severity{' '}
+                        {care.disease.severity}
                         {care.disease.quarantined ? ' · quarantined' : ''}
                       </Badge>
                     )}
@@ -927,6 +1003,96 @@ export function FarmDesk({
           </div>
         )}
 
+        {bookings.length === 0 ? null : (
+          <div>
+            <h3 className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+              Contractor bookings ({bookings.length})
+            </h3>
+            <ul className="space-y-1 text-xs">
+              {bookings.map((booking) => {
+                const enablingTool =
+                  booking.enablingTool === undefined
+                    ? undefined
+                    : plainToolName(booking.enablingTool);
+                const enabled =
+                  enablingTool !== undefined &&
+                  availableTools.has(enablingTool);
+                const cancelEnabled = availableTools.has(booking.cancelTool);
+                return (
+                  <li
+                    key={booking.id}
+                    className="flex flex-wrap items-baseline gap-1.5 rounded border px-2 py-1"
+                  >
+                    <span className="font-medium">{booking.label}</span>
+                    {booking.recordedOnly ? (
+                      <Badge variant="secondary">recorded only</Badge>
+                    ) : null}
+                    <span className="w-full text-[11px] text-muted-foreground">
+                      {booking.detail}
+                    </span>
+                    {enablingTool === undefined ||
+                    onOpenTool === undefined ? null : (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="min-h-11 px-2 text-xs"
+                        disabled={!enabled}
+                        onClick={() => onOpenTool(enablingTool)}
+                      >
+                        {toolDisplayName(actions, enablingTool)}
+                      </Button>
+                    )}
+                    {onOpenTool === undefined || !cancelEnabled ? null : (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="min-h-11 px-2 text-xs"
+                        onClick={() => onOpenTool(booking.cancelTool)}
+                      >
+                        Cancel booking
+                      </Button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
+
+        {manure === undefined ||
+        (manure.haulsThisYear === undefined &&
+          manure.facilityCount === undefined) ? null : (
+          <div>
+            <h3 className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+              Manure capacity
+            </h3>
+            <ul className="space-y-0.5 text-xs">
+              {manure.haulsThisYear === undefined ? null : (
+                <li>
+                  Hauls this year:{' '}
+                  <span className="tabular-nums">
+                    {manure.haulsThisYear}
+                    {manure.haulLimitPerYear === undefined
+                      ? ''
+                      : ` of ${manure.haulLimitPerYear}`}
+                  </span>
+                </li>
+              )}
+              {manure.facilityCount === undefined ? null : (
+                <li>
+                  Storage facilities:{' '}
+                  <span className="tabular-nums">
+                    {manure.facilityCount}
+                    {manure.facilityCap === undefined
+                      ? ''
+                      : ` of ${manure.facilityCap}`}
+                  </span>
+                </li>
+              )}
+            </ul>
+          </div>
+        )}
+
         <div>
           <h3 className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
             Cash
@@ -944,7 +1110,8 @@ export function FarmDesk({
                   {row.value === undefined
                     ? (row.detail ?? 'not published')
                     : row.value}
-                  {row.value === undefined || row.detail === undefined ? null : (
+                  {row.value === undefined ||
+                  row.detail === undefined ? null : (
                     <span className="block text-[10px] font-normal text-muted-foreground">
                       {row.detail}
                     </span>
@@ -993,7 +1160,7 @@ export function FarmDesk({
                     {humanDomain(row.domain)} ·{' '}
                     {row.active
                       ? row.state === 'missing'
-                        ? 'active, state missing'
+                        ? 'needs setup'
                         : 'active'
                       : 'inactive'}
                   </Badge>
@@ -1012,9 +1179,10 @@ export function FarmDesk({
                 </Button>
               )}
               <p className="text-[11px] text-muted-foreground">
-                Inactive domains are listed as inactive, not omitted. State
-                missing means the enterprise is active but its expected state
-                was not found.
+                Inactive domains are listed as inactive, not omitted. Needs
+                setup means the enterprise is active but its expected state was
+                not found; the observation carries no unlock hint for an
+                inactive domain.
               </p>
             </div>
           ) : domains.length === 0 ? (
@@ -1089,9 +1257,7 @@ export function FarmDesk({
                       (entry['productId'] ?? entry['id']) === input.productId,
                   );
                 const name =
-                  product === undefined
-                    ? undefined
-                    : text(product['name']);
+                  product === undefined ? undefined : text(product['name']);
                 const unit =
                   product === undefined ? undefined : text(product['unit']);
                 return (

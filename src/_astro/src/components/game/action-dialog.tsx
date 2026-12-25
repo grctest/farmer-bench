@@ -75,13 +75,23 @@ import type {
   GameInput,
 } from '@/game/types';
 import { useFocusTrap } from '@/hooks/use-focus-trap';
-import { money, shortHash } from '@/lib/format';
+import { money, shortHash, titleCase } from '@/lib/format';
 
 // @lat: [[web-client#Web client#Components#Action dialog]]
 function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null
     ? (value as Record<string, unknown>)
     : {};
+}
+
+/** A changed-state section name in the player's words, not its engine key. */
+function sectionLabel(section: string): string {
+  return titleCase(
+    section
+      .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+      .replace(/[_-]+/g, ' ')
+      .trim(),
+  );
 }
 
 const VERB_STYLE: Readonly<
@@ -568,6 +578,9 @@ export function ActionDialog({
             }
             preview={
               <div className="space-y-2">
+                <p className="rounded border border-dashed bg-muted/20 px-2 py-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                  Preview — nothing has changed on the farm
+                </p>
                 {(() => {
                   const summaryText = describeChoice(action, choice);
                   return summaryText.length === 0 ? null : (
@@ -594,7 +607,9 @@ export function ActionDialog({
                           {result.stateChanged
                             ? result.changedSections.length === 0
                               ? 'This action would change farm state.'
-                              : `Would change: ${result.changedSections.join(', ')}`
+                              : `Would change: ${result.changedSections
+                                  .map(sectionLabel)
+                                  .join(', ')}`
                             : 'Nothing has changed yet.'}
                         </p>
                         {result.previewDigest === undefined ? null : (
@@ -1204,6 +1219,39 @@ function ReceiptStage({
               </span>
             }
           />
+          {lastResult.results.map((result, index) => {
+            const check = ticketCheck(result.details);
+            if (check === undefined || check.matches) return null;
+            return (
+              <div
+                key={`receipt-check-${result.name ?? 'action'}-${index}`}
+                role="alert"
+                className="rounded border border-warning/50 bg-warning/10 p-2 text-[11px]"
+              >
+                <span className="font-medium">
+                  {toolLabel(result.name ?? 'Action')} lines do not add up
+                </span>
+                <p className="mt-1 flex flex-wrap gap-x-3 tabular-nums text-muted-foreground">
+                  <span>
+                    Lines:{' '}
+                    <span className="font-mono">
+                      {money(check.componentsCents)}
+                    </span>
+                  </span>
+                  <span>
+                    Net:{' '}
+                    <span className="font-mono">{money(check.netCents)}</span>
+                  </span>
+                  <span>
+                    Difference:{' '}
+                    <span className="font-mono">
+                      {money(check.differenceCents)}
+                    </span>
+                  </span>
+                </p>
+              </div>
+            );
+          })}
           <OutcomeBanner result={lastResult} onOpenTool={onOpenTool} />
           {lastResult.results.map((result, index) => (
             <OutcomeBanner

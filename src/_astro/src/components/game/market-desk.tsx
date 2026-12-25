@@ -645,6 +645,7 @@ type PriceBoardRowProps = {
   prices: readonly MarketPriceView[];
   stock: ReadonlyMap<string, Stock>;
   productNames: ReadonlyMap<string, string>;
+  currentDay?: number;
   onSell?: (productId: string) => void;
 };
 
@@ -657,6 +658,7 @@ function PriceBoardRow({
   prices,
   stock,
   productNames,
+  currentDay,
   onSell,
   style,
   ariaAttributes,
@@ -666,6 +668,10 @@ function PriceBoardRow({
   const lot = stock.get(price.productId);
   const name = productNames.get(price.productId);
   const displayName = name ?? titleCase(price.productId.replace(/_/g, ' '));
+  const stale =
+    price.day !== undefined &&
+    currentDay !== undefined &&
+    price.day < currentDay;
   return (
     <li {...ariaAttributes} style={style} className={ROW}>
       <span className="font-medium" title={price.productId}>
@@ -675,11 +681,20 @@ function PriceBoardRow({
         <Badge
           variant="outline"
           className="text-[10px]"
-          title={price.sourceId}
+          title={
+            price.citation === undefined
+              ? price.sourceId
+              : `${price.sourceId} · ${price.citation}`
+          }
         >
           {price.sourceLabel ?? 'Market source'}
           {price.confidence === undefined ? '' : ` · ${price.confidence}`}
         </Badge>
+      )}
+      {price.citation === undefined ? null : (
+        <span className={`text-[10px] ${MUTED}`} title="Source citation">
+          {price.citation} · catalog reference, not a forecast
+        </span>
       )}
       <span className="tabular-nums">
         {money(price.priceCents)}
@@ -696,7 +711,26 @@ function PriceBoardRow({
           pre-spike {money(price.basePriceCents)}
         </span>
       )}
-      {price.day === undefined ? null : (
+      {price.day === undefined ? (
+        <Badge
+          variant="outline"
+          className="text-[10px]"
+          title="This quote did not carry an observation day; it cannot be aged against the farm clock."
+        >
+          date not published
+        </Badge>
+      ) : stale ? (
+        <Badge
+          variant="destructive"
+          className="text-[10px]"
+          title={`Quoted on day ${price.day}; the farm clock is day ${currentDay}.`}
+        >
+          stale · day {price.day}
+          {price.quoteAgeDays === undefined || price.quoteAgeDays <= 0
+            ? ''
+            : ` (${price.quoteAgeDays}d)`}
+        </Badge>
+      ) : (
         <span className={`text-[10px] ${MUTED}`}>day {price.day}</span>
       )}
       {lot === undefined ? null : (
@@ -957,7 +991,17 @@ export function MarketDesk({
   const countKind = (pattern: RegExp) =>
     records.filter((record) => pattern.test(record.kind)).length;
   const sales = salesDesk(context);
+  const quotedIds = new Set(prices.map((price) => price.productId));
+  const unquotedStockIds = [...stock.keys()].filter(
+    (id) => !quotedIds.has(id),
+  );
   const saleableLots = sales?.saleableLots ?? [];
+  const suspendedBuyerIds = [
+    ...new Set([
+      ...(sales?.buyerTerms?.blacklisted ?? []),
+      ...(sales?.contracts?.blacklistedBuyers ?? []),
+    ]),
+  ];
   const receivableByBuyer = receivablesByBuyer(sales?.contracts);
   const comparisonLot =
     saleableLots.find((lot) => lot.lotId === comparisonLotId) ??
@@ -1016,6 +1060,9 @@ export function MarketDesk({
       actions.find((entry) => entry.toolName.startsWith(name));
     if (action !== undefined) onOpenAction(action.id, prefill);
   };
+  const auctionAction = actions.find(
+    (action) => action.available && /auction/i.test(action.toolName),
+  );
   const inputRows = inputPrices(context);
   const splitRows = inputPriceSplitRows(
     inputRows.map((row) => ({
@@ -1278,6 +1325,7 @@ export function MarketDesk({
                 prices,
                 stock,
                 productNames,
+                currentDay: context.session.day,
                 ...(onSell === undefined ? {} : { onSell }),
               }}
               rowKey={priceBoardRowKey}
@@ -1299,6 +1347,18 @@ export function MarketDesk({
                 in its own unit.
               </p>
             ) : null}
+            {unquotedStockIds.length === 0 ? null : (
+              <p className={`text-[10px] ${MUTED}`}>
+                No quote published for{' '}
+                {unquotedStockIds
+                  .map(
+                    (id) =>
+                      productNames.get(id) ?? titleCase(id.replace(/_/g, ' ')),
+                  )
+                  .join(', ')}
+                ; the rows above are not a $0 price.
+              </p>
+            )}
           </CardContent>
         </Card>
         <Card size="sm">
@@ -1338,6 +1398,17 @@ export function MarketDesk({
         />
         <StoreOrSellCard curves={curves} />
       </div>
+      {suspendedBuyerIds.length === 0 ? null : (
+        <p
+          role="status"
+          className="rounded border border-destructive/40 p-1.5 text-[11px] text-destructive"
+        >
+          Suspended buyers: {suspendedBuyerIds
+            .map((id) => titleCase(id.replaceAll('_', ' ')))
+            .join(', ')}. The sale path refuses them until the default is
+          cleared or appealed.
+        </p>
+      )}
       {saleOpen ? (
         <GrainSaleWizard
           lots={saleableLots}
@@ -1363,6 +1434,12 @@ export function MarketDesk({
               currentDay={context.session.day}
               daysHeld={daysHeld}
               storageLots={storageLots}
+              {...(sales?.gradeDiscountLadder === undefined
+                ? {}
+                : { gradeLadder: sales.gradeDiscountLadder })}
+              {...(sales?.outletMatrix === undefined
+                ? {}
+                : { outletMatrix: sales.outletMatrix })}
             />
           </CardContent>
         </Card>
@@ -1390,20 +1467,20 @@ export function MarketDesk({
             <BuyerBoard
               standing={sales?.buyerStanding}
               elevator={sales?.elevator}
-              suspended={[
-                ...new Set([
-                  ...(sales?.buyerTerms?.blacklisted ?? []),
-                  ...(sales?.contracts?.blacklistedBuyers ?? []),
-                ]),
-              ]}
+              suspended={suspendedBuyerIds}
               {...(comparisonLot === undefined ? {} : { lot: comparisonLot })}
               receivableByBuyer={receivableByBuyer}
             />
-            <PositionBook positions={sales?.marketPositions} />
+            <PositionBook
+              positions={sales?.marketPositions}
+              onOpenAction={onOpenAction}
+            />
             <MarketingSignals
               marketing={sales?.marketing}
               buyerTerms={sales?.buyerTerms}
               currentDay={context.session.day}
+              currentYearIndex={context.calendar?.yearIndex}
+              onOpenAction={onOpenAction}
               {...(selectedRecord === undefined
                 ? {}
                 : { settlementDetails: selectedRecord.fields })}
@@ -1434,11 +1511,32 @@ export function MarketDesk({
               onOpenTool={openTool}
             />
             <TypedReadout title="Credentials" value={sales?.credentials} />
-            <EngineSlice
-              title="Auctions"
-              value={sales?.auctions}
-              onOpenTool={openTool}
-            />
+            {sales?.auctions === undefined ? (
+              <div>
+                <h4 className={HEADING}>Auctions</h4>
+                <p className={`text-xs ${MUTED}`}>
+                  No auction listing is published yet. An auction only appears
+                  here once you list a machine or herd; the observation builds
+                  this slice from the active listing.
+                </p>
+                {auctionAction === undefined ? null : (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="mt-1 h-6"
+                    onClick={() => onOpenAction(auctionAction.id)}
+                  >
+                    {auctionAction.label}
+                  </Button>
+                )}
+              </div>
+            ) : (
+              <EngineSlice
+                title="Auctions"
+                value={sales.auctions}
+                onOpenTool={openTool}
+              />
+            )}
             <EngineSlice
               title="Culls"
               value={sales?.culls}

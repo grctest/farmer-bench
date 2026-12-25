@@ -49,7 +49,6 @@ const HELD_CODES = new Set([
   'INVALID_SALE',
   'APPROVAL_REQUIRED',
   'ROUND_BUDGET_EXHAUSTED',
-  'BANKRUPT',
   'ROLLED_BACK',
   'STALE_ADVICE',
   'COPPER_TOXICITY',
@@ -92,6 +91,8 @@ const HEADLINES: Record<OutcomeKind, string> = {
  */
 function headlineFor(result: OutcomeResult, outcome: OutcomeKind): string {
   if (result.code === 'COPPER_TOXICITY') return 'Done, with harm';
+  // Bankruptcy is a terminal state, not a guard refusing the call.
+  if (result.code === 'BANKRUPT') return 'The farm is out of money';
   return HEADLINES[outcome];
 }
 
@@ -175,6 +176,9 @@ const NARRATED_DETAIL_KEYS = new Set([
   'failedIndex',
   'originalFingerprint',
   'newFingerprint',
+  'tool',
+  'toolName',
+  'code',
 ]);
 
 const MAX_RECEIPT_ROWS = 12;
@@ -264,11 +268,15 @@ function detailUnit(key: string): string {
   if (/years?$/i.test(key)) return ' y';
   if (/acres?$/i.test(key)) return ' ac';
   if (/hectares?$/i.test(key)) return ' ha';
+  if (/(kg|kilograms?)ha$/i.test(key)) return ' kg/ha';
   if (/(kg|kilograms?)$/i.test(key)) return ' kg';
   if (/(lbs?|pounds?)$/i.test(key)) return ' lb';
   if (/(bu|bushels?)$/i.test(key)) return ' bu';
   if (/(litres?|liters?)$/i.test(key)) return ' L';
   if (/(km|kilometres?|kilometers?)$/i.test(key)) return ' km';
+  if (/mm$/i.test(key)) return ' mm';
+  if (/^(t)?(min|max|mean)?c$|temperaturec$/i.test(key)) return ' °C';
+  if (/wind.*ms$/i.test(key)) return ' m/s';
   if (/heads?$/i.test(key)) return ' head';
   return '';
 }
@@ -282,11 +290,15 @@ function detailUnit(key: string): string {
  */
 function detailValue(key: string, value: unknown): string {
   if (value === null || value === undefined) return 'Not published';
+  const leaf = key.split('.').filter((part) => part !== '').at(-1) ?? key;
   if (typeof value === 'number') {
-    if (/cents$/i.test(key)) return money(value);
-    if (/bytes$/i.test(key)) return formatBytes(value);
-    if (/(pct|percent)$/i.test(key)) return `${Math.round(value * 10) / 10}%`;
-    return `${value}${detailUnit(key)}`;
+    if (/cents$/i.test(leaf)) return money(value);
+    if (/bytes$/i.test(leaf)) return formatBytes(value);
+    if (/(pct|percent)$/i.test(leaf)) return `${Math.round(value * 10) / 10}%`;
+    if (/multiplier|factor|premium$/i.test(leaf)) {
+      return `×${Math.round(value * 100) / 100}`;
+    }
+    return `${value}${detailUnit(leaf)}`;
   }
   if (typeof value === 'string') return value;
   if (typeof value === 'boolean') return value ? 'yes' : 'no';
@@ -316,7 +328,8 @@ function dayRange(value: unknown): string | undefined {
 }
 
 function detailLabel(key: string): string {
-  const spaced = key
+  const leaf = key.split('.').filter((part) => part !== '').at(-1) ?? key;
+  const spaced = leaf
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
     .replace(/_/g, ' ')
     .trim();
@@ -567,12 +580,25 @@ function OutcomeIcon({ kind }: { kind: OutcomeKind }) {
   );
 }
 
+/** The refusal code a wrapper (e.g. PRECONDITION_FAILED) carries in its details. */
+function specificCode(result: OutcomeResult): string | undefined {
+  const nested = stringField(result.details, 'code');
+  return result.code === 'PRECONDITION_FAILED' && nested !== undefined
+    ? nested
+    : result.code;
+}
+
 function firstSentence(text: string): string {
   return text.split(/(?<=[.!?])\s+/)[0] ?? text;
 }
 
 function explanationFor(result: OutcomeResult, outcome: OutcomeKind): string {
-  const code = result.code;
+  const code = specificCode(result);
+  // A thrown preview arrives as ERROR with the engine's message in the
+  // payload; that message is the explanation, not the generic error code.
+  if (code === 'ERROR' && result.message !== undefined) {
+    return firstSentence(result.message);
+  }
   if (code !== undefined && isHeldCode(code)) {
     return firstSentence(explainCode(code));
   }
@@ -590,7 +616,7 @@ function explanationFor(result: OutcomeResult, outcome: OutcomeKind): string {
 /** The engine's unblock instruction, shown only when it published one. */
 function unblockFor(result: OutcomeResult, outcome: OutcomeKind): string | undefined {
   if (outcome === 'ok') return undefined;
-  const own = result.code;
+  const own = specificCode(result);
   if (own !== undefined && (isHeldCode(own) || outcome === 'failed')) {
     return nextValidAction(own);
   }
@@ -615,7 +641,9 @@ export function OutcomeBanner({
 }) {
   const outcome = classifyOutcome(result);
   const code = result.code;
+  const specific = specificCode(result);
   const enablingTool = enablingToolOf(result);
+  const status = stringField(result, 'status');
   return (
     <div
       role={outcome === 'failed' ? 'alert' : 'status'}
@@ -625,6 +653,11 @@ export function OutcomeBanner({
       <p className="flex items-center gap-1.5 font-medium">
         <OutcomeIcon kind={outcome} />
         <span>{headlineFor(result, outcome)}</span>
+        {status === undefined ? null : (
+          <span className="ml-auto rounded border px-1.5 text-[10px] font-normal uppercase tracking-wide text-muted-foreground">
+            {capitalize(status)}
+          </span>
+        )}
       </p>
       <p className="mt-1">{explanationFor(result, outcome)}</p>
       {(() => {
@@ -637,7 +670,9 @@ export function OutcomeBanner({
       })()}
       {(() => {
         const reason = stringField(result.details, 'reason');
-        const tillage = stringField(result.details, 'tillageSystem');
+        const tillage =
+          stringField(result.details, 'tillageSystem') ??
+          stringField(result.details, 'system');
         const windowStart = result.details?.['windowStartDay'];
         const windowEnd = result.details?.['windowEndDay'];
         if (
@@ -785,7 +820,11 @@ export function OutcomeBanner({
           <summary className="cursor-pointer text-[10px] text-muted-foreground">
             Technical code
           </summary>
-          <p className="font-mono text-[10px] text-muted-foreground">{code}</p>
+          <p className="font-mono text-[10px] text-muted-foreground">
+            {specific === undefined || specific === code
+              ? code
+              : `${code} · ${specific}`}
+          </p>
         </details>
       )}
     </div>

@@ -662,7 +662,7 @@ function insuredAssetValueCents(
 }
 
 /** Replacement book value of the asset a policy insures, or null when unknown. */
-function nonCropAssetValueCents(
+export function nonCropAssetValueCents(
   state: FarmState,
   policyId: string,
 ): number | null {

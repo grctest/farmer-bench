@@ -266,6 +266,9 @@ function LenderShelfCard({
         </Badge>
         <span className="tabular-nums">
           Advance {money(lender.advanceCents)}
+          {lender.advancePct === undefined
+            ? ''
+            : ` (${lender.advancePct}% of collateral)`}
         </span>
         <span className={`tabular-nums ${MUTED}`}>
           Receipted grain {money(lender.receiptedGrainCents)}
@@ -291,6 +294,28 @@ function LenderShelfCard({
           ? ''
           : ` · payoff via ${toolCapabilityLabel(lender.payoffEnablingTool)}`}
       </p>
+      {lender.reviewWindow === undefined ? null : (
+        <p className={`text-[11px] ${MUTED}`}>
+          Review window {lender.reviewWindow.open ? 'open' : 'closed'} · days{' '}
+          {lender.reviewWindow.openDay}–{lender.reviewWindow.closeDay} · line
+          due day {lender.reviewWindow.operatingLineDueDay}
+          {lender.cureWindowDays === undefined
+            ? ''
+            : ` · cure window ${lender.cureWindowDays}d`}
+        </p>
+      )}
+      {lender.standingBand === undefined ? null : (
+        <p className={`text-[11px] ${MUTED}`}>
+          Standing {lender.standingBand}
+          {lender.rating === undefined ? '' : ` · rating ${lender.rating}`}
+          {lender.openBreaches === undefined
+            ? ''
+            : ` · open breaches ${lender.openBreaches}`}
+          {lender.packageComplete === undefined
+            ? ''
+            : ` · package ${lender.packageComplete ? 'complete' : 'incomplete'}`}
+        </p>
+      )}
       {lender.pledgedLots.length === 0 ? (
         <p className={`text-xs ${MUTED}`}>
           No pledged lots. Pledge a receipted lot to raise the borrowing base.
@@ -389,6 +414,116 @@ function LenderShelfCard({
           </table>
         </div>
       )}
+    </Panel>
+  );
+}
+
+function CreditBuildCard({ build }: { build: Record<string, unknown> }) {
+  if (Object.keys(build).length === 0) return null;
+  const primePct = num(build['primePct']);
+  const rateBps = num(build['rateBps']);
+  const rating = typeof build['rating'] === 'string' ? build['rating'] : undefined;
+  const product =
+    typeof build['product'] === 'string' ? build['product'] : undefined;
+  const standingScore = num(build['standingScore']);
+  const standingFactor = num(build['standingFactor']);
+  const rolloverDay = num(build['rolloverDay']);
+  const denialOnRecord = build['denialOnRecord'] === true;
+  const lines: { readonly label: string; readonly value: string }[] = [
+    ...(primePct === undefined
+      ? []
+      : [{ label: 'Prime', value: `${primePct}%` }]),
+    ...(rateBps === undefined
+      ? []
+      : [{ label: 'Rate', value: `${Math.round(rateBps) / 100}%` }]),
+    ...(rating === undefined ? [] : [{ label: 'Rating', value: rating }]),
+    ...(product === undefined
+      ? []
+      : [{ label: 'Product', value: titleCase(product) }]),
+    ...(standingScore === undefined
+      ? []
+      : [{ label: 'Lender standing', value: String(standingScore) }]),
+    ...(standingFactor === undefined
+      ? []
+      : [{ label: 'Standing factor', value: `×${standingFactor}` }]),
+    ...(rolloverDay === undefined
+      ? []
+      : [{ label: 'Rollover day', value: String(rolloverDay) }]),
+    ...(denialOnRecord
+      ? [{ label: 'Denial on record', value: 'yes' }]
+      : []),
+  ];
+  if (lines.length === 0) return null;
+  return (
+    <Panel title="Credit build">
+      <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs sm:grid-cols-4">
+        {lines.map((line) => (
+          <div key={line.label} className="contents">
+            <dt className={MUTED}>{line.label}</dt>
+            <dd className="text-right tabular-nums">{line.value}</dd>
+          </div>
+        ))}
+      </dl>
+    </Panel>
+  );
+}
+
+function InformationFeesCard({
+  fees,
+}: {
+  fees: readonly Record<string, unknown>[];
+}) {
+  if (fees.length === 0) return null;
+  return (
+    <Panel title="Information spend">
+      <table className="w-full text-xs tabular-nums">
+        <caption className="pb-1 text-left text-[10px] uppercase tracking-wide text-muted-foreground">
+          Subscription and advice-visit charges itemised from the ledger
+        </caption>
+        <thead>
+          <tr className="border-b text-left text-muted-foreground">
+            <th scope="col" className="py-1 font-medium">
+              Category
+            </th>
+            <th scope="col" className="py-1 font-medium">
+              Source
+            </th>
+            <th scope="col" className="py-1 text-right font-medium">
+              Entries
+            </th>
+            <th scope="col" className="py-1 text-right font-medium">
+              Last day
+            </th>
+            <th scope="col" className="py-1 text-right font-medium">
+              Total
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {fees.map((fee, index) => {
+            const category = fee['category'];
+            const label = fee['label'];
+            const totalCents = num(fee['totalCents']);
+            const entries = num(fee['entries']);
+            const lastDay = num(fee['lastDay']);
+            return (
+              <tr key={`${String(category)}:${String(label)}:${index}`} className="border-b border-border/50">
+                <th scope="row" className="py-1 text-left font-normal">
+                  {typeof category === 'string' ? category : 'fee'}
+                </th>
+                <td className="py-1">
+                  {typeof label === 'string' ? toolCapabilityLabel(label) : '—'}
+                </td>
+                <td className="py-1 text-right">{entries ?? '—'}</td>
+                <td className="py-1 text-right">{lastDay ?? '—'}</td>
+                <td className="py-1 text-right">
+                  {totalCents === undefined ? '—' : money(totalCents)}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
     </Panel>
   );
 }
@@ -772,8 +907,8 @@ function FarmPlanCard({
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <Badge variant="outline" className="font-mono">
-              {plan.planId}
+            <Badge variant="outline" title={plan.planId}>
+              Farm plan
             </Badge>
             <Badge variant="outline">{plan.planYear}</Badge>
             <span className={`tabular-nums ${MUTED}`}>{plan.filed}</span>
@@ -789,11 +924,7 @@ function FarmPlanCard({
                 className="ml-auto"
                 disabled={!recordAction.available}
                 title={recordAction.reason ?? recordAction.description}
-                onClick={() =>
-                  onOpenAction(recordAction.id, {
-                    amend: plan.versionTone === 'revised',
-                  })
-                }
+                onClick={() => onOpenAction(recordAction.id, { amend: true })}
               >
                 {recordAction.label}
               </Button>
@@ -944,6 +1075,10 @@ export function FinanceDesk({ context, actions, onOpenAction }: DeskProps) {
   const carryoverRowList = carryoverRows(carryoverRecord);
   const carryoverGroupList = carryoverGroups(carryoverRowList);
   const deskFinance = asRecord(context.desks?.finance);
+  const creditBuildRecord = asRecord(deskFinance['creditBuild']);
+  const informationFeeList = Array.isArray(deskFinance['informationFees'])
+    ? (deskFinance['informationFees'] as Record<string, unknown>[])
+    : [];
   const carryoverReport = carryoverDelta(
     {
       cashCents: num(deskFinance['cashCents']),
@@ -1267,6 +1402,8 @@ export function FinanceDesk({ context, actions, onOpenAction }: DeskProps) {
         )}
       </Panel>
 
+      <CreditBuildCard build={creditBuildRecord} />
+
       {lender === undefined ? (
         <Panel title="Lender shelf">
           <p className={`text-xs ${MUTED}`}>
@@ -1295,6 +1432,8 @@ export function FinanceDesk({ context, actions, onOpenAction }: DeskProps) {
         onOpenAction={onOpenAction}
         credit={emergency}
       />
+
+      <InformationFeesCard fees={informationFeeList} />
 
       <div className="grid gap-3 lg:grid-cols-2">
         <Panel title="Borrowing base">
@@ -1527,8 +1666,9 @@ export function FinanceDesk({ context, actions, onOpenAction }: DeskProps) {
       <Panel title="Year boundary">
         {carryoverRecord === undefined ? (
           <p className={`text-sm ${MUTED}`}>
-            No carryover is reported yet; it appears after the first crop-year
-            boundary.
+            No carryover is reported yet. Carryover is the year-over-year delta
+            published at the first crop-year boundary (day 366); paused or
+            overdue orders belong under Obligations, not here.
           </p>
         ) : (
           <>
@@ -1661,10 +1801,9 @@ export function FinanceDesk({ context, actions, onOpenAction }: DeskProps) {
                             onClick={() => setSelected(record)}
                             className={`flex w-full flex-wrap items-baseline gap-2 rounded px-2 py-1 text-left text-xs hover:bg-muted ${active ? 'bg-muted' : ''}`}
                           >
-                            <span className="font-mono">{record.id}</span>
-                            {record.label === undefined ? null : (
-                              <span className={MUTED}>{record.label}</span>
-                            )}
+                            <span title={record.id}>
+                              {record.label ?? titleCase(record.kind)}
+                            </span>
                           </button>
                         </li>
                       );
@@ -1686,10 +1825,9 @@ export function FinanceDesk({ context, actions, onOpenAction }: DeskProps) {
             <>
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="outline">{selected.kind}</Badge>
-                <span className="font-mono text-sm">{selected.id}</span>
-                {selected.label === undefined ? null : (
-                  <span className={MUTED}>{selected.label}</span>
-                )}
+                <span className="text-sm" title={selected.id}>
+                  {selected.label ?? titleCase(selected.kind)}
+                </span>
                 <Button
                   size="sm"
                   variant="outline"
@@ -1737,8 +1875,29 @@ export function FinanceDesk({ context, actions, onOpenAction }: DeskProps) {
         </Panel>
 
         <Panel title="Obligations">
+          {obligations.some(
+            (entry) =>
+              entry.daysUntil !== undefined &&
+              entry.daysUntil >= 0 &&
+              entry.daysUntil <= 10,
+          ) ? (
+            <p className="mb-1 text-xs text-warning" role="status">
+              {
+                obligations.filter(
+                  (entry) =>
+                    entry.daysUntil !== undefined &&
+                    entry.daysUntil >= 0 &&
+                    entry.daysUntil <= 10,
+                ).length
+              }{' '}
+              obligation(s) due within 10 days
+            </p>
+          ) : null}
           {obligations.length === 0 ? (
-            <p className={`text-sm ${MUTED}`}>No deadlines reported.</p>
+            <p className={`text-sm ${MUTED}`}>
+              No deadlines reported. An obligation appears here once a loan,
+              tax or policy date comes inside its notice window.
+            </p>
           ) : (
             <ul
               aria-label="Upcoming obligations"
@@ -1789,7 +1948,7 @@ export function FinanceDesk({ context, actions, onOpenAction }: DeskProps) {
                     <Button
                       size="sm"
                       variant="outline"
-                      className="ml-auto h-6"
+                      className="ml-auto min-h-11"
                       disabled={!entry.actionAvailable}
                       onClick={() => {
                         if (entry.actionId !== undefined) {
@@ -1892,10 +2051,11 @@ export function FinanceDesk({ context, actions, onOpenAction }: DeskProps) {
                     <th scope="row" className="py-1 text-left font-normal">
                       <button
                         type="button"
+                        title={row.id}
                         onClick={() => selectRecord(row.kind, row.id)}
-                        className="font-mono underline-offset-2 hover:underline"
+                        className="text-left underline-offset-2 hover:underline"
                       >
-                        {row.id}
+                        {row.label ?? titleCase(row.kind)}
                       </button>
                     </th>
                     <td className="py-1">{row.kind}</td>
@@ -1966,9 +2126,10 @@ export function FinanceDesk({ context, actions, onOpenAction }: DeskProps) {
                     >
                       <th
                         scope="row"
-                        className="py-1 text-left font-mono font-normal"
+                        className="py-1 text-left font-normal"
+                        title={row.id}
                       >
-                        {row.id}
+                        {row.label ?? 'Lien record'}
                       </th>
                       <td className="py-1 text-right">
                         {row.valueCents === undefined
@@ -2043,12 +2204,9 @@ export function FinanceDesk({ context, actions, onOpenAction }: DeskProps) {
                       className="border-b border-border/50 align-top"
                     >
                       <th scope="row" className="py-1 text-left font-normal">
-                        <span className="font-mono">{row.id}</span>
-                        {row.metric === undefined ? null : (
-                          <span className={`block text-[10px] ${MUTED}`}>
-                            {row.metric}
-                          </span>
-                        )}
+                        <span title={row.id}>
+                          {row.metric ?? 'Lender covenant'}
+                        </span>
                       </th>
                       <td className="py-1 text-right">
                         {row.threshold === undefined
@@ -2116,10 +2274,11 @@ export function FinanceDesk({ context, actions, onOpenAction }: DeskProps) {
                     <th scope="row" className="py-1 text-left font-normal">
                       <button
                         type="button"
+                        title={row.id}
                         onClick={() => selectRecord(row.kind, row.id)}
-                        className="font-mono underline-offset-2 hover:underline"
+                        className="text-left underline-offset-2 hover:underline"
                       >
-                        {row.id}
+                        {row.label ?? titleCase(row.kind)}
                       </button>
                     </th>
                     <td className="py-1">{row.kind}</td>

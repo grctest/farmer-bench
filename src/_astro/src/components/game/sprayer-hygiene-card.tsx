@@ -14,6 +14,16 @@ import type { DeskProps } from './desk-types';
 
 // @lat: [[web-client#Web client#Components#Sprayer care card]]
 const MUTED = 'text-muted-foreground';
+
+/** An engine id in player words; keep the raw id in a title for support. */
+function plainId(id: string): string {
+  return id
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .split(/[_.:/-]+/)
+    .filter((part) => part.length > 0)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
+    .join(' ');
+}
 const HEAD =
   'mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground';
 
@@ -218,6 +228,10 @@ export function SprayerHygieneCard({
 
         <section aria-label="Registered sprayers">
           <h4 className={HEAD}>Machines &amp; tank residue</h4>
+          <p className={`text-[10px] ${MUTED}`}>
+            Residue is tracked per machine and per tank: cleaning one leaves
+            the other&apos;s residue in place.
+          </p>
           {sprayer.machines.length === 0 ? (
             <p className={MUTED}>No machine is registered yet.</p>
           ) : (
@@ -227,7 +241,7 @@ export function SprayerHygieneCard({
                   key={machine.machineId}
                   className="flex flex-wrap items-center gap-1.5 rounded border p-1.5"
                 >
-                  <span className="font-mono">{machine.machineId}</span>
+                  <span title={machine.machineId}>{plainId(machine.machineId)}</span>
                   {machine.residueProductId === undefined ? (
                     <Badge variant="outline">Clean to load</Badge>
                   ) : (
@@ -384,7 +398,7 @@ export function SprayerHygieneCard({
                   key={`${item.productId}:${item.expiryYearIndex}:${item.expiryDay}`}
                   className="flex flex-wrap items-baseline gap-2 tabular-nums"
                 >
-                  <span className="font-mono">{item.productId}</span>
+                  <span title={item.productId}>{plainId(item.productId)}</span>
                   <span>{item.quantityL} L</span>
                   <span className={MUTED}>
                     expires year {item.expiryYearIndex} day {item.expiryDay}
@@ -429,8 +443,8 @@ export function SprayerHygieneCard({
                   key={notice.id}
                   className="flex flex-wrap items-baseline gap-2 tabular-nums"
                 >
-                  <span className="font-mono">{notice.fieldId}</span>
-                  <span className={MUTED}>apiary {notice.apiaryId}</span>
+                  <span title={notice.fieldId}>{plainId(notice.fieldId)}</span>
+                  <span className={MUTED}>apiary {plainId(notice.apiaryId)}</span>
                   <span className={MUTED}>
                     issued year {notice.issuedYearIndex} day {notice.issuedDay}
                   </span>
@@ -494,7 +508,7 @@ export function SprayerHygieneCard({
                       key={row.id}
                       className="flex flex-wrap items-baseline gap-2 tabular-nums"
                     >
-                      <span className="font-mono">{row.id}</span>
+                      <span title={row.id}>{plainId(row.id)}</span>
                       <Badge variant={row.legal ? 'outline' : 'destructive'}>
                         {row.legal ? 'Legal' : 'Illegal'}
                       </Badge>
@@ -557,9 +571,9 @@ export function SprayerHygieneCard({
                   key={`${row.machineId ?? 'field'}:${row.fieldId}`}
                   className="flex flex-wrap items-baseline gap-2 tabular-nums"
                 >
-                  <span className="font-mono">{row.fieldId}</span>
+                  <span title={row.fieldId}>{plainId(row.fieldId)}</span>
                   {row.machineId === undefined ? null : (
-                    <span className={MUTED}>{row.machineId}</span>
+                    <span className={MUTED} title={row.machineId}>{plainId(row.machineId)}</span>
                   )}
                   <span>
                     {Math.round(row.efficacyDebit * 100)}% efficacy debit
@@ -579,8 +593,8 @@ export function SprayerHygieneCard({
                   key={spill.id}
                   className="flex flex-wrap items-baseline gap-2"
                 >
-                  <span className="font-mono">{spill.fieldId}</span>
-                  <span className={MUTED}>{spill.machineId}</span>
+                  <span title={spill.fieldId}>{plainId(spill.fieldId)}</span>
+                  <span className={MUTED} title={spill.machineId}>{plainId(spill.machineId)}</span>
                   <Badge variant={spill.contained ? 'outline' : 'destructive'}>
                     {spill.contained ? 'Contained' : 'Uncontained'}
                   </Badge>

@@ -778,7 +778,26 @@ export function settleDuePreventedPlanting(
     if (dedupeKey !== null) {
       paidClaimKeys.add(dedupeKey);
     }
-    const amountCents = item.amountCents ?? 0;
+    let amountCents = item.amountCents ?? 0;
+    if (dedupeKey !== null) {
+      // Recompute the indemnity from the persisted policy guarantee, the
+      // calibrated prevented-planting factor and the claimed acres instead
+      // of trusting the scheduled amount.
+      const policyId = decodeURIComponent(dedupeKey.split('-')[0] ?? '');
+      const policy = (next.insurance?.policies ?? []).find(
+        (candidate) => candidate.policyId === policyId,
+      );
+      if (
+        policy !== undefined &&
+        Object.hasOwn(RMA_CROP_PROFILES, crop)
+      ) {
+        amountCents = preventedPlantingCentsForCrop(
+          persistedAcres,
+          insuranceGuaranteeCentsPerAcre(policy),
+          crop as RmaCropId,
+        );
+      }
+    }
     const ledger = postLedgerEntry(
       next.ledger,
       clock,

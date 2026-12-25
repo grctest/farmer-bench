@@ -11,6 +11,7 @@ import {
   forageCutBlockReason,
   forageCutWindow,
   forageFor,
+  forageStorageStatus,
   isForageCropId,
   isForageStorageId,
   projectForageWindrows,
@@ -364,12 +365,20 @@ export const forageToolEntries: readonly OrderedToolDefinition[] = [
                     }),
                   ),
                   storage: Object.entries(FORAGE_STORAGE).map(
-                    ([storageId, profile]) => ({
-                      storageId,
-                      label: profile.label,
-                      monthlyLossPct: profile.monthlyLossPct,
-                      costCentsPerKg: profile.costCentsPerKg,
-                    }),
+                    ([storageId, profile]) => {
+                      const headroom = forageStorageStatus(state).find(
+                        (entry) => entry.storageId === storageId,
+                      );
+                      return {
+                        storageId,
+                        label: profile.label,
+                        monthlyLossPct: profile.monthlyLossPct,
+                        costCentsPerKg: profile.costCentsPerKg,
+                        capacityKg: headroom?.capacityKg ?? 0,
+                        occupiedKg: headroom?.occupiedKg ?? 0,
+                        availableKg: headroom?.availableKg ?? 0,
+                      };
+                    },
                   ),
                 },
                 labTurnaroundDays: FORAGE_TEST_TURNAROUND_DAYS,

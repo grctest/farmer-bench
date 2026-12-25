@@ -642,6 +642,16 @@ export function SettlementDesk({ context, actions, onOpenAction }: DeskProps) {
                               </dd>
                             </dl>
                           )}
+                          {reconciliation.grade === undefined ? null : (
+                            <p className={MUTED}>
+                              Grade: {reconciliation.grade}
+                            </p>
+                          )}
+                          {reconciliation.dockageCents === undefined ? null : (
+                            <p className={MUTED}>
+                              Dockage quoted: {money(reconciliation.dockageCents)}
+                            </p>
+                          )}
                           {reconciliation.postedTo === undefined ? null : (
                             <p className={MUTED}>
                               Posted to: {reconciliation.postedTo}

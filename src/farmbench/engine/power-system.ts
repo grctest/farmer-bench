@@ -657,6 +657,7 @@ export function powerExportQuoteCents(
   readonly exportableKwh: number;
   readonly tariffCentsPerKwh: number;
   readonly buyCentsPerKwh: number;
+  readonly gridDown: boolean;
   readonly creditCents: number;
 } {
   const exportableKwh = Math.max(
@@ -664,11 +665,17 @@ export function powerExportQuoteCents(
     Math.round(state.extendedSystems?.power?.exportMeterKwh ?? 0),
   );
   const tariff = catalogPowerPrices(prices);
+  // A grid-down outage strands the meter: the kWh stay visible but no payable
+  // credit can be quoted, matching settlePowerExport's GRID_DOWN refusal.
+  const gridDown = state.extendedSystems?.power?.gridUp === false;
   return {
     exportableKwh,
     tariffCentsPerKwh: tariff.exportCentsPerKwh,
     buyCentsPerKwh: tariff.buyCentsPerKwh,
-    creditCents: Math.round(exportableKwh * tariff.exportCentsPerKwh),
+    gridDown,
+    creditCents: gridDown
+      ? 0
+      : Math.round(exportableKwh * tariff.exportCentsPerKwh),
   };
 }
 

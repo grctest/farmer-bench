@@ -1183,6 +1183,54 @@ export const GLOSSARY: readonly GlossaryTerm[] = [
     aliases: ['hash fingerprint', 'content fingerprint'],
   },
   {
+    id: 'checksum',
+    term: 'Checksum',
+    category: 'information',
+    definition:
+      'A compact digest of stored state used to detect changes between saves or replays. A matching checksum means the bytes match, not that the decisions were right.',
+    aliases: ['state checksum', 'hash check'],
+  },
+  {
+    id: 'watermark',
+    term: 'Watermark',
+    category: 'information',
+    definition:
+      'The last applied log position for a stream of postings or events. A watermark lets a reload resume without re-reading or skipping a committed change.',
+    aliases: ['commit watermark', 'append cursor'],
+  },
+  {
+    id: 'replay',
+    term: 'Replay',
+    category: 'information',
+    definition:
+      'Re-running a recorded session from its saved inputs. A replay is trustworthy when it reproduces the recorded checksums and frame hashes.',
+    aliases: ['replay frame', 'deterministic replay'],
+  },
+  {
+    id: 'commit',
+    term: 'Commit',
+    category: 'information',
+    definition:
+      'A saved change written to the durable run store. A tool call or night tick is committed once its receipt is written; uncommitted work is not counted.',
+    aliases: ['committed', 'commit row'],
+  },
+  {
+    id: 'reconciliation',
+    term: 'Reconciliation',
+    category: 'information',
+    definition:
+      'Checking that independently published totals agree, such as NAV buckets against their headline total. A balanced reconciliation proves internal consistency, not correctness.',
+    aliases: ['reconcile', 'balanced reconciliation'],
+  },
+  {
+    id: 'strike',
+    term: 'Strike',
+    category: 'information',
+    definition:
+      'A recorded guard event for a repeated invalid or identical failing call. Enough strikes pause the desk to force a different approach rather than the same retry.',
+    aliases: ['guard strike', 'identical failure'],
+  },
+  {
     id: 'calibration',
     term: 'Calibration',
     category: 'information',
@@ -1508,6 +1556,1462 @@ export const GLOSSARY: readonly GlossaryTerm[] = [
     definition:
       'The grade a harvested animal’s carcass earns at the graded-carcass outlet. Discounts ladder down from the top grade, so grade and weight both price the sale.',
     aliases: ['graded carcass', 'dressing grade'],
+  },
+  {
+    id: 'sufficiency',
+    term: 'Sufficiency',
+    category: 'crops',
+    definition:
+      'How much of a crop nutrient target the soil currently supplies. Below the target the crop is short and yield is capped; above it, extra fertilizer buys little.',
+    aliases: ['nutrient sufficiency'],
+  },
+  {
+    id: 'ph-availability',
+    term: 'pH availability',
+    category: 'crops',
+    definition:
+      'How readily roots can take up nutrients at the soil pH. Nutrients lock up outside their preferred pH band, so a soil test reads pH alongside the nutrient levels.',
+    aliases: ['nutrient availability', 'ph availability'],
+  },
+  {
+    id: 'uptake-shape',
+    term: 'Uptake shape',
+    category: 'crops',
+    definition:
+      'The curve describing how demand for a nutrient changes as a crop grows. Early demand is small, peak demand follows growth, and late uptake cannot rescue an earlier shortfall.',
+    aliases: ['uptake curve'],
+  },
+  {
+    id: 'hardiness',
+    term: 'Hardiness',
+    category: 'environment',
+    definition:
+      'The lowest temperature a crop or variety can survive without injury. A forecast below the hardiness limit triggers frost protection or a replant decision.',
+    aliases: ['hardiness zone', 'cold hardiness'],
+  },
+  {
+    id: 'protection-capacity',
+    term: 'Protection capacity',
+    category: 'environment',
+    definition:
+      'How much frost protection a field’s equipment can supply on a cold night. It publishes a limit in hours or degrees; beyond it protection does not cover the crop.',
+    aliases: ['frost protection capacity'],
+  },
+  {
+    id: 'structural-buffer',
+    term: 'Structural buffer',
+    category: 'environment',
+    definition:
+      'The reserve of depth or storage that a field structure keeps before a flood or storm damages the crop or asset. It is consumed by an event and repaired between seasons.',
+    aliases: ['flood buffer'],
+  },
+  {
+    id: 'carry-over',
+    term: 'Carry-over',
+    category: 'information',
+    definition:
+      'Work or obligations rolled into a new day or year rather than completed. Carry-over rows show the overdue age, the pause allowance and the auto-cancel deadline.',
+    aliases: ['carryover'],
+  },
+  {
+    id: 'ttl',
+    term: 'Time to live (TTL)',
+    category: 'information',
+    definition:
+      'How long a held item or offer stays valid before it expires. Once the TTL runs out the record is stale and cannot be resumed or sold at the old terms.',
+    aliases: ['time to live', 'expiry window'],
+  },
+  {
+    id: 'hold',
+    term: 'Hold',
+    category: 'information',
+    definition:
+      'A temporary block that keeps a work order paused, for example while its machine is in repair. A hold can expire or be lifted; it is not the same as cancellation.',
+    aliases: ['machine hold', 'work-order hold'],
+  },
+  {
+    id: 'bump',
+    term: 'Bump',
+    category: 'information',
+    definition:
+      'An automatic increase in a paused work order’s priority after it stays blocked. Bumps are capped, so a long pause eventually triggers cancellation instead.',
+    aliases: ['priority bump', 'overdue bump'],
+  },
+  {
+    id: 'imagery',
+    term: 'Imagery',
+    category: 'information',
+    definition:
+      'A remote observation such as satellite or drone coverage. It is a noisy estimate that ages and goes stale, so verify it against a field scout before acting.',
+    aliases: ['remote sensing', 'satellite imagery'],
+  },
+  {
+    id: 'absolute-error',
+    term: 'Absolute error',
+    category: 'information',
+    definition:
+      'The size of a reading’s expected error, ignoring sign. A band of ±8 means the true value could be that far either side, so small differences inside the band are not real signals.',
+    aliases: ['error band', 'abs error'],
+  },
+  {
+    id: 'cache',
+    term: 'Cache',
+    category: 'information',
+    definition:
+      'A stored copy of a computed view so the same result is not rebuilt every call. A cache bump marks that the stored copy was invalidated.',
+    aliases: ['cached view'],
+  },
+  {
+    id: 'roll-up',
+    term: 'Roll-up',
+    category: 'information',
+    definition:
+      'A summary computed by combining lower-level records, such as field cells summed to a field total. A roll-up is only trustworthy when every input is live.',
+    aliases: ['rollup', 'roll up'],
+  },
+  {
+    id: 'knob',
+    term: 'Knob',
+    category: 'information',
+    definition:
+      'A model or balance control the player can tune, such as a sensitivity weight. A knob changes how a projection weights inputs, not the underlying rule.',
+    aliases: ['tuning knob'],
+  },
+  {
+    id: 'pinned',
+    term: 'Pinned',
+    category: 'information',
+    definition:
+      'A value fixed to an earlier version so later changes do not move it. A pinned reading stays comparable across runs; unpin it to follow live data.',
+    aliases: ['pin', 'pinned value'],
+  },
+  {
+    id: 'coverage',
+    term: 'Coverage',
+    category: 'information',
+    definition:
+      'How much of the farm or a field has a live reading or recorded action. Coverage shows which areas are observed and which are only estimated.',
+    aliases: ['coverage row'],
+  },
+  {
+    id: 'reference-year',
+    term: 'Reference year',
+    category: 'information',
+    definition:
+      'The baseline year a run is compared against. A drift or difference is always relative to this year, so the comparison is only fair when the reference is named.',
+    aliases: ['reference-year baseline'],
+  },
+  {
+    id: 'drift',
+    term: 'Drift',
+    category: 'information',
+    definition:
+      'The movement of a measured or projected value away from its reference. A drift check flags when a rerun has moved outside the accepted tolerance.',
+    aliases: ['drift check'],
+  },
+  {
+    id: 'floor',
+    term: 'Floor',
+    category: 'information',
+    definition:
+      'The lowest value a rule allows a price or rate to reach. A floor stops a penalty from falling below the published minimum rather than continuing to zero.',
+    aliases: ['price floor', 'minimum floor'],
+  },
+  {
+    id: 'boolean',
+    term: 'Boolean',
+    category: 'information',
+    definition:
+      'A value that is only true or false. A missing boolean is not the same as false, so an unpublished flag is shown as unknown.',
+    aliases: ['true or false flag'],
+  },
+  {
+    id: 'calibration-band',
+    term: 'Calibration band',
+    category: 'information',
+    definition:
+      'The tolerance range a calibration is accepted against. Results inside the band pass; outside it the calibration is rejected and a deviation review is opened.',
+    aliases: ['calibration tolerance'],
+  },
+  {
+    id: 'deviation-review',
+    term: 'Deviation review',
+    category: 'information',
+    definition:
+      'A recorded review of a result that fell outside its accepted band. The review explains the gap and whether a waiver or a fix is required.',
+    aliases: ['deviation'],
+  },
+  {
+    id: 'registry-claim',
+    term: 'Registry claim',
+    category: 'information',
+    definition:
+      'A recorded claim about a product, certification or output identity. A claim is only as strong as its supporting records; an unregistered claim is not accepted.',
+    aliases: ['claim record'],
+  },
+  {
+    id: 'source-register',
+    term: 'Source register',
+    category: 'information',
+    definition:
+      'The list of catalogs and data sources a run was built from. The register records versions and hashes so a run can be traced to its sources.',
+    aliases: ['source registry'],
+  },
+  {
+    id: 'provisional',
+    term: 'Provisional',
+    category: 'information',
+    definition:
+      'A value or rule that is published as a working estimate and may change. A provisional band is not a settled guarantee until a calibrated release confirms it.',
+    aliases: ['provisionally', 'provisional band'],
+  },
+  {
+    id: 'bundle-hash',
+    term: 'Bundle hash',
+    category: 'information',
+    definition:
+      'A digest of the full catalog or data bundle a run used. Two runs with different bundle hashes are not comparable even if their seed matches.',
+    aliases: ['catalog bundle hash'],
+  },
+  {
+    id: 'written',
+    term: 'Written',
+    category: 'information',
+    definition:
+      'A record that has been saved to the run store. Written data survives a reload; a value shown in memory only may not have been written yet.',
+    aliases: ['written record'],
+  },
+  {
+    id: 'published',
+    term: 'Published',
+    category: 'information',
+    definition:
+      'A field the engine exposes in its observation or result. Only published values can gate a decision; the desk never invents one that is absent.',
+    aliases: ['publishes', 'publication'],
+  },
+  {
+    id: 'driver-rules',
+    term: 'Driver rules',
+    category: 'machines',
+    definition:
+      'The limits a delivery driver and truck must respect, such as axle loads and hours. Those rules cap a load before the ticket is written.',
+    aliases: ['haul rules'],
+  },
+  {
+    id: 'axle-limit',
+    term: 'Axle limit',
+    category: 'machines',
+    definition:
+      'The maximum weight one axle may carry on a road. Exceeding it, or a frost-reduced limit, blocks the load until it is split or the road reopens.',
+    aliases: ['axle weight', 'axle load'],
+  },
+  {
+    id: 'booking-fee',
+    term: 'Booking fee',
+    category: 'market',
+    definition:
+      'The upfront charge to reserve a service such as a hive or a contractor visit. The fee is posted whether or not the booking is later used.',
+    aliases: ['reservation fee'],
+  },
+  {
+    id: 'hive-reservation',
+    term: 'Hive reservation',
+    category: 'market',
+    definition:
+      'A paid hold on a pollination hive for a window. The reservation secures capacity; the grower still has to confirm the placement when the window arrives.',
+    aliases: ['hive booking'],
+  },
+  {
+    id: 'pollination-contract',
+    term: 'Pollination contract',
+    category: 'market',
+    definition:
+      'An agreement placing hives on a crop for a fee or share. It names the window, hive count and payment; poor timing or low bloom reduces its value.',
+    aliases: ['pollination agreement'],
+  },
+  {
+    id: 'arbitration',
+    term: 'Arbitration',
+    category: 'market',
+    definition:
+      'A neutral process for resolving a disagreement over a contract. It can award a partial outcome, but it costs time and standing compared with settling directly.',
+    aliases: ['arbitrated'],
+  },
+  {
+    id: 'preemption',
+    term: 'Preemption',
+    category: 'market',
+    definition:
+      'When a higher-priority claim takes a shared slot or capacity ahead of another. A preempted booking is bumped, not cancelled, and can be rebooked.',
+    aliases: ['preempt', 'preempted'],
+  },
+  {
+    id: 'shared-capacity',
+    term: 'Shared capacity',
+    category: 'market',
+    definition:
+      'A resource limit that the farm and other owners draw from the same pool, such as an elevator window or contractor crew. One owner’s use reduces what remains for everyone.',
+    aliases: ['shared pool'],
+  },
+  {
+    id: 'counterquote',
+    term: 'Counterquote',
+    category: 'market',
+    definition:
+      'A reply price to the offer on the table. A counterquote resets the negotiation; walk away and the original offer may expire.',
+    aliases: ['counter-offer', 'counter quote'],
+  },
+  {
+    id: 'notice',
+    term: 'Notice',
+    category: 'market',
+    definition:
+      'A formal message such as a default or cure notice. A notice carries a deadline; ignoring it can trigger enforcement or forfeiture.',
+    aliases: ['formal notice'],
+  },
+  {
+    id: 'walk-away',
+    term: 'Walk away',
+    category: 'market',
+    definition:
+      'Declining the current terms instead of accepting or countering. Walking away protects standing and cash but ends this negotiation path.',
+    aliases: ['walkaway', 'walk away from the table'],
+  },
+  {
+    id: 'arena',
+    term: 'Arena',
+    category: 'market',
+    definition:
+      'The shared market where the farm and scripted competitors compete for capacity and sales. Arena figures compare the farm against those competitors.',
+    aliases: ['competitor arena'],
+  },
+  {
+    id: 'relative-rank',
+    term: 'Relative rank',
+    category: 'market',
+    definition:
+      'The farm’s position among competitors by NAV. The rank shows relative standing, not the farm’s absolute score.',
+    aliases: ['relative ranking', 'relative NAV rank'],
+  },
+  {
+    id: 'scripted-competitor',
+    term: 'Scripted competitor',
+    category: 'market',
+    definition:
+      'A deterministic rival farm in the arena. It follows a fixed behaviour and seed, so the same scenario produces the same competition.',
+    aliases: ['npc competitor', 'competitor farm'],
+  },
+  {
+    id: 'confidence-interval',
+    term: 'Confidence interval',
+    category: 'information',
+    definition:
+      'The range a value is likely to fall inside at a stated confidence. A narrow interval means a sharp reading; a wide one means act with caution.',
+    aliases: ['confidence band'],
+  },
+  {
+    id: 'fidelity',
+    term: 'Fidelity',
+    category: 'information',
+    definition:
+      'How closely an observation matches the truth it represents. Higher fidelity shrinks the error band; fidelity decays as information ages.',
+    aliases: ['fidelity score'],
+  },
+  {
+    id: 'value-of-information',
+    term: 'Value of information',
+    category: 'information',
+    definition:
+      'Whether learning a fact is worth its cost. High-value information can change a decision; low-value information only confirms what you already know.',
+    aliases: ['VOI', 'information value'],
+  },
+  {
+    id: 'buffer-ph',
+    term: 'Buffer pH',
+    category: 'crops',
+    definition:
+      'A soil test measurement used to estimate the lime needed to reach the target pH. It is a different reading from the water pH and from the active pH band.',
+    aliases: ['buffer ph'],
+  },
+  {
+    id: 'cec',
+    term: 'Cation exchange capacity (CEC)',
+    category: 'crops',
+    definition:
+      'How many nutrient cations the soil can hold against leaching. Higher CEC holds more nutrients and buffers pH changes better.',
+    aliases: ['cation exchange capacity'],
+  },
+  {
+    id: 'rationing',
+    term: 'Rationing',
+    category: 'animals',
+    definition:
+      'Deliberately feeding less than full appetite to control cost or body condition. Rationing lowers intake and can slow gain or production.',
+    aliases: ['ration mode', 'restricted ration'],
+  },
+  {
+    id: 'germ-test',
+    term: 'Germ test',
+    category: 'crops',
+    definition:
+      'A laboratory or tray test of how many seeds sprout. Germination percent is a measurement, not a label; a low result reduces planting value.',
+    aliases: ['germination test', 'germination rate'],
+  },
+  {
+    id: 'trait-license',
+    term: 'Trait license',
+    category: 'crops',
+    definition:
+      'A paid right to grow a seed trait such as herbicide tolerance. The license restricts saving or reselling seed and adds a per-unit cost.',
+    aliases: ['trait licensing', 'technology license'],
+  },
+  {
+    id: 'macro',
+    term: 'Macro',
+    category: 'animals',
+    definition:
+      'A major nutrient needed in large amounts, such as nitrogen, phosphorus or potassium, or a main feed macronutrient. Macro needs are met before trace levels matter.',
+    aliases: ['macronutrient'],
+  },
+  {
+    id: 'tier',
+    term: 'Tier',
+    category: 'market',
+    definition:
+      'A quality or volume step that changes the price or terms. Higher tiers unlock better terms; the quantity and grade decide which tier applies.',
+    aliases: ['tier band'],
+  },
+  {
+    id: 'carrying-cost',
+    term: 'Carrying cost',
+    category: 'money',
+    definition:
+      'What it costs to keep inventory, borrowing or a rented asset through time. Carrying cost is paid whether or not the asset is sold that season.',
+    aliases: ['cost of carry', 'carry cost'],
+  },
+  {
+    id: 'capped-duty',
+    term: 'Capped duty',
+    category: 'information',
+    definition:
+      'A delegated task limit that stops a duty from growing past its ceiling. Once capped, further delegation is refused until the cap or the load changes.',
+    aliases: ['duty cap'],
+  },
+  {
+    id: 'forecast',
+    term: 'Forecast',
+    category: 'information',
+    definition:
+      'A model prediction of a future value such as weather or price. A forecast is an estimate with an error band; only settled data can be booked as cash.',
+    aliases: ['forecasted', 'prediction'],
+  },
+  {
+    id: 'lag',
+    term: 'Lag',
+    category: 'information',
+    definition:
+      'How long after an event a source reports it. A two-day lag means a reading describes what was true two days ago, not now.',
+    aliases: ['reporting lag'],
+  },
+  {
+    id: 'perturbation',
+    term: 'Perturbation',
+    category: 'information',
+    definition:
+      'A test variant that rewords, renames, reorders or rescales an interface without changing prices, rules or results. It checks that an agent is not relying on labels.',
+    aliases: ['interface perturbation'],
+  },
+  {
+    id: 'patch',
+    term: 'Patch',
+    category: 'information',
+    definition:
+      'A recorded change to a memory or notebook entry. The patch keeps the before and after so a correction can be reviewed rather than silently overwritten.',
+    aliases: ['memory patch'],
+  },
+  {
+    id: 'archive',
+    term: 'Archive',
+    category: 'information',
+    definition:
+      'A stored copy of a finished run kept for comparison or review. An archived run keeps its seed, inputs and checksums.',
+    aliases: ['archived run'],
+  },
+  {
+    id: 'scratchpad',
+    term: 'Scratchpad',
+    category: 'information',
+    definition:
+      'A private working note for the agent. It is a place to plan, not a record the engine settles or scores.',
+    aliases: ['notebook scratchpad'],
+  },
+  {
+    id: 'biogas-digester',
+    term: 'Biogas digester',
+    category: 'machines',
+    definition:
+      'A tank that turns manure or organic waste into biogas and digestate. It earns energy or gas value but needs feedstock and upkeep to keep running.',
+    aliases: ['digester', 'anaerobic digester'],
+  },
+  {
+    id: 'greenhouse',
+    term: 'Greenhouse',
+    category: 'environment',
+    definition:
+      'A protected structure that buffers temperature and extends the growing window. It limits weather damage but still needs climate control and vents.',
+    aliases: ['protected cultivation', 'high tunnel'],
+  },
+  {
+    id: 'conservation',
+    term: 'Conservation',
+    category: 'land',
+    definition:
+      'A paid or required practice that protects soil, water or habitat, such as a cover crop or buffer. A conservation contract can carry notice periods and clawbacks.',
+    aliases: ['conservation practice'],
+  },
+  {
+    id: 'downforce',
+    term: 'Downforce',
+    category: 'machines',
+    definition:
+      'The pressure a planter applies to keep a seed row at depth. Too little leaves seed shallow; too much compacts the furrow.',
+    aliases: ['row downforce', 'planter downforce'],
+  },
+  {
+    id: 'wfps',
+    term: 'Water-filled pore space (WFPS)',
+    category: 'crops',
+    definition:
+      'The share of soil pores filled with water rather than air. High WFPS starves roots of oxygen and slows traffic; low WFPS limits uptake.',
+    aliases: ['water-filled pore space'],
+  },
+  {
+    id: 'crusting',
+    term: 'Crusting',
+    category: 'crops',
+    definition:
+      'A hard surface layer that forms when wet soil dries. A crust can block seedlings; breaking it lets the stand emerge.',
+    aliases: ['soil crust'],
+  },
+  {
+    id: 'zone',
+    term: 'Zone',
+    category: 'land',
+    definition:
+      'A named sub-area of a field with its own soil, crop or weather conditions. The zone detail view is the authority behind a zone total.',
+    aliases: ['management zone', 'zone strip'],
+  },
+  {
+    id: 'provenance',
+    term: 'Provenance',
+    category: 'market',
+    definition:
+      'The recorded origin and trail of a product, record or action. Provenance proves where something came from; it does not by itself prove quality.',
+    aliases: ['provenance record'],
+  },
+  {
+    id: 'ppe',
+    term: 'Personal protective equipment (PPE)',
+    category: 'machines',
+    definition:
+      'Gloves, respirators and other gear required when handling a hazardous input. Missing PPE can refuse a spray or risk the worker.',
+    aliases: ['personal protective equipment'],
+  },
+  {
+    id: 'ramp',
+    term: 'Demand ramp',
+    category: 'market',
+    definition:
+      'The gradual run-up to peak demand, often about 14 days. A demand ramp gives advance notice that a window is opening and that labour will be in demand.',
+    aliases: ['demand ramp'],
+  },
+  {
+    id: 'cost-per-cut',
+    term: 'Cost per cut',
+    category: 'money',
+    definition:
+      'The variable cost of one harvest pass or cut. It helps compare a harvest now against waiting, beyond the gross price.',
+    aliases: ['cost per cut'],
+  },
+  {
+    id: 'pathogen-load',
+    term: 'Pathogen load',
+    category: 'animals',
+    definition:
+      'The amount of disease-causing organism present in an animal group or field. A high load raises outbreak risk and can lower growth or yield.',
+    aliases: ['disease load'],
+  },
+  {
+    id: 'overflow',
+    term: 'Overflow',
+    category: 'environment',
+    definition:
+      'Water or waste that exceeds storage capacity and spills. An overflow posts a loss or compliance breach and needs a fix before the next event.',
+    aliases: ['spill'],
+  },
+  {
+    id: 'predation',
+    term: 'Predation',
+    category: 'animals',
+    definition:
+      'Loss of livestock or crops to wildlife. Guarding, shelter and fencing reduce it; each loss is recorded in the herd or field record.',
+    aliases: ['predator loss'],
+  },
+  {
+    id: 'donation',
+    term: 'Donation',
+    category: 'market',
+    definition:
+      'Giving a product or cash away at cost or less. A donation can build community standing, but it is not a sale and gives no market price.',
+    aliases: ['donate'],
+  },
+  {
+    id: 'neutralised',
+    term: 'Neutralised',
+    category: 'money',
+    definition:
+      'A value that is deliberately offset so it does not change the score or NAV. A neutralised donation cannot be booked as a free gain.',
+    aliases: ['neutralized'],
+  },
+  {
+    id: 'split',
+    term: 'Split',
+    category: 'animals',
+    definition:
+      'Dividing an animal group or a batch into separate parts, such as a hive split. A split starts a new record with its own health and production.',
+    aliases: ['split record'],
+  },
+  {
+    id: 'high-water-mark',
+    term: 'High-water mark',
+    category: 'information',
+    definition:
+      'The highest sequence an id allocator has ever issued. Remembering the high-water mark stops a removed record’s id from being reused.',
+    aliases: ['id high-water mark', 'high water mark'],
+  },
+  {
+    id: 'recovery-window',
+    term: 'Recovery window',
+    category: 'environment',
+    definition:
+      'The period after a disturbance in which conditions return to normal. A recovery window is an estimate; acting before it ends risks another loss.',
+    aliases: ['recovery period'],
+  },
+  {
+    id: 'nan',
+    term: 'Not a number (NaN)',
+    category: 'information',
+    definition:
+      'A value that is not a valid number, usually from an empty or impossible calculation. The engine refuses NaN rather than treating it as zero.',
+    aliases: ['not a number'],
+  },
+  {
+    id: 'safe-integer',
+    term: 'Safe integer',
+    category: 'information',
+    definition:
+      'A whole number small enough to be represented exactly. Cents and counts must stay safe integers; an unsafe value is rejected instead of rounded silently.',
+    aliases: ['safe integer'],
+  },
+  {
+    id: 'inspection-period',
+    term: 'Inspection period',
+    category: 'land',
+    definition:
+      'The interval a water right or facility must be inspected within, usually 90 or 120 days. Missing the deadline makes the next inspection overdue.',
+    aliases: ['inspection clock'],
+  },
+  {
+    id: 'horsepower',
+    term: 'Horsepower (hp)',
+    category: 'machines',
+    definition:
+      'The power a machine can deliver to an implement. A bigger job can need more horsepower than a small tractor has, regardless of its condition.',
+    aliases: ['hp'],
+  },
+  {
+    id: 'auction',
+    term: 'Auction',
+    category: 'machines',
+    definition:
+      'A sale where the machine goes to the highest bid. Commission, transport and the hammer price all matter; the headline bid is not the net.',
+    aliases: ['machine auction'],
+  },
+  {
+    id: 'biodiversity',
+    term: 'Biodiversity',
+    category: 'environment',
+    definition:
+      'The variety of living things on the farm, such as pollinators and beneficial insects. Habitat and mixed plantings support it and reduce pest pressure.',
+    aliases: ['habitat', 'biodiversity objective'],
+  },
+  {
+    id: 'notice-window',
+    term: 'Notice window',
+    category: 'information',
+    definition:
+      'The period after a notice arrives before it acts. Acting inside the window can cure a problem; missing it triggers the consequence.',
+    aliases: ['notice period'],
+  },
+  {
+    id: 'receivable',
+    term: 'Receivable',
+    category: 'money',
+    definition:
+      'Money owed to the farm that has not been paid yet. A receivable counts toward NAV but is not cash until it settles.',
+    aliases: ['accounts receivable'],
+  },
+  {
+    id: 'double-recovery',
+    term: 'Double recovery',
+    category: 'land',
+    definition:
+      'A restriction on claiming the same loss or benefit twice. A pasture that already earned a payment may not also count the same gain.',
+    aliases: ['double recovery'],
+  },
+  {
+    id: 'cost-share',
+    term: 'Cost share',
+    category: 'money',
+    definition:
+      'A program paying part of a practice’s cost. The farm still funds its share, and the payment arrives only after approval.',
+    aliases: ['cost sharing'],
+  },
+  {
+    id: 'preapproval',
+    term: 'Preapproval',
+    category: 'money',
+    definition:
+      'Written permission to start a cost-shared practice before buying it. Work started without preapproval may not be eligible for reimbursement.',
+    aliases: ['EQIP preapproval'],
+  },
+  {
+    id: 'low-nitrogen',
+    term: 'Low nitrogen target',
+    category: 'crops',
+    definition:
+      'A deliberately low nitrogen recommendation for a light feeder or a field with high residual N. A small number can be the correct answer, not a missing input.',
+    aliases: ['low N'],
+  },
+  {
+    id: 'protein-band',
+    term: 'Protein band',
+    category: 'crops',
+    definition:
+      'The range of protein a crop reaches under its growing conditions and variety. Compare it with the source or plan spec before selling on protein.',
+    aliases: ['protein specification'],
+  },
+  {
+    id: 'persistence',
+    term: 'Persistence',
+    category: 'information',
+    definition:
+      'Whether a state change is actually saved to the run store. A value shown as persisted survives a reload; an unsaved change does not.',
+    aliases: ['persisted', 'unsaved'],
+  },
+  {
+    id: 'photoperiod',
+    term: 'Photoperiod',
+    category: 'crops',
+    definition:
+      'The length of daylight a crop receives each day. Day length triggers flowering or dormancy, so a short day can stall a long-day crop.',
+    aliases: ['day length'],
+  },
+  {
+    id: 'base-temperature',
+    term: 'Base temperature',
+    category: 'crops',
+    definition:
+      'The temperature below which a crop accumulates no growing degree days. Growth starts only when the day is warmer than this base.',
+    aliases: ['base temp', 'cardinal base temperature'],
+  },
+  {
+    id: 'upper-cutoff',
+    term: 'Upper cutoff',
+    category: 'crops',
+    definition:
+      'The temperature above which extra heat stops adding growth. Hot days above the cutoff do not speed the crop to maturity.',
+    aliases: ['upper temperature cutoff'],
+  },
+  {
+    id: 'solar-radiation',
+    term: 'Solar radiation',
+    category: 'environment',
+    definition:
+      'The energy sunlight delivers to the crop each day. More radiation supports growth and drying; clouds and short days reduce it.',
+    aliases: ['solar', 'insolation'],
+  },
+  {
+    id: 'heat-band',
+    term: 'Heat band',
+    category: 'animals',
+    definition:
+      'A range of heat-load values that changes welfare or production. Crossing into the next band raises health risk and can cut output.',
+    aliases: ['heat load band'],
+  },
+  {
+    id: 'strain-hazard',
+    term: 'Strain hazard',
+    category: 'animals',
+    definition:
+      'The chance of heat or workload strain in a crew or herd. Higher hazard levels force rest, slower work or extra care.',
+    aliases: ['strain risk'],
+  },
+  {
+    id: 'consultation',
+    term: 'Consultation',
+    category: 'information',
+    definition:
+      'A paid or booked session with a specialist. The consultation costs owner time and money and returns advice bounded by its scope.',
+    aliases: ['consult'],
+  },
+  {
+    id: 'specialist',
+    term: 'Specialist',
+    category: 'information',
+    definition:
+      'An outside expert such as a vet or agronomist. A specialist can answer within their scope but cannot override a rule or invent a value.',
+    aliases: ['specialist visit'],
+  },
+  {
+    id: 'cap',
+    term: 'Cap',
+    category: 'information',
+    definition:
+      'A hard upper limit on a quantity, price or count. A cap cannot be exceeded regardless of demand; once hit, further use is refused.',
+    aliases: ['ceiling'],
+  },
+  {
+    id: 'scope',
+    term: 'Scope',
+    category: 'information',
+    definition:
+      'The subject area a tool, specialist or rule covers. A request outside scope is refused rather than stretched to fit.',
+    aliases: ['scope of practice'],
+  },
+  {
+    id: 'waste-duty',
+    term: 'Waste duty',
+    category: 'environment',
+    definition:
+      'The handling obligation for manure, deadstock or runoff under a program. A duty names what must be collected, recorded and disposed of.',
+    aliases: ['waste handling duty'],
+  },
+  {
+    id: 'rider',
+    term: 'Rider',
+    category: 'information',
+    definition:
+      'An added condition attached to a contract or coverage. A rider can widen or restrict what is covered, so read it with the main term.',
+    aliases: ['contract rider'],
+  },
+  {
+    id: 'notice-to-comply',
+    term: 'Notice to comply',
+    category: 'information',
+    definition:
+      'A formal demand to fix a breach by a date. Ignoring it can escalate to fines or permit action; complying in time cures it.',
+    aliases: ['compliance notice'],
+  },
+  {
+    id: 'lactation-curve',
+    term: 'Lactation curve',
+    category: 'animals',
+    definition:
+      'How milk production rises after calving and then falls over the lactation. The curve is a projection; a dry-off ends it before the next calving.',
+    aliases: ['lactation'],
+  },
+  {
+    id: 'days-in-milk',
+    term: 'Days in milk',
+    category: 'animals',
+    definition:
+      'The days since a cow calved, within the current lactation. Production and feed needs change with days in milk.',
+    aliases: ['DIM'],
+  },
+  {
+    id: 'dry-off',
+    term: 'Dry off',
+    category: 'animals',
+    definition:
+      'Ending a cow’s lactation before the next calving so the udder can recover. Milking stops and production falls to zero until calving.',
+    aliases: ['drying off', 'dry period'],
+  },
+  {
+    id: 'rest-day',
+    term: 'Rest day',
+    category: 'information',
+    definition:
+      'A scheduled day off that recovers crew fatigue. Working through a rest day raises fatigue and the risk of errors.',
+    aliases: ['recovery day'],
+  },
+  {
+    id: 'establishment-bonus',
+    term: 'Establishment bonus',
+    category: 'crops',
+    definition:
+      'A capped payment or credit for successfully establishing a planting. It is settled only when the stand is established, not at planting.',
+    aliases: ['establishment credit'],
+  },
+  {
+    id: 'identity-preservation',
+    term: 'Identity preservation',
+    category: 'market',
+    definition:
+      'Keeping a crop or lot separate from others through handling and storage. That separation supports a specific trait or origin claim at sale.',
+    aliases: ['identity preserved', 'IP'],
+  },
+  {
+    id: 'food-hub',
+    term: 'Food hub',
+    category: 'market',
+    definition:
+      'A buyer or aggregator that collects from several farms and sells onward. A food hub often carries volume or certification requirements.',
+    aliases: ['food hub buyer'],
+  },
+  {
+    id: 'csa',
+    term: 'Community supported agriculture (CSA)',
+    category: 'market',
+    definition:
+      'A buyer arrangement where members pay in advance for a share of the harvest. Deliveries are regular and the price is set before the season.',
+    aliases: ['community supported agriculture', 'CSA shareholder'],
+  },
+  {
+    id: 'shelf-life',
+    term: 'Shelf life',
+    category: 'market',
+    definition:
+      'How long a product stays saleable before it spoils or loses quality. Expiry is published per lot or batch; a past-dated lot cannot settle fresh.',
+    aliases: ['shelf life days'],
+  },
+  {
+    id: 'program-year',
+    term: 'Program year',
+    category: 'money',
+    definition:
+      'The year a program’s rules and payments follow, which may differ from the crop year. A program year sets the enrolment and payment timing.',
+    aliases: ['program year'],
+  },
+  {
+    id: 'cell',
+    term: 'Cell',
+    category: 'machines',
+    definition:
+      'A single raster cell of a field grid. A cell carries one value for each layer, and the grid total is the sum of its cells.',
+    aliases: ['grid cell'],
+  },
+  {
+    id: 'cell-cap',
+    term: 'Cell cap',
+    category: 'machines',
+    definition:
+      'The maximum number of cells a coverage mask may touch. A work order that would exceed the cap is refused or limited.',
+    aliases: ['coverage cell cap'],
+  },
+  {
+    id: 'grid',
+    term: 'Grid',
+    category: 'machines',
+    definition:
+      'The spatial grid that holds field data. Each cell of the grid holds layer values, so a coverage shape is bounded by the grid.',
+    aliases: ['spatial grid'],
+  },
+  {
+    id: 'carcass-yield',
+    term: 'Carcass yield',
+    category: 'animals',
+    definition:
+      'The dressed weight of meat as a share of live weight. Breed, feed and condition move the yield, so the payout differs from live value.',
+    aliases: ['dressing percentage', 'dressing yield'],
+  },
+  {
+    id: 'critical-load',
+    term: 'Critical load',
+    category: 'money',
+    definition:
+      'The debt or cost level at which an operation can no longer cover its obligations. Crossing it raises default risk and can trigger enforcement.',
+    aliases: ['critical liability'],
+  },
+  {
+    id: 'off-type',
+    term: 'Off-type',
+    category: 'crops',
+    definition:
+      'A plant that does not match the planted variety. Off-types can lower purity or grade; identity-preserved lots are tested to limit them.',
+    aliases: ['off type', 'rouge'],
+  },
+  {
+    id: 'oilseed',
+    term: 'Oilseed',
+    category: 'crops',
+    definition:
+      'A crop grown for its oil, such as canola or sunflower. Oil content and test weight decide the crush value, not just tonnage.',
+    aliases: ['oil seed'],
+  },
+  {
+    id: 'rotation-penalty',
+    term: 'Rotation penalty',
+    category: 'crops',
+    definition:
+      'The yield or quality loss from growing the same crop too often on a field. Rotating to a different family or a break crop avoids it.',
+    aliases: ['continuous crop penalty'],
+  },
+  {
+    id: 'crp',
+    term: 'Conservation Reserve Program (CRP)',
+    category: 'land',
+    definition:
+      'A program that pays to keep sensitive land out of production in grass or trees. Enrolment lasts a set term and has a permanence or clawback rule.',
+    aliases: ['conservation reserve program', 'CRP contract'],
+  },
+  {
+    id: 'verified',
+    term: 'Verified',
+    category: 'information',
+    definition:
+      'A record or claim checked against its source or evidence. A verified value can settle; an unverified claim cannot.',
+    aliases: ['verification'],
+  },
+  {
+    id: 'trust-range',
+    term: 'Trust range',
+    category: 'information',
+    definition:
+      'The published range in which a reading is trusted to fall. It is a range, not a guaranteed bound; readings outside it are treated as uncertain.',
+    aliases: ['trust band'],
+  },
+  {
+    id: 'guaranteed-bound',
+    term: 'Guaranteed bound',
+    category: 'information',
+    definition:
+      'A hard limit or payout the contract promises, unlike a trust range. A guaranteed bound must hold even when conditions are worse than expected.',
+    aliases: ['guarantee bound'],
+  },
+  {
+    id: 'field-capacity',
+    term: 'Field capacity',
+    category: 'crops',
+    definition:
+      'How much water soil holds after draining freely. Water above field capacity drains away; water below it is what roots can draw on.',
+    aliases: ['field capacity moisture'],
+  },
+  {
+    id: 'wilting-point',
+    term: 'Wilting point',
+    category: 'crops',
+    definition:
+      'The soil moisture below which a crop can no longer pull enough water and wilts. Irrigating below it restores the deficit; letting it persist loses yield.',
+    aliases: ['permanent wilting point'],
+  },
+  {
+    id: 'infiltration',
+    term: 'Infiltration',
+    category: 'crops',
+    definition:
+      'How fast water enters the soil surface. Low infiltration lets rain run off and erode instead of refilling the root zone.',
+    aliases: ['infiltration rate'],
+  },
+  {
+    id: 'conductivity',
+    term: 'Conductivity',
+    category: 'crops',
+    definition:
+      'How readily water moves through the soil, or the salt load of water or soil. In soil, high conductivity drains fast and holds less water.',
+    aliases: ['hydraulic conductivity', 'electrical conductivity'],
+  },
+  {
+    id: 'texture',
+    term: 'Soil texture',
+    category: 'crops',
+    definition:
+      'The mix of sand, silt and clay in a soil. Texture sets how it holds water, drains and works, and it changes slowly.',
+    aliases: ['soil texture'],
+  },
+  {
+    id: 'evapotranspiration',
+    term: 'Evapotranspiration (ET)',
+    category: 'crops',
+    definition:
+      'The water a crop loses through evaporation from soil and transpiration from leaves. ET is the main daily water demand an irrigation plan matches.',
+    aliases: ['ET', 'evapotranspiration rate'],
+  },
+  {
+    id: 'ky',
+    term: 'Yield response factor (Ky)',
+    category: 'crops',
+    definition:
+      'How much yield a crop loses per unit of water stress. A higher Ky means the crop is more sensitive to a shortfall.',
+    aliases: ['Ky factor', 'yield response factor'],
+  },
+  {
+    id: 'water-stress',
+    term: 'Water stress',
+    category: 'crops',
+    definition:
+      'A crop lacking enough water for full growth. Mild stress may only trim yield; severe stress stalls growth and can kill the stand.',
+    aliases: ['drought stress'],
+  },
+  {
+    id: 'dry-spell',
+    term: 'Dry spell',
+    category: 'environment',
+    definition:
+      'A run of days with little or no rain. A dry spell raises irrigation demand and the risk of crusting or stalled emergence.',
+    aliases: ['dry spell', 'dry-down spell'],
+  },
+  {
+    id: 'anthesis',
+    term: 'Anthesis',
+    category: 'crops',
+    definition:
+      'The flowering stage when pollen is released. Heat or drought at anthesis lowers grain set, so the timing of the stress matters.',
+    aliases: ['flowering stage'],
+  },
+  {
+    id: 'grain-set',
+    term: 'Grain set',
+    category: 'crops',
+    definition:
+      'How many kernels or seeds actually develop after flowering. Poor grain set leaves fewer fillable grains no matter how good the later weather.',
+    aliases: ['grain fill set'],
+  },
+  {
+    id: 'shatter',
+    term: 'Shatter',
+    category: 'crops',
+    definition:
+      'Seed dropping from a mature crop before or during harvest. A dry crop left standing loses yield to shatter each day.',
+    aliases: ['pod shatter', 'seed shatter'],
+  },
+  {
+    id: 'flowering-heat',
+    term: 'Flowering heat',
+    category: 'crops',
+    definition:
+      'High temperatures during flowering that reduce pollen viability and seed set. The threshold is crop-specific and matters more than average heat.',
+    aliases: ['heat at flowering'],
+  },
+  {
+    id: 'frost-pocket',
+    term: 'Frost pocket',
+    category: 'environment',
+    definition:
+      'A low spot where cold air pools on a calm night. A frost pocket can freeze while the rest of the field stays above the threshold.',
+    aliases: ['cold air pocket'],
+  },
+  {
+    id: 'elevation',
+    term: 'Elevation',
+    category: 'environment',
+    definition:
+      'The height of a field or point above a reference. Elevation changes temperature and drainage; a lower pocket is colder and wetter.',
+    aliases: ['field elevation'],
+  },
+  {
+    id: 'hail',
+    term: 'Hail',
+    category: 'environment',
+    definition:
+      'Frozen precipitation that damages leaves, pods and fruit. Hail loss is recorded as a weather event, and the damage cannot be recovered.',
+    aliases: ['hailstorm', 'hail damage'],
+  },
+  {
+    id: 'drydown',
+    term: 'Drydown',
+    category: 'crops',
+    definition:
+      'The natural loss of grain moisture after maturity. Drydown is a projected rate; a wet forecast slows it and raises harvest risk.',
+    aliases: ['field drydown'],
+  },
+  {
+    id: 'compaction',
+    term: 'Compaction',
+    category: 'crops',
+    definition:
+      'Pressed soil that loses pore space, so roots and water struggle to move. Wet traffic and heavy tillage cause it; deep ripping can relieve it.',
+    aliases: ['soil compaction'],
+  },
+  {
+    id: 'separability',
+    term: 'Separability',
+    category: 'information',
+    definition:
+      'Whether two accounts or results can actually be told apart by their evidence. Weak evidence makes a claimed difference non-separable.',
+    aliases: ['separability check'],
+  },
+  {
+    id: 'confidence',
+    term: 'Confidence',
+    category: 'information',
+    definition:
+      'How strongly the evidence supports a reading or claim. Low confidence means the result is close to noise and should not be over-read.',
+    aliases: ['confidence level'],
+  },
+  {
+    id: 'save-cursor',
+    term: 'Save cursor',
+    category: 'information',
+    definition:
+      'The last saved position of a run log. A save cursor that reads unavailable means nothing has been committed yet, not zero commits.',
+    aliases: ['commit cursor'],
+  },
+  {
+    id: 'millimetre',
+    term: 'Millimetre (mm)',
+    category: 'environment',
+    definition:
+      'A depth of water: one millimetre over one acre is about 10 m³ (roughly 2,700 US gallons). Irrigation depth and rainfall are both reported in mm.',
+    aliases: ['mm'],
+  },
+  {
+    id: 'curtailment',
+    term: 'Curtailment',
+    category: 'land',
+    definition:
+      'A regulator-imposed cut to how much a water right may be used this season, expressed as a percentage. Curtailed rights can still be used up to the remaining share.',
+  },
+  {
+    id: 'vri',
+    term: 'Variable-rate irrigation (VRI)',
+    category: 'land',
+    definition:
+      'Applying different water depths to different zones of one field instead of one uniform pass, matching soil and stage differences.',
+    aliases: ['variable-rate irrigation'],
+  },
+  {
+    id: 'controlled-drainage',
+    term: 'Controlled drainage',
+    category: 'land',
+    definition:
+      'Closing or opening a tile outlet to hold back water in the field. Holding water raises the water table but does not fix compaction already in the soil.',
+  },
+  {
+    id: 'guild',
+    term: 'Guild',
+    category: 'crops',
+    definition:
+      'A group of beneficial insects that attack the same pest in different ways (for example parasitic wasps and predatory mites). One guild does not replace another.',
+  },
+  {
+    id: 'suppression',
+    term: 'Suppression',
+    category: 'crops',
+    definition:
+      'A measured reduction in pest pressure from a beneficial release. Suppression lasts while the released population persists, then fades.',
+  },
+  {
+    id: 'bearing-age',
+    term: 'Bearing age',
+    category: 'crops',
+    definition:
+      'The age at which a perennial block first carries a commercial crop. Years before that are establishment, not production.',
+  },
+  {
+    id: 'bloom-overlap',
+    term: 'Bloom overlap',
+    category: 'crops',
+    definition:
+      'The days when flowering of the crop and the activity of its pollinators coincide. A spray during bloom can poison foragers.',
+  },
+  {
+    id: 'spray-breach',
+    term: 'Spray breach',
+    category: 'crops',
+    definition:
+      'A pass that breaks a spray rule, such as a buffer, a pre-harvest interval or a wind cap. The breach is recorded and can trigger a citation.',
+  },
+  {
+    id: 'relative-humidity',
+    term: 'Relative humidity',
+    category: 'environment',
+    definition:
+      'How full of moisture the air is as a percentage of its capacity at that temperature. Wet, humid air slows drying and raises mould risk.',
+    aliases: ['rh'],
+  },
+  {
+    id: 'degree-hours',
+    term: 'Degree-hours',
+    category: 'environment',
+    definition:
+      'Accumulated hours above a base temperature, used for insects and heat thresholds the same way degree-days are used for crops.',
+  },
+  {
+    id: 'mould',
+    term: 'Mould',
+    category: 'environment',
+    definition:
+      'Fungal growth on damp stored grain (mould toxins such as DON). Warm, wet grain is the risk; drying and aeration are the fix.',
+    aliases: ['mold', 'mould toxins'],
+  },
+  {
+    id: 'orchard',
+    term: 'Orchard',
+    category: 'crops',
+    definition:
+      'A perennial tree-fruit planting such as apples or peaches. An orchard bears after its bearing age, needs winter chill, and carries a crop load each year.',
+    aliases: ['fruit block', 'tree fruit'],
+  },
+  {
+    id: 'chill-hours',
+    term: 'Chill hours',
+    category: 'crops',
+    definition:
+      'The cumulative cold hours a perennial block needs to break dormancy. A block short of its chill requirement can flower unevenly or bear poorly.',
+    aliases: ['chilling hours', 'chill requirement'],
+  },
+  {
+    id: 'crop-load-target',
+    term: 'Crop load target',
+    category: 'crops',
+    definition:
+      'The share of fruit a block should carry for good size and return bloom. The thin decision is scored against this published target.',
+    aliases: ['target crop load'],
+  },
+  {
+    id: 'credit',
+    term: 'Nutrient credit',
+    category: 'crops',
+    definition:
+      'Nitrogen a previous crop or cover supplies to the next crop. A credit lowers the recommended fertilizer rate; ignoring it over-fertilizes.',
+    aliases: ['nitrogen credit'],
+  },
+  {
+    id: 'immobilization',
+    term: 'Immobilization',
+    category: 'crops',
+    definition:
+      'Nitrogen tied up by soil microbes as they break down carbon-rich residue. Immobilization can starve a young crop until the residue decays.',
+    aliases: ['nitrogen immobilization'],
+  },
+  {
+    id: 'denitrification',
+    term: 'Denitrification',
+    category: 'crops',
+    definition:
+      'Nitrogen lost to the air as gas from waterlogged soil. Heavy rain and wet fields drive the loss, which is why drainage and timing matter.',
+    aliases: ['nitrogen loss'],
+  },
+  {
+    id: 'export',
+    term: 'Nitrogen export',
+    category: 'crops',
+    definition:
+      'Nitrogen removed from the field in harvested grain, forage or silage. Export is the sink that offsets what remains in the soil.',
+    aliases: ['nutrient export', 'nitrogen export'],
+  },
+  {
+    id: 'passive-transfer',
+    term: 'Passive transfer',
+    category: 'animals',
+    definition:
+      'How well a newborn absorbs antibodies from colostrum in its first hours. Poor passive transfer raises illness risk; a delayed feed lowers it.',
+    aliases: ['colostrum absorption'],
+  },
+  {
+    id: 'residue',
+    term: 'Crop residue',
+    category: 'crops',
+    definition:
+      'Plant material left on the field after harvest. Residue protects soil and holds moisture, but it ties up nitrogen and shelters pests.',
+    aliases: ['residue cover'],
+  },
+  {
+    id: 'termination',
+    term: 'Termination',
+    category: 'crops',
+    definition:
+      'Killing a cover crop or stand deliberately before planting. Termination decides how much residue and nitrogen credit the next crop receives.',
+    aliases: ['cover termination'],
+  },
+  {
+    id: 'policy-hash',
+    term: 'Policy hash',
+    category: 'information',
+    definition:
+      'A digest of the underwriting or program policy in force. The same hash means the same rules were applied; a changed hash needs review.',
+    aliases: ['policy fingerprint'],
+  },
+  {
+    id: 'seed-disclosure',
+    term: 'Seed disclosure',
+    category: 'information',
+    definition:
+      'The published identity and traits of a seed lot, such as variety, germination and treatment. A disclosure lets a buyer verify what was planted.',
+    aliases: ['seed identity disclosure'],
+  },
+  {
+    id: 'capacity-factor',
+    term: 'Capacity factor',
+    category: 'machines',
+    definition:
+      'The share of a generator’s rated output it actually produces over time. Weather and maintenance reduce the factor below one.',
+    aliases: ['energy capacity factor'],
+  },
+  {
+    id: 'wind-multiplier',
+    term: 'Wind multiplier',
+    category: 'machines',
+    definition:
+      'A scale on wind-turbine output from the site’s wind resource. A higher multiplier means more generation per installed kilowatt.',
+    aliases: ['wind resource multiplier'],
+  },
+  {
+    id: 'export-meter',
+    term: 'Export meter',
+    category: 'machines',
+    definition:
+      'The meter that records power sent to the grid. Its reading settles export credit; a missing reading is not a zero export.',
+    aliases: ['grid export meter'],
+  },
+  {
+    id: 'supplied-claim',
+    term: 'Supplied claim',
+    category: 'information',
+    definition:
+      'A value the caller or catalog supplied rather than the engine deriving it. A supplied claim is labelled as such and does not settle by itself.',
+    aliases: ['supplied value'],
+  },
+  {
+    id: 'baseline',
+    term: 'Baseline',
+    category: 'information',
+    definition:
+      'The reference value a result is compared against, such as the starting state or run baseline. Baseline is not a target; it records what changed.',
+    aliases: ['run baseline'],
+  },
+  {
+    id: 'finalhash',
+    term: 'Final hash',
+    category: 'information',
+    definition:
+      'The checksum of a finished run’s state. Matching final hashes mean identical end states; they do not by themselves prove the same path.',
+    aliases: ['final hash', 'final state hash'],
+  },
+  {
+    id: 'isolation',
+    term: 'Isolation',
+    category: 'animals',
+    definition:
+      'Keeping a sick or newly arrived animal apart to stop disease spread. Isolation is a biosecurity control; releasing early can expose the whole group.',
+    aliases: ['quarantine'],
+  },
+  {
+    id: 'vintage',
+    term: 'Vintage',
+    category: 'crops',
+    definition:
+      'The year a perennial crop or wine lot was harvested. Vintage records how a block performed across seasons.',
+    aliases: ['vintage year'],
+  },
+  {
+    id: 'vineyard',
+    term: 'Vineyard',
+    category: 'crops',
+    definition:
+      'A perennial grape block. A vineyard bears after its bearing age, needs winter chill and a trellis or training system, and carries an annual crop load.',
+    aliases: ['grape block'],
   },
 ];
 

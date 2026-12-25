@@ -1165,6 +1165,16 @@ export interface MachineRepairQuote extends MachineRepairQuoteRecord {
   readonly conditionGainApplied: number;
   /** Repairs-account debit: parts plus labour. */
   readonly totalCents: number;
+  /** Condition after the repair, 0..100. */
+  readonly conditionAfter: number;
+  /** Realistic resale value at the current condition, cents. */
+  readonly resaleBeforeCents: number;
+  /** Realistic resale value at the restored condition, cents. */
+  readonly resaleAfterCents: number;
+  /** Machinery NAV uplift from the condition gain, cents. */
+  readonly valueGainCents: number;
+  /** NAV change after the repair's asset uplift and cash charge. */
+  readonly netNavCents: number;
 }
 
 /**
@@ -1205,6 +1215,11 @@ export function machineRepairQuote(input: {
     vendor === 'yard' ? Math.max(1, Math.round(quotedCents / 2)) : quotedCents;
   const partsCents =
     vendor === 'yard' ? Math.max(0, Math.round(input.partsCents ?? 0)) : 0;
+  const totalCents = partsCents + labourCents;
+  const conditionAfter = Math.min(
+    100,
+    machine.condition + conditionGainApplied,
+  );
   return {
     machineId: machine.machineId,
     partsCents,
@@ -1213,7 +1228,15 @@ export function machineRepairQuote(input: {
     vendor,
     resumeWorkOrderIds: [...(input.resumeWorkOrderIds ?? [])],
     conditionGainApplied,
-    totalCents: partsCents + labourCents,
+    totalCents,
+    conditionAfter,
+    resaleBeforeCents: realisticResaleValueCents(
+      machine,
+      machine.condition,
+    ),
+    resaleAfterCents: realisticResaleValueCents(machine, conditionAfter),
+    valueGainCents: repairValueGainCents(machine, conditionGainApplied),
+    netNavCents: repairNetNavCents(machine, conditionGainApplied, totalCents),
   };
 }
 
@@ -2063,7 +2086,14 @@ export function auctionRealisedGrossCents(input: {
   // band is the only auction-specific adjustment. The former full-condition /
   // gentler-hours / no-haircut basis let liquidation pump NAV.
   const conditionFactor = Math.max(0, Math.min(100, condition)) / 100;
-  const ageYears = machineAgeYearsAt(input, { yearIndex, day });
+  // Hours are already charged inside `appraisalResaleCents`; deriving calendar
+  // age from the same hours when no acquisition date is stamped would count
+  // the wear twice, so an unstamped machine takes a neutral age of 0.
+  const ageYears =
+    input.acquisitionYearIndex === undefined ||
+    input.acquisitionDay === undefined
+      ? 0
+      : machineAgeYearsAt(input, { yearIndex, day });
   const valuationCents = appraisalResaleCents({
     appraisalCents: Math.round(bookCents * conditionFactor),
     engineHours: Math.max(0, engineHours ?? 0),

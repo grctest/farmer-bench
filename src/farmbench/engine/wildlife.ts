@@ -33,7 +33,7 @@ export const WILDLIFE_PROFILES = {
   deer: {
     id: 'deer',
     name: 'Deer',
-    crops: ['corn', 'soybean', 'alfalfa', 'wheat'],
+    crops: ['corn', 'corn_early', 'soybean', 'alfalfa', 'winter_wheat'],
     peakDay: 210,
     spreadDays: 150,
     vulnerableFromDay: 0,
@@ -43,7 +43,7 @@ export const WILDLIFE_PROFILES = {
   goose: {
     id: 'goose',
     name: 'Geese',
-    crops: ['corn', 'soybean', 'wheat'],
+    crops: ['corn', 'corn_early', 'soybean', 'winter_wheat'],
     peakDay: 120,
     spreadDays: 90,
     vulnerableFromDay: 0,
@@ -53,7 +53,7 @@ export const WILDLIFE_PROFILES = {
   crow: {
     id: 'crow',
     name: 'Crows',
-    crops: ['corn', 'soybean', 'sunflower'],
+    crops: ['corn', 'corn_early', 'soybean', 'sunflower'],
     peakDay: 200,
     spreadDays: 100,
     vulnerableFromDay: 40,
@@ -63,7 +63,7 @@ export const WILDLIFE_PROFILES = {
   vole: {
     id: 'vole',
     name: 'Voles',
-    crops: ['alfalfa', 'corn', 'soybean'],
+    crops: ['alfalfa', 'corn', 'soybean', 'potato', 'sugar_beet'],
     peakDay: 30,
     spreadDays: 120,
     vulnerableFromDay: 0,
@@ -73,7 +73,14 @@ export const WILDLIFE_PROFILES = {
   rabbit: {
     id: 'rabbit',
     name: 'Rabbits',
-    crops: ['alfalfa', 'soybean', 'wheat'],
+    crops: [
+      'alfalfa',
+      'soybean',
+      'winter_wheat',
+      'pumpkin',
+      'potato',
+      'sugar_beet',
+    ],
     peakDay: 60,
     spreadDays: 110,
     vulnerableFromDay: 0,
@@ -219,6 +226,15 @@ export function wildlifePressure(
       continue;
     }
     const raw = uniform(seed, 'wildlife', clock.day, phase, index);
+    // Clamp the seeded envelope to the profile's published damage window so
+    // the pressure band can never outlive the days the species can do damage.
+    if (
+      clock.day < profile.vulnerableFromDay ||
+      clock.day > profile.vulnerableToDay
+    ) {
+      values[id] = 0;
+      continue;
+    }
     const distance = Math.abs(clock.day - profile.peakDay);
     // Run-day coordinate throughout: an animal is genuinely absent outside
     // its seasonal band, so no 0.25 baseline keeps a non-season species alive.
@@ -266,6 +282,51 @@ export function wildlifeObservation(
     );
   }
   return values;
+}
+
+/** Published state of one installed control: decayed efficacy, expiry and habituation. */
+export interface WildlifeControlStatusView {
+  readonly id: string;
+  readonly controlId: string;
+  readonly name: string;
+  readonly targetIds: readonly string[];
+  readonly efficacy: number;
+  readonly elapsedDays: number;
+  readonly persistenceDays: number;
+  readonly daysRemaining: number;
+  readonly habituationPerDay: number;
+  readonly expired: boolean;
+}
+
+/**
+ * Derived status for one installed control. Purpose: the projection must show
+ * decayed efficacy, days left and habituation from `controlEfficacy`, never a
+ * second client-side decay formula. Owner: this module; Sync: `controlEfficacy`.
+ */
+export function wildlifeControlStatus(
+  control: WildlifeControlRecord,
+  clock: SimClock,
+): WildlifeControlStatusView {
+  const profile = WILDLIFE_CONTROLS[control.controlId as WildlifeControlId];
+  const elapsedDays = Math.max(
+    0,
+    (clock.yearIndex - control.installedYearIndex) * 365 +
+      clock.day -
+      control.installedDay,
+  );
+  const persistenceDays = profile?.persistenceDays ?? 0;
+  return {
+    id: control.id,
+    controlId: control.controlId,
+    name: profile?.name ?? control.controlId,
+    targetIds: profile?.targetIds ?? [],
+    efficacy: controlEfficacy(control, clock),
+    elapsedDays,
+    persistenceDays,
+    daysRemaining: Math.max(0, persistenceDays - elapsedDays),
+    habituationPerDay: profile?.habituationPerDay ?? 0,
+    expired: elapsedDays > persistenceDays,
+  };
 }
 
 /** Effective efficacy of one installed control on a given day. */

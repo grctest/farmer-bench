@@ -54,7 +54,13 @@ export function ContractorBookingWizard({
   const service =
     services.find((entry) => entry.id === serviceId) ?? services[0];
   const weeks = contractorWeekChoices(service?.quote, context.session.day);
-  const week = weeks.find((entry) => entry.weekIndex === weekIndex) ?? weeks[0];
+  const week =
+    weeks.find((entry) => entry.weekIndex === weekIndex) ??
+    weeks.find(
+      (entry) =>
+        entry.remainingCapacityPct > 0 && entry.availableCrewDays !== 0,
+    ) ??
+    weeks[0];
   const estimate = contractorBookingEstimate({
     acres: field?.acres ?? 0,
     rateCentsPerAcre: week?.rateCentsPerAcre ?? 0,
@@ -66,7 +72,7 @@ export function ContractorBookingWizard({
   const action = actions.find((entry) => entry.toolName === 'hire_contractor');
   const canNext =
     state.step === 0
-      ? field !== undefined
+      ? field !== undefined && field.trafficable !== false
       : state.step === 1
         ? service !== undefined
         : week !== undefined;
@@ -117,7 +123,7 @@ export function ContractorBookingWizard({
             subtitle={`${service?.label ?? 'Service'} · ${field?.id ?? 'field'}`}
             rows={estimate.rows}
             netCents={estimate.totalCents}
-            netLabel="Crew cost"
+            netLabel="Total to book"
           />
           <ul className="space-y-0.5 text-[11px] text-muted-foreground">
             <li>
@@ -167,11 +173,22 @@ export function ContractorBookingWizard({
                     <span className="ml-auto tabular-nums">
                       {entry.acres} ac
                     </span>
+                    {entry.trafficable === false ? (
+                      <span className="text-[10px] text-destructive">
+                        not trafficable
+                      </span>
+                    ) : null}
                   </button>
                 </li>
               ))}
             </ul>
           )}
+          {field?.trafficable === false ? (
+            <p className="text-[11px] text-destructive">
+              {field.id} is not trafficable right now; the crew cannot book
+              until the field drains.
+            </p>
+          ) : null}
         </div>
       ) : state.step === 1 ? (
         <div className="space-y-1">
@@ -217,21 +234,37 @@ export function ContractorBookingWizard({
             </p>
           ) : (
             <ul className="space-y-0.5">
-              {weeks.map((entry) => (
+              {weeks.map((entry) => {
+                const full =
+                  entry.remainingCapacityPct <= 0 ||
+                  entry.availableCrewDays === 0;
+                return (
                 <li key={entry.weekIndex}>
                   <button
                     type="button"
+                    disabled={full}
+                    title={
+                      full
+                        ? 'No crew capacity left in this week'
+                        : undefined
+                    }
                     aria-pressed={entry.weekIndex === week?.weekIndex}
-                    onClick={() => setWeekIndex(entry.weekIndex)}
-                    className="flex w-full flex-wrap items-baseline gap-2 rounded px-2 py-1 text-left text-xs hover:bg-muted aria-pressed:bg-muted"
+                    onClick={() => {
+                      if (full) return;
+                      setWeekIndex(entry.weekIndex);
+                    }}
+                    className="flex w-full flex-wrap items-baseline gap-2 rounded px-2 py-1 text-left text-xs hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50 aria-pressed:bg-muted"
                   >
                     <span className="font-mono">week {entry.weekIndex}</span>
                     <span className="text-muted-foreground">
                       day {entry.startDay}
                     </span>
-                    <Badge variant="outline">
+                    <Badge variant={full ? 'destructive' : 'outline'}>
                       {entry.remainingCapacityPct}% left
                     </Badge>
+                    {full ? (
+                      <span className="text-warning">full — pick another week</span>
+                    ) : null}
                     {entry.availableCrewDays === undefined ? null : (
                       <span className="text-muted-foreground">
                         {entry.availableCrewDays} crew-days
@@ -242,7 +275,8 @@ export function ContractorBookingWizard({
                     </span>
                   </button>
                 </li>
-              ))}
+                );
+              })}
             </ul>
           )}
         </div>

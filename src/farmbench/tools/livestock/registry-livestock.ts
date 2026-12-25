@@ -140,6 +140,7 @@ import {
   type MachineWeatherContext,
   machineDelivered,
   milkingSessionHours,
+  machineLaidUpForYear,
   parlorLeaseExpired,
   parlorMilkingHours,
   readyTickAfterDays,
@@ -1439,7 +1440,7 @@ function collectLivestock(
           : chosenWorkerId;
       if (
         parlor.outOfService === true ||
-        parlor.laidUp === true ||
+        machineLaidUpForYear(parlor, state.clock.yearIndex) ||
         parlor.condition < GROUNDED_CONDITION
       ) {
         return {

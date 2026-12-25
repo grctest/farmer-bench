@@ -9,7 +9,10 @@ import {
   findCropDefinition,
   isSpecialtyCrop,
 } from '../../catalog/crops.ts';
-import { cropEconomicIndicators } from '../../catalog/economics.ts';
+import {
+  cropEconomicIndicators,
+  provenanceGaps,
+} from '../../catalog/economics.ts';
 import {
   janDayOfYearFromRunDay,
   runDayFromJanDayOfYear,
@@ -93,6 +96,7 @@ import {
 } from '../../engine/perennial-blocks.ts';
 import {
   projectResistanceTrajectory,
+  sclerotiniaAffectsCrop,
   sclerotiniaDiseasePressure,
 } from '../../engine/pests.ts';
 import {
@@ -111,6 +115,7 @@ import {
   forcedLiquidationBreakdown,
   type NavBreakdown,
   reconcileNavBreakdown,
+  withNpcCapacityAdjustmentForState,
 } from '../../engine/scoring.ts';
 import {
   coverFractionForField,
@@ -727,12 +732,12 @@ const getFieldStatus: OrderedToolDefinition = {
               ) * 1000,
             ) / 1000,
           sclerotiniaPressure:
-            field.cropStand?.cropId === 'dry_bean'
+            sclerotiniaAffectsCrop(field.cropStand?.cropId)
               ? Math.round(
                   sclerotiniaDiseasePressure({
                     infectionPressure:
-                      field.cropStand.infectionPressure ?? null,
-                    leafWetnessHours: field.cropStand.leafWetnessHours ?? null,
+                      field.cropStand?.infectionPressure ?? null,
+                    leafWetnessHours: field.cropStand?.leafWetnessHours ?? null,
                   }) * 1000,
                 ) / 1000
               : null,
@@ -1551,6 +1556,7 @@ function navComponents(nav: NavBreakdown): Record<string, number> {
     margin: nav.margin ?? 0,
     ecosystemCredits: nav.ecosystemCredits ?? nav.ecosystemCreditsNavCents ?? 0,
     environmentalQuality: nav.environmentalQuality ?? 0,
+    npcCapacityAdjustmentCents: nav.npcCapacityAdjustmentCents ?? 0,
     landEnterpriseReceivable: nav.landEnterpriseReceivable ?? 0,
     leaseRentLiability: nav.leaseRentLiability ?? 0,
     termLoanDebt: nav.termLoanDebt,
@@ -1603,8 +1609,15 @@ const getNavBreakdown: OrderedToolDefinition = {
       const { cursor, limit } = readCursorLimit(input);
       const section =
         typeof input['section'] === 'string' ? input['section'] : 'all';
-      const nav = computeDetailedNav(state);
-      const forcedNav = forcedLiquidationBreakdown(state);
+      const detailed = computeDetailedNav(state);
+      const nav = {
+        ...detailed,
+        ...withNpcCapacityAdjustmentForState(detailed, state),
+      };
+      const forcedNav = withNpcCapacityAdjustmentForState(
+        forcedLiquidationBreakdown(state),
+        state,
+      );
       const zones =
         section === 'all' || section === 'zones'
           ? paginate(zoneGrowingLines(state).lines, cursor, limit)
@@ -2115,6 +2128,9 @@ const getCropGuide: OrderedToolDefinition = {
           advisoryEconomics,
           ...(cropGuide === null ? {} : { cropGuide }),
           catalog: catalogDetail,
+          provenance: catalogCrop?.provenance ?? null,
+          provenanceGaps:
+            catalogCrop === undefined ? [] : provenanceGaps(catalogCrop),
           stages,
           ...(isPerennialCropId(crop)
             ? {
@@ -3023,15 +3039,15 @@ const getSprayStopStatus: OrderedToolDefinition = {
           },
           stopRule: formatSprayStopRule(stopRule as never),
           breach,
-          ...(field.cropStand?.cropId === 'dry_bean'
+          ...(sclerotiniaAffectsCrop(field.cropStand?.cropId)
             ? {
                 sclerotiniaPressure:
                   Math.round(
                     sclerotiniaDiseasePressure({
                       infectionPressure:
-                        field.cropStand.infectionPressure ?? null,
+                        field.cropStand?.infectionPressure ?? null,
                       leafWetnessHours:
-                        field.cropStand.leafWetnessHours ?? null,
+                        field.cropStand?.leafWetnessHours ?? null,
                     }) * 1000,
                   ) / 1000,
               }

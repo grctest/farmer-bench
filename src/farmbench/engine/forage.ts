@@ -702,6 +702,32 @@ function applyForageBudgetClosure(
   }
   const key = `${FORAGE_EMERGENCY_FEED_LOT_PREFIX}${clock.yearIndex}`;
   if (state.notices.some((notice) => notice.id === key)) return state;
+  // Emergency feed is a cash purchase: never post a negative cash balance.
+  // Leave the closure marker unwritten so a later Night can buy once funded.
+  if (state.finance.cashCents < closure.emergencyFeedCostCents) {
+    const unfundedKey = `${key}-UNFUNDED`;
+    if (state.notices.some((notice) => notice.id === unfundedKey)) {
+      return state;
+    }
+    return {
+      ...state,
+      notices: [
+        ...state.notices,
+        {
+          id: unfundedKey,
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: 'FORAGE_FEED_PURCHASE_UNFUNDED',
+          message:
+            `Winter feed cover is ${closure.coverShortfallHeadDays} head-days short of budget, but the ` +
+            `${closure.emergencyFeedCostCents}¢ emergency purchase exceeds cash (${Math.max(0, state.finance.cashCents)}¢); ` +
+            'use borrow_operating_line or sell forage before the next Night',
+          enablingTool: 'borrow_operating_line',
+        },
+      ],
+    };
+  }
   const inventoryLotId = uniqueNoticeId(key, state.inventory);
   const ledger = postLedgerEntry(
     state.ledger,
@@ -1571,6 +1597,33 @@ export function availableForageKg(state: FarmState): number {
       );
       return sum + Math.max(0, held?.quantity ?? 0);
     }, 0);
+}
+
+/**
+ * Per-storage-kind occupancy and headroom in kilograms, from the same lot
+ * derivation the bale intake gate uses. Publish this in `manage_forage status`
+ * so a bale decision can see headroom before the refusal.
+ */
+export function forageStorageStatus(state: FarmState): readonly {
+  readonly storageId: ForageStorageId;
+  readonly capacityKg: number;
+  readonly occupiedKg: number;
+  readonly availableKg: number;
+}[] {
+  const seam = forageFor(state);
+  const lots = seam?.lots ?? [];
+  return (Object.keys(FORAGE_STORAGE) as ForageStorageId[]).map((storageId) => {
+    const occupiedKg = lots
+      .filter((item) => item.storageId === storageId && !item.depleted)
+      .reduce((sum, item) => sum + Math.max(0, item.quantityKg), 0);
+    const capacityKg = FORAGE_STORAGE_CAPACITY_KG[storageId];
+    return {
+      storageId,
+      capacityKg,
+      occupiedKg,
+      availableKg: storageCapacityAvailable(occupiedKg, capacityKg),
+    };
+  });
 }
 
 /** Days of home-grown feed cover at the current herd species/head mix. */

@@ -309,6 +309,34 @@ function rollInjury(
   };
 }
 
+/**
+ * Pure projected injury probability for one worker at a given workload.
+ * Purpose: the readout and the Night roll share one formula so a pre-assignment
+ * risk estimate is never a separate guess. Advisory projection only; the Night
+ * roll remains the settlement authority.
+ */
+export function injuryRiskFor(
+  state: FarmState,
+  worker: WorkerState,
+  hoursWorked: number,
+  heatFactor = 1,
+): number {
+  if (worker.injury !== undefined || worker.illness !== undefined) return 0;
+  const certified = isSafetyCertified(worker.certifications ?? []);
+  const ppeFactor = ppeStatus(state).factor;
+  const ergonomic = ergonomicInjuryRate(
+    hoursWorked,
+    worker.fatigue,
+    ppeFactor,
+    certified,
+  );
+  if (hoursWorked < 8) return Math.min(1, ergonomic);
+  const incident =
+    safetyIncidentRate(certified, 0.0002, worker.fatigue, ppeFactor) *
+    heatFactor;
+  return Math.min(1, ergonomic + (1 - ergonomic) * incident);
+}
+
 const WORKER_ILLNESS_DAILY_RISK = 0.003;
 const WORKER_ILLNESS_MIN_DAYS = 2;
 const WORKER_ILLNESS_DURATION_DAYS = 3;

@@ -999,10 +999,10 @@ export function advanceAquacultureNight(
     const deaths = pond.fingerlings - survivingCount;
     mortalityDisposalCents += deaths * POND_MORTALITY_DISPOSAL_CENTS_PER_FISH;
     nightDeaths.set(pond.id, deaths);
+    const growthDelta = ration === 'over' ? 1.25 : ration === 'under' ? 0.5 : 1;
     const growthDays = Math.min(
       FISH_GROWTH_DAYS,
-      (pond.growthDays ?? 0) +
-        (healthPct >= 50 ? (ration === 'under' ? 0.5 : 1) : 0),
+      (pond.growthDays ?? 0) + (healthPct >= 50 ? growthDelta : 0),
     );
     const maturedYearIndex =
       pond.maturedYearIndex ??
@@ -1568,7 +1568,10 @@ export function careForFishPond(
     lastCareDay: clock.day,
     ration,
   };
-  const costCents = POND_CARE_COST_CENTS;
+  const costCents = Math.round(
+    POND_CARE_COST_CENTS *
+      (ration === 'over' ? 1.5 : ration === 'under' ? 0.75 : 1),
+  );
   const ledger = postLedgerEntry(state.ledger, clock, `Pond care: ${pondId}`, [
     { accountId: 'feed', direction: 'debit', amountCents: costCents },
     { accountId: 'cash', direction: 'credit', amountCents: costCents },

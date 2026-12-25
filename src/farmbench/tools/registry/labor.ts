@@ -918,10 +918,22 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
             : context.seed;
         const weekIndex = Math.max(0, Math.floor((state.clock.day - 1) / 7));
         const poolSize = hireMarketPoolSize(marketSeed, seasonPhase, weekIndex);
-        const candidates = Array.from({ length: poolSize }, (_, index) => ({
-          index,
-          ...hireMarketCandidate(marketSeed, seasonPhase, weekIndex, index),
-        }));
+        const candidates = Array.from({ length: poolSize }, (_, index) => {
+          const candidate = hireMarketCandidate(
+            marketSeed,
+            seasonPhase,
+            weekIndex,
+            index,
+          );
+          return {
+            index,
+            ...candidate,
+            hiringCostCents: hiringCostCents(
+              seasonPhase,
+              candidate.reliabilityScore,
+            ),
+          };
+        });
         return {
           state,
           code: 'OK',
@@ -935,6 +947,8 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
             isPeak: isPeakHirePhase(seasonPhase),
             weekIndex,
             poolSize,
+            surgeMultiplier: hireSurgeMultiplier(seasonPhase),
+            hiringBaseCents: HIRE_MARKET_BASE_COST_CENTS,
             candidates,
             crewHint: crewStrategyHint(state),
           },

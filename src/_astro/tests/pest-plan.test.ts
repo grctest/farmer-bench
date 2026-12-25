@@ -480,6 +480,7 @@ describe('wildlife species cards', () => {
     expect(chips[0]?.stale).toBe(true);
     expect(chips[0]?.pressure).toBeNull();
     expect(chips[1]?.birdDamagePct).toBe(2.5);
+    expect(chips[1]?.confidencePct).toBe(80);
   });
 
   test('money at the break-even line is the cheapest targeting control', () => {
@@ -515,6 +516,7 @@ describe('crop protection readouts', () => {
           acres: 40,
           stage: 'vegetative',
           crop: { stage: 'vegetative' },
+          leafWetnessHours: 14,
           pestPressure: {
             profileId: 'corn_rootworm',
             pressure: 0.3,
@@ -537,6 +539,7 @@ describe('crop protection readouts', () => {
     expect(row?.acres).toBe(40);
     expect(row?.stageSusceptible).toBe(true);
     expect(row?.bloomSprayHiveRisk).toBe(true);
+    expect(row?.leafWetnessHours).toBe(14);
   });
 
   test('keeps pressure undefined when the live profile is a different pest', () => {

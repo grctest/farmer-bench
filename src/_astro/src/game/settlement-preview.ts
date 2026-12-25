@@ -25,7 +25,7 @@ type Scalar = string | number | boolean;
 type NestedDetails = Readonly<Record<string, Scalar>>;
 
 export type SettlementDetails = Readonly<
-  Record<string, Scalar | NestedDetails>
+  Record<string, Scalar | readonly Scalar[] | NestedDetails>
 >;
 
 /**
@@ -40,8 +40,11 @@ export function receiptLinesFromDetails(
   basis: 'settled' | 'estimate' = 'settled',
 ): readonly ToolReceiptLine[] {
   if (details === undefined) return [];
+  // Order the receipt like the preview ticket: base price first, then
+  // adjustments, premiums, memo lines and fees, with the net last, so a
+  // committed receipt reconciles in the same vocabulary as its preview.
   const lines: ToolReceiptLine[] = flattenDetails(details)
-    .filter(([key, value]) => isReceiptKey(key, value) && keepRow(key, value))
+    .filter(([key, value]) => isReceiptLineKey(key, value) && keepRow(key, value))
     .map(([key, value]) => ({
       label: LABELS[key] ?? ticketLabel(key),
       value: format(key, value),
@@ -67,7 +70,12 @@ export function receiptLinesFromDetails(
   for (const entry of notPublishedEntries(details)) {
     lines.push({ label: 'Not published', value: entry, kind: 'memo', basis });
   }
-  return lines;
+  // Ticket lines and not-published entries join the same kind order, so the
+  // net row still settles last on every receipt.
+  return [...lines].sort(
+    (left, right) =>
+      KIND_ORDER[left.kind ?? 'base'] - KIND_ORDER[right.kind ?? 'base'],
+  );
 }
 
 export interface SettlementPreview {
@@ -103,6 +111,28 @@ const NAMED_RECEIPT_KEYS = new Set([
   'estimate',
   'posted',
   'due',
+  // Domain outcomes the engine publishes as a short label or flag rather than
+  // settlement-shaped money: operational deltas and protection decisions.
+  'kept',
+  'restored',
+  'residualRisk',
+  'lateApplication',
+  'noCharge',
+  'seedbankPct',
+  'resistance',
+  'qualityBand',
+  'milkBand',
+  'breachPriceCents',
+  'acknowledgement',
+  'defect',
+  'fieldAccess',
+  'moistureAtTime',
+  'compactionBeforePct',
+  'compactionAfterPct',
+  'implementWeightLb',
+  'rainfallMm',
+  'regime',
+  'requestedDays',
 ]);
 const NAMED_CENTS_KEYS = new Set([
   'replantQuote',
@@ -117,11 +147,25 @@ const NAMED_CENTS_KEYS = new Set([
 ]);
 const isReceiptKey = (key: string, value: Scalar): boolean => {
   if (NOISE_KEY.test(key)) return false;
-  if (SETTLEMENT_KEY.test(key) || NAMED_RECEIPT_KEYS.has(key)) return true;
+  if (
+    SETTLEMENT_KEY.test(key) ||
+    DOMAIN_DETAIL_KEY.test(key) ||
+    NAMED_RECEIPT_KEYS.has(key)
+  ) {
+    return true;
+  }
   // A long, human-readable sentence is a decision line the engine wrote for
   // the player (residual risk, late application, no-charge confirmation).
   return typeof value === 'string' && isSentence(value);
 };
+
+/**
+ * Non-money outcome keys a per-tool receipt itemizes (weather, integrity,
+ * protection and field-access outcomes). They sit apart from the settlement
+ * money vocabulary so a zero or short label on one is never dropped as noise.
+ */
+const DOMAIN_DETAIL_KEY =
+  /weather|rainfall|rain\b|precip|^mm$|regime|forecast|snow|humidity|temperature|temp\b|tminc|tmaxc|et0|solar|wind|residual|late.?application|seedbank|resistance|defect|condition|field.?access|complaint|off.?target|standing|restored|kept|breach|acknowledg|compaction|implement|moisture.?at|sugar|tare|quality.?band|milk|growth.?stage|lactation|inventory.?unit|price.?unit/i;
 
 function isSentence(value: string): boolean {
   const text = value.trim();
@@ -134,10 +178,25 @@ function isSentence(value: string): boolean {
 
 /** Keys that name the envelope, not a line of the deal. */
 const NOISE_KEY =
-  /^(message|code|status|phase|ok|truncated|namedReceipt|notPublished|id|ids|tool|toolName|action|kind|unit)$/i;
+  /^(message|code|status|phase|ok|truncated|namedReceipt|notPublished|id|ids|tool|toolName|action|kind|unit|enablingTool)$/i;
+
+/** Identifier keys are references, not receipt lines. */
+const IDENTIFIER_KEY = /(?:^id$|_id$|Id$|Ids$|_ids$|Ref$|_ref$|Refs$|_refs$)/;
+
+/**
+ * A per-tool receipt keeps every bounded scalar the engine published except
+ * envelope noise and identifier references, so domain outcomes (downtime,
+ * return days, assay values) stop being filtered out as non-settlement keys.
+ */
+const isReceiptLineKey = (key: string, value: Scalar): boolean => {
+  if (NOISE_KEY.test(key) || IDENTIFIER_KEY.test(key)) return false;
+  if (isReceiptKey(key, value)) return true;
+  if (typeof value === 'string') return value.trim() !== '';
+  return Number.isFinite(value);
+};
 
 const SETTLEMENT_KEY =
-  /cents|price|quantity|qty|bushel|pct|percent|shrink|discount|basis|fee|premium|net|proceed|payable|payout|revenue|indemnity|commission|checkoff|storage|handling|freight|drying|moisture|dock|levy|charge|tax|gross|amount|total|deduct|penalt|adjust|payback|kwh|kilowatt|multiplier|gallon|litre|liter|kg|lb|pound|ton|tonne|acre|head|hours?|days?|score|factor|band|delta|gain|loss|yield|rate|protein|fat|credit|deposit|refund|balance|cost|value|weight|grade|withheld|released|escrow/i;
+  /cents|price|quantity|qty|bushel|pct|percent|shrink|discount|basis|fee|premium|net|proceed|payable|payout|revenue|indemnity|commission|checkoff|storage|handling|freight|drying|moisture|dock|levy|charge|tax|gross|amount|total|deduct|penalt|adjust|payback|kwh|kilowatt|multiplier|gallon|litre|liter|kg|lb|pound|ton|tonne|acre|head|hours?|days?|score|factor|band|delta|gain|loss|yield|rate|protein|fat|credit|deposit|refund|balance|cost|value|weight|grade|withheld|released|escrow|dressing|dressed|carcass|liveweight|productyield|damage|advisor|adviser|gate|blockedoutlet/i;
 const ESTIMATE_KEY =
   /estimat|project|forecast|indicative|advisory|provisional|quot|payback|annualrevenue/i;
 const NET_KEY =
@@ -187,6 +246,9 @@ const LABELS: Readonly<Record<string, string>> = {
   basisCents: 'Basis',
   gradeDiscountCents: 'Grade discount',
   moistureDiscountCents: 'Moisture discount',
+  proteinPct: 'Protein',
+  moisturePct: 'Moisture',
+  germinationPct: 'Germination',
   dryingCostCents: 'Drying',
   handlingCents: 'Handling',
   freightCents: 'Freight',
@@ -254,7 +316,48 @@ const LABELS: Readonly<Record<string, string>> = {
   withheldCents: 'Withheld',
   releasedPayCents: 'Pay released',
   releasedCents: 'Released',
+  dressingPct: 'Dressing percentage',
+  carcassWeightLb: 'Carcass weight',
+  liveWeightLb: 'Live weight',
+  productYieldPct: 'Product yield',
   escrowCents: 'In escrow',
+  kept: 'Kept',
+  restored: 'Restored',
+  breachPriceCents: 'Breach price',
+  acknowledgement: 'Acknowledgement',
+  qualityBand: 'Quality band',
+  milkBand: 'Milk band',
+  rainfallMm: 'Rainfall',
+  regime: 'Weather regime',
+  requestedDays: 'Requested days',
+  defect: 'Defect',
+  fieldAccess: 'Field access',
+  moistureAtTime: 'Moisture at time',
+  compactionBeforePct: 'Compaction before',
+  compactionAfterPct: 'Compaction after',
+  implementWeightLb: 'Implement weight',
+  productQualityMultiplier: 'Product quality',
+  weanedHeadPremiumCents: 'Weaned head premium',
+  quantitySold: 'Quantity sold',
+  bookValueCents: 'Book value (memo)',
+  milkFatPct: 'Milk fat',
+  milkProteinPct: 'Milk protein',
+  milkComponentMultiplier: 'Milk component',
+  milkSccDiscount: 'SCC discount',
+  milkNetPriceMultiplier: 'Milk net multiplier',
+  milkSpoilageShare: 'Milk spoilage',
+  milkGrade: 'Milk grade',
+  inventoryUnit: 'Inventory unit',
+  priceUnit: 'Price unit',
+  growthStage: 'Growth stage',
+  coinsurancePct: 'Coinsurance share',
+  coinsurancePayoutCents: 'Coinsurance payout',
+  requiredCents: 'Required coverage',
+  carriedCents: 'Carried coverage',
+  deductibleCents: 'Deductible',
+  annualCapCents: 'Annual cap',
+  annualRemainingCents: 'Annual remaining',
+  documentedLossCents: 'Documented loss',
 };
 
 function format(key: string, value: Scalar): string {
@@ -263,10 +366,18 @@ function format(key: string, value: Scalar): string {
   if (/cents/i.test(key) || NAMED_CENTS_KEYS.has(key)) return money(value);
   const rounded = Math.round(value * 100) / 100;
   if (/multiplier|factor/i.test(key)) return `×${rounded}`;
+  // A unitless premium (such as the egg housing premium) is a multiplier on
+  // the price rather than money; a cents or pct premium is formatted above.
+  if (/premium$/i.test(key)) return `×${rounded}`;
+  if (/discount$/i.test(key)) return `×${rounded}`;
   if (/kwh|kilowatt/i.test(key)) return `${rounded} kWh`;
   if (/gallon/i.test(key)) return `${rounded} gal`;
   if (/litre|liter/i.test(key)) return `${rounded} L`;
+  // The engine's coinsurance read is a 0-1 share even though its key ends in
+  // `Pct`; show it as a real percentage rather than 0.8%.
+  if (key === 'coinsurancePct') return `${Math.round(value * 1000) / 10}%`;
   if (/pct|percent/i.test(key)) return `${rounded}%`;
+  if (/share$/i.test(key)) return `${Math.round(value * 1000) / 10}%`;
   if (/bushel|[a-z]bu$/i.test(key)) return `${rounded} bu`;
   if (/kg/i.test(key)) return `${rounded} kg`;
   if (/mm$|millimet/i.test(key)) return `${rounded} mm`;
@@ -275,6 +386,8 @@ function format(key: string, value: Scalar): string {
   if (/acre/i.test(key)) return `${rounded} ac`;
   if (/head/i.test(key)) return `${rounded} head`;
   if (/score/i.test(key)) return `${rounded}/100`;
+  if (/^(t)?(min|max|mean)?c$|temperaturec$/i.test(key)) return `${rounded} °C`;
+  if (/wind.*ms$/i.test(key)) return `${rounded} m/s`;
   if (/hours?/i.test(key)) return `${rounded} h`;
   if (/days?/i.test(key)) return `${rounded} d`;
   if (/years/i.test(key)) return `${rounded} years`;
@@ -290,10 +403,11 @@ function isScalar(value: unknown): value is Scalar {
 }
 
 /**
- * Merges scalar entries from the flat record with a nested `settlement` or
- * `ticket` record. Dotted keys such as `settlement.netCents` are treated as
- * the nested form they describe. The first value for a leaf key wins, so a
- * flat key keeps precedence over the same key nested below it.
+ * Merges scalar entries from the flat record with nested records (such as
+ * `settlement`, `ticket` or gate-verdict maps). Dotted keys like
+ * `settlement.netCents` are treated as the nested form they describe. The
+ * first value for a leaf key wins, so a flat key keeps precedence over the
+ * same key nested below it.
  */
 function flattenDetails(details: SettlementDetails): [string, Scalar][] {
   const merged = new Map<string, Scalar>();
@@ -309,7 +423,7 @@ function flattenDetails(details: SettlementDetails): [string, Scalar][] {
     if (isScalar(value)) add(key, value);
   }
   for (const [key, value] of Object.entries(details)) {
-    if (isScalar(value) || !/settle|ticket/i.test(key)) continue;
+    if (isScalar(value) || Array.isArray(value)) continue;
     if (value === null || typeof value !== 'object') continue;
     for (const [nestedKey, nestedValue] of Object.entries(value)) {
       if (isScalar(nestedValue)) add(nestedKey, nestedValue);
