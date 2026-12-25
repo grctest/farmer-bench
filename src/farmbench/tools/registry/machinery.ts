@@ -59,6 +59,7 @@ import {
   factoryOptionCapabilityMismatch,
   factoryOptionsAdjustments,
   fullConditionValueCents,
+  herdsReferencingMachine,
   isFreezingSeason,
   lowFuelReserveObservation,
   MACHINE_SERVICE_DISTANCE_KM,
@@ -84,10 +85,6 @@ import { hygieneFor } from '../../engine/sprayer-hygiene.ts';import {
   orderHoldsMachine,
 } from '../../engine/scheduler/work-orders.ts';
 import type { FarmState } from '../../engine/state/types.ts';
-import {
-  DEFAULT_TILE_SYSTEM,
-  tileInstallationCostCents,
-} from '../../engine/tile-drainage.ts';
 import { finalPlantingDayForCrop } from '../../engine/timing-curves.ts';
 import { weatherForRunDay } from '../../engine/weather.ts';
 import {
@@ -112,6 +109,7 @@ import { configureMachineToolEntry } from './machinery-configure.ts';
 export { configureMachineToolEntry as configureToolEntries };
 
 import {
+  bookedCrewDaysForWeek,
   contractorContext,
   hireContractorToolEntry,
 } from './machinery/hire-contractor.ts';
@@ -421,15 +419,15 @@ const CONTRACTOR_SERVICES: readonly ContractorService[] = [
   'drill',
 ];
 
-/** Per-acre charge published for a service week, state-derived for tiling. */
+/** Per-acre charge published for a service week, state-derived for every service. */
 function publishedRatePerAcreCents(
   service: ContractorService,
   baseRateCents: number,
   adjustedRemainingPct: number,
 ): number {
-  if (service === 'tiling') {
-    return tileInstallationCostCents(1, DEFAULT_TILE_SYSTEM);
-  }
+  // Tiling is quoted from the same capacity curve the hire charges, so the
+  // machinery status and hire_contractor cannot show two prices (TDI-H2).
+  void service;
   return adjustedRemainingPct > 0
     ? contractorQuotedRateCents(baseRateCents, adjustedRemainingPct)
     : 0;
@@ -473,10 +471,16 @@ function contractorMarketView(
         ...quote,
         label: CONTRACTOR_SERVICE_LABELS[service],
         seededBookedCrewDays: quote.bookedCrewDays,
-        bookedCrewDays: Math.max(
-          0,
-          Math.round(quote.poolCrewDays * (1 - adjusted / 100)),
-        ),
+        // Published bookings are seeded demand plus this farm's own bookings;
+        // the standing-adjusted share stays in `remainingCapacityPct` (CCH-M4).
+        bookedCrewDays:
+          quote.bookedCrewDays +
+          bookedCrewDaysForWeek(
+            state,
+            service,
+            weekIndex,
+            state.clock.yearIndex,
+          ),
         remainingCapacityPct: adjusted,
         availableCrewDays,
         quotedRateCents,
@@ -1565,6 +1569,24 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        const herdReferences = herdsReferencingMachine(
+          state.livestock,
+          machineId,
+        );
+        if (herdReferences.length > 0) {
+          return {
+            state,
+            code: 'MACHINE_IN_USE',
+            data: {
+              machineId,
+              herdIds: [...new Set(herdReferences.map((ref) => ref.herdId))],
+              roles: [...new Set(herdReferences.map((ref) => ref.role))],
+              reason:
+                'a herd is bound to this machine; unbind it before selling',
+              enablingTool: 'manage_dairy',
+            },
+          };
+        }
         // A sprayer leaves with its hygiene record: residue, per-machine
         // contamination or an uncontained boom spill must be resolved first so
         // the buyer is not handed a dirty machine and the cap slot is freed
@@ -2098,16 +2120,6 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
         }
         const lockedCostCents = item.amountCents ?? 0;
         const penaltyCents = cancellationPenaltyFromCostCents(lockedCostCents);
-        if (penaltyCents > state.finance.cashCents) {
-          return {
-            state,
-            code: 'INSUFFICIENT_FUNDS',
-            data: {
-              enablingTool: 'borrow_operating_line',
-              requiredCents: penaltyCents,
-            },
-          };
-        }
         const forfeiture = settleBookingForfeiture(
           state,
           item,

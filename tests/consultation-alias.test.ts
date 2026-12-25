@@ -1,4 +1,5 @@
 /** Acceptance tests for the provider-visible consultation alias and apiary routing. */
+import '../src/farmbench/runner/tool-validation.ts';
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../src/farmbench/catalog/loader.ts';
 import { consultationsFor } from '../src/farmbench/engine/consultation.ts';
@@ -69,7 +70,13 @@ describe('provider-visible consultation alias', () => {
       (entry) => entry.tool.name === 'request_consultation',
     )?.tool;
     if (tool === undefined) throw new Error('missing alias entry');
-    const booked = tool.invoke(await base(), {
+    const withHerd: FarmState = {
+      ...(await base()),
+      livestock: [
+        { id: 'H-DAIRY', speciesId: 'dairy_cow', head: 20, valueCents: 100_000 },
+      ],
+    };
+    const booked = tool.invoke(withHerd, {
       specialistId: 'nutritionist',
       topic: 'nutrition',
       brief: BRIEF,

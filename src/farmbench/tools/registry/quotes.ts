@@ -534,7 +534,14 @@ const getAuctionQuote: Entry = {
     phase: '*',
     readOnly: true,
     description:
-      'Deterministic pre-listing auction estimate: engine gross from state-derived book, condition and hours, net settlement fees and a bid ladder, without mutating state.',
+      'Deterministic pre-listing auction estimate: engine gross from state-derived book, condition and hours, net settlement fees and a bid ladder, without mutating state. Pass machineId for a machine or speciesId and head for livestock.',
+    inputSchema: schemaWithExtraArgs('get_auction_quote', 'markets', {
+      machineId: { type: 'string' },
+      machine_id: { type: 'string' },
+      head: { type: 'number' },
+      speciesId: { type: 'string' },
+      species: { type: 'string' },
+    }),
     invoke: (state, args, context) => {
       const input = asRecord(args);
       const machineId = stringArgAny(input, 'machineId', 'machine_id');

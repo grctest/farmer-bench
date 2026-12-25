@@ -1,4 +1,5 @@
 /** Consultation budget scope, refund policy and second-opinion coverage. */
+import '../../../src/farmbench/runner/tool-validation.ts';
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
@@ -41,6 +42,15 @@ const TOPIC: Record<SpecialistId, ConsultTopic> = {
 
 async function base(): Promise<FarmState> {
   return buildStartingState(await loadCatalogBundle());
+}
+
+function withHerd(state: FarmState): FarmState {
+  return {
+    ...state,
+    livestock: [
+      { id: 'H-DAIRY', speciesId: 'dairy_cow', head: 20, valueCents: 100_000 },
+    ],
+  };
 }
 
 function at(state: FarmState, yearIndex: number, day: number): FarmState {
@@ -161,7 +171,7 @@ describe('consultation budget scope', () => {
 
   test('the shared 24 cap counts the current year only', async () => {
     const fresh = await base();
-    const state = withRecords(at(fresh, 0, 1), recordsForYear(0));
+    const state = withRecords(at(withHerd(fresh), 0, 1), recordsForYear(0));
     const cash = state.finance.cashCents;
     const rejected = requestConsultation(
       state,
@@ -199,7 +209,7 @@ describe('consultation budget scope', () => {
 
 describe('consultation cancellation refunds', () => {
   test('an unreplied pre-arrival cancel refunds every specialist', async () => {
-    const fresh = await base();
+    const fresh = withHerd(await base());
     for (const specialistId of Object.keys(SPECIALISTS) as SpecialistId[]) {
       const booked = requestConsultation(
         fresh,

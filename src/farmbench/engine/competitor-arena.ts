@@ -176,6 +176,47 @@ function competitorState(
 }
 
 /**
+ * Pooled NPC occupancy for the shared elevator from a competitor roster.
+ * Purpose: one authority for the daily queue, derived from the published
+ * contractor shares and the farm's reserved equal participant slot. Owner:
+ * competitor arena. Sync: `elevatorSlots` projects this onto the rolling week.
+ */
+export function competitorElevatorQueueUnits(
+  competitors: readonly {
+    readonly contractorCapacityPct?: number;
+  }[],
+): number {
+  if (competitors.length === 0) return 0;
+  const farmReserveUnits = Math.floor(
+    ELEVATOR_DAILY_CAPACITY_UNITS / (competitors.length + 1),
+  );
+  const ownerBookedUnits = competitors.reduce(
+    (total, competitor) =>
+      total +
+      competitorBookedUnitsForPct(competitor.contractorCapacityPct ?? 0),
+    0,
+  );
+  return Math.min(
+    ELEVATOR_DAILY_CAPACITY_UNITS - farmReserveUnits,
+    ownerBookedUnits,
+  );
+}
+
+/**
+ * NPC elevator occupancy for one absolute day. Purpose: a pure calendar
+ * projection of the competitor roster, so a booking for a day outside the
+ * rolling slot window sees the same queue as the day itself (NP-04). Owner:
+ * competitor arena. Sync: must match `elevatorSlots#bookedUnits`.
+ */
+export function competitorQueueBuForAbsoluteDay(
+  arena: CompetitorArenaState | undefined,
+  absoluteDay: number,
+): number {
+  void absoluteDay;
+  return competitorElevatorQueueUnits(arena?.competitors ?? []);
+}
+
+/**
  * Rolling seven-day shared elevator slots.
  * Purpose: keep one contested window that survives both the daily refresh and
  * the crop-year boundary, so a farm reservation is never silently dropped.
@@ -197,12 +238,10 @@ function elevatorSlots(
   // Reserve the farm's equal participant share: pooled NPC demand must never
   // fill a slot the farm also needs, or the primary delivery channel is
   // unusable every day. Per-owner figures stay published in the summary.
-  const farmReserveUnits = Math.floor(
-    ELEVATOR_DAILY_CAPACITY_UNITS / (competitors.length + 1),
-  );
-  const bookedUnits = Math.min(
-    ELEVATOR_DAILY_CAPACITY_UNITS - farmReserveUnits,
-    ownerBookedUnits.reduce((total, owner) => total + owner.bookedUnits, 0),
+  const bookedUnits = competitorElevatorQueueUnits(
+    competitors.map((definition) => ({
+      contractorCapacityPct: definition.contractor_capacity_pct,
+    })),
   );
   const absoluteDays = Array.from(
     { length: ELEVATOR_SLOT_DAYS },

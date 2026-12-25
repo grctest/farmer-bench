@@ -647,6 +647,14 @@ const CONDITIONAL_REQUIRED_TOOL_ARGS: Readonly<
         ['brief', 'question'],
       ],
     },
+    {
+      actions: ['apply_advice'],
+      groups: [['consultationId', 'id', 'requestId']],
+    },
+    {
+      actions: ['cancel', 'resolve_second_opinion'],
+      groups: [['id', 'consultationId', 'requestId']],
+    },
   ],
   manage_herd_work: [
     { actions: ['schedule'], groups: [['herdId', 'herd_id'], ['kind']] },

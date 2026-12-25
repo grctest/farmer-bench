@@ -24,9 +24,13 @@ export function bounded(
  * Book value of registered infrastructure: registration cost scaled by condition,
  * with a failed asset carrying one repair-cost write-down. Absent seam is neutral.
  */
-export function infrastructureAssetNavValueCents(state: FarmState): number {
+export function infrastructureAssetNavValueCents(
+  state: FarmState,
+  excludeIds?: ReadonlySet<string>,
+): number {
   return (state.extendedSystems?.infrastructure?.assets ?? []).reduce(
     (total, asset) => {
+      if (excludeIds !== undefined && excludeIds.has(asset.id)) return total;
       // One cost-basis authority: the registering tool stamps the actual
       // registration cost; legacy assets fall back to the catalog rate.
       const basis =

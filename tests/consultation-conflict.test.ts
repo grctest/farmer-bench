@@ -14,6 +14,7 @@ import {
   unionRepLabourBlock,
 } from '../src/farmbench/engine/consultation.ts';
 import type { CropStand } from '../src/farmbench/engine/phenology.ts';
+import { clockAtTick, PHASES } from '../src/farmbench/engine/clock.ts';
 import { buildStartingState } from '../src/farmbench/engine/scenario.ts';
 import { assertStateInvariants } from '../src/farmbench/engine/state/invariants.ts';
 import type {
@@ -46,7 +47,9 @@ function withConsultations(
 function atDay(state: FarmState, yearIndex: number, day: number): FarmState {
   return {
     ...state,
-    clock: { ...state.clock, yearIndex, day },
+    clock: clockAtTick(
+      (yearIndex * 365 + day - 1) * 4 + PHASES.indexOf(state.clock.phase),
+    ),
   };
 }
 
@@ -123,6 +126,7 @@ function withDairy(state: FarmState): FarmState {
     'soy-meal',
     'mineral-mix',
     'hay',
+    'silage',
   ];
   const lots: InventoryLotState[] = feeds.map((productId, index) => ({
     id: `FEED-${index}`,

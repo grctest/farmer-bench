@@ -13,7 +13,10 @@ import {
 } from './flower-contract.ts';
 import { persistedFlowerSaleGrade } from './flower-quality.ts';
 import { GRADE_DISCOUNTS } from './grade-discounts.ts';
-import { flowerLotHoldingFailed } from './infrastructure-assets.ts';
+import {
+  flowerLotCoolingGate,
+  flowerLotHoldingFailed,
+} from './infrastructure-assets.ts';
 import {
   accountBalanceCents,
   FLOWER_COOLER_OPERATING_MEMO_PREFIX,
@@ -125,7 +128,8 @@ export type FloristSettlementCode =
   | 'CAPACITY_EXCEEDED'
   | 'ALREADY_SETTLED'
   | 'NO_INVENTORY'
-  | 'QUALITY_REFUSED';
+  | 'QUALITY_REFUSED'
+  | 'COOLING_REQUIRED';
 
 export interface FloristSettlementData {
   readonly cropId: string;
@@ -522,8 +526,15 @@ export function settleFloristDemand(
   // decay and florist settlement is same-day.
   const effectiveSaleGrade = (lot: (typeof flowerLots)[number]): FlowerGrade =>
     flowerLotHoldingFailed(state, lot) ? 'cull' : persistedFlowerSaleGrade(lot);
+  const isHeldInCooler = (lot: (typeof flowerLots)[number]): boolean =>
+    flowerLotCoolingGate(state, lot).ok;
+  if (!flowerLots.some((lot) => isHeldInCooler(lot))) {
+    return fail('COOLING_REQUIRED', {
+      enablingTool: 'manage_storage action=hold_flowers',
+    });
+  }
   const isSaleable = (lot: (typeof flowerLots)[number]): boolean =>
-    effectiveSaleGrade(lot) !== 'cull';
+    isHeldInCooler(lot) && effectiveSaleGrade(lot) !== 'cull';
   const saleableLots = flowerLots.filter((lot) => isSaleable(lot));
   const onHandBunches = saleableLots.reduce(
     (total, lot) => total + lot.quantity,

@@ -7,6 +7,7 @@ import {
   issueTermLoan,
 } from '../../../src/farmbench/engine/finance.ts';
 import { createFinanceSystem } from '../../../src/farmbench/engine/finance-system.ts';
+import { covenantsNight } from '../../../src/farmbench/engine/finance/lending-night.ts';
 import {
   accountBalanceCents,
   postLedgerEntry,
@@ -104,20 +105,91 @@ function clockOf(state: FarmState, day: number, yearIndex = 0) {
   };
 }
 
+function withLenderEvidence(state: FarmState, yearIndex: number): FarmState {
+  const field = state.fields[0];
+  const existingPlans = state.extendedSystems?.cropPlans?.plans ?? [];
+  const withCropPlan =
+    field === undefined
+      ? state
+      : {
+          ...state,
+          extendedSystems: {
+            ...state.extendedSystems,
+            cropPlans: {
+              plans: [
+                ...existingPlans,
+                {
+                  id: `CP-LENDER-${yearIndex}-${existingPlans.length}`,
+                  fieldId: field.id,
+                  cropId: 'corn',
+                  yearIndex,
+                  plannedAcres: field.acres,
+                  targetYieldBuPerAcre: 180,
+                  seedCostCentsPerAcre: 100,
+                  fertilizerCostCentsPerAcre: 100,
+                  chemicalCostCentsPerAcre: 100,
+                  expectedPriceCentsPerBu: 460,
+                },
+              ],
+            },
+          },
+        };
+  const withPolicy =
+    (state.insurance?.policies?.length ?? 0) > 0
+      ? withCropPlan
+      : {
+          ...withCropPlan,
+          insurance: {
+            policies: [
+              ...(state.insurance?.policies ?? []),
+              {
+                policyId: 'POL-LENDER-EVIDENCE',
+                coverageLevel: 0.8,
+                unitStructure: 'basic' as const,
+                fields: [],
+                insuredAcres: 0,
+                aph: 0,
+                projectedPriceCents: 0,
+                premiumCents: 0,
+                subsidyPct: 0,
+                salesClosingDay: 30,
+                acreageReportDay: 30,
+                premiumDueDay: 30,
+              },
+            ],
+          },
+        };
+  const applications = applicationsOf(withPolicy);
+  const priorTax = `tax_filed:${yearIndex - 1}:`;
+  const withTax =
+    yearIndex < 1 ||
+    applications.some((entry) => entry.startsWith(priorTax))
+      ? withPolicy
+      : {
+          ...withPolicy,
+          programsState: {
+            applications: [...applications, `${priorTax}0:0:0`],
+            funds: fundsOf(withPolicy),
+          },
+        };
+  return withTax;
+}
+
 function fileAllDocuments(
   state: FarmState,
   day = 10,
   yearIndex = 0,
 ): InvokeResult {
+  const evidenced = withLenderEvidence(state, yearIndex);
   const shifted: FarmState = {
-    ...state,
-    clock: clockOf(state, day, yearIndex),
+    ...evidenced,
+    clock: clockOf(evidenced, day, yearIndex),
     programsState: {
       applications: [
-        ...applicationsOf(state),
-        'lender_doc:cash_flow_projection:TEST-ACCOUNTANT',
+        ...applicationsOf(evidenced),
+        `lender_doc:${yearIndex}:cash_flow_projection:TEST-ACCOUNTANT`,
       ],
-      funds: fundsOf(state),
+      funds: fundsOf(evidenced),
     },
   };
   return creditTool('file_lender_package').invoke(shifted, {
@@ -239,7 +311,9 @@ describe('FL-02 payoff reconciles debt with the ledger', () => {
 describe('FL-03 / FL-09 / FL-11 filed terms are persisted and year-scoped', () => {
   test('positive: an in-window complete file persists full terms', async () => {
     const run = await createRun({ seed: 'fl03-window' });
-    const filed = fileAllDocuments(run.state, 10);
+    // A complete package needs a prior-year return, so the first complete
+    // filing lands in year 1 (LM-03 makes year-0 completion impossible).
+    const filed = fileAllDocuments(run.state, 10, 1);
     expect(filed.code).toBe('OK');
     expect(dataOf(filed)['packageComplete']).toBe(true);
     expect(dataOf(filed)['filedDay']).toBe(10);
@@ -249,12 +323,12 @@ describe('FL-03 / FL-09 / FL-11 filed terms are persisted and year-scoped', () =
       limitCents: number;
     };
     expect(terms.spreadPts).toBe(0);
-    expect(fundsOf(filed.state)['lender_line_spread:0:pts']).toBe(0);
-    expect(fundsOf(filed.state)['lender_line_limit:0:cents']).toBe(
+    expect(fundsOf(filed.state)['lender_line_spread:1:pts']).toBe(0);
+    expect(fundsOf(filed.state)['lender_line_limit:1:cents']).toBe(
       terms.limitCents,
     );
-    expect(applicationsOf(filed.state)).toContain('lender_doc:0:balance_sheet');
-    expect(lenderFiledDocuments(applicationsOf(filed.state), 0)).toContain(
+    expect(applicationsOf(filed.state)).toContain('lender_doc:1:balance_sheet');
+    expect(lenderFiledDocuments(applicationsOf(filed.state), 1)).toContain(
       'crop_plan',
     );
   });
@@ -296,7 +370,7 @@ describe('FL-03 / FL-09 / FL-11 filed terms are persisted and year-scoped', () =
       programsState: {
         applications: [
           ...applicationsOf(run.state),
-          'covenant_breach_open:0:min_working_capital',
+          'covenant_breach_open:1:min_working_capital',
         ],
         funds: fundsOf(run.state),
       },
@@ -308,11 +382,11 @@ describe('FL-03 / FL-09 / FL-11 filed terms are persisted and year-scoped', () =
         rating: 'A',
       }),
     ).toBe('RESTRICTED');
-    const filed = fileAllDocuments(restricted, 10);
+    const filed = fileAllDocuments(restricted, 10, 1);
     expect(dataOf(filed)['standingBand']).toBe('RESTRICTED');
     const terms = dataOf(filed)['lineLimit'] as { spreadPts: number };
     expect(terms.spreadPts).toBe(1);
-    expect(fundsOf(filed.state)['lender_line_spread:0:pts']).toBe(1);
+    expect(fundsOf(filed.state)['lender_line_spread:1:pts']).toBe(1);
   });
 });
 
@@ -371,7 +445,7 @@ describe('FL-04 / FL-10 no-filing bypass and stale breach markers', () => {
           ),
           'covenant_breach_open:0:min_working_capital',
         ],
-        funds: { lender_spread_step_up_pts: 2 },
+        funds: { lender_spread_step_up_pts: 2, 'lender_filed_day:1': 10 },
       },
     };
     const cured = checkLenderCovenants(
@@ -534,7 +608,7 @@ describe('FL-07 supplier hold needs a paid reinstatement', () => {
 describe('FL-08 lender consent has a state-gated writer', () => {
   test('positive: consent on published conditions avoids the breach marker', async () => {
     const run = await createRun({ seed: 'fl08-consent' });
-    const filed = fileAllDocuments(run.state, 10);
+    const filed = fileAllDocuments(run.state, 10, 1);
     const borrowed = financeTool('borrow_operating_line').invoke(filed.state, {
       amountCents: 1_000,
       consent: true,
@@ -641,7 +715,7 @@ describe('FL-13 / FL-14 / FL-15 schema, ids and lender notice', () => {
       scheduled: first.state.scheduled.filter((item) => item.id !== firstId),
     };
     const second = creditTool('request_credit').invoke(settled, {
-      product: 'equipment_term',
+      product: 'dealer_financing',
       amountCents: 10_000,
     }) as InvokeResult;
     expect(second.code).toBe('OK');
@@ -661,6 +735,64 @@ describe('FL-13 / FL-14 / FL-15 schema, ids and lender notice', () => {
   });
 });
 
+describe('LEND-16 / LEND-18 capex derivation and rating recovery', () => {
+  test('LEND-16 a non-machinery capital debit counts toward the capex covenant', async () => {
+    const run = await createRun({ seed: 'lend16-capex' });
+    const ledger = postLedgerEntry(
+      run.state.ledger,
+      run.state.clock,
+      'structure build',
+      [
+        { accountId: 'structures', direction: 'debit', amountCents: 300_000 },
+        { accountId: 'cash', direction: 'credit', amountCents: 300_000 },
+      ],
+    );
+    const built: FarmState = { ...run.state, ledger };
+    const results = covenantResults(
+      covenantInputsFromState(built, 1_000_000),
+    );
+    const capex = results.find((row) => row.covenant === 'capex_cap');
+    expect(capex?.observed).toBe(300_000);
+    expect(capex?.breached).toBe(true);
+  });
+
+  test('LEND-18 a clean covenant year with the line repaid lifts a C rating one step', async () => {
+    const run = await createRun({ seed: 'lend18-recovery' });
+    const clean: FarmState = {
+      ...run.state,
+      finance: { ...run.state.finance, cashCents: 5_000_000, debtCents: 0 },
+      insurance: {
+        policies: [
+          {
+            policyId: 'POL-LEND18',
+            coverageLevel: 0.7,
+            unitStructure: 'basic',
+            fields: [],
+            insuredAcres: 0,
+            aph: 0,
+            projectedPriceCents: 0,
+            premiumCents: 0,
+            subsidyPct: 0,
+            salesClosingDay: 30,
+            acreageReportDay: 30,
+            premiumDueDay: 30,
+          },
+        ],
+      },
+      programsState: {
+        applications: ['credit_rating:C'],
+        funds: {},
+      },
+    };
+    const checked = checkLenderCovenants(
+      clean,
+      clockOf(clean, 306),
+      5_000_000,
+    );
+    expect(applicationsOf(checked)).toContain('credit_rating:B');
+  });
+});
+
 describe('FL-03 nightly spread reaches the accrual seam', () => {
   test('positive: filed spread changes rate and stays through a Night tick', async () => {
     const run = await createRun({ seed: 'fl03-night' });
@@ -673,5 +805,134 @@ describe('FL-03 nightly spread reaches the accrual seam', () => {
     );
     expect(fundsOf(ticked)['lender_line_spread:0:pts']).toBe(1);
     expect(() => assertStateInvariants(ticked)).not.toThrow();
+  });
+});
+
+describe('LEND-21 / LEND-22 / LEND-25 document aliases, ignored args and year scoping', () => {
+  test('LEND-21 file_lender_package reads the doc and documentIds aliases', async () => {
+    const run = await createRun({ seed: 'lend21-alias' });
+    const viaDoc = creditTool('file_lender_package').invoke(run.state, {
+      doc: ['balance_sheet'],
+    }) as InvokeResult;
+    expect(viaDoc.code).toBe('OK');
+    expect(applicationsOf(viaDoc.state)).toContain(
+      'lender_doc:0:balance_sheet',
+    );
+    const viaIds = creditTool('file_lender_package').invoke(run.state, {
+      documentIds: ['balance_sheet'],
+    }) as InvokeResult;
+    expect(viaIds.code).toBe('OK');
+    expect(applicationsOf(viaIds.state)).toContain(
+      'lender_doc:0:balance_sheet',
+    );
+  });
+
+  test('LEND-22 irrelevant credit-request keys are echoed in ignoredArgs', async () => {
+    const run = await createRun({ seed: 'lend22-ignored' });
+    const requested = creditTool('request_credit').invoke(run.state, {
+      product: 'equipment_term',
+      amountCents: 10_000,
+      premiumCents: 1_234,
+      salesClosingDay: 30,
+    }) as InvokeResult;
+    expect(requested.code).toBe('OK');
+    expect(dataOf(requested)['ignoredArgs']).toEqual(
+      expect.arrayContaining(['premiumCents', 'salesClosingDay']),
+    );
+  });
+
+  test('LEND-25 legacy unyear-stamped document markers do not satisfy a year', () => {
+    expect(
+      lenderFiledDocuments(['lender_doc:balance_sheet'], 1),
+    ).not.toContain('balance_sheet');
+    expect(lenderFiledDocuments(['lender_doc:balance_sheet'])).toContain(
+      'balance_sheet',
+    );
+  });
+});
+
+describe('LEND-08 / LEND-09 / LEND-20 review window, consent scope and exposure', () => {
+  test('LEND-08 a package filed outside the review window does not roll the line', async () => {
+    const run = await createRun({ seed: 'lend08-window' });
+    const completeDocs = LENDER_PACKAGE_DOCUMENTS.map((doc) =>
+      `lender_doc:0:${
+        doc === 'cash_flow_projection' ? 'cash_flow_projection:TEST' : doc
+      }`,
+    );
+    const withPackage = (filedDay: number): FarmState => ({
+      ...run.state,
+      programsState: {
+        applications: completeDocs,
+        funds: { 'lender_filed_day:0': filedDay },
+      },
+    });
+    const outside = rolloverOperatingLine(
+      withPackage(100),
+      clockOf(run.state, 275),
+    );
+    expect(applicationsOf(outside)).toContain('line_frozen:0');
+    const inside = rolloverOperatingLine(
+      withPackage(10),
+      clockOf(run.state, 275),
+    );
+    expect(applicationsOf(inside)).not.toContain('line_frozen:0');
+  });
+
+  test('LEND-09 year-0 consent is cleared at the year boundary', async () => {
+    const run = await createRun({ seed: 'lend09-consent' });
+    const withConsent: FarmState = {
+      ...run.state,
+      programsState: {
+        applications: [
+          ...applicationsOf(run.state),
+          'lender_consent:new_debt',
+        ],
+        funds: fundsOf(run.state),
+      },
+    };
+    const clock = clockOf(withConsent, 1, 1);
+    const next = covenantsNight(withConsent, {
+      clock,
+      seed: 'lend09-consent',
+      inspectionProbability: 0,
+    });
+    expect(applicationsOf(next)).not.toContain('lender_consent:new_debt');
+  });
+
+  test('LEND-20 a zero-debt, unfiled farm with no insurance incurs no covenant waiver', async () => {
+    const run = await createRun({ seed: 'lend20-noexposure' });
+    const clock = clockOf(run.state, 306);
+    const next = covenantsNight(run.state, {
+      clock,
+      seed: 'lend20-noexposure',
+      inspectionProbability: 0,
+    });
+    expect(
+      applicationsOf(next).some((entry) =>
+        entry.startsWith('covenant_breach_open:'),
+      ),
+    ).toBe(false);
+    expect(
+      applicationsOf(next).some((entry) =>
+        entry.startsWith('covenant_waiver:'),
+      ),
+    ).toBe(false);
+  });
+
+  test('LEND-20 a farm with debt still breaches the insurance covenant', async () => {
+    const run = await createRun({ seed: 'lend20-debt' });
+    const indebted: FarmState = {
+      ...run.state,
+      finance: { ...run.state.finance, debtCents: 100_000 },
+    };
+    const clock = clockOf(indebted, 306);
+    const next = covenantsNight(indebted, {
+      clock,
+      seed: 'lend20-debt',
+      inspectionProbability: 0,
+    });
+    expect(applicationsOf(next)).toContain(
+      'covenant_breach_open:0:insurance_maintained',
+    );
   });
 });

@@ -463,33 +463,31 @@ describe('P0 grain-quality integrity', () => {
       },
       seed: 'p0-occupancy',
     };
-    const quiet = rankHaulDestinations(base, context as never, 'corn', 100, 14);
+    const quiet = rankHaulDestinations(base, context as never, 'corn', 1_000, 14);
     const occupied: FarmState = {
       ...base,
       competitors: {
         ...base.competitors,
-        elevatorSlots: [
-          {
-            id: 'SLOT-P0',
-            elevatorId: 'shared',
-            day: base.clock.day,
-            capacityUnits: 5000,
-            bookedUnits: 20_000,
-          },
-        ],
+        competitors: Array.from({ length: 5 }, (_unused, index) => ({
+          id: `npc-p0-occupied-${index}`,
+          name: `Occupied competitor ${index}`,
+          acres: 100,
+          contractorCapacityPct: 100,
+        })),
       },
     };
-    expect(competitorQueueBuForDay(occupied, base.clock.day)).toBe(20_000);
+    expect(competitorQueueBuForDay(occupied, base.clock.day)).toBe(4_167);
     const busy = rankHaulDestinations(
       occupied,
       context as never,
       'corn',
-      100,
+      1_000,
       14,
     );
-    expect(busy[0]?.queueWaitHours ?? 0).toBeGreaterThan(
-      quiet[0]?.queueWaitHours ?? 0,
-    );
+    // The NPC queue eats the elevator's remaining capacity, so the elevator
+    // option drops out of the ranking while the independent coop band remains.
+    expect(quiet.some((offer) => offer.buyerId === 'spot_elevator')).toBe(true);
+    expect(busy.some((offer) => offer.buyerId === 'spot_elevator')).toBe(false);
     expect(busy[0]?.netRevenueCents ?? 0).toBeLessThanOrEqual(
       quiet[0]?.netRevenueCents ?? 0,
     );

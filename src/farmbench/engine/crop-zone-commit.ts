@@ -8,6 +8,7 @@ import grainHandlingCatalogData from '../catalog/data/grain-handling.json' with 
   type: 'json',
 };
 import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
+import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { CropCatalog } from '../catalog/schemas.ts';
 import { CROP_PROTECTION_LABELS } from './application-constraints.ts';
 import { calibrationOverdue } from './calibration.ts';
@@ -77,8 +78,11 @@ import { flowerBunchesToPounds, isFlowerCropId } from './flower-contract.ts';
 import { worstGrade } from './grade-discounts.ts';
 import { type PenSpreadPlan, penManureZoneSpread } from './grazing.ts';
 import {
+  applyHarvestDowntime,
   type CombineSettingsInput,
   combineLossFromSettings,
+  isCombineHarvestCrop,
+  rockIngestionOutcome,
   SPROUT_NO3_GRADE_PCT,
   SPROUT_SAMPLE_GRADE_PCT,
   sproutDamagePctForHarvest,
@@ -90,7 +94,11 @@ import {
   postFlowerCutLabour,
 } from './labor.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
-import { COMBINE_ROTOR_LOSS_BASE_PCT, dayOrdinal } from './machinery.ts';
+import {
+  COMBINE_ROTOR_LOSS_BASE_PCT,
+  dayOrdinal,
+  withRecomputedResale,
+} from './machinery.ts';
 import type { SplitNStage } from './nutrient-timing.ts';
 import {
   PEST_PROFILES,
@@ -99,7 +107,13 @@ import {
 } from './pests.ts';
 import { handHarvestLabourRequirementForCrop } from './scheduler/capacity.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
-import { applyNutrients } from './soil.ts';
+import {
+  applyNutrients,
+  isStoneSensitiveCrop,
+  stoneBruiseDockagePct,
+  stoneDamageProbability,
+  stoneDockageSensitivityForCrop,
+} from './soil.ts';
 import { queueZoneCommitDelta } from './spatial/grid-tick.ts';
 import {
   applyFertilizerToZones,
@@ -358,6 +372,10 @@ export interface ZonedHarvestSettlement {
   readonly strawKg: number;
   readonly nutrientSettlement: ReturnType<typeof settleCropNutrientsAtHarvest>;
   readonly legumeCreditKgHa: number;
+  /** Stone-bruise dockage fraction applied to the zoned lot quantity. */
+  readonly stoneDockage: number;
+  /** Rock-trap outcome priced on this zone's harvest. */
+  readonly rockOutcome: ReturnType<typeof rockIngestionOutcome>;
 }
 
 // @lat: [[spatial-realism#Spatial realism#Field zones]]
@@ -421,8 +439,26 @@ export function settleZonedHarvest(input: {
     | (CombineSettingsInput & { readonly contractorCombine?: boolean })
     | undefined;
   const contractorCombine = effectData?.contractorCombine === true;
+  const stoneLoadForZone = isStoneSensitiveCrop(cropId)
+    ? field.stoneLoad
+    : undefined;
+  const stoneDockage =
+    stoneLoadForZone === undefined
+      ? 0
+      : stoneBruiseDockagePct(stoneLoadForZone) *
+        stoneDockageSensitivityForCrop(cropId);
+  const rockOutcome = rockIngestionOutcome({
+    trapEngaged:
+      order.machineId === 'CONTRACTOR' ||
+      ((effectData as
+        | { readonly rockTrapEngaged?: boolean }
+        | undefined)?.rockTrapEngaged ??
+        harvestMachine?.rockTrap?.engaged ??
+        false),
+    rockPresent: (field.stoneLoad ?? 0) > 0,
+  });
   const isCombine =
-    contractorCombine ||
+    (contractorCombine && isCombineHarvestCrop(cropId)) ||
     (harvestMachine !== undefined &&
       (harvestMachine.equipmentId?.includes('combine') === true ||
         harvestMachine.combineSettings !== undefined ||
@@ -869,6 +905,8 @@ export function settleZonedHarvest(input: {
     strawKg,
     nutrientSettlement,
     legumeCreditKgHa,
+    stoneDockage,
+    rockOutcome,
   };
 }
 
@@ -936,6 +974,106 @@ function settleZoneFlowerCutLabour(
       ...state.finance,
       cashCents: accountBalanceCents(ledger, 'cash'),
     },
+  };
+}
+
+/**
+ * Applies the same rock-ingestion and stone-damage consequences the whole-field
+ * harvest posts: un-trapped rock puts the combine out of service, adds the
+ * repair bill and (on a seeded strike) condition loss. Purpose: a zoned harvest
+ * on stony ground must cost what a whole-field harvest would (F-04-12).
+ */
+function settleZonedRockIngestion(
+  state: FarmState,
+  order: WorkOrderState,
+  field: FarmState['fields'][number],
+  cropId: string,
+  outcome: ReturnType<typeof rockIngestionOutcome>,
+  completedClock: SimClock,
+  seed: string | undefined,
+): FarmState {
+  if (outcome.damageCostCents <= 0 && outcome.downtimeDays <= 0) return state;
+  let next = state;
+  if (outcome.downtimeDays > 0) {
+    const machines = applyHarvestDowntime(
+      next.machinery.machines,
+      order.machineId,
+      completedClock.ticks,
+      outcome.downtimeDays,
+    );
+    if (machines !== next.machinery.machines) {
+      next = { ...next, machinery: { ...next.machinery, machines } };
+    }
+  }
+  let ledger = next.ledger;
+  let machinery = next.machinery;
+  if (outcome.damageCostCents > 0 && isStoneSensitiveCrop(cropId)) {
+    const damageProb = stoneDamageProbability(field.stoneLoad);
+    const roll = uniform(
+      seed ?? 'farmbench',
+      'stones.damage',
+      completedClock.day,
+      rngPhaseCoordinate(
+        completedClock.yearIndex,
+        'harvest',
+        'field',
+        field.id,
+      ),
+      0,
+    );
+    if (roll < damageProb) {
+      const repairCents = 8_500 * Math.max(1, field.stoneLoad ?? 1);
+      ledger = postLedgerEntry(
+        ledger,
+        completedClock,
+        `Harvester stone damage (${order.id}) ${field.id}`,
+        [
+          {
+            accountId: 'repairs',
+            direction: 'debit',
+            amountCents: repairCents,
+          },
+          { accountId: 'cash', direction: 'credit', amountCents: repairCents },
+        ],
+      );
+      const lossPct = Math.min(
+        6,
+        Math.max(1, 2 * Math.max(1, field.stoneLoad ?? 1)),
+      );
+      machinery = {
+        ...machinery,
+        machines: machinery.machines.map((machine) =>
+          machine.machineId === order.machineId
+            ? withRecomputedResale(machine, machine.condition - lossPct)
+            : machine,
+        ),
+      };
+    }
+  }
+  if (outcome.damageCostCents > 0) {
+    ledger = postLedgerEntry(
+      ledger,
+      completedClock,
+      `Rock ingestion repair (${order.id}) ${field.id}`,
+      [
+        {
+          accountId: 'repairs',
+          direction: 'debit',
+          amountCents: outcome.damageCostCents,
+        },
+        { accountId: 'cash', direction: 'credit', amountCents: outcome.damageCostCents },
+      ],
+    );
+  }
+  if (ledger === next.ledger && machinery === next.machinery) return next;
+  return {
+    ...next,
+    ledger,
+    machinery,
+    finance:
+      ledger === next.ledger
+        ? next.finance
+        : { ...next.finance, cashCents: accountBalanceCents(ledger, 'cash') },
   };
 }
 
@@ -1299,8 +1437,10 @@ export function applyZoneDECommit(
                 combineLossPct: settlement.combineLossPct,
                 crackedGrainPct: settlement.crackedGrainPct,
                 fieldLossPct: settlement.fieldLossPct,
-                daysDelayed: settlement.daysDelayed,
-                gradeCeilingPct: settlement.gradeCeilingPct,
+                ...(settlement.stoneDockage <= 0
+                  ? {}
+                  : { stoneDockage: settlement.stoneDockage }),
+                daysDelayed: settlement.daysDelayed,                gradeCeilingPct: settlement.gradeCeilingPct,
                 minTestWeightLbPerBu: settlement.minTestWeightLbPerBu,
                 topGradeFloorLbPerBu: settlement.topGradeFloorLbPerBu,
                 gradeCeiling: settlement.gradeCeiling,
@@ -1490,6 +1630,17 @@ export function applyZoneDECommit(
           ],
         };
         next = withResidue;
+        if (settlement !== undefined) {
+          next = settleZonedRockIngestion(
+            next,
+            order,
+            field,
+            cropId,
+            settlement.rockOutcome,
+            completedClock,
+            seed,
+          );
+        }
         next = settleZoneFlowerCutLabour(
           next,
           order,

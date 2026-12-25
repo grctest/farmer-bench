@@ -23,7 +23,11 @@ import {
 import { FORAGE_STORAGE } from './forage-constants.ts';
 import { DEFAULT_GRADE_DISCOUNT, GRADE_DISCOUNTS } from './grade-discounts.ts';
 import { harvestGrade } from './harvest.ts';
-import { flowerCoolerSpoilageFactor } from './infrastructure-assets.ts';
+import {
+  failedStorageSpoilageFactor,
+  flowerCoolerSpoilageFactor,
+  flowerLotCoolingGate,
+} from './infrastructure-assets.ts';
 import { STRUCTURE_FAILED_CONDITION_PCT } from './infrastructure-service.ts';
 import { marketCrop } from './markets.ts';
 import type { CropStage, CropStand } from './phenology.ts';
@@ -1316,6 +1320,7 @@ export function advanceStoredCropQuality(
   lots: readonly InventoryLotState[],
   clock: SimClock,
   structures: readonly StructureState[] = [],
+  state?: FarmState,
 ): readonly InventoryLotState[] {
   const currentOrdinal = clock.yearIndex * 365 + clock.day;
   let changed = false;
@@ -1350,10 +1355,17 @@ export function advanceStoredCropQuality(
           : structures.find(
               (candidate) => candidate.id === lot.storageStructureId,
             );
+      const coolingHealthy =
+        state === undefined
+          ? linkedCooler === undefined
+            ? undefined
+            : linkedCooler.condition > STRUCTURE_FAILED_CONDITION_PCT
+          : linkedCooler !== undefined &&
+            flowerLotCoolingGate(state, lot).ok;
       const holdingMode =
         linkedCooler === undefined
           ? undefined
-          : linkedCooler.condition > STRUCTURE_FAILED_CONDITION_PCT
+          : coolingHealthy
             ? 'cooler'
             : 'no_cooler';
       const decayed = advanceFlowerQuality({
@@ -1380,7 +1392,9 @@ export function advanceStoredCropQuality(
         spoilageFactor:
           linkedCooler === undefined
             ? 1
-            : flowerCoolerSpoilageFactor(linkedCooler),
+            : state === undefined
+              ? flowerCoolerSpoilageFactor(linkedCooler)
+              : failedStorageSpoilageFactor(state, lot.storageStructureId),
       });
       const unchanged =
         decayed.grade === flower.grade &&

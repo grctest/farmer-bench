@@ -23,7 +23,10 @@ import {
 } from './dairy-operations.ts';
 import { applyEffects } from './effects.ts';
 import { truckLoadsForBushels } from './elevator.ts';
-import { postFuelTankLeakCostOnce } from './fuel-pricing.ts';
+import {
+  fuelTankLeakSettlement,
+  postFuelTankLeakCostOnce,
+} from './fuel-pricing.ts';
 import { hasCombineLossApplied } from './harvest.ts';
 import {
   SHED_SQ_FT_PER_IMPLEMENT,
@@ -33,7 +36,6 @@ import { ppeHazardFactor } from './labour-compliance.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import {
   accumulateMachineOdometerKm,
-  applyFuelTankLeakReserve,
   applyMachineFireDamage,
   applyMachineWear,
   breakdownHazard,
@@ -50,7 +52,6 @@ import {
   foulingWearUpliftPct,
   fuelBurnAgainstReserve,
   fuelQualityUpliftPct,
-  fuelTankLeakLitres,
   headerBreakageHazard,
   implementFoulingPct,
   isFreezingSeason,
@@ -2280,7 +2281,10 @@ function applyYardTankLeak(state: FarmState, clock: SimClock): FarmState {
     (structure) => structure.id === 'fuel_tank',
   );
   if (tank === undefined || tank.condition >= 100) return state;
-  const leakL = Math.floor(fuelTankLeakLitres(tank.condition));
+  // One litre authority: the draw and the priced settlement both read
+  // `tankLeakLossLitres` through `fuelTankLeakSettlement` (F-12-01).
+  const settlement = fuelTankLeakSettlement(tank.condition);
+  const leakL = settlement.litresLost;
   if (leakL <= 0) return state;
   const lotIndex = state.inventory.findIndex(
     (lot) =>
@@ -2289,23 +2293,28 @@ function applyYardTankLeak(state: FarmState, clock: SimClock): FarmState {
   if (lotIndex < 0) return state;
   const lot = state.inventory[lotIndex];
   if (lot === undefined || lot.quantity <= 0) return state;
-  const nextQty = applyFuelTankLeakReserve(lot.quantity, tank.condition);
-  if (nextQty >= lot.quantity) return state;
-  const inventory = [...state.inventory];
-  inventory[lotIndex] = {
-    ...lot,
-    quantity: nextQty,
-    valueCents:
-      lot.quantity > 0
-        ? Math.max(0, Math.round((lot.valueCents * nextQty) / lot.quantity))
-        : lot.valueCents,
-  };
   const priced = postFuelTankLeakCostOnce(
     state.ledger,
     clock,
     tank.id,
     tank.condition,
   );
+  const drawn = Math.min(lot.quantity, leakL);
+  // Cleanup restores the leaked quantity, so the lot returns to its pre-leak
+  // level; only the containment/cleanup cost leaves cash.
+  const restored = Math.min(lot.quantity, priced.settlement.restoredLitres);
+  const nextQty = Math.max(0, lot.quantity - drawn + restored);
+  const inventory = [...state.inventory];
+  if (nextQty !== lot.quantity) {
+    inventory[lotIndex] = {
+      ...lot,
+      quantity: nextQty,
+      valueCents:
+        lot.quantity > 0
+          ? Math.max(0, Math.round((lot.valueCents * nextQty) / lot.quantity))
+          : lot.valueCents,
+    };
+  }
   const pricedCents =
     priced.settlement.containmentCents + priced.settlement.cleanupCents;
   return addNoticeOnce(
@@ -2329,8 +2338,8 @@ function applyYardTankLeak(state: FarmState, clock: SimClock): FarmState {
       phase: clock.phase,
       code: 'FUEL_TANK_LEAK',
       message:
-        `Yard fuel tank wept ${lot.quantity - nextQty} L overnight at condition ` +
-        `${tank.condition}; repair the tank to stop the loss` +
+        `Yard fuel tank leaked ${drawn} L overnight at condition ` +
+        `${tank.condition}; cleanup restored ${restored} L` +
         (priced.posted ? ` (${pricedCents}c containment/cleanup posted)` : ''),
     },
   );

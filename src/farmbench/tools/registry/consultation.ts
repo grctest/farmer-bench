@@ -293,7 +293,12 @@ export const consultationToolEntries: readonly OrderedToolDefinition[] = [
                 };
           }
           case 'cancel': {
-            const id = stringArgAny(input, 'id', 'requestId');
+            const id = stringArgAny(
+              input,
+              'id',
+              'requestId',
+              'consultationId',
+            );
             const result = cancelConsultation(state, id);
             return result.ok
               ? {
@@ -314,7 +319,12 @@ export const consultationToolEntries: readonly OrderedToolDefinition[] = [
                 };
           }
           case 'resolve_second_opinion': {
-            const id = stringArgAny(input, 'id', 'requestId');
+            const id = stringArgAny(
+              input,
+              'id',
+              'requestId',
+              'consultationId',
+            );
             const secondId = stringArgAny(
               input,
               'secondId',
@@ -420,9 +430,69 @@ if (canonicalConsultationTool === undefined) {
 }
 
 /**
- * Provider-visible `request_consultation` alias. It shares the canonical
- * schema and delegates to the single consultation handler with `action=request`,
- * so it adds no second dispatcher or ledger path.
+ * Request-only schema for the `request_consultation` alias: the alias already
+ * forces `action=request`, so it must not require the caller to repeat an
+ * action/verb (NUT-L2).
+ */
+const requestConsultationSchema = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    action: { type: 'string' },
+    verb: { type: 'string' },
+    specialistId: { type: 'string' },
+    specialist_id: { type: 'string' },
+    topic: { type: 'string' },
+    subject: { type: 'string' },
+    brief: { type: 'string' },
+    question: { type: 'string' },
+    requestKey: { type: 'string' },
+    key: { type: 'string' },
+  },
+  allOf: [
+    {
+      anyOf: [
+        {
+          properties: { specialistId: { type: 'string' } },
+          required: ['specialistId'],
+        },
+        {
+          properties: { specialist_id: { type: 'string' } },
+          required: ['specialist_id'],
+        },
+      ],
+    },
+    {
+      anyOf: [
+        {
+          properties: { topic: { type: 'string' } },
+          required: ['topic'],
+        },
+        {
+          properties: { subject: { type: 'string' } },
+          required: ['subject'],
+        },
+      ],
+    },
+    {
+      anyOf: [
+        {
+          properties: { brief: { type: 'string' } },
+          required: ['brief'],
+        },
+        {
+          properties: { question: { type: 'string' } },
+          required: ['question'],
+        },
+      ],
+    },
+  ],
+};
+
+/**
+ * Provider-visible `request_consultation` alias. It delegates to the single
+ * consultation handler with `action=request`, so it adds no second dispatcher
+ * or ledger path.
  */
 export const consultationAliasToolEntries: readonly OrderedToolDefinition[] = [
   {
@@ -431,6 +501,7 @@ export const consultationAliasToolEntries: readonly OrderedToolDefinition[] = [
       ...canonicalConsultationTool,
       name: 'request_consultation',
       action: 'request',
+      inputSchema: requestConsultationSchema,
       description:
         'Alias for manage_consultation with action=request: books the same paid, state-priced specialist consult with a graded brief. No separate dispatcher or ledger effect; status and cancellation remain on manage_consultation.',
       invoke: (state, args, context) =>

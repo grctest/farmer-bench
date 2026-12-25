@@ -9,6 +9,7 @@ import {
   FUEL_BULK_DISCOUNT_TIERS,
 } from '../../../src/farmbench/engine/fuel-pricing.ts';
 import { createLivestockSystem } from '../../../src/farmbench/engine/livestock.ts';
+import { createMachinerySystem } from '../../../src/farmbench/engine/machinery-system.ts';
 import {
   applyStructureConditionWrite,
   assetFullConditionValueCents,
@@ -464,5 +465,74 @@ describe('FTW-11 / FTW-12 yard diesel and delivery horizon', () => {
     if (herd === undefined) throw new Error('missing herd');
     const status = waterSystemStatus(sold.state, herd, SEED, state.clock.day);
     expect(status.supplyL).toBe(0);
+  });
+});
+
+describe('F-12-01 a yard tank leak draws, prices and restores one litre authority', () => {
+  test('condition 20 draws 40 L, posts 82,000c and restores the lot to its pre-leak level', () => {
+    const state = base();
+    const worn: FarmState = {
+      ...state,
+      machinery: { ...state.machinery, machines: [] },
+      structures: state.structures.map((structure) =>
+        structure.id === 'fuel_tank'
+          ? { ...structure, condition: 20 }
+          : structure,
+      ),
+    };
+    const dieselBefore = worn.inventory.find(
+      (lot) => lot.productId === 'diesel',
+    );
+    if (dieselBefore === undefined) throw new Error('missing diesel lot');
+    const cashBefore = worn.finance.cashCents;
+    const clock = { ...worn.clock, day: 50, phase: 'night' as const };
+    const next = createMachinerySystem().run(worn, {
+      completedClock: clock,
+      seed: SEED,
+    });
+    const dieselAfter = next.inventory.find(
+      (lot) => lot.productId === 'diesel',
+    );
+    expect(dieselAfter?.quantity).toBe(dieselBefore.quantity);
+    expect(next.finance.cashCents).toBe(cashBefore - 82_000);
+    const notice = next.notices.find(
+      (candidate) => candidate.code === 'FUEL_TANK_LEAK',
+    );
+    expect(notice?.message).toContain('leaked 40 L');
+    expect(notice?.message).toContain('restored 40 L');
+    expect(
+      next.ledger.postings.some((posting) =>
+        posting.memo.startsWith('Yard fuel tank leak'),
+      ),
+    ).toBe(true);
+  });
+
+  test('condition 100 does not draw, post or notice', () => {
+    const state = base();
+    const sound: FarmState = {
+      ...state,
+      machinery: { ...state.machinery, machines: [] },
+      structures: state.structures.map((structure) =>
+        structure.id === 'fuel_tank'
+          ? { ...structure, condition: 100 }
+          : structure,
+      ),
+    };
+    const dieselBefore = sound.inventory.find(
+      (lot) => lot.productId === 'diesel',
+    );
+    const cashBefore = sound.finance.cashCents;
+    const clock = { ...sound.clock, day: 50, phase: 'night' as const };
+    const next = createMachinerySystem().run(sound, {
+      completedClock: clock,
+      seed: SEED,
+    });
+    expect(
+      next.inventory.find((lot) => lot.productId === 'diesel')?.quantity,
+    ).toBe(dieselBefore?.quantity);
+    expect(next.finance.cashCents).toBe(cashBefore);
+    expect(
+      next.notices.some((candidate) => candidate.code === 'FUEL_TANK_LEAK'),
+    ).toBe(false);
   });
 });

@@ -243,11 +243,14 @@ describe('lender covenant check and rollover', () => {
 
   test('checks covenants even without a filed lender package', async () => {
     const run = await createRun({ seed: 'covenant-skipped' });
+    // LEND-20 gates covenant pricing on real lender exposure; a drawn line
+    // supplies that exposure without any filed package.
+    const borrowed = borrowOperatingLine(run.state, 50_000);
     const feesBefore = accountBalanceCents(
-      run.state.ledger,
+      borrowed.ledger,
       'professional_fees',
     );
-    const next = nightTick(run.state, 306);
+    const next = nightTick(borrowed, 306);
     expect(
       accountBalanceCents(next.ledger, 'professional_fees'),
     ).toBeGreaterThan(feesBefore);

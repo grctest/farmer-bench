@@ -205,6 +205,12 @@ export function evaluateCropKillGates(
         killCause = 'frost';
       }
     }
+    if (guardedLastNight) {
+      // Rescue only: a guard can never push quality below the unguarded
+      // verdict on a frost-free night (FB-11-02).
+      frostSurvivalFactor = Math.max(gradedFrostFactor, frostSurvivalFactor);
+      gradedFrostFactor = 1;
+    }
     const youngStand =
       input.stage === 'emergence' || input.stage === 'vegetative';
     if (

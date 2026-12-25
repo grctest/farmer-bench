@@ -95,13 +95,15 @@ describe('zoned kill gates', () => {
   });
 
   test('a graded frost injures but does not kill above the kill floor', () => {
+    // Corn hardiness is 2 C: a 1 C night is a 1 C gap and injures without
+    // reaching the kill floor.
     const zone = advance(standFor('corn', { stage: 'vegetative' }), {
-      frostMinC: -1,
-      tMinC: -1,
+      frostMinC: 1,
+      tMinC: 1,
       tMaxC: 8,
     });
     expect(zone.cropStand?.stage).not.toBe('failed');
-    // Tender tissue ramps to zero 2.2 C below hardiness (0 C for corn).
+    // Tender tissue ramps to zero 2.2 C below hardiness.
     expect(zone.cropStand?.frostDamagePct ?? 0).toBeCloseTo((1 / 2.2) * 100, 5);
   });
 
@@ -184,7 +186,7 @@ describe('zoned kill gates', () => {
 
   test('flowering heat kills on the crop rule after its minimum hot days', () => {
     const corn = advance(standFor('corn', { stage: 'flowering' }), {
-      tMaxC: 35,
+      tMaxC: 39,
     });
     expect(corn.cropStand?.stage).toBe('failed');
     expect(corn.cropStand?.deathCause).toBe('heat');
@@ -204,7 +206,7 @@ describe('zoned kill gates', () => {
         yearIndex: 0,
         phase: 'night',
         tMinC: 20,
-        tMaxC: 35,
+        tMaxC: 39,
       });
       expect(soybean.cropStand?.stage).not.toBe('failed');
       expect(soybean.cropStand?.floweringHotDays).toBe(night);
@@ -214,7 +216,7 @@ describe('zoned kill gates', () => {
       yearIndex: 0,
       phase: 'night',
       tMinC: 20,
-      tMaxC: 35,
+      tMaxC: 39,
     });
     expect(soybean.cropStand?.stage).toBe('failed');
     expect(soybean.cropStand?.deathCause).toBe('heat');

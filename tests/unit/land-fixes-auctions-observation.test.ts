@@ -72,6 +72,36 @@ describe('land fixes: auctions and observation', () => {
     expect(session.run.state.land.parcels).toBe(before.land.parcels);
   });
 
+  test('F52R-4 a fractional or out-of-band rent bid is a validation rejection, never a harness fault', async () => {
+    const run = await createRun({ seed: 'land-fix-rent-bounds' });
+    const session = createSession({
+      ...run,
+      state: {
+        ...run.state,
+        clock: {
+          ...run.state.clock,
+          day: 255,
+          ticks: (255 - 1) * 4,
+        },
+      },
+    });
+    const fractional = await invokeTool(session, 'bid_on_land_auction', {
+      auctionId: 'auction_river_bottom_rent',
+      bidCentsPerAcre: 9000.01,
+    });
+    expect(fractional.code).not.toBe('HARNESS_ERROR');
+    expect(session.harnessErrors).toHaveLength(0);
+    const outOfBand = await invokeTool(session, 'bid_on_land_auction', {
+      auctionId: 'auction_river_bottom_rent',
+      bidCentsPerAcre: 10_000_000,
+    });
+    expect(outOfBand.code).toBe('VALIDATION_ERROR');
+    expect(
+      (outOfBand.data as { allowed?: unknown }).allowed,
+    ).toBeDefined();
+    expect(session.harnessErrors).toHaveLength(0);
+  });
+
   test('a winning bid on an added rent lot creates one lease', async () => {
     const run = await createRun({ seed: 'land-fix-rent-bid' });
     const session = createSession({

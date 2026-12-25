@@ -1978,6 +1978,35 @@ export function machineBookValueCents(
   );
 }
 
+/**
+ * Herds that still reference one machine as their bulk tank or milking
+ * parlor. Purpose: a bound machine cannot be sold, auctioned or relisted
+ * without leaving a dangling `tankMachineId`/`milkingParlorMachineId` that
+ * blocks collection (FB-10-02). Owner: machinery domain.
+ */
+export function herdsReferencingMachine(
+  herds: readonly {
+    readonly id: string;
+    readonly tankMachineId?: string;
+    readonly milkingParlorMachineId?: string;
+  }[],
+  machineId: string,
+): readonly {
+  readonly herdId: string;
+  readonly role: 'tank' | 'parlor';
+}[] {
+  const references: { herdId: string; role: 'tank' | 'parlor' }[] = [];
+  for (const herd of herds) {
+    if (herd.tankMachineId === machineId) {
+      references.push({ herdId: herd.id, role: 'tank' });
+    }
+    if (herd.milkingParlorMachineId === machineId) {
+      references.push({ herdId: herd.id, role: 'parlor' });
+    }
+  }
+  return references;
+}
+
 /** Structured auction realised input exchanged between machinery callers. */
 export interface AuctionRealisedInput {
   readonly bookCents: number;

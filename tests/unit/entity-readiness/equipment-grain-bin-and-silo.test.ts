@@ -1,3 +1,4 @@
+import '../../../src/farmbench/runner/tool-validation.ts';
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
@@ -629,5 +630,47 @@ describe('GB-12 storage mutations support dry-run previews', () => {
       result.state.structures.find((item) => item.id === 'grain_bin_hopper')
         ?.binBaited,
     ).toBe(true);
+  });
+});
+
+describe('F-12-04 opening hopper links to the opening grain_bin asset', () => {
+  test('positive: the opening hopper resolves the healthy grain_bin asset', () => {
+    const state = base();
+    const hopper = state.structures.find(
+      (item) => item.id === 'grain_bin_hopper',
+    );
+    expect(hopper?.infrastructureAssetId).toBe('grain_bin');
+    expect(failedStorageSpoilageFactor(state, 'grain_bin_hopper')).toBe(1);
+  });
+
+  test('negative: a failed opening grain_bin raises the hopper factor and blocks store_grain', () => {
+    const opening = base();
+    const failed = withLot(
+      {
+        ...opening,
+        extendedSystems: {
+          ...opening.extendedSystems,
+          infrastructure: {
+            ...opening.extendedSystems?.infrastructure,
+            assets: (opening.extendedSystems?.infrastructure?.assets ?? []).map(
+              (asset) =>
+                asset.id === 'grain_bin'
+                  ? { ...asset, failed: true }
+                  : asset,
+            ),
+          },
+        },
+      },
+      grainLot({ id: 'L-LINKED-BIN' }),
+    );
+    expect(
+      failedStorageSpoilageFactor(failed, 'grain_bin_hopper'),
+    ).toBeGreaterThan(1);
+    const result = invoke('store_grain', failed, {
+      lotId: 'L-LINKED-BIN',
+      structureId: 'grain_bin_hopper',
+    });
+    expect(result.code).toBe('STRUCTURE_FAILED');
+    expect(dataOf(result)['enablingTool']).toBe('repair_infrastructure_asset');
   });
 });

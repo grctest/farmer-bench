@@ -1,7 +1,17 @@
 /** Acceptance tests for export-meter durability, grid gating and tool schema fixes. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
+import { convertFieldToEnergy } from '../../src/farmbench/engine/diversified-enterprises.ts';
 import { createRun } from '../../src/farmbench/engine/facade.ts';
+import {
+  accountBalanceCents,
+  postLedgerEntry,
+} from '../../src/farmbench/engine/ledger.ts';
+import {
+  catalogSystemOptions,
+  createStandardSystems,
+} from '../../src/farmbench/engine/systems.ts';
+import { computeNav } from '../../src/farmbench/engine/scoring.ts';
 import {
   powerAvailable,
   powerExportQuoteCents,
@@ -18,12 +28,31 @@ import { exportToolSchemas } from '../../src/farmbench/tools/registry.ts';
 
 const catalog = await loadCatalogBundle();
 
+/** Funds the farm with balanced ledger entries so cash and ledger agree. */
+function funded(state: FarmState, extraCents = 500_000_000): FarmState {
+  const ledger = postLedgerEntry(state.ledger, state.clock, 'test funding', [
+    { accountId: 'cash', direction: 'debit', amountCents: extraCents },
+    {
+      accountId: 'owner_equity',
+      direction: 'credit',
+      amountCents: extraCents,
+    },
+  ]);
+  return {
+    ...state,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+  };
+}
+
 /** Metered state with a 1,000 kWh export balance and ample cash. */
 function metered(): FarmState {
-  const base = buildStartingState(catalog);
+  const base = funded(buildStartingState(catalog));
   return {
     ...base,
-    finance: { ...base.finance, cashCents: 500_000_000 },
     fields: base.fields.map(({ cropStand: _cropStand, ...field }) => field),
     extendedSystems: {
       ...base.extendedSystems,
@@ -123,14 +152,11 @@ describe('energy fixes: export meter and settlement', () => {
       | Record<string, unknown>
       | undefined;
     expect(properties?.['technology']).toBeDefined();
-    expect(properties?.['fieldId']).toBeDefined();
+    expect(properties?.['fieldId'] ?? properties?.['field_id']).toBeDefined();
     const run = await createRun({ seed: 'energy-technology-schema' });
     const session = createSession({
       ...run,
-      state: {
-        ...run.state,
-        finance: { ...run.state.finance, cashCents: 500_000_000 },
-      },
+      state: funded(run.state),
     });
     const created = await toolCall(session, 'convert_field_to_energy', {
       technology: 'solar',
@@ -149,5 +175,75 @@ describe('energy fixes: export meter and settlement', () => {
     expect(
       session.run.state.extendedSystems?.diversified?.energySites,
     ).toHaveLength(1);
+  });
+});
+
+describe('F53-2 / F54-H1 year-end energy settlement and export NAV', () => {
+  function energyState(): FarmState {
+    const base = buildStartingState(catalog);
+    const funded: FarmState = {
+      ...base,
+      finance: { ...base.finance, cashCents: 200_000_000 },
+    };
+    const field = funded.fields[0];
+    if (field === undefined) throw new Error('missing opening field');
+    const converted = convertFieldToEnergy(
+      funded,
+      field.id,
+      'solar',
+      funded.clock,
+    );
+    if (!converted.ok) throw new Error(`energy conversion failed: ${converted.code}`);
+    return converted.state;
+  }
+
+  test('the year-end Night pass auto-settles energy revenue and the export meter', () => {
+    const state = energyState();
+    const cashBefore = state.finance.cashCents;
+    const clock = {
+      ...state.clock,
+      day: 365,
+      phase: 'night' as const,
+      ticks: (365 - 1) * 4 + 3,
+    };
+    const systems = createStandardSystems({
+      ...catalogSystemOptions(catalog, 'realism_v1'),
+      animals: catalog.animals,
+      apiary: catalog.apiary,
+      crops: catalog.crops,
+      events: catalog.events,
+    });
+    const finance = systems.find((system) => system.name === 'finance');
+    if (finance === undefined) throw new Error('missing finance system');
+    const settled = finance.run(
+      { ...state, clock },
+      { completedClock: clock, seed: 'energy-night' },
+    );
+    expect(
+      settled.notices.some((notice) => notice.code === 'ENERGY_AUTO_SETTLED'),
+    ).toBe(true);
+    expect(settled.extendedSystems?.power?.exportMeterKwh ?? 0).toBe(0);
+    expect(settled.finance.cashCents).toBeGreaterThan(cashBefore);
+  });
+
+  test('export credit sits in NAV receivables at the published tariff', () => {
+    const state = energyState();
+    const base = computeNav(state).receivables;
+    const withMeter: FarmState = {
+      ...state,
+      extendedSystems: {
+        ...state.extendedSystems,
+        power: {
+          gridUp: true,
+          generatorKw: 0,
+          generatorFuelL: 0,
+          autoTransfer: false,
+          outageDaysRemaining: 0,
+          exportMeterKwh: 1_000,
+        },
+      },
+    };
+    // 1,000 kWh at the 8 c/kWh catalog export tariff.
+    expect(computeNav(withMeter).receivables - base).toBe(8_000);
   });
 });

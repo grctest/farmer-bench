@@ -190,11 +190,13 @@ function catalogSubjectMarkCents(
 export const PUBLISHED_CONTRACTOR_SERVICES: readonly ContractorService[] = [
   'till',
   'plant',
+  'drill',
   'combine_harvest',
   'spraying',
   'hauling',
   'trucking',
   'tiling',
+  'baling',
 ];
 
 const negotiationTool: OrderedToolDefinition = {

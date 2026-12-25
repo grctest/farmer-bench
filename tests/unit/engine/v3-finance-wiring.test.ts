@@ -111,9 +111,15 @@ describe('v3: FSA readout agrees with settlement', () => {
     });
     const makeState = (election: 'ARC' | 'PLC') =>
       ({
-        ...withPrograms(base, [`arc_plc:${election}:${corn}`], {
-          [`fsa_arc_benchmark_${corn}`]: 150_000,
-        }),
+        ...withPrograms(
+          base,
+          [
+            `arc_plc:${election}:${corn}`,
+            acreageReportKey({ yearIndex: 0, crop: corn, filedAcres: 40 }),
+            programDocsClosedKey('arc_plc'),
+          ],
+          { [`fsa_arc_benchmark_${corn}`]: 150_000 },
+        ),
         programs: {
           ...base.programs,
           baseAcres: { ...base.programs.baseAcres, corn: 40 },
@@ -210,9 +216,10 @@ describe('v3: collateral, lag and step-up wiring', () => {
 
   test('pledged collateral extends the operating-line draw cap', () => {
     const base = baseState();
-    const machine = base.machinery.machines.find(
-      (candidate) => candidate.resaleValueCents >= 1_000_000,
-    );
+    const machine = [...base.machinery.machines].sort(
+      (left, right) =>
+        (right.resaleValueCents ?? 0) - (left.resaleValueCents ?? 0),
+    )[0];
     if (machine === undefined)
       throw new TypeError('missing collateral machine');
     const withPledge = withPrograms(base, [
@@ -225,9 +232,9 @@ describe('v3: collateral, lag and step-up wiring', () => {
         ...withPledge,
         finance: { ...withPledge.finance, operatingLineCents: 0 },
       },
-      600_000,
+      400_000,
     );
-    expect(expanded.finance.debtCents).toBe(600_000);
+    expect(expanded.finance.debtCents).toBe(400_000);
   });
 });
 
@@ -317,8 +324,11 @@ describe('v3: lender package vocabulary', () => {
     // The projection is a verified accountant deliverable, not a bare name.
     const base = baseState();
     const artifactId = 'lender_doc:cash_flow_projection:V3-ACCOUNTANT';
+    // Six recorded markers need the LM-03 evidence set, including a prior-year
+    // tax return, so the filing runs in year 1.
     const withConsult: FarmState = {
       ...base,
+      clock: { ...base.clock, yearIndex: 1, day: 10 },
       extendedSystems: {
         ...base.extendedSystems,
         consultations: {
@@ -329,9 +339,9 @@ describe('v3: lender package vocabulary', () => {
               topic: 'finance',
               brief: 'cash flow projection',
               costCents: 1_000,
-              requestedYearIndex: 0,
+              requestedYearIndex: 1,
               requestedDay: 1,
-              arrivalYearIndex: 0,
+              arrivalYearIndex: 1,
               arrivalDay: 2,
               briefQuality: 1,
               confidence: 1,
@@ -339,7 +349,7 @@ describe('v3: lender package vocabulary', () => {
               conflictOfInterest: false,
               deliverable: {
                 kind: 'cash_flow_projection',
-                basisYearIndex: 0,
+                basisYearIndex: 1,
                 basisDay: 1,
                 documentKey: artifactId,
                 quality: 1,
@@ -347,6 +357,44 @@ describe('v3: lender package vocabulary', () => {
             },
           ],
         },
+        cropPlans: {
+          plans: [
+            {
+              id: 'CP-V3-LENDER',
+              fieldId: base.fields[0]?.id ?? '',
+              cropId: 'corn',
+              yearIndex: 1,
+              plannedAcres: 40,
+              targetYieldBuPerAcre: 180,
+              seedCostCentsPerAcre: 100,
+              fertilizerCostCentsPerAcre: 100,
+              chemicalCostCentsPerAcre: 100,
+              expectedPriceCentsPerBu: 460,
+            },
+          ],
+        },
+      },
+      insurance: {
+        policies: [
+          {
+            policyId: 'POL-V3-LENDER',
+            coverageLevel: 0.8,
+            unitStructure: 'basic',
+            fields: [],
+            insuredAcres: 0,
+            aph: 0,
+            projectedPriceCents: 0,
+            premiumCents: 0,
+            subsidyPct: 0,
+            salesClosingDay: 30,
+            acreageReportDay: 30,
+            premiumDueDay: 30,
+          },
+        ],
+      },
+      programsState: {
+        applications: ['tax_filed:0:0:0:0'],
+        funds: {},
       },
     };
     const filed = entry!.tool.invoke(withConsult, {

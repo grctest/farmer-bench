@@ -1,4 +1,5 @@
 /** Focused regressions for advice freshness, caps and settlement bridges. */
+import '../src/farmbench/runner/tool-validation.ts';
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../src/farmbench/catalog/loader.ts';
 import { clockAtTick } from '../src/farmbench/engine/clock.ts';
@@ -320,5 +321,63 @@ describe('T01-03 weather signals and contract bridges', () => {
     const neutral = createOperationWorkOrder(state, 'till', { fieldId });
     expect(neutral.code).toBe('OK');
     expect(dataOf(neutral)['adviceSignal']).toBeUndefined();
+  });
+
+  test('PW-H3: a noisy delivered storm signal still blocks on its categorical truth', async () => {
+    const lightningState: FarmState = {
+      ...base(),
+      extendedSystems: {
+        ...base().extendedSystems,
+        workWindow: {
+          today: {
+            yearIndex: 0,
+            day: 1,
+            smokeIndex: 0,
+            lightningWindow: true,
+            restartDelayHours: 2,
+          },
+        },
+      },
+    };
+    const bought = invoke('get_advice', lightningState, {
+      source: 'paid_weather_service',
+      topic: 'storm',
+    });
+    expect(bought.code).toBe('OK');
+    const ref = String(dataOf(bought)['signalRef']);
+    const delivered = night(bought.state, 2);
+    const signal = infoOf(delivered)?.deliveredSignals?.[ref];
+    if (signal === undefined) throw new TypeError('no delivered storm signal');
+    expect(
+      (signal as { readonly topicData?: { readonly storm?: boolean } })
+        .topicData?.storm,
+    ).toBe(true);
+    const info = infoOf(delivered);
+    if (info === undefined) throw new TypeError('missing info network');
+    // Force the noisy continuous reading below 1: the gate must still fire on
+    // the persisted categorical storm truth.
+    const noisy: FarmState = {
+      ...delivered,
+      extendedSystems: {
+        ...delivered.extendedSystems,
+        infoNetwork: {
+          ...info,
+          deliveredSignals: {
+            ...info.deliveredSignals,
+            [ref]: {
+              ...signal,
+              observation: { ...signal.observation, value: 0.8 },
+            },
+          },
+        },
+      },
+    };
+    const result = createOperationWorkOrder(noisy, 'till', {
+      fieldId: lightningState.fields[0]?.id ?? '',
+      signalRef: ref,
+    });
+    expect(result.code).toBe('LIGHTNING_WINDOW');
+    expect(dataOf(result)['signalRef']).toBe(ref);
+    expect(dataOf(result)['enablingTool']).toBe('get_advice');
   });
 });

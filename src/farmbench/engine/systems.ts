@@ -29,6 +29,7 @@ import { createLivestockSystem } from './livestock.ts';
 import type { DieselCatalogQuote } from './machinery.ts';
 import { createMachinerySystem } from './machinery-system.ts';
 import { createMarketSystem } from './market-system.ts';
+import { settlePowerExport } from './power-system.ts';
 import { DEFAULT_CAPACITY_RESOURCES } from './scheduler/capacity.ts';
 import { createSchedulerSystem } from './scheduler/index.ts';
 import type { GridWorld } from './spatial/grid-tick.ts';
@@ -181,7 +182,11 @@ function settleEnergyAtYearEndNight(
     windMultiplier,
   });
   if (!result.ok) return state;
-  const settled = result.state;
+  // The year-end pass also settles the export meter the contracts credited, so
+  // the net-metering credit cannot be stranded by a missed manual final day
+  // (F54-H1). A grid outage leaves the meter intact, where NAV now carries it.
+  const exported = settlePowerExport(result.state, clock);
+  const settled = exported.ok ? exported.state : result.state;
   return {
     ...settled,
     notices: [

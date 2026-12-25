@@ -356,10 +356,10 @@ const getStorageStatus: OrderedToolDefinition = {
             holdingRhPct: lot.storageQuality?.holdingRhPct ?? null,
             enablingTool:
               lot.storageQuality === undefined
-                ? 'hold_flowers'
+                ? 'manage_storage action=hold_flowers'
                 : 'get_storage_status',
             enablingTools: [
-              'hold_flowers',
+              'manage_storage action=hold_flowers',
               'process_value_added_batch',
               'sell_direct',
             ],
@@ -390,7 +390,7 @@ const getStorageStatus: OrderedToolDefinition = {
           rootLots,
           flowerLots,
           ...(flowerLots.length > 0
-            ? { flowerEnablingTools: ['hold_flowers', 'manage_storage'] }
+            ? { flowerEnablingTools: ['manage_storage action=hold_flowers', 'manage_storage'] }
             : {}),
         },
       };

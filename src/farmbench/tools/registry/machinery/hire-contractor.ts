@@ -116,7 +116,7 @@ function withContractorRefusalNotice(
  * comes from `dueYearIndex`, so a later-year booking cannot suppress this year's
  * capacity; settlement removes consumed items, so no consumed flag is read.
  */
-function bookedCrewDaysForWeek(
+export function bookedCrewDaysForWeek(
   state: FarmState,
   service: string,
   weekIndex: number,
@@ -216,11 +216,12 @@ function nextAvailableWeekForService(
       week,
       yearIndex,
     );
-    const remaining = contractorAdjustedRemainingPct(
-      quote,
-      contractorContext(state, service, week),
-    );
-    if (Math.floor((remaining / 100) * quote.poolCrewDays) >= crewDays) {
+    if (
+      contractorAvailableCrewDays(
+        quote,
+        contractorContext(state, service, week),
+      ) >= crewDays
+    ) {
       return week;
     }
   }
@@ -1001,6 +1002,22 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
       // Real field effect for harvest/spray via contractor equipment.
       let next: typeof state = state;
       let effectNote = 'recorded';
+      if (
+        service === 'combine_harvest' &&
+        context?.catalog?.crops === undefined
+      ) {
+        // Without the crops catalog the harvest branch can never run; refuse
+        // before booking capacity, charging, or awarding standing (CCH-M12).
+        return {
+          state,
+          code: 'ENABLING_TOOL_REQUIRED',
+          data: {
+            service,
+            reason: 'crops catalog is required to settle a contractor harvest',
+            enablingTool: 'harvest_field',
+          },
+        };
+      }
       // Monotonic id sequence consumed by the synthetic immediate-harvest
       // order, persisted below so a second harvest cannot reuse its id.
       let syntheticSequence: number | undefined;

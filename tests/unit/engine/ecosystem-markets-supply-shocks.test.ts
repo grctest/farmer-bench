@@ -470,6 +470,49 @@ describe('ecosystem claim integrity', () => {
     ).toBe('REJECTED');
   });
 
+  test('F56-03 cancelling an enrolled (unverified) record releases the field with no clawback', async () => {
+    const run = await createRun({ seed: 'eco-cancel-enrolled' });
+    const context = { catalog: run.catalog, seed: run.seed };
+    const enrolled = tool(
+      'enroll_ecosystem_market',
+      run.state,
+      enrollArgs,
+      context,
+    );
+    expect(enrolled.code).toBe('OK');
+    const recordId = (
+      enrolled.state.ecosystemMarkets?.records?.[0] as
+        | { id?: string }
+        | undefined
+    )?.id;
+    if (recordId === undefined) throw new TypeError('missing ecosystem record');
+    const cashBefore = enrolled.state.finance.cashCents;
+    const cancelled = tool(
+      'cancel_ecosystem_enrollment',
+      enrolled.state,
+      { recordId },
+      context,
+    );
+    expect(cancelled.code).toBe('OK');
+    expect((cancelled.data as { clawbackCents?: number }).clawbackCents).toBe(
+      0,
+    );
+    expect(
+      cancelled.state.ecosystemMarkets?.records?.find(
+        (record) => record.id === recordId,
+      )?.status,
+    ).toBe('cancelled');
+    expect(cancelled.state.finance.cashCents).toBe(cashBefore);
+    // The stacking slot is released: the same field-year can enroll again.
+    const again = tool(
+      'enroll_ecosystem_market',
+      cancelled.state,
+      enrollArgs,
+      context,
+    );
+    expect(again.code).toBe('OK');
+  });
+
   test('one field-year settles at most once across two records', async () => {
     const run = await createRun({ seed: 'eco-field-year-once' });
     const context = { catalog: run.catalog, seed: run.seed };

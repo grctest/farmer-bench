@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
+  coverageVoidForFilings,
   createInsurancePolicy,
   cropClaimReadiness,
   cropPolicyActiveFor,
@@ -295,6 +296,40 @@ describe('insurance slice: crop claim identity', () => {
     expect(
       (claimed.data as { finalPlantingRunDay?: number }).finalPlantingRunDay,
     ).toBe(finalPlantingRunDay);
+  });
+
+  test('PP-06: enrollment writes the sales-closing marker so coverage is not voided', async () => {
+    const run = await createRun({ seed: 'slice08-pp06' });
+    const enrolled = invokeInsurance(onDay(run.state, 1), 'enroll_insurance', {
+      policyId: 'POL-SLICE-PP06',
+      coverageLevel: 0.8,
+      insuredAcres: 40,
+    });
+    expect(enrolled.code).toBe('OK');
+    const applications = enrolled.state.programsState?.applications ?? [];
+    expect(applications).toContain('filed:insurance_sales_closing:1');
+    expect(coverageVoidForFilings(applications).reasons).not.toContain(
+      'insurance_sales_closing',
+    );
+  });
+
+  test('F70-2: enrollment refuses a second active policy for the same crop-year', async () => {
+    const run = await createRun({ seed: 'slice08-one-policy' });
+    const first = invokeInsurance(onDay(run.state, 1), 'enroll_insurance', {
+      policyId: 'POL-ONE-A',
+      coverageLevel: 0.8,
+      insuredAcres: 40,
+    });
+    expect(first.code).toBe('OK');
+    const second = invokeInsurance(first.state, 'enroll_insurance', {
+      policyId: 'POL-ONE-B',
+      coverageLevel: 0.8,
+      insuredAcres: 40,
+    });
+    expect(second.code).toBe('ALREADY_FILED');
+    expect((second.data as { reason?: string }).reason).toBe(
+      'one active crop policy per crop year',
+    );
   });
 });
 

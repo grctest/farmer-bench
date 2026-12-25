@@ -507,6 +507,35 @@ export function flowerCoolingGate(
   };
 }
 
+/**
+ * Cooling gate for one flower lot: the lot must be persisted inside a
+ * serviceable bunch-capacity cooler. An unheld lot, or one stamped to a
+ * non-cooler/failed cooler, is refused even when another cooler is serviceable.
+ */
+export function flowerLotCoolingGate(
+  state: FarmState,
+  lot: { readonly storageStructureId?: string | null },
+): FlowerCoolingGate {
+  const structureId = lot.storageStructureId;
+  const isCooler =
+    structureId !== undefined &&
+    structureId !== null &&
+    flowerCoolerStructures(state).some(
+      (structure) => structure.id === structureId,
+    );
+  if (!isCooler || structureId === undefined || structureId === null) {
+    return {
+      ok: false,
+      code: COOLING_REQUIRED_CODE,
+      data: {
+        reason: 'flower lot is not held in a serviceable cooler',
+        enablingTool: 'manage_storage action=hold_flowers',
+      },
+    };
+  }
+  return flowerCoolingGate(state, structureId);
+}
+
 export type FlowerCoolerCapacityGate =
   | {
       readonly ok: true;
@@ -663,6 +692,7 @@ export function flowerCoolerStructureTemplate(
     bunchCapacity: FLOWER_COOLER_BUILD_SPEC.capacityBunches,
     holdingTempC: FLOWER_COOLER_BUILD_SPEC.holdingTempC,
     holdingRhPct: FLOWER_COOLER_BUILD_SPEC.holdingRhPct,
+    coldStore: true,
     infrastructureAssetId: `${id}_asset`,
   };
 }
@@ -1357,7 +1387,14 @@ export function failedStorageSpoilageFactor(
       structure.capacityUnit === FLOWER_SALE_UNIT &&
       (structure.bunchCapacity ?? 0) > 0
     ) {
-      return flowerCoolerSpoilageFactor(structure);
+      const structureFactor = flowerCoolerSpoilageFactor(structure);
+      const assetId = structure.infrastructureAssetId ?? structure.id;
+      const asset = (
+        state.extendedSystems?.infrastructure?.assets ?? []
+      ).find((candidate) => candidate.id === assetId);
+      return asset?.failed === true
+        ? Math.max(structureFactor, Math.min(2, 1 + FAILED_BIN_SPOILAGE_STEP))
+        : structureFactor;
     }
     const assetId = structure?.infrastructureAssetId ?? structureId;
     const asset = (state.extendedSystems?.infrastructure?.assets ?? []).find(

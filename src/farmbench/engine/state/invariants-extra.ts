@@ -1686,6 +1686,32 @@ export function assertAdviceState(state: FarmState): void {
   }
 }
 
+/** Shape check for the persisted second-opinion seam (NUT-L5). */
+function isValidSecondOpinion(opinion: {
+  readonly sourceId: string;
+  readonly confidence: number;
+  readonly cleared: boolean;
+  readonly sourceIds?: readonly string[];
+  readonly reconciled?: boolean;
+}): boolean {
+  return (
+    typeof opinion.sourceId === 'string' &&
+    opinion.sourceId.length > 0 &&
+    typeof opinion.confidence === 'number' &&
+    Number.isFinite(opinion.confidence) &&
+    opinion.confidence >= 0 &&
+    opinion.confidence <= 1 &&
+    typeof opinion.cleared === 'boolean' &&
+    (opinion.sourceIds === undefined ||
+      (Array.isArray(opinion.sourceIds) &&
+        opinion.sourceIds.every(
+          (sourceId) => typeof sourceId === 'string' && sourceId.length > 0,
+        ))) &&
+    (opinion.reconciled === undefined ||
+      typeof opinion.reconciled === 'boolean')
+  );
+}
+
 // @lat: [[information-programs#Information, programs, and insurance#Professional consultations]]
 /** Validates bounded paid consultations and their replies. */
 export function assertConsultationState(state: FarmState): void {
@@ -1710,9 +1736,12 @@ export function assertConsultationState(state: FarmState): void {
         >
       >
     )[request.specialistId];
+    const standingPriced =
+      request.specialistId === 'vet' ||
+      request.specialistId === 'nutritionist';
     const catalogFeeOk =
       specialist !== undefined &&
-      (request.specialistId === 'vet'
+      (standingPriced
         ? request.costCents >= Math.round(specialist.costCents * 0.9) &&
           request.costCents <= Math.round(specialist.costCents * 1.1)
         : request.costCents === specialist.costCents);
@@ -1759,7 +1788,17 @@ export function assertConsultationState(state: FarmState): void {
       (request.expiresDay !== undefined &&
         (!Number.isSafeInteger(request.expiresDay) ||
           request.expiresDay < 1 ||
-          request.expiresDay > 365))
+          request.expiresDay > 365)) ||
+      (request.expiresYearIndex !== undefined &&
+        request.expiresDay !== undefined &&
+        request.expiresYearIndex === request.arrivalYearIndex &&
+        request.expiresDay < request.arrivalDay) ||
+      (request.adviceApplied !== undefined &&
+        typeof request.adviceApplied !== 'boolean') ||
+      (request.conflictNoted !== undefined &&
+        typeof request.conflictNoted !== 'boolean') ||
+      (request.secondOpinion !== undefined &&
+        !isValidSecondOpinion(request.secondOpinion))
     ) {
       throw new TypeError('consultation record is invalid');
     }

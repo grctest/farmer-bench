@@ -666,3 +666,28 @@ describe('BT-11 a milk tank ages on the calendar, not its hours', () => {
     );
   });
 });
+
+describe('FB-10-02 a herd-bound tank cannot be sold or auctioned', () => {
+  test('sell_machine and list_machine_auction refuse a tank bound to a herd', () => {
+    const ready = readyFarm();
+    const sold = invoke('sell_machine', ready, { machineId: TANK_ID });
+    expect(sold.code).toBe('MACHINE_IN_USE');
+    expect(sold.state).toBe(ready);
+    const listed = invoke('list_machine_auction', ready, {
+      machineId: TANK_ID,
+    });
+    expect(listed.code).toBe('MACHINE_IN_USE');
+    expect(listed.state).toBe(ready);
+  });
+
+  test('an unbound tank still sells and is removed', () => {
+    const unbound = withTank(withDairy(baseState()));
+    const sold = invoke('sell_machine', unbound, { machineId: TANK_ID });
+    expect(sold.code).toBe('OK');
+    expect(
+      sold.state.machinery.machines.some(
+        (machine) => machine.machineId === TANK_ID,
+      ),
+    ).toBe(false);
+  });
+});

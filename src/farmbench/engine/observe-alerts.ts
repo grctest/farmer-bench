@@ -1102,7 +1102,7 @@ export function namedDeadlines(
     'lender:review',
     'lender_review_window',
     reviewDay,
-    'get_lender_status',
+    'file_lender_package',
   );
   dayDeadline(
     'lender:line',
@@ -2775,7 +2775,7 @@ export function flowerCoolerAlerts(state: FarmState): AlertObservation[] {
         kind: 'event',
         severity: 'high',
         message: `Flower cooler ${structure.id} is not serviceable (${COOLING_REQUIRED_CODE}); hold the flowers before cutting`,
-        enablingTool: resolveEnablingTool('hold_flowers'),
+        enablingTool: 'manage_storage action=hold_flowers',
         data: {
           structureId: structure.id,
           code: COOLING_REQUIRED_CODE,
@@ -4752,7 +4752,7 @@ const NOTICE_TOOL_BY_CODE: Readonly<Record<string, string>> = {
   APIARY_TAINT_READOUT: 'get_food_safety_status',
   APIARY_HOLD_COUNTDOWN: 'get_apiary_status',
   POND_GRADE_READOUT: 'manage_fish_pond',
-  FLOWER_COOLER_READOUT: 'hold_flowers',
+  FLOWER_COOLER_READOUT: 'manage_storage action=hold_flowers',
   FLOWER_CAPACITY_READOUT: 'sell_product',
   FLOWER_UNIT_REFUSAL: 'sell_product',
   FORAGE_FEED_BLOCK: 'manage_livestock',
@@ -5041,7 +5041,7 @@ export function salesAlertEnablingTool(alert: {
   if (id.startsWith('fish_outlet_refusal:')) return 'get_food_safety_status';
   if (id.startsWith('forage_feed_block:')) return 'manage_livestock';
   if (id.startsWith('flower_cooler:'))
-    return resolveEnablingTool('hold_flowers');
+    return 'manage_storage action=hold_flowers';
   if (id.startsWith('flower_capacity:') || id.startsWith('flower_unit:')) {
     return 'sell_product';
   }

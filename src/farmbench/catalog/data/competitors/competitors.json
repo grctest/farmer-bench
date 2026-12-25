@@ -43,7 +43,7 @@
     },
     {
       "id": "npc-willow",
-      "name": "Willow Creek Apiary",
+      "name": "Willow Creek Forage Farm",
       "acres": 60,
       "starting_nav_cents": 52000000,
       "starting_parcel_ids": ["hill_quarter_160"],

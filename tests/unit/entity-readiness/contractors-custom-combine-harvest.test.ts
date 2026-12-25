@@ -6,11 +6,16 @@ import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import {
   bookContractor,
   CONTRACTOR_SERVICE_IDS,
+  cancellationPenaltyCents,
   contractorAdjustedRemainingPct,
+  contractorAvailableCrewDays,
   contractorPoolCrewDays,
   contractorRemainingCapacityPct,
   contractorWeekQuote,
+  nextWeekWithCapacityFor,
 } from '../../../src/farmbench/engine/contractor-capacity.ts';
+import { isCombineHarvestCrop } from '../../../src/farmbench/engine/harvest.ts';
+import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
 import {
   CONTRACTOR_BOOKING_KIND,
   contractorBookingCancellationCents,
@@ -31,6 +36,7 @@ import type {
   ScheduledItemState,
 } from '../../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
+import { PUBLISHED_CONTRACTOR_SERVICES } from '../../../src/farmbench/tools/registry/advanced-systems.ts';
 
 // @lat: [[unit-entity-readiness#Entity readiness tests#contractors-custom-combine-harvest]]
 const catalog = await loadCatalogBundle();
@@ -80,6 +86,7 @@ function withStand(stage: CropStand['stage'] = 'mature'): FarmState {
   if (field === undefined) throw new Error('missing starting field');
   return {
     ...base,
+    clock: { ...base.clock, day: 150, ticks: (150 - 1) * 4 },
     fields: [{ ...field, cropStand: cropStand(stage) }],
   };
 }
@@ -128,7 +135,7 @@ describe('CCH-01 future combine_harvest booking settles a real harvest', () => {
       posting?.entries.find((entry) => entry.accountId === 'contractor_expense')
         ?.amountCents,
     ).toBe(140_000);
-    expect(next.finance.cashCents).toBeLessThan(before - 140_000);
+    expect(next.finance.cashCents).toBe(before - 140_000);
     expect(getCounterpartyReputation(next, 'contractor').score).toBe(52);
     expect(
       next.notices.filter(
@@ -476,6 +483,154 @@ describe('CCH-10 hire does not wear or fuel owned machines', () => {
     expect(result.code).toBe('OK');
     expect(result.state.fields[0]?.cropStand).toBeUndefined();
     expect(result.state.machinery.machines.length).toBe(0);
+  });
+});
+
+describe('CCH-M1 / CCH-M2 / CCH-M7 / CCH-M10 / CCH-M11 / CCH-M12 contractor fixes', () => {
+  test('CCH-M1 combine physics apply only to grain-combine crops', () => {
+    expect(isCombineHarvestCrop('potato')).toBe(false);
+    expect(isCombineHarvestCrop('sugar_beet')).toBe(false);
+    expect(isCombineHarvestCrop('corn')).toBe(true);
+  });
+
+  test('CCH-M2 an observation booking quote equals the charged rate', () => {
+    const booked = hire(withStand(), {
+      service: 'combine_harvest',
+      fieldId: 'F-001',
+      acres: 40,
+    });
+    expect(booked.code).toBe('OK');
+    const observation = buildObservation(booked.state);
+    const row = observation.contractor?.bookings[0];
+    expect(row?.quotedRatePerAcre).toBe(row?.ratePerAcre);
+  });
+
+  test('CCH-M7 a cash-poor cancellation settles through payable, not a refusal', () => {
+    const base = withStand();
+    const state: FarmState = {
+      ...base,
+      scheduled: [dueBooking()],
+      finance: { ...base.finance, cashCents: 0 },
+    };
+    const result = requireTool('cancel_contractor_booking').invoke(
+      state,
+      { bookingId: dueBooking().id },
+      { catalog, seed: SEED },
+    );
+    expect(result.code).toBe('OK');
+    expect(result.state.scheduled).toHaveLength(0);
+    expect(
+      accountBalanceCents(result.state.ledger, 'accounts_payable'),
+    ).toBeGreaterThan(0);
+  });
+
+  test('CCH-M10 the public penalty helper and live forfeiture agree', () => {
+    expect(cancellationPenaltyCents(140_000)).toBe(
+      contractorBookingCancellationCents(140_000),
+    );
+  });
+
+  test('CCH-M11 nextAvailable never reports a week the physical cap cannot cover', () => {
+    const quote = contractorWeekQuote(SEED, 'combine_harvest', 0);
+    const half = Math.floor(quote.poolCrewDays / 2);
+    const halfBooked = { ...quote, bookedCrewDays: half };
+    const free = contractorAvailableCrewDays(halfBooked, {
+      contractorScore: 100,
+    });
+    expect(
+      nextWeekWithCapacityFor([halfBooked], 0, free + 1, {
+        contractorScore: 100,
+      }),
+    ).toBeNull();
+  });
+
+  test('CCH-M12 a catalog-less combine hire is refused before charging', () => {
+    const state = withStand();
+    const result = requireTool('hire_contractor').invoke(
+      state,
+      { service: 'combine_harvest', fieldId: 'F-001', acres: 40 },
+      { seed: SEED },
+    );
+    expect(result.code).toBe('ENABLING_TOOL_REQUIRED');
+    expect(result.state.finance.cashCents).toBe(state.finance.cashCents);
+  });
+});
+
+describe('CCH-M3 / CCH-M4 / CCH-M6 / CCH-M13 contractor authority fixes', () => {
+  test('CCH-M6 published services include baling and drill', () => {
+    expect(PUBLISHED_CONTRACTOR_SERVICES).toContain('baling');
+    expect(PUBLISHED_CONTRACTOR_SERVICES).toContain('drill');
+  });
+
+  test('CCH-M3 advisory rate equals the adjusted contractor market quote', () => {
+    const state = { ...starter(), clock: { ...starter().clock, day: 43 } };
+    const advisory = requireTool('get_contractor_rate').invoke(
+      state,
+      { service: 'combine_harvest', weekIndex: 6 },
+      { seed: SEED },
+    );
+    const market = requireTool('get_contractor_market').invoke(
+      state,
+      {},
+      { catalog, seed: SEED },
+    );
+    const quotes = (market.data as {
+      quotes: {
+        service: string;
+        weeks: { weekIndex: number; quotedRateCents: number }[];
+      }[];
+    }).quotes;
+    const week = quotes
+      .find((row) => row.service === 'combine_harvest')
+      ?.weeks.find((row) => row.weekIndex === 6);
+    if (week === undefined) throw new Error('missing combine_harvest quote');
+    expect(advisory.code).toBe('OK');
+    expect((advisory.data as { rateCents: number }).rateCents).toBe(
+      week.quotedRateCents,
+    );
+  });
+
+  test('CCH-M4 bookedCrewDays is seeded demand at neutral standing', () => {
+    const status = requireTool('get_machinery_status').invoke(
+      starter(),
+      {},
+      { catalog, seed: SEED },
+    );
+    const quote = (
+      status.data as {
+        contractor: {
+          quotes: {
+            service: string;
+            bookedCrewDays: number;
+            seededBookedCrewDays: number;
+          }[];
+        };
+      }
+    ).contractor.quotes.find((row) => row.service === 'combine_harvest');
+    expect(quote?.bookedCrewDays).toBe(quote?.seededBookedCrewDays);
+  });
+
+  test('CCH-M13 a contractor harvest on stony ground posts no repairs', () => {
+    const base = withStand();
+    const state: FarmState = {
+      ...base,
+      clock: clockAtTick((150 - 1) * 4),
+      fields: base.fields.map((field) => ({ ...field, stoneLoad: 2 })),
+    };
+    const beforeRepairs = state.ledger.postings.filter((posting) =>
+      posting.entries.some((entry) => entry.accountId === 'repairs'),
+    ).length;
+    const result = hire(state, {
+      service: 'combine_harvest',
+      fieldId: 'F-001',
+      acres: 40,
+    });
+    expect(result.code).toBe('OK');
+    expect(
+      result.state.ledger.postings.filter((posting) =>
+        posting.entries.some((entry) => entry.accountId === 'repairs'),
+      ).length,
+    ).toBe(beforeRepairs);
   });
 });
 

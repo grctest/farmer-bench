@@ -1,4 +1,5 @@
 /** Deduped acceptance regressions for the paid-specialist contract fixes. */
+import '../../src/farmbench/runner/tool-validation.ts';
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
 import {

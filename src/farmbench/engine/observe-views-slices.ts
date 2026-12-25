@@ -297,7 +297,7 @@ export function grainStorageView(state: FarmState): StorageObservation {
             flowerUnit: FLOWER_SALE_UNIT,
             enablingTool:
               quality === undefined
-                ? 'hold_flowers'
+                ? 'manage_storage action=hold_flowers'
                 : 'process_value_added_batch',
           }
         : {}),

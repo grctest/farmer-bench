@@ -503,6 +503,25 @@ export function headerMismatchAtOrder(input: {
     : { code: 'IMPLEMENT_INCOMPATIBLE', enablingTool: 'configure_machine' };
 }
 
+/** Crops harvested with a grain combine (concave, rotor, header). */
+export const COMBINE_HARVEST_CROPS: ReadonlySet<string> = new Set([
+  'barley',
+  'canola',
+  'corn',
+  'corn_early',
+  'dry_bean',
+  'oats',
+  'sorghum',
+  'soybean',
+  'sunflower',
+  'winter_wheat',
+]);
+
+/** True when a crop is a grain/oilseed combine harvest (CCH-M1). */
+export function isCombineHarvestCrop(cropId: string): boolean {
+  return COMBINE_HARVEST_CROPS.has(cropId);
+}
+
 /** Rock-ingestion repair bill without a trap (provisional). */
 export const ROCK_INGESTION_DAMAGE_CENTS = 25_000;
 

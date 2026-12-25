@@ -9,6 +9,7 @@ import {
   insuranceSubsidyCents,
   PREVENTED_PLANTING_KIND,
   preventedPlantingCents,
+  rmaInsurancePremiumCents,
 } from '../../../src/farmbench/engine/insurance-engine.ts';
 import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
 import {
@@ -183,6 +184,37 @@ describe('premium subsidy split', () => {
     const next = nightTick(enrolled.state, policy.premiumDueDay);
     expect(accountBalanceCents(next.ledger, 'insurance')).toBe(
       insuranceBefore + farmerPaid,
+    );
+  });
+
+  test('PP-05: stored premium is the exact catalog producer premium and is not resubsidised', async () => {
+    const run = await createRun({ seed: 'premium-exact-cents' });
+    const acres = run.state.fields.reduce(
+      (total, field) => total + field.acres,
+      0,
+    );
+    const enrolled = invokeInsurance(run.state, 'enroll_insurance', {
+      policyId: 'POL-EXACT',
+      coverageLevel: 0.8,
+      unitStructure: 'basic',
+      fields: [],
+      insuredAcres: acres,
+    });
+    expect(enrolled.code).toBe('OK');
+    const policy = (enrolled.data ?? {}) as {
+      premiumCents: number;
+      subsidyPct: number;
+      premiumDueDay: number;
+    };
+    const expectedProducerPremium = rmaInsurancePremiumCents('corn', 80, acres);
+    expect(policy.premiumCents).toBe(expectedProducerPremium);
+    expect(policy.premiumCents).toBe(1285 * acres);
+    // The subsidy share is disclosed on the policy but never charged again.
+    expect(policy.subsidyPct).toBeCloseTo(0.48, 5);
+    const before = accountBalanceCents(enrolled.state.ledger, 'insurance');
+    const next = nightTick(enrolled.state, policy.premiumDueDay);
+    expect(accountBalanceCents(next.ledger, 'insurance')).toBe(
+      before + expectedProducerPremium,
     );
   });
 });

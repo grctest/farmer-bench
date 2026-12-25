@@ -10,6 +10,10 @@ import {
   settleFloristDemand,
 } from '../src/farmbench/engine/flower-enterprise.ts';
 import {
+  buildFlowerCoolerStructure,
+  FLOWER_COOLER_BUILD_SPEC,
+} from '../src/farmbench/engine/infrastructure-assets.ts';
+import {
   createMarketState,
   marketPriceForLot,
 } from '../src/farmbench/engine/markets.ts';
@@ -26,12 +30,13 @@ function seededState(seed: string, supplyBunches: number): FarmState {
     { ...base, runConfig: { ...base.runConfig, weatherSeed: seed } },
     'cut_flowers',
   );
+  const cooled = buildFlowerCoolerStructure(base, { clock: base.clock });
   return {
-    ...base,
+    ...cooled,
     runConfig: { ...base.runConfig, weatherSeed: seed },
     market: createMarketState(),
     inventory: [
-      ...base.inventory.filter((lot) => lot.productId !== 'cut_flowers'),
+      ...cooled.inventory.filter((lot) => lot.productId !== 'cut_flowers'),
       {
         id: 'FL-DEMANDSUPPLY',
         productId: 'cut_flowers',
@@ -39,6 +44,7 @@ function seededState(seed: string, supplyBunches: number): FarmState {
         unit: FLOWER_SALE_UNIT,
         valueCents: 0,
         grade: 'florist_a',
+        storageStructureId: FLOWER_COOLER_BUILD_SPEC.id,
       },
     ],
   };
@@ -106,7 +112,9 @@ describe('florist demand-capacity gate', () => {
       quantity: cap + 1,
     });
     expect(tool.code).toBe('CAPACITY_EXCEEDED');
-    expect(dataOf(tool)['enablingTool']).toBe('hold_flowers');
+    expect(dataOf(tool)['enablingTool']).toBe(
+      'manage_storage action=hold_flowers',
+    );
     expect(tool.state).toBe(state);
   });
 

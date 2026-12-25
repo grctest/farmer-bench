@@ -1,4 +1,5 @@
 /** W4 tool wiring regressions for storage, elevator and queue helpers. */
+import '../../src/farmbench/runner/tool-validation.ts';
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
 import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';

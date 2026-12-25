@@ -140,6 +140,9 @@ describe('named deadlines', () => {
         expect(entry.enablingTool).toBeTruthy();
       }
     }
+    expect(byKind('lender_review_window')[0]?.enablingTool).toBe(
+      'file_lender_package',
+    );
   });
 });
 

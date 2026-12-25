@@ -517,6 +517,33 @@ describe('frost chains', () => {
     expect(clearNightStand(failed)).toBe(failed);
   });
 
+  test('FB-11-02 a frost guard is a rescue and never discounts a frost-free night', () => {
+    const noFrostGuarded = evaluateCropKillGates({
+      stage: 'vegetative',
+      cropId: 'corn',
+      frostMinC: 2,
+      guardedLastNight: true,
+      frostGuardSurvivalFactor: 0.85,
+    });
+    expect(noFrostGuarded.frostSurvivalFactor).toBe(1);
+    expect(noFrostGuarded.gradedFrostFactor).toBe(1);
+    expect(
+      noFrostGuarded.frostSurvivalFactor *
+        noFrostGuarded.gradedFrostFactor,
+    ).toBe(1);
+
+    const lethalGuarded = evaluateCropKillGates({
+      stage: 'vegetative',
+      cropId: 'corn',
+      frostMinC: -5,
+      guardedLastNight: true,
+      frostGuardSurvivalFactor: 0.7,
+    });
+    expect(lethalGuarded.killCause).toBeNull();
+    expect(lethalGuarded.frostSurvivalFactor).toBe(0.7);
+    expect(lethalGuarded.gradedFrostFactor).toBe(1);
+  });
+
   test('a frost event spanning the year boundary stays active by tick', () => {
     const event: EventState = {
       id: 'EV-FROST-BOUNDARY',

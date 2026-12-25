@@ -255,3 +255,40 @@ describe('milk shipment settlement', () => {
     expect(penalized.code).toBe('OK');
   });
 });
+
+describe('FB-10-01 milk lot truth survives the last dairy herd', () => {
+  function withoutDairyHerd(state: FarmState): FarmState {
+    return {
+      ...state,
+      livestock: state.livestock.filter(
+        (herd) => herd.speciesId !== 'dairy_cow',
+      ),
+    };
+  }
+
+  test('a frozen 0.8 multiplier still prices the sale with no live herd', () => {
+    const noHerd = withoutDairyHerd(
+      stateWithMilkLots([
+        { quantity: 100, netMultiplier: 0.8, scc: 100, grade: 'standard' },
+      ]),
+    );
+    const result = sellMilk(noHerd, 100);
+    expect(result.code).toBe('OK');
+    expect((result.data as MilkSaleData).milkNetPriceMultiplier).toBe(0.8);
+  });
+
+  test('a quarantined milk lot is refused with no live herd and no cash change', () => {
+    const noHerd = withoutDairyHerd(
+      stateWithMilkLots([{ quantity: 100, netMultiplier: 0.8, scc: 100 }]),
+    );
+    const quarantined: FarmState = {
+      ...noHerd,
+      inventory: noHerd.inventory.map((lot) =>
+        lot.productId === 'milk' ? { ...lot, quarantined: true } : lot,
+      ),
+    };
+    const result = sellMilk(quarantined, 100);
+    expect(result.code).toBe('LOT_QUARANTINED');
+    expect(result.state.finance.cashCents).toBe(quarantined.finance.cashCents);
+  });
+});

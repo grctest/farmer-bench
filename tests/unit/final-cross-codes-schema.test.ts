@@ -49,6 +49,19 @@ describe('final-cross result codes', () => {
     }
   });
 
+  test('F60-2 flower/outlet refusal codes are domain rejections, not harness faults', () => {
+    for (const code of [
+      'UNSOUND_LOT',
+      'QUALITY_REFUSED',
+      'COOLING_REQUIRED',
+      'NON_BUSHEL_LOT',
+    ] as const) {
+      expect(isKnownToolCode(code), code).toBe(true);
+      expect(isDomainRejectionCode(code), code).toBe(true);
+      expect(toolStatusForCode(code), code).toBe('rejected');
+    }
+  });
+
   test('every literal code emitted under tools is registered', () => {
     const files = [
       ...new Bun.Glob('src/farmbench/tools/**/*.ts').scanSync('.'),

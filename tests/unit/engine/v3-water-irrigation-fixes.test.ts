@@ -294,7 +294,7 @@ describe('v3 frost timing and survival', () => {
       fields: [
         {
           ...base.fields[0]!,
-          frostGuardOrdinal: coldDay - 1,
+          frostGuardOrdinal: coldDay,
           frostGuardSurvivalFactor: 0.85,
         },
       ],

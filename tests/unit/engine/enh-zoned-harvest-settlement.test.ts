@@ -18,6 +18,10 @@ import {
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import { runScheduler } from '../../../src/farmbench/engine/scheduler/index.ts';
+import {
+  stoneBruiseDockagePct,
+  stoneDockageSensitivityForCrop,
+} from '../../../src/farmbench/engine/soil.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { dailyWeather } from '../../../src/farmbench/engine/weather.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
@@ -543,5 +547,48 @@ describe('zoned harvest settlement', () => {
     expect(lot.storageQuality?.handlingClass).toBe('ornamental');
     expect(lot.storageQuality?.flowerQuality).toBeDefined();
     expect(lot.sproutDamagePct).toBeUndefined();
+  });
+});
+
+describe('F-04-12 zoned rock and stone consequences', () => {
+  test('a zoned harvest on stony ground docks like the whole-field path and posts the rock repair', () => {
+    const baseState = zonedState(standFor('dry_bean'), {
+      machines: [combineMachine()],
+    });
+    const clean: FarmState = {
+      ...baseState,
+      fields: baseState.fields.map((field) => ({ ...field, stoneLoad: 0 })),
+    };
+    const stony: FarmState = {
+      ...baseState,
+      fields: baseState.fields.map((field) => ({ ...field, stoneLoad: 2 })),
+    };
+    const cashBefore = stony.finance.cashCents;
+    const cleanHarvested = harvest(clean, 'dry_bean', 'zoned-rock', {
+      machineId: 'M-COMBINE',
+    });
+    const stonyHarvested = harvest(stony, 'dry_bean', 'zoned-rock', {
+      machineId: 'M-COMBINE',
+    });
+    const cleanLot = grainLot(cleanHarvested, 'dry_bean');
+    const stonyLot = grainLot(stonyHarvested, 'dry_bean');
+    const expectedDockage =
+      stoneBruiseDockagePct(2) * stoneDockageSensitivityForCrop('dry_bean');
+    expect(expectedDockage).toBeGreaterThan(0);
+    expect(stonyLot.quantity / cleanLot.quantity).toBeCloseTo(
+      1 - expectedDockage,
+      3,
+    );
+    expect(
+      stonyHarvested.ledger.postings.filter((posting) =>
+        posting.memo.includes('Rock ingestion repair'),
+      ),
+    ).toHaveLength(1);
+    const combine = stonyHarvested.machinery.machines.find(
+      (machine) => machine.machineId === 'M-COMBINE',
+    );
+    expect(combine?.outOfService).toBe(true);
+    expect(combine?.partsStatus).toBe('ordered');
+    expect(stonyHarvested.finance.cashCents).toBeLessThan(cashBefore);
   });
 });

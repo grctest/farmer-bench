@@ -371,6 +371,20 @@ export const TOOL_ARG_KEYS_BY_NAME: Readonly<
       ],
     ]),
   ),
+  // The request_consultation alias shares the canonical request handler's
+  // argument surface so its own request-only schema can validate (NUT-L2).
+  request_consultation: [
+    'action',
+    'verb',
+    'specialistId',
+    'specialist_id',
+    'topic',
+    'subject',
+    'brief',
+    'question',
+    'requestKey',
+    'key',
+  ],
 };
 
 // @lat: [[tool-domains#Tool domains#Dry run]]
@@ -964,7 +978,6 @@ export const PRICE_ARGS_USED_BY_TOOL: Readonly<
   record_arc_benchmark: ['price'],
   open_option: ['underlyingPriceCents'],
   settle_option: ['underlyingPriceCents'],
-  request_credit: ['premiumCents'],
   enroll_insurance: ['premiumCents'],
 };
 

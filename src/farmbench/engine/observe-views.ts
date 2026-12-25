@@ -362,6 +362,7 @@ import { assessColdWetNewborn, cullPriceCurve } from './livestock-ration.ts';
 import { milkHoldStatus } from './livestock-reportable.ts';
 import { farmWelfare, herdWelfare } from './livestock-welfare.ts';
 import {
+  AUCTION_RELIST_COST_CENTS,
   auctionHammerWithReserve,
   lowFuelReserveObservation,
   machineBookValueCents,
@@ -1651,7 +1652,12 @@ export function buildSalesObservationSlices(
   }
 
   const machineListings = (state.machineAuctions ?? [])
-    .filter((listing) => listing.status === 'open')
+    .filter(
+      (listing) =>
+        listing.status === 'open' ||
+        listing.status === 'relisted' ||
+        listing.status === 'not_sold',
+    )
     .sort(byId)
     .slice(0, SALES_SLICE_LIMIT);
   const landLots = (state.landAuctions?.lots ?? [])
@@ -1685,7 +1691,11 @@ export function buildSalesObservationSlices(
           bookCents,
           grossEstimateCents: hammer.grossCents,
           reserveMet: hammer.reserveMet,
-          enablingTool: 'settle_machine_auction',
+          relistCostCents: AUCTION_RELIST_COST_CENTS,
+          enablingTool:
+            listing.status === 'not_sold'
+              ? 'relist_machine_auction'
+              : 'settle_machine_auction',
         };
       }),
       land: landLots.map((lot) => {
@@ -6022,18 +6032,22 @@ export function buildObservationTail(
       const nextEnablingTool = recordedOnly
         ? (contractorServiceEnablingTool(service) ?? 'haul_load')
         : enablingTool;
-      const remainingCapacityPct = CONTRACTOR_SERVICE_IDS.includes(
+      const contractorQuote = CONTRACTOR_SERVICE_IDS.includes(
         service as ContractorService,
       )
-        ? contractorAdjustedRemainingPct(
-            contractorWeekQuote(
-              options.seed ?? 'farmbench',
-              service as ContractorService,
-              weekIndex,
-            ),
-            { bookedCrewDays: item.quantity ?? 0, contractorScore },
+        ? contractorWeekQuote(
+            options.seed ?? 'farmbench',
+            service as ContractorService,
+            weekIndex,
           )
-        : 100;
+        : undefined;
+      const remainingCapacityPct =
+        contractorQuote === undefined
+          ? 100
+          : contractorAdjustedRemainingPct(contractorQuote, {
+              bookedCrewDays: item.quantity ?? 0,
+              contractorScore,
+            });
       // A multi-week window is attributed per week, exactly as the booking
       // gate and settlement spread its crew-days; the row stays one scheduled
       // item, but the readout no longer pretends every crew-day is in week 1.
@@ -6069,13 +6083,12 @@ export function buildObservationTail(
         status: 'locked',
         quotedRatePerAcre:
           lockedRatePerAcreCents ??
-          (CONTRACTOR_SERVICE_IDS.includes(service as ContractorService)
-            ? contractorWeekQuote(
-                options.seed ?? 'farmbench',
-                service as ContractorService,
-                weekIndex,
-              ).quotedRateCents
-            : null),
+          (contractorQuote === undefined
+            ? null
+            : contractorQuotedRateCents(
+                contractorQuote.baseRateCents,
+                remainingCapacityPct,
+              )),
         lockedCostCents: item.amountCents ?? 0,
         standStage,
         enablingTool,

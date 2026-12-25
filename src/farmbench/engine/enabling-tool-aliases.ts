@@ -2,7 +2,6 @@
 export const ENABLING_TOOL_NAME_ALIASES: Readonly<Record<string, string>> =
   Object.freeze({
     get_apiary_status: 'get_apiary_quality',
-    hold_flowers: 'hold_produce',
   });
 
 export function resolveEnablingTool(name: string): string {

@@ -666,7 +666,7 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
           data: {
             ...result.data,
             ...(result.code === 'CAPACITY_EXCEEDED'
-              ? { enablingTool: 'hold_flowers' }
+              ? { enablingTool: 'manage_storage action=hold_flowers' }
               : {}),
             ignoredArgs,
           },

@@ -51,7 +51,7 @@ test.describe(prompt.title, () => {
     const office = await openNeighbours(page);
     await expect(office.getByText('Apiary channel')).toBeVisible();
     await expect(office.getByText('Willow Creek Apiary').first()).toBeVisible();
-    // Engine authority (stage 1, fully functional): the catalog row is Willow Creek Apiary,
+    // Engine authority (stage 1, fully functional): the catalog row is Willow Creek Forage Farm,
     // 60 acres, 10% contractor capacity and 500 elevator bu/day.
     const { sessionId } = await createSession(page.request, { seed: '42' });
     try {
@@ -79,14 +79,14 @@ test.describe(prompt.title, () => {
       const row = details?.competitors?.find(
         (candidate) => candidate.id === 'npc-willow',
       );
-      expect(row?.name).toBe('Willow Creek Apiary');
+      expect(row?.name).toBe('Willow Creek Forage Farm');
       expect(row?.acres).toBe(60);
       expect(row?.contractorCapacityPct).toBe(10);
       expect(
         details?.bookedUnitsByOwner?.find(
           (owner) => owner.ownerId === 'npc-willow',
         )?.bookedUnits,
-        'Willow Creek Apiary books 500 bu of the shared elevator',
+        'Willow Creek Forage Farm books 500 bu of the shared elevator',
       ).toBe(500);
       expect(details?.elevatorCapacityUnits).toBe(7 * 5000);
     } finally {

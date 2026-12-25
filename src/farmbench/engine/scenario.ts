@@ -132,6 +132,7 @@ const STRUCTURES: StructureState[] = [
     capacityUnit: 'bu',
     condition: 70,
     resaleValueCents: 800_000,
+    infrastructureAssetId: 'grain_bin',
   },
   {
     id: 'fuel_tank',

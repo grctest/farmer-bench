@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { createAgronomySystem } from '../../../src/farmbench/engine/agronomy.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
@@ -132,6 +133,22 @@ describe('water operations', () => {
       expect(() => assertStateInvariants(state)).not.toThrow();
     }
     expect(waterOpsFor(state).frostArms.length).toBeLessThanOrEqual(1);
+  });
+
+  test('FB-11-02 a due frost arm resolves before the same Night agronomy gates', async () => {
+    const state = await base();
+    const fieldId = state.fields[0]?.id ?? '';
+    const armed = armFrostProtection(state, fieldId, state.clock);
+    if (!armed.ok) throw new TypeError('arm failed');
+    const clock = { ...armed.state.clock, phase: 'night' as const };
+    const next = createAgronomySystem().run(
+      { ...armed.state, clock },
+      { completedClock: clock, seed: SEED },
+    );
+    expect(waterOpsFor(next).frostArms[0]?.resolved).toBe(true);
+    expect(
+      next.fields.find((field) => field.id === fieldId)?.frostGuardOrdinal,
+    ).toBe(clock.yearIndex * 365 + clock.day);
   });
 
   test('stock water check is seeded and bounded', async () => {

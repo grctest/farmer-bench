@@ -1374,6 +1374,66 @@ export function settleDueContractorBookings(
         continue;
       }
     }
+    if (item.productId === 'tiling') {
+      const target = next.fields.find(
+        (candidate) => candidate.id === (item.supplierId ?? ''),
+      );
+      const effect =
+        target === undefined
+          ? null
+          : contractorTileInstallEffect(
+              next,
+              target.id,
+              item.acres ?? target.acres,
+            );
+      if (effect === null) {
+        const reason =
+          target === undefined
+            ? 'target field missing'
+            : target.drainage?.tileInstalled === true
+              ? `field ${target.id} is already tiled`
+              : `field ${target.id} soil is frozen`;
+        if (deferrals >= 3) {
+          next = settleBookingForfeiture(
+            next,
+            item,
+            clock,
+            `Contractor booking ${item.id} could not install tile: ${reason}`,
+          ).state;
+          continue;
+        }
+        next = {
+          ...next,
+          scheduled: next.scheduled.map((scheduled) =>
+            scheduled.id === item.id
+              ? { ...scheduled, dueDay: Math.min(365, clock.day + 1) }
+              : scheduled,
+          ),
+          programsState: {
+            applications: next.programsState?.applications ?? [],
+            funds: {
+              ...(next.programsState?.funds ?? {}),
+              [deferralKey]: deferrals + 1,
+            },
+          },
+          notices: [
+            ...next.notices,
+            {
+              id: `NOTICE-CONTRACTOR-BOOKING-DEFERRED-${item.id}-${deferrals}-tiling`,
+              day: clock.day,
+              yearIndex: clock.yearIndex,
+              phase: clock.phase,
+              code: 'CONTRACTOR_BOOKING_DEFERRED',
+              message: `Contractor booking ${item.id} deferred one day: ${reason}; no charge posted.`,
+            },
+          ],
+        };
+        continue;
+      }
+      // Install the tile system before the ledger step so the charge and the
+      // +2 standing only post when a tile effect actually applied (TDI-H1).
+      next = effect.state;
+    }
     const isHarvestBooking = item.productId === 'combine_harvest';
     if (isHarvestBooking) {
       const target = next.fields.find(

@@ -19,8 +19,11 @@ import { contractReviewBlock } from '../../engine/consultation.ts';
 import {
   CONTRACTOR_SERVICE_IDS,
   type ContractorService,
+  contractorAdjustedRemainingPct,
+  contractorQuotedRateCents,
   contractorWeekQuote,
 } from '../../engine/contractor-capacity.ts';
+import { contractorContext } from './machinery/hire-contractor.ts';
 import { effectiveGradeForLot } from '../../engine/drying.ts';
 import { isFlowerLot } from '../../engine/flower-contract.ts';
 import {
@@ -414,15 +417,25 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             weekIndex,
             state.clock.yearIndex,
           );
+          // Quote the same adjusted capacity the booking gate charges (CCH-M3).
+          const adjusted = contractorAdjustedRemainingPct(
+            quote,
+            contractorContext(state, service, weekIndex),
+          );
+          const rateCents =
+            adjusted > 0
+              ? contractorQuotedRateCents(quote.baseRateCents, adjusted)
+              : 0;
           return {
             state,
             code: 'OK',
             data: {
               service,
               weekIndex,
-              rateCents: quote.quotedRateCents,
-              quotedRatePerAcre: quote.quotedRateCents,
+              rateCents,
+              quotedRatePerAcre: rateCents,
               baseRateCents: quote.baseRateCents,
+              remainingCapacityPct: adjusted,
             },
           };
         } catch (error) {

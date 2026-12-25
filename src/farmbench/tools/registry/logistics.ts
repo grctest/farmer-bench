@@ -14,6 +14,7 @@ import {
   resolveCertificationSale,
 } from '../../engine/certifications.ts';
 import { findNeighbour } from '../../engine/community.ts';
+import { competitorQueueBuForAbsoluteDay } from '../../engine/competitor-arena.ts';
 import { recordViolation } from '../../engine/compliance.ts';
 import { haulLoadGate } from '../../engine/crop-haul.ts';
 import { directCapacityRemaining } from '../../engine/direct-channels.ts';
@@ -311,8 +312,17 @@ export function competitorQueueBuForDay(
   ) {
     return 0;
   }
-  const slots = state.competitors?.elevatorSlots ?? [];
-  return slots
+  // NPC occupancy is a calendar fact, not a property of the rolling seven-day
+  // slot projection: a booking for day+10 must see the same queue as the day
+  // itself, so read the competitor roster for the absolute day (NP-04).
+  const roster = state.competitors?.competitors ?? [];
+  if (roster.length > 0) {
+    const absoluteDay = (state.clock?.yearIndex ?? 0) * 365 + (day - 1);
+    return competitorQueueBuForAbsoluteDay(state.competitors, absoluteDay);
+  }
+  // Legacy/synthetic states without the published roster: fall back to the
+  // slot projection they carry.
+  return (state.competitors?.elevatorSlots ?? [])
     .filter((slot) => slot.day === day)
     .reduce((total, slot) => total + Math.max(0, slot.bookedUnits), 0);
 }

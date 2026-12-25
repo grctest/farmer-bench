@@ -113,6 +113,24 @@ describe('FB-01 - donation food-safety, traceability and soundness gate', () => 
     assertStateInvariants(result.state);
   });
 
+  test('LEND-04: a pledged lot is refused with SALE_REQUIRES_LIEN_RELEASE and inventory is unchanged', () => {
+    const start = withSoundLot(base());
+    const pledged: FarmState = {
+      ...start,
+      programsState: {
+        applications: [
+          ...(start.programsState?.applications ?? []),
+          'collateral_pledge:L-FB-SOUND',
+        ],
+        funds: start.programsState?.funds ?? {},
+      },
+    };
+    const result = donateSound(pledged, { actingAs: 'W-owner' });
+    expect(result.code).toBe('SALE_REQUIRES_LIEN_RELEASE');
+    expect(result.state).toBe(pledged);
+    expect(result.state.inventory[0]?.quantity).toBe(10);
+  });
+
   test('negative: an active residue hold is refused non-destructively with an enabling tool', () => {
     const held: FarmState = {
       ...withSoundLot(base()),

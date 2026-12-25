@@ -1817,7 +1817,7 @@ function holdFlowers(
         unit: lot.unit,
         handlingClass: lot.storageQuality?.handlingClass ?? null,
         reason: 'hold_flowers accepts only ornamental lots in bunch units',
-        enablingTool: 'hold_flowers',
+        enablingTool: 'manage_storage action=hold_flowers',
       },
     };
   }
@@ -1833,7 +1833,7 @@ function holdFlowers(
     return {
       state,
       code: cooling.code,
-      data: { lotId, ...cooling.data, enablingTool: 'hold_flowers' },
+      data: { lotId, ...cooling.data },
     };
   }
   const alreadyHeld = lot.storageStructureId === cooling.structureId;

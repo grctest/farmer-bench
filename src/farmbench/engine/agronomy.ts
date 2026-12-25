@@ -151,7 +151,10 @@ import {
   tillagePolicyFor,
   tillageStratifiesPhosphorus,
 } from './tillage-policy.ts';
-import { FROST_GUARD_BUFFER_C } from './water-operations.ts';
+import {
+  advanceWaterOpsNight,
+  FROST_GUARD_BUFFER_C,
+} from './water-operations.ts';
 import { applyBurstToField, type BurstRepairRecord } from './water-rights.ts';
 import {
   cropCoefficient,
@@ -1258,8 +1261,14 @@ export function createAgronomySystem(
 ): TickSystem {
   return {
     name: 'agronomy',
-    run: (state, context) => {
+    run: (rawState, context) => {
       const seed = systemSeed(context);
+      // Resolve due frost-protection arms before the crop-kill gates read the
+      // field guard, so an arm works on the same Night it was bought (FB-11-02).
+      const state =
+        context.completedClock.phase === 'night'
+          ? advanceWaterOpsNight(rawState, context.completedClock, seed)
+          : rawState;
       const climate = state.climate;
       // Single regime resolution shared by every subsystem: identical inputs, identical
       // weather. Persisted hazards settle here too, so an armed heat dome moves the local tMax.
@@ -1865,8 +1874,7 @@ export function createAgronomySystem(
           const guardedLastNight =
             field.frostGuardOrdinal ===
             context.completedClock.yearIndex * 365 +
-              context.completedClock.day -
-              1;
+              context.completedClock.day;
           const verdict = evaluateCropKillGates({
             stage: field.cropStand.stage,
             cropId: field.cropStand.cropId,
@@ -2110,8 +2118,7 @@ export function createAgronomySystem(
         const guardedLastNight =
           field.frostGuardOrdinal ===
           context.completedClock.yearIndex * 365 +
-            context.completedClock.day -
-            1;
+            context.completedClock.day;
         const zoneWfps = wfpsByField.get(field.id);
         const zonePondMm = pondDepthByField.get(field.id);
         const zoneHailIntensity = hailIntensityByField.get(field.id);
@@ -2371,6 +2378,7 @@ export function createAgronomySystem(
               state.inventory,
               context.completedClock,
               state.structures,
+              state,
             )
           : state.inventory;
       if (context.completedClock.phase === 'night') {

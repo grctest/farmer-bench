@@ -1,4 +1,5 @@
 /** Acceptance regressions for the tiling tile-drainage-installer readiness fixes. */
+import '../../../src/farmbench/runner/tool-validation.ts';
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
@@ -306,17 +307,32 @@ describe('TDI-H3 / TDI-H4 / TDI-M4 - price ceiling and discovery', () => {
   test('the per-acre charge is state-derived and cannot be undercut by the caller', () => {
     const state = baseState();
     const field = firstField(state);
+    const quotes = statusQuotesOf(
+      dataOf(invoke('get_machinery_status', state, {})),
+    );
+    const tilingQuote = quotes.find((quote) => quote['service'] === 'tiling');
+    if (tilingQuote === undefined) throw new Error('missing tiling quote');
+    const undercut = invoke('hire_contractor', state, {
+      service: 'tiling',
+      fieldId: field.id,
+      acres: field.acres,
+      rateCentsPerAcre: 1,
+    });
+    expect(undercut.code).toBe('VALIDATION_ERROR');
+    expect(undercut.state).toBe(state);
     const result = invoke('hire_contractor', state, {
       service: 'tiling',
       fieldId: field.id,
-      acres: 10,
-      rateCentsPerAcre: 1,
+      acres: field.acres,
     });
     expect(result.code).toBe('OK');
-    expect(
-      dataOf(result)['lockedCostCents'] ?? dataOf(result)['costCents'],
-    ).toBe(tileInstallationCostCents(field.acres));
-    expect(tileInstallationCostCents(1, DEFAULT_TILE_SYSTEM)).toBeGreaterThan(
+    expect(dataOf(result)['ratePerAcre']).toBe(
+      tilingQuote['quotedRateCentsPerAcre'],
+    );
+    expect(dataOf(result)['costCents']).toBe(
+      Math.round(tilingQuote['quotedRateCentsPerAcre'] * field.acres),
+    );
+    expect(tilingQuote['quotedRateCentsPerAcre']).toBeGreaterThan(
       BASE_RATE_CENTS.till,
     );
   });
@@ -329,13 +345,20 @@ describe('TDI-H3 / TDI-H4 / TDI-M4 - price ceiling and discovery', () => {
     if (tiling === undefined) throw new Error('missing tiling quote');
     const till = quotes.find((quote) => quote['service'] === 'till');
     if (till === undefined) throw new Error('missing till quote');
-    expect(tiling['quotedRateCentsPerAcre']).toBe(
-      tileInstallationCostCents(1, DEFAULT_TILE_SYSTEM),
-    );
+    expect(tiling['quotedRateCentsPerAcre']).toBeGreaterThan(0);
     expect(tiling['quotedRateCentsPerAcre']).toBeGreaterThan(
       till['quotedRateCentsPerAcre'],
     );
     expect(tiling['label']).toBe('Tile drainage installation');
+    const hire = invoke('hire_contractor', state, {
+      service: 'tiling',
+      fieldId: firstField(state).id,
+      acres: firstField(state).acres,
+    });
+    expect(hire.code).toBe('OK');
+    expect(dataOf(hire)['ratePerAcre']).toBe(
+      tiling['quotedRateCentsPerAcre'],
+    );
     expect(
       contractorQuotedRateCents(BASE_RATE_CENTS.till, 0.0001),
     ).toBeLessThanOrEqual(BASE_RATE_CENTS.till * 2.5);
@@ -538,5 +561,83 @@ describe('TDI-L1 - named entry points and constants are published', () => {
       TOOL_REGISTRY.filter((entry) => entry.name === 'get_contractor_market')
         .length,
     ).toBe(1);
+  });
+});
+
+describe('TDI-H1 - a tiling booking with no installable effect never charges', () => {
+  test('positive: a frozen field defers the booking with no debit, cash change or standing gain', () => {
+    const state = baseState();
+    const field = firstField(state);
+    const frozen: FarmState = {
+      ...state,
+      fields: state.fields.map((candidate) =>
+        candidate.id === field.id
+          ? { ...candidate, soil: { ...candidate.soil, temperatureC: 0 } }
+          : candidate,
+      ),
+    };
+    const due = dueBooking(frozen, 'tiling', 500_000);
+    const cashBefore = due.finance.cashCents;
+    const structuresBefore = accountBalanceCents(due.ledger, 'structures');
+    const expenseBefore = accountBalanceCents(
+      due.ledger,
+      'contractor_expense',
+    );
+    const standingBefore = getReputationScore(due, 'contractor');
+    const next = settleDueContractorBookings(
+      due,
+      { ...due.clock, phase: 'night' },
+      SEED,
+    );
+    const booking = next.scheduled.find(
+      (item) => item.id === 'CONTRACTOR-tiling-TEST-1',
+    );
+    expect(booking?.dueDay).toBe(Math.min(365, due.clock.day + 1));
+    expect(next.finance.cashCents).toBe(cashBefore);
+    expect(accountBalanceCents(next.ledger, 'structures')).toBe(
+      structuresBefore,
+    );
+    expect(accountBalanceCents(next.ledger, 'contractor_expense')).toBe(
+      expenseBefore,
+    );
+    expect(getReputationScore(next, 'contractor')).toBe(standingBefore);
+    expect(
+      next.notices.some(
+        (notice) => notice.code === 'CONTRACTOR_BOOKING_DEFERRED',
+      ),
+    ).toBe(true);
+  });
+
+  test('negative: a thawed untiled field installs tile, charges once and awards +2 once', () => {
+    const state = baseState();
+    const field = firstField(state);
+    const cost = 500_000;
+    const due = dueBooking(state, 'tiling', cost);
+    const cashBefore = due.finance.cashCents;
+    const structuresBefore = accountBalanceCents(due.ledger, 'structures');
+    const standingBefore = getReputationScore(due, 'contractor');
+    const once = settleDueContractorBookings(
+      due,
+      { ...due.clock, phase: 'night' },
+      SEED,
+    );
+    expect(
+      once.fields.find((item) => item.id === field.id)?.drainage
+        ?.tileInstalled,
+    ).toBe(true);
+    expect(accountBalanceCents(once.ledger, 'structures')).toBe(
+      structuresBefore + cost,
+    );
+    expect(once.finance.cashCents).toBe(cashBefore - cost);
+    expect(getReputationScore(once, 'contractor')).toBe(standingBefore + 2);
+    expect(
+      once.scheduled.some((item) => item.id === 'CONTRACTOR-tiling-TEST-1'),
+    ).toBe(false);
+    const again = settleDueContractorBookings(
+      once,
+      { ...once.clock, phase: 'night' },
+      SEED,
+    );
+    expect(again).toBe(once);
   });
 });

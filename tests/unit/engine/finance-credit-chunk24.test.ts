@@ -110,6 +110,23 @@ describe('government product ledgers', () => {
     const loan = (settled.finance.termLoans ?? []).find((candidate) =>
       candidate.id.includes(scheduledId),
     );
+    // LEND-14: after the first request has disbursed, a second request for the
+    // same product in the same year is refused; a different year is allowed.
+    const replay = invokeFinance(settled, 'request_credit', {
+      product: 'equipment_term',
+      amountCents: 200_000,
+    });
+    expect(replay.code).toBe('DUPLICATE_CREDIT_REQUEST');
+    const nextYear = {
+      ...settled,
+      clock: clockAtTick(settled.clock.ticks + 365 * 4),
+    };
+    expect(
+      invokeFinance(nextYear, 'request_credit', {
+        product: 'equipment_term',
+        amountCents: 200_000,
+      }).code,
+    ).toBe('OK');
     // Equipment financing takes the published 20% down payment, so the loan
     // principal is the requested amount net of equity.
     expect(data['requiredDownPaymentCents']).toBe(40_000);
@@ -639,6 +656,13 @@ describe('standing band, guarantees, returned payments and holds', () => {
         rating: 'A',
       }),
     ).toBe('RESTRICTED');
+    expect(
+      lenderStandingBand({
+        openBreaches: 0,
+        packageComplete: true,
+        rating: 'D',
+      }),
+    ).toBe('RESTRICTED');
   });
 
   test('guaranteePricingCents prices the covered share', () => {
@@ -717,6 +741,22 @@ describe('standing band, guarantees, returned payments and holds', () => {
         'SUP-1',
       ),
     ).toBe(true);
+    const replay = invokeFinance(recorded.state, 'record_returned_payment', {
+      supplierId: 'SUP-1',
+    });
+    expect(replay.code).toBe('ALREADY_SETTLED');
+    expect(accountBalanceCents(replay.state.ledger, 'fines')).toBe(
+      finesBefore + RETURNED_PAYMENT_FEE_CENTS,
+    );
+    const nextYear = {
+      ...recorded.state,
+      clock: { ...recorded.state.clock, yearIndex: 1 },
+    };
+    expect(
+      invokeFinance(nextYear, 'record_returned_payment', {
+        supplierId: 'SUP-1',
+      }).code,
+    ).toBe('OK');
     const cleared = invokeFinance(blocked.state, 'clear_supplier_hold', {
       supplierId: 'SUP-1',
       reinstate: true,

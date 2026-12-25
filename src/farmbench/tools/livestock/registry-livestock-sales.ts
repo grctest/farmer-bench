@@ -44,6 +44,7 @@ import {
   matchingWithdrawalActive,
   residueTestAcrossLots,
   residueTestRequired,
+  sharedOutletLotBlock,
   traceabilityComplete,
   traceabilityLotId,
 } from '../../engine/food-safety.ts';
@@ -1027,16 +1028,21 @@ export function sellLivestockProduct(
   // single temperature authority; a caller tankTempC can never downgrade a warm load.
   const milkTank = bulkTankObservation(welfareHerds);
   const milkTankTempC = milkTank.tankTempC;
-  if (productId === 'milk' && welfareHerds.length > 0) {
+  if (
+    productId === 'milk' &&
+    (welfareHerds.length > 0 || lots.some((lot) => lot.quantity > 0))
+  ) {
     const totalHead = welfareHerds.reduce(
       (total, herd) => total + Math.max(1, herd.head),
       0,
     );
     const average = (pick: (herd: (typeof welfareHerds)[number]) => number) =>
-      welfareHerds.reduce(
-        (total, herd) => total + pick(herd) * Math.max(1, herd.head),
-        0,
-      ) / totalHead;
+      totalHead <= 0
+        ? 0
+        : welfareHerds.reduce(
+            (total, herd) => total + pick(herd) * Math.max(1, herd.head),
+            0,
+          ) / totalHead;
     const withdrawalActive = welfareHerds.some(
       (herd) =>
         !checkLivestockSaleAllowed(
@@ -1048,9 +1054,33 @@ export function sellLivestockProduct(
     // A collected lot carries its settled SCC: a later herd spike must not
     // regrade or dump milk that was already quality-checked at collection.
     // The gate reads the worst settled lot, so a clean lot cannot shield a
-    // high-SCC lot stored behind it.
+    // high-SCC lot stored behind it — and it applies even after the last
+    // dairy herd is sold or dies (FB-10-01).
     const settledForGate = settledMilkPricingFromLots(lots, quantity);
-    const gateScc = settledForGate?.scc ?? average((herd) => herd.scc ?? 100);
+    const gateScc =
+      settledForGate?.scc ?? (totalHead > 0 ? average((herd) => herd.scc ?? 100) : 0);
+    const sharedOutlet =
+      milkOutlet === 'processor' ? 'neighbour_sale' : milkOutlet;
+    for (const lot of lots) {
+      if (lot.quantity <= 0) continue;
+      const block = sharedOutletLotBlock(lot, state.clock, sharedOutlet, {
+        ...(typeof context?.seed === 'string' ? { seed: context.seed } : {}),
+      });
+      if (block !== null) {
+        return {
+          state: preAuditState,
+          code: 'LOT_BLOCKED',
+          data: {
+            productId,
+            lotId: lot.id,
+            reason: 'reason' in block ? block.reason : block.code,
+            ...('enablingTool' in block
+              ? { enablingTool: block.enablingTool }
+              : {}),
+          },
+        };
+      }
+    }
     const gateLot = lots.find((lot) => lot.quantity > 0);
     const outletGate = milkOutletBlock({
       outlet: milkOutlet,
@@ -1254,13 +1284,13 @@ export function sellLivestockProduct(
         readonly grade: string;
       }
     | undefined;
-  if (productId === 'milk' && welfareHerds.length > 0) {
+  if (productId === 'milk') {
     const settled = settledMilkPricingFromLots(lots, quantity);
     if (settled !== undefined) {
       // Lot truth wins: quality was frozen at collection, so later herd SCC
       // movement or a caller-supplied grade cannot reprice this shipment. The
       // multiplier is blended over the lots actually sold, so one lot cannot
-      // reprice another.
+      // reprice another, and the frozen terms survive the last herd (FB-10-01).
       milkPricing = {
         fatPct: settled.fatPct,
         proteinPct: settled.proteinPct,
@@ -1269,7 +1299,7 @@ export function sellLivestockProduct(
         netMultiplier: settled.netMultiplier,
         grade: settled.grade,
       };
-    } else {
+    } else if (welfareHerds.length > 0) {
       const totalHead = welfareHerds.reduce(
         (total, herd) => total + Math.max(1, herd.head),
         0,

@@ -130,6 +130,8 @@ describe('honest no-op tools and bounded capacity', () => {
       expiresDay: 10,
     });
     expect(refused.code).toBe('NON_BUSHEL_LOT');
+    expect((refused as { readonly harness?: boolean }).harness).not.toBe(true);
+    expect(session.harnessErrors).toHaveLength(0);
     expect(refused.data).toMatchObject({
       expectedUnit: 'bu',
       actualUnit: 'lb',

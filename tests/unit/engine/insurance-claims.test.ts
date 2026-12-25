@@ -1,4 +1,5 @@
 /** Crop-insurance claim workflow: 72-hour notice, adjuster hold, documents. */
+import '../../../src/farmbench/runner/tool-validation.ts';
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import {
@@ -517,6 +518,76 @@ describe('insurance settlement authority', () => {
     );
     expect(entry?.reason).not.toContain('post separately');
     expect(entry?.reason).toContain('farm-scoped');
+  });
+});
+
+describe('F70-2 crop-year indemnity is paid once', () => {
+  test('a duplicate same-crop policy is consumed without a second indemnity', async () => {
+    const run = await createRun({ seed: 'indemnity-once-per-crop' });
+    const field = run.state.fields[0];
+    if (field === undefined) throw new Error('no field');
+    const year = run.state.clock.yearIndex;
+    const clock = {
+      ...run.state.clock,
+      day: 365,
+      phase: 'night' as const,
+      ticks: year * 1460 + (365 - 1) * 4 + 3,
+    };
+    const duplicatePolicy = (policyId: string) => ({
+      ...createInsurancePolicy({
+        policyId,
+        coverageLevel: 0.8,
+        unitStructure: 'basic',
+        fields: [field.id],
+        insuredAcres: 40,
+        aph: 180,
+        projectedPriceCents: 460,
+        subsidyPct: 0.48,
+        premiumRate: 0.078,
+        cropId: 'corn',
+      }),
+      claimYearIndex: year,
+      claimLossDay: 10,
+      claimReportedDay: 11,
+      claimNoticeMet: true,
+      claimDocumentsComplete: true,
+      adjusterHoldUntilDay: 12,
+    });
+    const state: FarmState = {
+      ...run.state,
+      clock,
+      insurance: {
+        policies: [
+          duplicatePolicy('POL-DUP-A'),
+          duplicatePolicy('POL-DUP-B'),
+        ],
+      },
+      programsState: {
+        applications: [
+          'filed:acreage_report:100',
+          'filed:insurance_sales_closing:10',
+          `acreage_report:${year}:corn:40`,
+          'program_doc:proof_of_loss:corn',
+        ],
+        funds: {},
+      },
+      harvestLog: [
+        { cropId: 'corn', yearIndex: year, day: 300, bushels: 0, acres: 40 },
+      ],
+    };
+    const settled = insuranceSettlementNight(state, {
+      clock,
+      seed: 'indemnity-once-per-crop',
+      inspectionProbability: 0,
+    });
+    const policies = settled.insurance?.policies ?? [];
+    expect(policies[0]?.settledCents ?? 0).toBeGreaterThan(0);
+    expect(policies[1]?.settledCents ?? 0).toBe(0);
+    expect(
+      settled.notices.some(
+        (notice) => notice.code === 'INSURANCE_CROP_YEAR_ONCE',
+      ),
+    ).toBe(true);
   });
 });
 

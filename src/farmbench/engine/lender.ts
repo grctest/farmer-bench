@@ -6,6 +6,7 @@
 import type { SimClock } from './clock.ts';
 import {
   COVENANT_BREACH_PREFIX,
+  COVENANT_CAPEX_FUNDS_KEY,
   COVENANT_COLLATERAL_SALE_MARKER,
   COVENANT_DEFAULT_PREFIX,
   COVENANT_NEW_DEBT_MARKER,
@@ -16,8 +17,10 @@ import {
   withoutCovenantMarker,
 } from './covenant-markers.ts';
 import {
+  applyCreditRatingEvent,
   COLLATERAL_ADVANCE_PCT,
   collateralValueKey,
+  creditRatingFromApplications,
   recordLoanDefaultConsequences,
 } from './credit.ts';
 import {
@@ -641,7 +644,9 @@ export function lenderFiledDocuments(
     if (head.length > 0 && /^\d+$/.test(head)) {
       if (yearIndex !== undefined && Number(head) !== yearIndex) continue;
       entries.push(rest.slice(separator + 1));
-    } else {
+    } else if (yearIndex === undefined) {
+      // A legacy bare marker is visible in the diagnostics view but cannot
+      // satisfy any specific crop year (LEND-25).
       entries.push(rest);
     }
   }
@@ -1077,6 +1082,36 @@ function withApplications(
   };
 }
 
+/** Capital ledger accounts whose year debits count toward the capex covenant. */
+const CAPEX_LEDGER_ACCOUNTS: ReadonlySet<string> = new Set([
+  'equipment',
+  'structures',
+  'land',
+]);
+
+/**
+ * Capex debits posted this crop year in the capital accounts, independent of
+ * which tool issued the purchase (LEND-16). Ticks are absolute, four per day.
+ */
+function ledgerCapexThisYearCents(state: FarmState): number {
+  const yearStartTick = state.clock.yearIndex * 365 * 4;
+  const yearEndTick = yearStartTick + 365 * 4;
+  return state.ledger.postings.reduce((total, posting) => {
+    if (posting.tick < yearStartTick || posting.tick >= yearEndTick) return total;
+    return (
+      total +
+      posting.entries.reduce(
+        (inner, entry) =>
+          entry.direction === 'debit' &&
+          CAPEX_LEDGER_ACCOUNTS.has(entry.accountId)
+            ? inner + entry.amountCents
+            : inner,
+        0,
+      )
+    );
+  }, 0);
+}
+
 /** Builds published covenant inputs from live farm state (documented proxies). */
 export function covenantInputsFromState(
   state: FarmState,
@@ -1113,7 +1148,10 @@ export function covenantInputsFromState(
     navCents,
     currentAssetsCents,
     currentLiabilitiesCents,
-    capexCents: state.programsState?.funds?.['capex_cents'] ?? 0,
+    capexCents: Math.max(
+      state.programsState?.funds?.[COVENANT_CAPEX_FUNDS_KEY] ?? 0,
+      ledgerCapexThisYearCents(state),
+    ),
     newDebtWithoutConsent: hasCovenantMarker(
       applications,
       COVENANT_NEW_DEBT_MARKER,
@@ -1170,7 +1208,7 @@ export function checkLenderCovenants(
     (entry) => !entry.startsWith(COVENANT_BREACH_PREFIX),
   );
   if (breaches.length === 0) {
-    const cured = withApplications(
+    let cured = withApplications(
       withoutCovenantMarker(
         withoutCovenantMarker(state, COVENANT_NEW_DEBT_MARKER),
         COVENANT_COLLATERAL_SALE_MARKER,
@@ -1179,6 +1217,22 @@ export function checkLenderCovenants(
         (entry) => entry !== `${COVENANT_DEFAULT_PREFIX}${clock.yearIndex}`,
       ),
     );
+    // A clean covenant year with the line repaid earns a one-step rating
+    // recovery (LEND-18), once per crop year.
+    const rating = creditRatingFromApplications(applications);
+    const recoveryKey = `credit_rating_recovery:${clock.yearIndex}`;
+    if (
+      clock.day === COVENANT_CHECK_DAY &&
+      state.finance.debtCents === 0 &&
+      !applications.includes(recoveryKey) &&
+      (rating === 'C' || rating === 'D')
+    ) {
+      const recovered = applyCreditRatingEvent(cured, 'profitable_season');
+      cured = withApplications(recovered, [
+        ...(recovered.programsState?.applications ?? []),
+        recoveryKey,
+      ]);
+    }
     const funds = state.programsState?.funds ?? {};
     if ((funds['lender_spread_step_up_pts'] ?? 0) === 0) return cured;
     return {
@@ -1331,9 +1385,20 @@ export function rolloverOperatingLine(
   if (clock.day !== OPERATING_LINE_DUE_DAY) return state;
   const applications = state.programsState?.applications ?? [];
   const filed = lenderFiledDocuments(applications, clock.yearIndex);
+  // A package only supports the rollover when it was actually filed inside an
+  // open review window; documents filed cold on day 100 do not count (LEND-08).
+  const filedDay =
+    state.programsState?.funds?.[`lender_filed_day:${clock.yearIndex}`];
+  const filedInWindow =
+    typeof filedDay === 'number' &&
+    Number.isSafeInteger(filedDay) &&
+    lenderReviewWindowOpen(filedDay);
+  const packageStatus = lenderPackageStatus(filed);
   const decision = operatingLineRollover({
     day: clock.day,
-    packageStatus: lenderPackageStatus(filed),
+    packageStatus: filedInWindow
+      ? packageStatus
+      : { complete: false, missing: packageStatus.missing },
     openBreaches: openCovenantBreaches(applications, clock.yearIndex).length,
   });
   if (decision.rollsForward) {
@@ -1410,6 +1475,9 @@ export function lenderStandingBand(input: {
     throw new RangeError('open breaches must be a non-negative safe integer');
   }
   if (input.openBreaches > 0) return 'RESTRICTED';
+  // A D rating is a restriction on its own: the band cannot hide behind a
+  // complete package (LEND-11).
+  if (input.rating === 'D') return 'RESTRICTED';
   if (!input.packageComplete) return 'WATCH';
   if (input.rating === 'A' || input.rating === 'B') return 'STRONG';
   return 'STABLE';

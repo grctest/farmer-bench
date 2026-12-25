@@ -53,7 +53,7 @@ import {
   refusedLotDisposal,
 } from '../../engine/food-safety.ts';
 import { fuelLotOutletGate } from '../../engine/fuel-pricing.ts';
-import { flowerCoolingGate } from '../../engine/infrastructure-assets.ts';
+import { flowerLotCoolingGate } from '../../engine/infrastructure-assets.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleStatusForLot } from '../../engine/lender.ts';
 import {
@@ -804,7 +804,7 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
         // Cooling gates only lots that can actually sell: a refused lot was
         // already disposed above, and disposal must not need a cooler.
         if (isFlowerLot(lot)) {
-          const cooling = flowerCoolingGate(state);
+          const cooling = flowerLotCoolingGate(state, lot);
           if (!cooling.ok) {
             return {
               state,
@@ -814,7 +814,7 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
                 crop,
                 lotId: lot.id,
                 reason: cooling.data.reason,
-                enablingTool: 'hold_flowers',
+                enablingTool: cooling.data.enablingTool,
               },
             };
           }

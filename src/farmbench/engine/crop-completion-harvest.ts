@@ -84,6 +84,7 @@ import {
   combineLossFromSettings,
   effectHeaderMismatch,
   harvestToInventory,
+  isCombineHarvestCrop,
   rockIngestionOutcome,
   SPROUT_NO3_GRADE_PCT,
   SPROUT_SAMPLE_GRADE_PCT,
@@ -1074,7 +1075,7 @@ export function applyHarvestCompletion(
   const contractorCombine =
     effectData.kind === 'harvest_crop' && effectData.contractorCombine === true;
   const isCombine =
-    contractorCombine ||
+    (contractorCombine && isCombineHarvestCrop(crop.id)) ||
     (harvestMachine !== undefined &&
       (harvestMachine.equipmentId?.includes('combine') === true ||
         harvestMachine.combineSettings !== undefined ||
@@ -1130,10 +1131,13 @@ export function applyHarvestCompletion(
       : Math.round(combineLoss.dockageCentsPerBu / oilseedLbPerBu);
   const rockOutcome = rockIngestionOutcome({
     trapEngaged:
-      effectData.rockTrapEngaged ??
-      rockTrapEngaged ??
-      harvestMachine?.rockTrap?.engaged ??
-      false,
+      // A contractor combine carries its own rock protection; the farm must
+      // not be billed for the contractor's rotor damage (CCH-M13).
+      order.machineId === 'CONTRACTOR' ||
+      (effectData.rockTrapEngaged ??
+        rockTrapEngaged ??
+        harvestMachine?.rockTrap?.engaged ??
+        false),
     rockPresent: (field.stoneLoad ?? 0) > 0,
   });
   let machinery = {

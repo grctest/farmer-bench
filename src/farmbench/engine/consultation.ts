@@ -402,14 +402,17 @@ export function requestConsultation(
       },
     };
   }
-  if (topic === 'health' && state.livestock.length === 0) {
+  if (
+    (topic === 'health' || topic === 'nutrition') &&
+    state.livestock.length === 0
+  ) {
     return {
       ok: false,
       state,
       code: 'VALIDATION_ERROR',
       data: {
         field: 'topic',
-        reason: 'health consult requires livestock',
+        reason: `${topic} consult requires livestock`,
         specialistId,
         topic,
       },
@@ -419,6 +422,7 @@ export function requestConsultation(
   if (trimmed.length < MIN_BRIEF_CHARS) {
     return { ok: false, state, code: 'VALIDATION_ERROR' };
   }
+  const storedBrief = trimmed.slice(0, 500);
   const requests = consultationsFor(state);
   if (
     requestKey !== undefined &&
@@ -436,7 +440,7 @@ export function requestConsultation(
     if (
       item.specialistId !== specialistId ||
       item.topic !== topic ||
-      item.brief !== trimmed.slice(0, 500)
+      item.brief !== storedBrief
     ) {
       return false;
     }
@@ -467,13 +471,18 @@ export function requestConsultation(
     return { ok: false, state, code: 'RECORD_CAP_EXCEEDED' };
   }
   const specialist = SPECIALISTS[specialistId];
-  // The vet's persisted standing, never a caller argument, prices the booking.
+  // Persisted specialist standing, never a caller argument, prices the booking.
+  // Neutral (50) standing is exactly 1.0 for both the vet and the nutritionist.
   const feeMultiplier =
     specialistId === 'vet'
       ? reputationServiceFeeMultiplier(
           getReputationScore(state, COUNTERPARTY.vet),
         )
-      : 1;
+      : specialistId === 'nutritionist'
+        ? reputationServiceFeeMultiplier(
+            getReputationScore(state, COUNTERPARTY.nutritionist),
+          )
+        : 1;
   const feeCents = Math.max(
     1,
     Math.round(specialist.costCents * feeMultiplier),
@@ -500,7 +509,12 @@ export function requestConsultation(
   }
   // Brief quality rewards detail with a bounded discount: skill is
   // accuracy * briefQuality, so a longer brief never exceeds published accuracy.
-  const briefQuality = Math.min(1, Math.max(0.5, 0.6 + trimmed.length / 200));
+  // Grade only the retained text so a 5,000-character brief cannot buy quality
+  // the stored record does not keep (NUT-L7).
+  const briefQuality = Math.min(
+    1,
+    Math.max(0.5, 0.6 + storedBrief.length / 200),
+  );
   const expiry = addInfoDays(arrival, STALE_ADVICE_DAYS);
   const retained = pruneResolvedForRetention(requests, clock);
   if (retained.length >= MAX_CONSULTATIONS) {
@@ -514,7 +528,7 @@ export function requestConsultation(
     id: `${idPrefix}${idSuffix}`,
     specialistId,
     topic: topic as ConsultTopic,
-    brief: trimmed.slice(0, 500),
+    brief: storedBrief,
     costCents: feeCents,
     requestedYearIndex: clock.yearIndex,
     requestedDay: clock.day,
@@ -816,6 +830,7 @@ export type AdviceApplicationResult =
         readonly components: readonly string[];
         readonly feedValueCents: number;
         readonly copperChecked: boolean;
+        readonly enablingTool?: string;
       };
     }
   | {
@@ -884,6 +899,17 @@ export function applyNutritionistAdvice(
       data: { id: consultationId },
     };
   }
+  if (!consultationIsFresh(record, state.clock)) {
+    return {
+      ok: false,
+      state,
+      code: 'ADVICE_EXPIRED',
+      data: {
+        id: consultationId,
+        enablingTool: 'manage_consultation action=request',
+      },
+    };
+  }
   if (
     record.conflictOfInterest === true &&
     record.secondOpinion?.cleared !== true
@@ -899,6 +925,7 @@ export function applyNutritionistAdvice(
     };
   }
   const confidence = record.confidence ?? 0;
+  const takeKg = Math.max(1, Math.min(8, Math.round(confidence * 8)));
   const planChange =
     confidence >= 0.6 &&
     (record.suggestion === 'change_plan' || record.suggestion === 'treat');
@@ -1024,7 +1051,9 @@ export function applyNutritionistAdvice(
     const risk = assessCopperRisk({
       speciesId: herd.speciesId,
       productId: lot.productId,
-      quantityKg: Math.min(1, lot.quantity),
+      // Assess the dose the ration would actually draw (up to 8 kg), not a
+      // fixed 1 kg sample that understated a larger take (NUT-L6).
+      quantityKg: Math.min(takeKg, Math.max(1, Math.floor(lot.quantity))),
       head: Math.max(1, herd.head),
     });
     if (risk.poisoned) {
@@ -1052,7 +1081,7 @@ export function applyNutritionistAdvice(
   if (!planChange) {
     return {
       ok: true,
-      state: markApplied(state),
+      state,
       data: {
         consultationId,
         herdId: herd.id,
@@ -1062,10 +1091,10 @@ export function applyNutritionistAdvice(
         components: [],
         feedValueCents: 0,
         copperChecked,
+        enablingTool: consultEnablingTool(record),
       },
     };
   }
-  const takeKg = Math.max(1, Math.min(8, Math.round(confidence * 8)));
   const takeByLot = new Map<string, number>();
   let totalKg = 0;
   let feedValueCents = 0;
@@ -1151,7 +1180,8 @@ export function applyNutritionistAdvice(
             ...(candidate.minerals ?? {}),
             lastSupplementedYearIndex: state.clock.yearIndex,
             lastSupplementedDay: state.clock.day,
-            deficiencyFlags: [],
+            // Deficiency flags clear only when the mineral tick actually has
+            // supply; applying advice no longer erases them for free (NUT-M1).
           },
         }
       : candidate,
@@ -1209,7 +1239,9 @@ export function resolveSecondOpinion(
   if (
     SECOND_OPINION_TOPICS[target.specialistId] !== target.topic ||
     target.suggestion === undefined ||
-    target.secondOpinion !== undefined
+    // A cleared opinion is final; an uncleared one may be re-resolved so a
+    // weak second reply cannot permanently lock the consult (NUT-M4).
+    target.secondOpinion?.cleared === true
   ) {
     return { ok: false, state, code: 'PRECONDITION_FAILED', data: { id } };
   }
@@ -1271,10 +1303,15 @@ export function resolveSecondOpinion(
         ) / 1000,
       ),
     );
+    // A single free extension read must not clear a conflict gate as a
+    // formality: it clears only when its realized confidence meets the
+    // source's own expected accuracy (accuracy - bias), so it can fail
+    // (NUT-M3). A reconciled paid second consult remains the reliable path.
+    const clearanceBar = Math.max(0.6, source.accuracy - source.bias);
     secondOpinion = {
       sourceId: source.id,
       confidence,
-      cleared: !source.sellsRecommendation && confidence >= 0.6,
+      cleared: !source.sellsRecommendation && confidence >= clearanceBar,
     };
   }
   return {
@@ -1631,8 +1668,6 @@ export function consultationAlerts(
   const expired = requests
     .filter(
       (request) =>
-        request.specialistId === 'union_rep' &&
-        request.topic === 'labour' &&
         request.suggestion !== undefined &&
         !consultationIsFresh(request, state.clock),
     )
@@ -1640,7 +1675,7 @@ export function consultationAlerts(
       (request): ConsultationAlert => ({
         id: `consult:${request.id}:expired`,
         kind: 'event',
-        message: `CONSULT_REPLY_EXPIRED: union-rep advice ${request.id} is stale; rebook before relying on it`,
+        message: `CONSULT_REPLY_EXPIRED: ${request.specialistId} advice ${request.id} is stale; rebook before relying on it`,
         severity: 'medium',
         enablingTool: 'manage_consultation action=request',
         replyState: 'expired',
@@ -1854,7 +1889,9 @@ export function resolveProjectionArtifact(
     request.suggestion === undefined ||
     request.deliverable?.kind !== 'cash_flow_projection' ||
     request.deliverable.documentKey !== artifactId ||
-    request.deliverable.quality < MIN_PROJECTION_QUALITY
+    request.deliverable.quality < MIN_PROJECTION_QUALITY ||
+    // A prior year's projection cannot satisfy this year's package (LEND-13).
+    request.deliverable.basisYearIndex !== state.clock.yearIndex
   ) {
     return null;
   }

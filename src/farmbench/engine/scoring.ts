@@ -38,7 +38,7 @@ import {
   futuresMarginAssetCents,
   openPositionMarkToMarketCents,
 } from './market-system.ts';
-import { powerAvailable } from './power-system.ts';
+import { powerAvailable, powerExportQuoteCents } from './power-system.ts';
 import { zoneCropValues } from './realism/zone-nav.ts';
 import {
   DEFAULT_REPUTATION_SCORE,
@@ -817,15 +817,26 @@ function collectRawSums(
   // Registered infrastructure is a named audit sub-bucket of `structures`:
   // it is priced here once so every published NAV component table stays
   // reconcilable, and `infrastructureAssetNavCents` below repeats the same
-  // value for readers that want the sub-bucket directly.
+  // value for readers that want the sub-bucket directly. An asset already
+  // priced through its linked structure is excluded from the bucket sum so a
+  // built cooler/bin is never counted twice.
+  const linkedInfrastructureAssetIds = new Set(
+    state.structures
+      .map((structure) => structure.infrastructureAssetId)
+      .filter((id): id is string => id !== undefined),
+  );
   const infrastructureAssetNavCents = infrastructureAssetNavValueCents(state);
+  const unlinkedInfrastructureAssetNavCents =
+    linkedInfrastructureAssetIds.size === 0
+      ? infrastructureAssetNavCents
+      : infrastructureAssetNavValueCents(state, linkedInfrastructureAssetIds);
   const manureFacilityNavCents = manureFacilityNavValueCents(state);
   const structures =
     (state.structures as readonly StructureWithBasis[]).reduce(
       (total, structure) => total + structureNavBasisCents(structure),
       0,
     ) +
-    infrastructureAssetNavCents +
+    unlinkedInfrastructureAssetNavCents +
     manureFacilityNavCents;
   const livestock = state.livestock.reduce(
     (runningTotal, herd) => runningTotal + herd.valueCents,
@@ -841,7 +852,11 @@ function collectRawSums(
   );
   const crops = pricers.cropValues(state);
   const land = landMarketValueCents(state);
-  const receivables = pricers.accountBalance(state, 'receivables');
+  // Export-meter credit is a receivable: the tariff value is owed whenever the
+  // grid or the year-end pass has not yet cashed it (F54-H1).
+  const exportReceivableCents = powerExportQuoteCents(state).creditCents;
+  const receivables =
+    pricers.accountBalance(state, 'receivables') + exportReceivableCents;
   const prepaidExpenses =
     pricers.accountBalance(state, 'prepaid_expenses') +
     pricers.accountBalance(state, 'prepaid_taxes');

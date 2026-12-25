@@ -13,6 +13,7 @@ import {
 import { GRADE_DISCOUNTS } from '../../../src/farmbench/engine/grade-discounts.ts';
 import {
   buildFlowerCoolerStructure,
+  FLOWER_COOLER_BUILD_SPEC,
   postFlowerCoolerOperatingCost,
 } from '../../../src/farmbench/engine/infrastructure-assets.ts';
 import { postFlowerCutLabour } from '../../../src/farmbench/engine/labor.ts';
@@ -66,6 +67,7 @@ function stackState(): FarmState {
         unit: FLOWER_SALE_UNIT,
         valueCents: 10_000,
         grade: 'florist_a',
+        storageStructureId: FLOWER_COOLER_BUILD_SPEC.id,
       },
       {
         id: 'FL-STACK-PROCESS',

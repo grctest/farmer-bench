@@ -1690,7 +1690,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         const effectiveBand = lenderStandingBand({
           openBreaches: effectiveOpenBreaches,
           packageComplete: effectivePackage.complete,
-          rating: rating === 'D' ? 'C' : rating,
+          rating,
         });
         const lineLimit = operatingLineLimit(
           effectiveTierCap,

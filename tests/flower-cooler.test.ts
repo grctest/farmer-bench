@@ -7,9 +7,13 @@ import {
   createFlowerCuttingState,
   FLOWER_SALE_UNIT,
 } from '../src/farmbench/engine/flower-contract.ts';
-import { flowerEnterpriseObservation } from '../src/farmbench/engine/flower-enterprise.ts';
+import {
+  flowerEnterpriseObservation,
+  settleFloristDemand,
+} from '../src/farmbench/engine/flower-enterprise.ts';
 import type { FlowerQualityState } from '../src/farmbench/engine/flower-quality.ts';
 import {
+  applyFloodAssetExposure,
   buildFlowerCoolerStructure,
   COOLING_REQUIRED_CODE,
   FLOWER_COOLER_BUILD_SPEC,
@@ -20,7 +24,9 @@ import {
 import { FLOWER_COOLER_OPERATING_MEMO_PREFIX } from '../src/farmbench/engine/ledger.ts';
 import type { CropStand } from '../src/farmbench/engine/phenology.ts';
 import { planOperation } from '../src/farmbench/engine/physics.ts';
+import { createMarketState } from '../src/farmbench/engine/markets.ts';
 import { buildStartingState } from '../src/farmbench/engine/scenario.ts';
+import { computeNav } from '../src/farmbench/engine/scoring.ts';
 import { createWorkOrder } from '../src/farmbench/engine/scheduler/work-orders.ts';
 import type {
   FarmState,
@@ -189,7 +195,7 @@ describe('flower cooler build and gate', () => {
     expect(blocked.ok).toBe(false);
     if (blocked.ok) throw new Error('expected a cooling block');
     expect(blocked.code).toBe(COOLING_REQUIRED_CODE);
-    expect(blocked.data.enablingTool).toBe('hold_flowers');
+    expect(blocked.data.enablingTool).toBe('build_structure');
     const cooled = buildFlowerCoolerStructure(state, { clock: state.clock });
     expect(flowerCoolingGate(cooled).ok).toBe(true);
   });
@@ -204,7 +210,7 @@ describe('flower cooler build and gate', () => {
     const notice = result.notices.find(
       (item) => item.code === COOLING_REQUIRED_CODE,
     );
-    expect(notice?.enablingTool).toBe('hold_flowers');
+    expect(notice?.enablingTool).toBe('build_structure');
     expect(
       result.workOrders.find((order) => order.id === 'WO-COOLER-CUT')
         ?.pausedReason,
@@ -234,7 +240,7 @@ describe('flower cooler build and gate', () => {
     });
     expect(held.code).toBe(COOLING_REQUIRED_CODE);
     expect((held.data as Record<string, unknown>)['enablingTool']).toBe(
-      'hold_flowers',
+      'build_structure',
     );
     expect(held.state).toBe(withLot);
     const sold = invoke(marketChannelsToolEntries, 'sell_direct', withLot, {
@@ -245,7 +251,7 @@ describe('flower cooler build and gate', () => {
     });
     expect(sold.code).toBe(COOLING_REQUIRED_CODE);
     expect((sold.data as Record<string, unknown>)['enablingTool']).toBe(
-      'hold_flowers',
+      'manage_storage action=hold_flowers',
     );
     expect(sold.state).toBe(withLot);
   });
@@ -331,6 +337,70 @@ describe('flower cooler night decay and recurring cost', () => {
     );
   });
 
+  test('FC3-FAILED-COOLER-NO-DECAY: a failed cooler asset accelerates held-bunch decay', () => {
+    const state = buildStartingState(catalog);
+    const cooled = buildFlowerCoolerStructure(state, { clock: state.clock });
+    const structure = cooled.structures.find(
+      (item) => item.id === FLOWER_COOLER_BUILD_SPEC.id,
+    );
+    if (structure === undefined) throw new Error('missing cooler structure');
+    const lot: InventoryLotState = {
+      id: 'FL-COOLER-FAILED-ASSET',
+      productId: 'cut_flowers',
+      quantity: 10,
+      unit: FLOWER_SALE_UNIT,
+      valueCents: 1_000,
+      grade: 'florist_a',
+      storageStructureId: structure.id,
+      storageQuality: {
+        handlingClass: 'ornamental',
+        holdingTempC: 30,
+        holdingRhPct: 50,
+        storedYearIndex: state.clock.yearIndex,
+        storedDay: state.clock.day,
+        flowerQuality,
+      },
+    };
+    const clock = {
+      ...state.clock,
+      day: state.clock.day + 1,
+      phase: 'night' as const,
+    };
+    const failedAssetState: FarmState = {
+      ...cooled,
+      extendedSystems: {
+        ...cooled.extendedSystems,
+        infrastructure: {
+          ...cooled.extendedSystems?.infrastructure,
+          assets: (cooled.extendedSystems?.infrastructure?.assets ?? []).map(
+            (asset) =>
+              asset.id === structure.infrastructureAssetId
+                ? { ...asset, failed: true }
+                : asset,
+          ),
+        },
+      },
+    };
+    const healthy = advanceStoredCropQuality(
+      [lot],
+      clock,
+      [structure],
+      cooled,
+    )[0];
+    const failed = advanceStoredCropQuality(
+      [lot],
+      clock,
+      [structure],
+      failedAssetState,
+    )[0];
+    expect(healthy?.storageQuality?.flowerQuality?.remainingVaseLifeDays).toBe(
+      9,
+    );
+    expect(
+      failed?.storageQuality?.flowerQuality?.remainingVaseLifeDays ?? 10,
+    ).toBeLessThan(9);
+  });
+
   test('operating cost is once-keyed, setpoint-derived, and observable', () => {
     const state = buildStartingState(catalog);
     const cooled = buildFlowerCoolerStructure(state, { clock: state.clock });
@@ -365,5 +435,99 @@ describe('flower cooler night decay and recurring cost', () => {
     expect(
       flowerEnterpriseObservation(repeated).costCents,
     ).toBeGreaterThanOrEqual(cost.totalCents);
+  });
+
+  test('FC3-COLD-STORE-FLAG-DEAD: a cooler carries the cold-store flood factor', () => {
+    const state = buildStartingState(catalog);
+    const cooled = buildFlowerCoolerStructure(state, { clock: state.clock });
+    const cooler = cooled.structures.find(
+      (item) => item.id === FLOWER_COOLER_BUILD_SPEC.id,
+    );
+    if (cooler === undefined) throw new Error('missing cooler structure');
+    expect(cooler.coldStore).toBe(true);
+    const exposed = applyFloodAssetExposure(
+      cooled,
+      cooled.clock,
+      1,
+      'flood:cold-store',
+    );
+    const afterCooler = exposed.state.structures.find(
+      (item) => item.id === cooler.id,
+    );
+    expect(afterCooler?.condition ?? 100).toBeLessThan(100);
+    const plainState: FarmState = {
+      ...cooled,
+      structures: cooled.structures.map((item) =>
+        item.id === cooler.id ? { ...item, coldStore: false } : item,
+      ),
+    };
+    const plainExposed = applyFloodAssetExposure(
+      plainState,
+      plainState.clock,
+      1,
+      'flood:cold-store',
+    );
+    const afterPlain = plainExposed.state.structures.find(
+      (item) => item.id === cooler.id,
+    );
+    expect(afterCooler?.condition ?? 0).toBeGreaterThan(
+      afterPlain?.condition ?? 0,
+    );
+  });
+
+  test('FC3-UNHELD-BUNCH-SALE: unheld bunches are refused by both florist outlets', () => {
+    const state = {
+      ...buildStartingState(catalog),
+      market: createMarketState(),
+    };
+    const cooled = buildFlowerCoolerStructure(state, { clock: state.clock });
+    const lotId = 'FL-UNHELD';
+    const withLot: FarmState = {
+      ...cooled,
+      inventory: [
+        ...cooled.inventory,
+        {
+          id: lotId,
+          productId: 'cut_flowers',
+          quantity: 10,
+          unit: FLOWER_SALE_UNIT,
+          valueCents: 1_000,
+          grade: 'florist_a',
+        },
+      ],
+    };
+    const settled = settleFloristDemand(withLot, 'cut_flowers', 2);
+    expect(settled.ok).toBe(false);
+    expect(settled.code).toBe(COOLING_REQUIRED_CODE);
+    const sold = invoke(marketChannelsToolEntries, 'sell_direct', withLot, {
+      channel: 'florist_direct',
+      crop: 'cut_flowers',
+      quantity: 2,
+      lotId,
+    });
+    expect(sold.code).toBe(COOLING_REQUIRED_CODE);
+    expect(sold.state).toBe(withLot);
+    const held: FarmState = {
+      ...withLot,
+      inventory: withLot.inventory.map((lot) =>
+        lot.id === lotId
+          ? { ...lot, storageStructureId: FLOWER_COOLER_BUILD_SPEC.id }
+          : lot,
+      ),
+    };
+    const settledHeld = settleFloristDemand(held, 'cut_flowers', 2);
+    expect(settledHeld.ok).toBe(true);
+  });
+
+  test('FC3-NAV-DOUBLE-COUNT: one cooler adds its resale basis once to NAV structures', () => {
+    const state = buildStartingState(catalog);
+    const before = computeNav(state).structures;
+    const cooled = buildFlowerCoolerStructure(state, { clock: state.clock });
+    const structure = cooled.structures.find(
+      (item) => item.id === FLOWER_COOLER_BUILD_SPEC.id,
+    );
+    if (structure === undefined) throw new Error('missing cooler structure');
+    const after = computeNav(cooled).structures;
+    expect(after - before).toBe(structure.fullResaleValueCents ?? 0);
   });
 });

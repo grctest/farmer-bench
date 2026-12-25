@@ -13,6 +13,7 @@ import {
   auctionRealisedGrossCents,
   auctionSettlement,
   fullConditionValueCents,
+  herdsReferencingMachine,
   machineBookValueCents,
   machineSaleQuoteCents,
 } from '../../engine/machinery.ts';
@@ -133,6 +134,24 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
             state,
             code: 'MACHINE_IN_USE',
             data: { machineId, enablingTool: 'cancel_work_order' },
+          };
+        }
+        const herdReferences = herdsReferencingMachine(
+          state.livestock,
+          machineId,
+        );
+        if (herdReferences.length > 0) {
+          return {
+            state,
+            code: 'MACHINE_IN_USE',
+            data: {
+              machineId,
+              herdIds: [...new Set(herdReferences.map((ref) => ref.herdId))],
+              roles: [...new Set(herdReferences.map((ref) => ref.role))],
+              reason:
+                'a herd is bound to this machine; unbind it before auctioning',
+              enablingTool: 'manage_dairy',
+            },
           };
         }
         const alreadyOpen = (state.machineAuctions ?? []).find(
@@ -272,6 +291,25 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
               listingId,
               machineId: listing.machineId,
               enablingTool: 'cancel_work_order',
+            },
+          };
+        }
+        const herdReferences = herdsReferencingMachine(
+          state.livestock,
+          listing.machineId,
+        );
+        if (herdReferences.length > 0) {
+          return {
+            state,
+            code: 'MACHINE_IN_USE',
+            data: {
+              listingId,
+              machineId: listing.machineId,
+              herdIds: [...new Set(herdReferences.map((ref) => ref.herdId))],
+              roles: [...new Set(herdReferences.map((ref) => ref.role))],
+              reason:
+                'a herd is bound to this machine; unbind it before auctioning',
+              enablingTool: 'manage_dairy',
             },
           };
         }
@@ -569,6 +607,25 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
               listingId,
               machineId: listing.machineId,
               enablingTool: 'cancel_work_order',
+            },
+          };
+        }
+        const herdReferences = herdsReferencingMachine(
+          state.livestock,
+          listing.machineId,
+        );
+        if (herdReferences.length > 0) {
+          return {
+            state,
+            code: 'MACHINE_IN_USE',
+            data: {
+              listingId,
+              machineId: listing.machineId,
+              herdIds: [...new Set(herdReferences.map((ref) => ref.herdId))],
+              roles: [...new Set(herdReferences.map((ref) => ref.role))],
+              reason:
+                'a herd is bound to this machine; unbind it before auctioning',
+              enablingTool: 'manage_dairy',
             },
           };
         }

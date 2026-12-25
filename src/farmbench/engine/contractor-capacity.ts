@@ -287,12 +287,9 @@ export function nextWeekWithCapacityFor(
   for (let week = fromWeek; week < quotes.length; week += 1) {
     const quote = quotes[week];
     if (quote === undefined) continue;
-    const remaining = contractorAdjustedRemainingPct(
+    const availableCrewDays = contractorAvailableCrewDays(
       quote,
       contextForWeek?.(week) ?? context,
-    );
-    const availableCrewDays = Math.floor(
-      (remaining / 100) * quote.poolCrewDays,
     );
     if (availableCrewDays >= crewDays) return week;
   }
@@ -519,18 +516,17 @@ export function contractorAvailableCrewDays(
   );
 }
 
-/** Returns the penalty forfeited when a locked booking is cancelled unused. */
+/** Returns the penalty forfeited when a locked booking is cancelled unused.
+ * Takes the locked cost (the one booking basis); the optional `_crewDays`
+ * argument remains only for source-compatible callers and is ignored. */
 export function cancellationPenaltyCents(
-  rateCents: number,
-  crewDays: number,
+  lockedCostCents: number,
+  _crewDays = 1,
 ): number {
-  if (!Number.isFinite(rateCents) || rateCents < 0) {
-    throw new RangeError('rate must be a finite non-negative amount');
+  if (!Number.isFinite(lockedCostCents) || lockedCostCents < 0) {
+    throw new RangeError('locked cost must be a finite non-negative amount');
   }
-  if (!Number.isSafeInteger(crewDays) || crewDays <= 0) {
-    throw new RangeError('crew days must be a positive safe integer');
-  }
-  return Math.round(rateCents * crewDays * CONTRACTOR_CANCELLATION_PCT);
+  return Math.round(lockedCostCents * CONTRACTOR_CANCELLATION_PCT);
 }
 
 /** Alias for the locked-cost forfeiture (the one booking unit). */

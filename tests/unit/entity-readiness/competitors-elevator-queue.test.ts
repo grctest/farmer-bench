@@ -113,6 +113,69 @@ describe('NO-07 shared elevator queue', () => {
     ).toBeDefined();
   });
 
+  test('NP-04: NPC occupancy is a calendar fact for days outside the rolling window', () => {
+    const state = withLot();
+    const currentQueue = competitorQueueBuForDay(
+      state,
+      state.clock.day,
+      'spot_elevator',
+    );
+    const futureDay = state.clock.day + 10;
+    expect(currentQueue).toBeGreaterThan(0);
+    expect(
+      competitorQueueBuForDay(state, futureDay, 'spot_elevator'),
+    ).toBe(currentQueue);
+    const refused = requireTool('schedule_delivery').invoke(
+      state,
+      { dest: 'spot_elevator', deliveryDay: futureDay, bushels: 1_500 },
+      { catalog, seed: SEED },
+    );
+    expect(refused.code).toBe('SLOT_FULL');
+    expect(
+      (refused.data as { npcBookedBu?: number }).npcBookedBu,
+    ).toBe(currentQueue);
+    const { competitors: _arena, ...empty } = state;
+    expect(
+      competitorQueueBuForDay(empty, futureDay, 'spot_elevator'),
+    ).toBe(0);
+    const accepted = requireTool('schedule_delivery').invoke(
+      empty,
+      { dest: 'spot_elevator', deliveryDay: futureDay, bushels: 1_000 },
+      { catalog, seed: SEED },
+    );
+    expect(accepted.code).toBe('OK');
+  });
+
+  test('NW-04: the apiary name is not split across a crop-only competitor row', () => {
+    const state = withLot();
+    const result = requireTool('get_competitors').invoke(state, {}, {
+      catalog,
+      seed: SEED,
+    });
+    const rows = (
+      result.data as {
+        competitors: {
+          readonly id: string;
+          readonly name: string;
+          readonly cropIds: readonly string[];
+        }[];
+      }
+    ).competitors;
+    const willow = rows.find((row) => row.id === 'npc-willow');
+    expect(willow?.name).not.toContain('Apiary');
+    expect(willow?.cropIds).toEqual(['alfalfa', 'canola']);
+    expect(
+      state.neighbours?.find((item) => item.id === 'neighbour-apiary')?.name,
+    ).toBe('Willow Creek Apiary');
+    expect(rows.map((row) => row.name)).toEqual(
+      expect.arrayContaining([
+        'Hansen Family Farm',
+        'Orchard Ridge',
+        'Prairie Grain Partners',
+      ]),
+    );
+  });
+
   test('starting parcels resolve into the competitor readout', () => {
     const state = withLot();
     type Row = {

@@ -211,6 +211,42 @@ describe('per-persona sales observation slices', () => {
     });
   });
 
+  test('F49-03: failed and relisted machine listings stay visible with relist guidance', () => {
+    const templateMachine = base.state.machinery.machines[0];
+    if (templateMachine === undefined)
+      throw new Error('base run has no machine');
+    const machineId = templateMachine.machineId;
+    for (const status of ['not_sold', 'relisted'] as const) {
+      const observation = buildObservation(
+        isolatedSalesState({
+          machinery: {
+            ...base.state.machinery,
+            machines: [{ ...templateMachine, machineId }],
+          },
+          machineAuctions: [
+            {
+              id: 'MA-FAILED',
+              machineId,
+              reservePriceCents: 10_000,
+              status,
+              listedYearIndex: 0,
+              listedDay: 1,
+            },
+          ],
+        }),
+      );
+      expect(observation.sales?.auctions?.machines[0]).toMatchObject({
+        listingId: 'MA-FAILED',
+        status,
+        relistCostCents: 7_500,
+        enablingTool:
+          status === 'not_sold'
+            ? 'relist_machine_auction'
+            : 'settle_machine_auction',
+      });
+    }
+  });
+
   test('land auctions expose reserve and parcel cost basis', () => {
     const parcelId = base.state.land.parcels[0]?.parcelId ?? 'P-1';
     const observation = buildObservation(

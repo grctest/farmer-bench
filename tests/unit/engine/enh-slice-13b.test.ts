@@ -1,7 +1,11 @@
 /** Machinery slice round 2: calibration notices, auction listing integrity, sale echoes and quote labels. */
+import {
+  validateToolArgs,
+} from '../../../src/farmbench/runner/tool-validation.ts';
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
+  AUCTION_MARKET_NOISE_PCT,
   auctionRealisedGrossCents,
   fullConditionValueCents,
 } from '../../../src/farmbench/engine/machinery.ts';
@@ -10,7 +14,7 @@ import { planOperation } from '../../../src/farmbench/engine/physics.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { createWorkOrder } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
-import { findTool } from '../../../src/farmbench/tools/registry.ts';
+import { findTool, exportToolSchemas } from '../../../src/farmbench/tools/registry.ts';
 
 // @lat: [[unit-engine#Engine unit tests#enh-slice-13b]]
 const catalog = await loadCatalogBundle();
@@ -304,5 +308,39 @@ describe('repair quote labels distinguish published from charged', () => {
     expect(data['publishedQuoteBasis']).toBe('full_condition');
     expect(data['chargedQuoteCents']).toBe(data['costCents']);
     expect(data['quoteNote']).toContain('settlement authority');
+  });
+});
+
+describe('F49-01 / F49-02 auction quote schema and NAV cap', () => {
+  test('the provider schema admits machineId, speciesId and head', () => {
+    const schema = exportToolSchemas().find(
+      (entry) => entry.name === 'get_auction_quote',
+    );
+    expect(schema).toBeDefined();
+    const properties =
+      (schema?.inputSchema as { properties?: Record<string, unknown> })
+        ?.properties ?? {};
+    expect(properties).toHaveProperty('machine_id');
+    expect(properties).toHaveProperty('speciesId');
+    expect(properties).toHaveProperty('head');
+    const tool = findTool('get_auction_quote');
+    if (tool === undefined) throw new Error('get_auction_quote missing');
+    expect(validateToolArgs(tool, { machineId: 'utility_tractor_75' }).ok).toBe(
+      true,
+    );
+  });
+
+  test('the auction quote is capped by the persisted NAV resale mark', () => {
+    const base = buildStartingState(catalog);
+    const machine = openingMachine(base);
+    const quote = dataOf(
+      invoke('get_auction_quote', base, { machineId: machine.machineId }),
+    );
+    const navMarkCents = Number(quote['navMarkCents']);
+    const grossCents = Number(quote['grossCents']);
+    expect(navMarkCents).toBe(machine.resaleValueCents);
+    expect(grossCents).toBeLessThanOrEqual(
+      Math.round(navMarkCents * (1 + AUCTION_MARKET_NOISE_PCT)),
+    );
   });
 });

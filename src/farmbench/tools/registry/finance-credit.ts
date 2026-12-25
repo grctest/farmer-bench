@@ -291,6 +291,20 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const applications = state.programsState?.applications ?? [];
+        const requestYearKey = `credit_request:${product}:${state.clock.yearIndex}`;
+        if (applications.includes(requestYearKey)) {
+          return {
+            state,
+            code: 'DUPLICATE_CREDIT_REQUEST',
+            data: {
+              code: 'DUPLICATE_CREDIT_REQUEST',
+              product,
+              yearIndex: state.clock.yearIndex,
+              reason: 'one approved credit request per product per year',
+              enablingTool: 'get_credit_status',
+            },
+          };
+        }
         const ignoredArgs: string[] = [];
         const ratingRaw = creditRatingFromApplications(applications);
         const primePct = DEFAULT_PRIME_PCT;
@@ -311,6 +325,11 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
           'promotionalRateOffered',
           'downPaymentPct',
           'guaranteePct',
+          'premiumCents',
+          'premiumRate',
+          'salesClosingDay',
+          'acreageReportDay',
+          'premiumDueDay',
         ]) {
           if (input[key] !== undefined) ignoredArgs.push(key);
         }
@@ -617,6 +636,7 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
           stringArg(input, 'collateralId') || stringArg(input, 'collateral_id');
         let nextApplications = [
           ...applications,
+          requestYearKey,
           ...(guarantee !== undefined && !applications.includes(feeMarker)
             ? [feeMarker]
             : []),
@@ -737,9 +757,9 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
         const input = asRecord(args);
         const applications = state.programsState?.applications ?? [];
         const known = new Set<string>(LENDER_PACKAGE_DOCUMENTS);
-        const requested = Array.isArray(input['documents'])
-          ? (input['documents'] as unknown[])
-          : [];
+        const requestedRaw =
+          input['documents'] ?? input['doc'] ?? input['documentIds'];
+        const requested = Array.isArray(requestedRaw) ? requestedRaw : [];
         const strings = requested.filter(
           (entry): entry is string => typeof entry === 'string',
         );
@@ -801,7 +821,12 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
         const unverified = resolvedArtifacts.find(
           (entry) => entry.artifact === null,
         );
-        if (nameOnlyProjection || unverified !== undefined) {
+        const hasVerifiedProjection =
+          resolvedArtifacts.length > 0 && unverified === undefined;
+        if (
+          (nameOnlyProjection && !hasVerifiedProjection) ||
+          unverified !== undefined
+        ) {
           return {
             state,
             code: 'MISSING_DOCUMENT',
@@ -1405,6 +1430,24 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
         const input = asRecord(args);
         const supplierId =
           stringArg(input, 'supplierId') || stringArg(input, 'supplier_id');
+        const holdKey =
+          supplierId.length > 0
+            ? `${SUPPLIER_HOLD_PREFIX}:${supplierId}`
+            : SUPPLIER_HOLD_PREFIX;
+        const returnedMarker = `returned_payment:${state.clock.yearIndex}:${supplierId.length > 0 ? supplierId : 'all'}`;
+        if (
+          (state.programsState?.applications ?? []).includes(returnedMarker)
+        ) {
+          return {
+            state,
+            code: 'ALREADY_SETTLED',
+            data: {
+              feeCents: 0,
+              replayed: true,
+              supplierHold: holdKey,
+            },
+          };
+        }
         const feeCents = RETURNED_PAYMENT_FEE_CENTS;
         const ledger = postLedgerEntry(
           state.ledger,
@@ -1422,10 +1465,6 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
         const applications = state.programsState?.applications ?? [];
         const priorRating = creditRatingFromApplications(applications);
         const nextRating = applyReturnedPaymentEvent(priorRating);
-        const holdKey =
-          supplierId.length > 0
-            ? `${SUPPLIER_HOLD_PREFIX}:${supplierId}`
-            : SUPPLIER_HOLD_PREFIX;
         const reinstatementKey = `${SUPPLIER_REINSTATEMENT_PREFIX}${supplierId.length > 0 ? supplierId : 'all'}`;
         const nextApplications = [
           ...applications.filter(
@@ -1434,6 +1473,7 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
               entry !== reinstatementKey,
           ),
           `${CREDIT_RATING_PREFIX}${nextRating}`,
+          returnedMarker,
           ...(applications.includes(holdKey) ? [] : [holdKey]),
         ];
         return {

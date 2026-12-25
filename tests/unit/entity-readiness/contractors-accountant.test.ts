@@ -1,4 +1,5 @@
 /** Acceptance regressions for the accountant entity-readiness fixes (F-01..F-08). */
+import '../../../src/farmbench/runner/tool-validation.ts';
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { clockAtTick, PHASES } from '../../../src/farmbench/engine/clock.ts';
@@ -91,6 +92,75 @@ function filedDocumentsOf(state: FarmState): string[] {
   return lenderFiledDocuments(state.programsState?.applications ?? []);
 }
 
+/** Seeds the persisted evidence the LM-03 lender-package gate requires. */
+function withLenderEvidence(state: FarmState, yearIndex: number): FarmState {
+  const field = state.fields[0];
+  const existingPlans = state.extendedSystems?.cropPlans?.plans ?? [];
+  const withCropPlan =
+    field === undefined
+      ? state
+      : {
+          ...state,
+          extendedSystems: {
+            ...state.extendedSystems,
+            cropPlans: {
+              plans: [
+                ...existingPlans,
+                {
+                  id: `CP-ACC-${yearIndex}-${existingPlans.length}`,
+                  fieldId: field.id,
+                  cropId: 'corn',
+                  yearIndex,
+                  plannedAcres: field.acres,
+                  targetYieldBuPerAcre: 180,
+                  seedCostCentsPerAcre: 100,
+                  fertilizerCostCentsPerAcre: 100,
+                  chemicalCostCentsPerAcre: 100,
+                  expectedPriceCentsPerBu: 460,
+                },
+              ],
+            },
+          },
+        };
+  const withPolicy =
+    (state.insurance?.policies?.length ?? 0) > 0
+      ? withCropPlan
+      : {
+          ...withCropPlan,
+          insurance: {
+            policies: [
+              ...(state.insurance?.policies ?? []),
+              {
+                policyId: 'POL-ACC-EVIDENCE',
+                coverageLevel: 0.8,
+                unitStructure: 'basic' as const,
+                fields: [],
+                insuredAcres: 0,
+                aph: 0,
+                projectedPriceCents: 0,
+                premiumCents: 0,
+                subsidyPct: 0,
+                salesClosingDay: 30,
+                acreageReportDay: 30,
+                premiumDueDay: 30,
+              },
+            ],
+          },
+        };
+  const applications = withPolicy.programsState?.applications ?? [];
+  const priorTax = `tax_filed:${yearIndex - 1}:`;
+  return yearIndex >= 1 &&
+    !applications.some((entry) => entry.startsWith(priorTax))
+    ? {
+        ...withPolicy,
+        programsState: {
+          applications: [...applications, `${priorTax}0:0:0`],
+          funds: withPolicy.programsState?.funds ?? {},
+        },
+      }
+    : withPolicy;
+}
+
 describe('contractors/accountant entity-readiness fixes', () => {
   test('F-01 positive: a resolved finance consult persists a state-derived projection deliverable', async () => {
     const booked = book(await base());
@@ -179,7 +249,13 @@ describe('contractors/accountant entity-readiness fixes', () => {
   });
 
   test('F-03 positive: a verified accountant artifact completes the lender package', async () => {
-    const booked = book(await base());
+    // A complete LM-03 package needs prior-year evidence, so the filing runs
+    // in year 1 where the prior tax return and a crop plan can exist.
+    const yearOne = {
+      ...(await base()),
+      clock: clockAtTick(365 * 4),
+    };
+    const booked = book(withLenderEvidence(yearOne, 1));
     if (booked.code !== 'OK') throw new Error('booking failed');
     const before = lenderPackageStatus(filedDocumentsOf(booked.state));
     expect(before.complete).toBe(false);
@@ -347,7 +423,7 @@ describe('contractors/accountant entity-readiness fixes', () => {
         state,
         'accountant',
         'finance',
-        BRIEF,
+        `${BRIEF} visit ${index}`,
         state.clock,
       );
       if (!result.ok) throw new Error('year-one booking failed');
@@ -358,7 +434,7 @@ describe('contractors/accountant entity-readiness fixes', () => {
       state,
       'accountant',
       'finance',
-      BRIEF,
+      `${BRIEF} year two`,
       yearTwoClock,
     );
     expect(next.ok).toBe(true);
@@ -375,7 +451,7 @@ describe('contractors/accountant entity-readiness fixes', () => {
         state,
         'accountant',
         'finance',
-        BRIEF,
+        `${BRIEF} visit ${index}`,
         state.clock,
       );
       if (!result.ok) throw new Error('booking failed');
@@ -386,7 +462,7 @@ describe('contractors/accountant entity-readiness fixes', () => {
       state,
       'accountant',
       'finance',
-      BRIEF,
+      `${BRIEF} seventh`,
       state.clock,
     );
     expect(seventh.ok).toBe(false);
@@ -406,5 +482,41 @@ describe('contractors/accountant entity-readiness fixes', () => {
     });
     expect(result.code).toBe('VALIDATION_ERROR');
     expect(result.state).toBe(state);
+  });
+});
+
+describe('LEND-19 projection name with a valid artifact', () => {
+  test('accepts the bare cash_flow_projection name when a verified artifact is supplied', async () => {
+    const booked = book(await base());
+    if (booked.code !== 'OK') throw new Error('booking failed');
+    const id = String(dataOf(booked)['id']);
+    const resolved = resolve(booked.state, id);
+    const artifact = `lender_doc:cash_flow_projection:${id}`;
+    const filed = invoke('file_lender_package', resolved, {
+      documents: ['cash_flow_projection'],
+      projectionArtifactId: artifact,
+    });
+    expect(filed.code).toBe('OK');
+  });
+});
+
+describe('LEND-13 projection artifacts are year-bound', () => {
+  test('a prior-year projection artifact is refused in the current year', async () => {
+    const booked = book(await base());
+    if (booked.code !== 'OK') throw new Error('booking failed');
+    const id = String(dataOf(booked)['id']);
+    const resolved = resolve(booked.state, id);
+    const artifact = `lender_doc:cash_flow_projection:${id}`;
+    expect(resolveProjectionArtifact(resolved, artifact)).not.toBeNull();
+    const nextYear = {
+      ...resolved,
+      clock: { ...resolved.clock, yearIndex: resolved.clock.yearIndex + 1 },
+    };
+    expect(resolveProjectionArtifact(nextYear, artifact)).toBeNull();
+    const filed = invoke('file_lender_package', nextYear, {
+      documents: ['cash_flow_projection'],
+      projectionArtifactId: artifact,
+    });
+    expect(filed.code).toBe('MISSING_DOCUMENT');
   });
 });

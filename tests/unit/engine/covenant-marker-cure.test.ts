@@ -1,4 +1,5 @@
 /** Covenant input markers are year-scoped and cleared when their cause is cured. */
+import '../../../src/farmbench/runner/tool-validation.ts';
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {

@@ -1161,6 +1161,8 @@ export interface ZoneHarvestInput {
   readonly combineLossPct?: number;
   /** Moisture-coupled field loss share (percent); applied once in the yield formula. */
   readonly fieldLossPct?: number;
+  /** Stone-bruise dockage share (fraction) applied to the harvested quantity. */
+  readonly stoneDockage?: number;
   /** Crop-aware harvest-grade ceiling (percent moisture); defaults to the zone constant. */
   readonly gradeCeilingPct?: number;
   /** Crop-aware minimum test weight for the grade ladder; defaults to 54. */
@@ -1471,10 +1473,11 @@ export function harvestZone(
   const cutSuffix = cutNumber === undefined ? '' : `-cut${cutNumber}`;
   const lotId = `L-${input.fieldId}-${input.zoneId}-${stand.cropId}-Y${input.yearIndex}${cutSuffix}`;
   const storageQuality = input.storageQuality ?? flowerStorageQuality;
+  const stoneDockageFactor = 1 - Math.max(0, Math.min(1, input.stoneDockage ?? 0));
   const base = harvestToInventory({
     id: lotId,
     cropId: stand.cropId,
-    harvestedQuantity: yieldPerAcre * zone.acres,
+    harvestedQuantity: yieldPerAcre * zone.acres * stoneDockageFactor,
     unit: isFlower ? FLOWER_SALE_UNIT : stand.yieldUnit,
     ...(isFlower
       ? { moisturePct: null, testWeight: null }

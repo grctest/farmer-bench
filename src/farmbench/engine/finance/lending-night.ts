@@ -46,6 +46,7 @@ import { renewLeasesOnNoticeDay, settleDueCropShare } from '../lease-engine.ts';
 import {
   checkLenderCovenants,
   deriveCollateralFunds,
+  LENDER_FILED_DOC_PREFIX,
   lenderLineLimitCents,
   lenderLineSpreadPts,
   rolloverOperatingLine,
@@ -191,17 +192,39 @@ export function covenantsNight(
 ): FarmState {
   const clock = ctx.clock;
   const funds = state.programsState?.funds ?? {};
-  const checked =
-    clock.day === 1 && funds[COVENANT_CAPEX_FUNDS_KEY] !== undefined
-      ? {
-          ...state,
-          programsState: {
-            applications: state.programsState?.applications ?? [],
-            funds: { ...funds, [COVENANT_CAPEX_FUNDS_KEY]: 0 },
-          },
-        }
-      : state;
-  let next = checkLenderCovenants(checked, clock, computeNav(checked).total);
+  const applications = state.programsState?.applications ?? [];
+  // Consent to new debt is a one-year grant: clear it at the crop-year
+  // boundary so year-0 consent cannot suppress the year-1 marker (LEND-09).
+  const clearedConsent =
+    clock.day === 1
+      ? applications.filter(
+          (entry) => !entry.startsWith('lender_consent:new_debt'),
+        )
+      : applications;
+  const dayOneReset =
+    clock.day === 1 &&
+    (clearedConsent.length !== applications.length ||
+      funds[COVENANT_CAPEX_FUNDS_KEY] !== undefined);
+  const checked = dayOneReset
+    ? {
+        ...state,
+        programsState: {
+          applications: clearedConsent,
+          funds: { ...funds, [COVENANT_CAPEX_FUNDS_KEY]: 0 },
+        },
+      }
+    : state;
+  // Covenant pricing only applies once the lender has real exposure: a
+  // zero-debt farm with no filed package is not bound by the package contract
+  // and must not accrue waiver fees (LEND-20).
+  const hasLenderExposure =
+    checked.finance.debtCents > 0 ||
+    (checked.programsState?.applications ?? []).some((entry) =>
+      entry.startsWith(LENDER_FILED_DOC_PREFIX),
+    );
+  let next = hasLenderExposure
+    ? checkLenderCovenants(checked, clock, computeNav(checked).total)
+    : checked;
   next = rolloverOperatingLine(next, clock);
   next = applyOverdraftDistress(next, clock);
   next = advanceWasteNightTick(next, clock);
