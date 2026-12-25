@@ -8,6 +8,7 @@ import grainHandlingCatalogData from '../catalog/data/grain-handling.json' with 
   type: 'json',
 };
 import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
+import { uniqueNoticeId } from '../core/ids.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { CropCatalog } from '../catalog/schemas.ts';
 import { CROP_PROTECTION_LABELS } from './application-constraints.ts';
@@ -76,6 +77,10 @@ import {
 } from './field-history.ts';
 import { flowerBunchesToPounds, isFlowerCropId } from './flower-contract.ts';
 import { worstGrade } from './grade-discounts.ts';
+import {
+  COOLING_REQUIRED_CODE,
+  flowerCoolingGate,
+} from './infrastructure-assets.ts';
 import { type PenSpreadPlan, penManureZoneSpread } from './grazing.ts';
 import {
   applyHarvestDowntime,
@@ -1399,6 +1404,49 @@ export function applyZoneDECommit(
         return state;
       }
       const zoneAcres = zone.acres;
+      // Purpose: a zoned flower cut must honour the same serviceable-cooler
+      // gate as the whole-field cut so no path can mint a bunch lot without
+      // cooling. Owner: zone harvest commit. Sync: mirror the whole-field
+      // queueing branch (`applyFlowerHarvestCompletion`).
+      if (isFlowerCropId(cropId)) {
+        const cooling = flowerCoolingGate(state);
+        if (!cooling.ok) {
+          return {
+            ...state,
+            workOrders: state.workOrders.map((candidate) =>
+              candidate.id === order.id
+                ? {
+                    ...candidate,
+                    status: 'queued' as const,
+                    machineId: null,
+                    operatorId: null,
+                    pausedReason: COOLING_REQUIRED_CODE,
+                    pausedDay: completedClock.day,
+                    pausedYearIndex: completedClock.yearIndex,
+                  }
+                : candidate,
+            ),
+            notices: [
+              ...state.notices,
+              {
+                id: uniqueNoticeId(
+                  `NOTICE-${COOLING_REQUIRED_CODE}-${order.id}-${zoneId}-${completedClock.yearIndex}-${completedClock.day}`,
+                  state.notices,
+                ),
+                day: completedClock.day,
+                yearIndex: completedClock.yearIndex,
+                phase: completedClock.phase,
+                code: COOLING_REQUIRED_CODE,
+                message:
+                  `Harvest ${order.id} on ${field.id} zone ${zoneId} needs a ` +
+                  `serviceable flower cooler; ${cooling.data.reason}; ` +
+                  `order queued with the zone stand intact`,
+                enablingTool: cooling.data.enablingTool,
+              },
+            ],
+          };
+        }
+      }
       // Purpose: the zoned D/E commit must settle the same harvest surface as
       // the whole-field path (moisture, grade, sprout, DON, combine, contract,
       // storage, straw, nutrient export) from this zone's own stand and acres.

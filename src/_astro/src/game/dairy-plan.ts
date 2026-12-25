@@ -122,6 +122,8 @@ export interface DairyHerdRow {
   readonly tankFullDumpC?: number;
   readonly dumpShare?: number;
   readonly coolerWorking?: boolean;
+  /** Bulk-tank cooling rate in degrees Celsius per tick, from the engine cooler. */
+  readonly coolerCapacityCPerTick?: number;
   readonly calvingDueDay?: number;
   readonly calvingDueYearIndex?: number;
   readonly lactationDay?: number;
@@ -258,6 +260,7 @@ export function dairyHerdRows(
     const head = asNumber(herd['head']);
     const dumpShare = asNumber(herd['dumpShare']);
     const coolerWorking = asBoolean(herd['coolerWorking']);
+    const coolerCapacityCPerTick = asNumber(herd['coolerCapacityCPerTick']);
     const calvingDueDay = asNumber(calvingDue['dueDay']);
     const calvingDueYearIndex = asNumber(calvingDue['dueYearIndex']);
     const lactationDay = asNumber(herd['lactationDay']);
@@ -319,6 +322,9 @@ export function dairyHerdRows(
       ...(tankFullDumpC === undefined ? {} : { tankFullDumpC }),
       ...(dumpShare === undefined ? {} : { dumpShare }),
       ...(coolerWorking === undefined ? {} : { coolerWorking }),
+      ...(coolerCapacityCPerTick === undefined
+        ? {}
+        : { coolerCapacityCPerTick }),
       ...(calvingDueDay === undefined ? {} : { calvingDueDay }),
       ...(calvingDueYearIndex === undefined ? {} : { calvingDueYearIndex }),
       ...(lactationDay === undefined ? {} : { lactationDay }),

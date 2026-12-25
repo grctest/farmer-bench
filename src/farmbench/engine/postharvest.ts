@@ -515,13 +515,19 @@ export function processHarvestLot(
     (entry) => entry.id === lineId,
   );
   if (line === undefined) return { ok: false, code: 'UNKNOWN_ID' };
-  if (line.conditionPct <= 0) {
+  // Condition is owned by the shared structure row so the wear pass actually
+  // degrades line capacity; the line's own copy is a legacy fallback only.
+  const lineStructure = state.structures.find(
+    (structure) => structure.id === lineId,
+  );
+  const conditionPct = lineStructure?.condition ?? line.conditionPct;
+  if (conditionPct <= 0) {
     // A broken line is a real structure, not a missing id: name the failure
     // so the agent repairs it instead of hunting for a nonexistent line.
     return {
       ok: false,
       code: 'STRUCTURE_FAILED',
-      data: { lineId, conditionPct: line.conditionPct },
+      data: { lineId, conditionPct },
     };
   }
   const profile = POSTHARVEST_LINES[line.kind];
@@ -583,9 +589,10 @@ export function processHarvestLot(
   const processed: Readonly<Record<string, number>> = Object.fromEntries(
     Object.entries(today).filter((entry) => typeof entry[1] === 'number'),
   );
+  const conditionFactor = Math.max(0, Math.min(1, conditionPct / 100));
   const remaining = Math.max(
     0,
-    profile.capacityKgPerDay - (processed[lineId] ?? 0),
+    profile.capacityKgPerDay * conditionFactor - (processed[lineId] ?? 0),
   );
   const consumedUnits = kgToLotUnit(
     Math.min(lotKg, remaining),

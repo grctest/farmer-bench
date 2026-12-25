@@ -1,4 +1,7 @@
 /** Validates optional advanced-systems state without implementing their mechanics. */
+
+import { runDayFromCalendarDate } from '../../core/calendar.ts';
+import { isFlowerCropId } from '../flower-contract.ts';
 import {
   AUTOMATION_RULE_KINDS,
   PERTURBATION_PROFILE_IDS,
@@ -324,6 +327,69 @@ export function assertAdvancedSystemsState(state: FarmState): void {
   assertRealismContracts(state);
 }
 
+/** Structural view of a persisted ornament cut ledger (see `phenology.ts`). */
+interface FlowerCutLedgerLike {
+  readonly expectedCutsPerYear: number;
+  readonly maturityStage: string;
+  readonly windows: readonly {
+    readonly start: { readonly month: number; readonly day: number };
+    readonly end: { readonly month: number; readonly day: number };
+  }[];
+  readonly cutsThisYear: number;
+  readonly cycleStartYearIndex: number;
+  readonly cycleStartDay: number;
+}
+
+/**
+ * Validates a persisted ornament cut ledger on a field or zoned stand. Returns
+ * the failure message (or null when valid) so both stand owners share one rule.
+ */
+export function flowerCutLedgerError(
+  label: string,
+  stand: {
+    readonly cropId: string;
+    readonly flowerCutting?: FlowerCutLedgerLike | undefined;
+  },
+): string | null {
+  if (isFlowerCropId(stand.cropId) && stand.flowerCutting === undefined) {
+    return `${label} has a flower stand without a cut ledger`;
+  }
+  const cutting = stand.flowerCutting;
+  if (cutting === undefined) {
+    return null;
+  }
+  const windowsValid = cutting.windows.every(
+    (window: FlowerCutLedgerLike['windows'][number]) => {
+      try {
+        return (
+          runDayFromCalendarDate(window.start.month, window.start.day) <=
+          runDayFromCalendarDate(window.end.month, window.end.day)
+        );
+      } catch {
+        return false;
+      }
+    },
+  );
+  if (
+    !Number.isSafeInteger(cutting.expectedCutsPerYear) ||
+    cutting.expectedCutsPerYear < 1 ||
+    cutting.maturityStage !== 'flowering' ||
+    cutting.windows.length === 0 ||
+    !windowsValid ||
+    !Number.isSafeInteger(cutting.cutsThisYear) ||
+    cutting.cutsThisYear < 0 ||
+    cutting.cutsThisYear > cutting.expectedCutsPerYear ||
+    !Number.isSafeInteger(cutting.cycleStartYearIndex) ||
+    cutting.cycleStartYearIndex < 0 ||
+    !Number.isSafeInteger(cutting.cycleStartDay) ||
+    cutting.cycleStartDay < 1 ||
+    cutting.cycleStartDay > 365
+  ) {
+    return `${label} has an invalid flower cut ledger`;
+  }
+  return null;
+}
+
 /**
  * REALISM (PRE + D RFC 0003): structural checks for reserved contracts plus
  * folded per-zone crop truth. No behavior; there is no legacy bypass because
@@ -390,6 +456,15 @@ function assertRealismContracts(state: FarmState): void {
           !optionalDate(zone.pesticidePhiUntilYear, zone.pesticidePhiUntilDay)
         ) {
           throw new TypeError(`field ${field.id} zone ${zone.id} is invalid`);
+        }
+        if (zone.cropStand !== undefined) {
+          const flowerError = flowerCutLedgerError(
+            `field ${field.id} zone ${zone.id}`,
+            zone.cropStand,
+          );
+          if (flowerError !== null) {
+            throw new TypeError(flowerError);
+          }
         }
         ids.add(zone.id);
         acres += zone.acres;

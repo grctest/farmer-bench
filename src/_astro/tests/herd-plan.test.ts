@@ -125,7 +125,7 @@ describe('reproduction timeline', () => {
 });
 
 describe('withdrawal clocks', () => {
-  test('lists every numeric withdrawal field, including nested records', () => {
+  test('lists numeric day fields and never turns tick ordinals into days', () => {
     const clocks = withdrawalClocks(
       herd({
         withdrawalDays: 5,
@@ -133,15 +133,7 @@ describe('withdrawal clocks', () => {
         treatments: [{ withdrawalTicksRemaining: 3 }],
       }),
     );
-    expect(clocks).toContainEqual({ label: 'Withdrawal Days', days: 5 });
-    expect(clocks).toContainEqual({
-      label: 'Withdrawal Ticks Remaining',
-      days: 8,
-    });
-    expect(clocks).toContainEqual({
-      label: 'Treatments Withdrawal Ticks Remaining',
-      days: 3,
-    });
+    expect(clocks).toEqual([{ label: 'Withdrawal Days', days: 5 }]);
   });
 
   test('omits non-numeric withdrawal fields', () => {

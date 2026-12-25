@@ -10,7 +10,8 @@ import type { SimClock } from './clock.ts';
 import { checkHousingCapacity, housingOccupancy } from './housing.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { HERD_HOUSING_CAPS } from './livestock-constants.ts';
-import { weightAtAgeKg } from './livestock-growth.ts';
+import { weightAtAgeKg, SPECIES_GROWTH_CURVES } from './livestock-growth.ts';
+import { BROILER_LATE_SALE_AFTER_DAYS } from './livestock-sale-gate.ts';
 import type {
   FarmState,
   HerdState,
@@ -522,9 +523,14 @@ export function placeChicks(
   const placedHead = herd.head + batch.hatched;
   const existingWeightKg =
     herd.avgWeightKg ?? weightAtAgeKg(herd.speciesId, herd.daysSinceBirth ?? 0);
+  // The hatchery egg cost was posted to the `livestock` asset account when the
+  // eggs were set; capitalise the same cost into the herd that receives the
+  // chicks so NAV (which sums `herd.valueCents`) is not left short.
   const placed = {
     ...herd,
     head: placedHead,
+    valueCents:
+      (herd.valueCents ?? 0) + batch.eggsSet * HATCHING_EGG_COST_CENTS,
     poultryCycle: { ...cycle, batches },
     ...(herd.speciesId === 'broiler'
       ? {
@@ -968,6 +974,18 @@ export function poultryAlerts(state: FarmState): readonly {
         enablingTool: 'manage_poultry',
       });
     }
+    if (
+      herd.speciesId === 'broiler' &&
+      (herd.daysSinceBirth ?? 0) > BROILER_GROWOUT_DAYS + BROILER_LATE_SALE_AFTER_DAYS
+    ) {
+      alerts.push({
+        id: `poultry:late-sale:${herd.id}`,
+        kind: 'event',
+        message: `${herd.id} is ${herd.daysSinceBirth ?? 0} days old, past the ${BROILER_GROWOUT_DAYS + BROILER_LATE_SALE_AFTER_DAYS}-day broiler sale window: a late sale takes a feed-waste haircut; send_to_processing the flock`,
+        severity: 'high',
+        enablingTool: 'send_to_processing',
+      });
+    }
     for (const batch of herd.poultryCycle?.batches ?? []) {
       const setOrdinal = (batch.setYearIndex ?? 0) * 365 + (batch.setDay ?? 0);
       const now = state.clock.yearIndex * 365 + state.clock.day;
@@ -1067,7 +1085,9 @@ export function poultryFlockObservation(
       ? 'manage_poultry action=register'
       : photoperiodHours < STIMULATORY_LIGHT_HOURS
         ? 'manage_poultry action=light'
-        : daysToMolt === 0 && moltRecoveryRemaining === 0
+        : daysToMolt === 0 &&
+            moltRecoveryRemaining === 0 &&
+            active?.kind === 'layers'
           ? 'manage_poultry action=molt'
           : 'manage_poultry action=status';
   return {
@@ -1133,6 +1153,24 @@ export function poultryNextActions(state: FarmState): readonly {
           message: `${herd.id} light is below ${STIMULATORY_LIGHT_HOURS}h: raise photoperiod`,
           severity: 'low',
           enablingTool: 'manage_poultry action=light',
+        });
+      }
+    }
+    if (herd.speciesId === 'broiler') {
+      const ageDays = herd.daysSinceBirth ?? 0;
+      const marketWeightKg =
+        SPECIES_GROWTH_CURVES['broiler']?.marketWeightKg ?? 0;
+      const weightKg = herd.avgWeightKg ?? weightAtAgeKg('broiler', ageDays);
+      if (
+        ageDays >= BROILER_GROWOUT_DAYS ||
+        (marketWeightKg > 0 && weightKg >= 0.98 * marketWeightKg)
+      ) {
+        actions.push({
+          id: `poultry:next:process:${herd.id}`,
+          kind: 'event',
+          message: `${herd.id} is finished (${ageDays}d, ${Math.round(weightKg * 10) / 10}kg/head): send it to processing for a meat sale`,
+          severity: 'medium',
+          enablingTool: 'send_to_processing',
         });
       }
     }

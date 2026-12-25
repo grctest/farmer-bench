@@ -28,7 +28,6 @@ import {
   parcelSupportsIrrigation,
 } from './water-rights.ts';
 import {
-  assertFrostHarvestGateParity,
   dailyWeather,
   type FrostHarvestGate,
   frostHarvestGate,
@@ -848,7 +847,7 @@ export function controlledDrainageRetention(
  * committing a pick, using a forecast minimum derived from run weather; a
  * caller-supplied `override` must be echoed as ignored unless separately
  * authorized. Owner: water operations; Sync: delegates to `weather.ts`'s
- * `frostHarvestGate` and asserts parity on every call.
+ * `frostHarvestGate`; there is no forked threshold here.
  */
 export function frostHarvestGateForField(
   field: FarmState['fields'][number],
@@ -869,19 +868,12 @@ export function frostHarvestGateForField(
     };
   }
   const protectedBufferC = frostBufferC(field);
-  const candidate = frostHarvestGate({
+  return frostHarvestGate({
     cropId,
     ...(forecastMinC === undefined ? {} : { forecastMinC }),
     ...(override === undefined ? {} : { override }),
     protectedBufferC,
   });
-  assertFrostHarvestGateParity(candidate, {
-    cropId,
-    ...(forecastMinC === undefined ? {} : { forecastMinC }),
-    ...(override === undefined ? {} : { override }),
-    protectedBufferC,
-  });
-  return candidate;
 }
 
 export function applyReplantFieldCompletion(

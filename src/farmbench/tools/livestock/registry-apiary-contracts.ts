@@ -1,6 +1,5 @@
 /** Implements tool actions for inspecting and accepting apiary pollination contracts. */
 
-import { uniform } from '../../core/rng.ts';
 import {
   pollinationDepositOnceKey,
   pollinationDepositPostedCents,
@@ -12,10 +11,10 @@ import {
   apiaryBloomActive,
   POLLINATION_BOOKING_FEE_SHARE,
   pollinationContractIsInternal,
+  pollinationOfferFeeCentsPerHive,
   pollinationSensitivity,
   requiredHivesPerAcre,
 } from '../../engine/bees.ts';
-import { calibratedPollinationFeeCentsPerHive } from '../../engine/calibrated-livestock.ts';
 import {
   accountBalanceCents,
   hasLedgerOnceKey,
@@ -184,14 +183,7 @@ function pollinationOffers(
           counterpartyId: beekeeperNeighbour.id,
           counterpartyName: beekeeperNeighbour.name,
         };
-  const bidFactor =
-    seed.length > 0
-      ? 0.9 + uniform(seed, 'apiary', yearIndex, 'pollination-bid', 0) * 0.2
-      : 1;
-  const feeCentsPerHive = Math.max(
-    1,
-    Math.round(calibratedPollinationFeeCentsPerHive() * bidFactor),
-  );
+  const feeCentsPerHive = pollinationOfferFeeCentsPerHive(seed, yearIndex);
   // An offer whose booking deposit was refunded was cancelled: it stays out
   // of the published list instead of being advertised forever.
   const refunded = (offerId: string): boolean =>

@@ -15,6 +15,7 @@ import {
   createCropStand,
   type DailyQualityRecord,
 } from '../../../src/farmbench/engine/phenology.ts';
+import { buildFlowerCoolerStructure } from '../../../src/farmbench/engine/infrastructure-assets.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import { runScheduler } from '../../../src/farmbench/engine/scheduler/index.ts';
@@ -537,8 +538,13 @@ describe('zoned harvest settlement', () => {
       }),
     });
     // Day 160 is inside the August cut window, so the zoned flower harvest is
-    // ready; day 280 (the grain fixture day) is outside every window.
-    const after = harvest(zonedState(stand), 'cut_flowers', undefined, {
+    // ready; day 280 (the grain fixture day) is outside every window. The
+    // zoned cut needs a serviceable bunch cooler, same as the whole-field cut.
+    const zoned = zonedState(stand);
+    const withCooler = buildFlowerCoolerStructure(zoned, {
+      clock: zoned.clock,
+    });
+    const after = harvest(withCooler, 'cut_flowers', undefined, {
       day: 160,
     });
     const lot = grainLot(after, 'cut_flowers');

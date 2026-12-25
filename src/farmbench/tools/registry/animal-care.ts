@@ -250,8 +250,11 @@ function removeHead(
       ((herd.productUnits ?? 0) * remaining) / Math.max(1, herd.head),
     ),
   };
+  // A herd that still owns a poultry cycle keeps its zero-head row so the
+  // incubator, hatchery batches and cycle are not lost on a full liquidation
+  // (BR-18). Herds without a cycle are still removed at zero head.
   const livestock: HerdState[] =
-    remaining <= 0
+    remaining <= 0 && herd.poultryCycle === undefined
       ? state.livestock.filter((_, position) => position !== index)
       : state.livestock.map((candidate, position) =>
           position === index ? updatedHerd : candidate,

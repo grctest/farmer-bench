@@ -74,6 +74,7 @@ import {
   installTile,
   type TileSystem,
   tileInstallationCostCents,
+  validateTileSystem,
 } from '../../engine/tile-drainage.ts';
 import { isTillageSystem } from '../../engine/tillage-policy.ts';
 import { servicePivot, waterOpsFor } from '../../engine/water-operations.ts';
@@ -907,6 +908,13 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           0,
         );
         const observationId = `${observationPrefix}-${lastSequence + 1}`;
+        // Match the published projection in `toScoutingObservationState`: the
+        // persisted pressure is the noised observation max and uncertainty is
+        // `1 - precision`, where `precision = max(0.05, 1 - 0.55 * multiplier)`.
+        const observationPrecision = Math.max(
+          0.05,
+          1 - 0.55 * noiseMultiplier,
+        );
         const scoutingEntry = {
           id: observationId,
           yearIndex: state.clock.yearIndex,
@@ -916,12 +924,15 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           pressure:
             Math.round(
               Math.max(
-                scopedComponents.weeds,
-                scopedComponents.insects,
-                scopedComponents.disease,
+                observed.weeds,
+                observed.insects,
+                observed.disease,
               ) * 1000,
             ) / 1000,
-          uncertainty: 0.08,
+          uncertainty:
+            Math.round(
+              Math.min(1, Math.max(0, 1 - observationPrecision)) * 1000,
+            ) / 1000,
           source: 'walk' as const,
           treatment:
             epidemiology === undefined
@@ -1475,14 +1486,70 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           callerFractions.waterwayFraction ?? derived.waterwayFraction;
         const wetSpotFraction =
           callerFractions.wetSpotFraction ?? derived.wetSpotFraction;
-        const system: TileSystem = DEFAULT_TILE_SYSTEM;
-        const ignoredArgs = [
+        const design = {
+          spacingM: DEFAULT_TILE_SYSTEM.spacingM,
+          depthM: DEFAULT_TILE_SYSTEM.depthM,
+          drainageCoefficientMmPerDay:
+            DEFAULT_TILE_SYSTEM.drainageCoefficientMmPerDay,
+          installCostCentsPerAcre: DEFAULT_TILE_SYSTEM.installCostCentsPerAcre,
+        };
+        const invalidDesign: string[] = [];
+        for (const key of [
           'spacingM',
           'depthM',
           'drainageCoefficientMmPerDay',
-          'tileCondition',
-          'waterwayCondition',
-        ].filter((key) => Object.hasOwn(input, key));
+        ] as const) {
+          const raw = input[key];
+          if (raw === undefined) continue;
+          if (typeof raw !== 'number' || !Number.isFinite(raw)) {
+            invalidDesign.push(key);
+          } else {
+            design[key] = raw;
+          }
+        }
+        const conditionOverrides: {
+          tileCondition?: number;
+          waterwayCondition?: number;
+        } = {};
+        for (const key of ['tileCondition', 'waterwayCondition'] as const) {
+          const raw = input[key];
+          if (raw === undefined) continue;
+          if (
+            typeof raw !== 'number' ||
+            !Number.isFinite(raw) ||
+            raw < 0 ||
+            raw > 1
+          ) {
+            invalidDesign.push(key);
+          } else {
+            conditionOverrides[key] = raw;
+          }
+        }
+        if (invalidDesign.length > 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              fields: invalidDesign,
+              reason:
+                'tile design fields must be finite and within published bounds',
+            },
+          };
+        }
+        const system: TileSystem = design;
+        try {
+          validateTileSystem(system);
+        } catch (error) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              reason:
+                error instanceof Error ? error.message : 'invalid tile design',
+            },
+          };
+        }
+        const ignoredArgs: string[] = [];
         const priorDrainage = field.drainage ?? {
           acres: field.acres,
           tileInstalled: false,
@@ -1496,7 +1563,11 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             acres: field.acres,
             tileInstalled: false,
             tile: null,
-            tileCondition: 1,
+            tileCondition: conditionOverrides.tileCondition ?? 1,
+            installYearIndex: state.clock.yearIndex,
+            ...(conditionOverrides.waterwayCondition === undefined
+              ? {}
+              : { waterwayCondition: conditionOverrides.waterwayCondition }),
           },
           system,
           { waterwayFraction, wetSpotFraction },
@@ -1548,7 +1619,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             fieldId,
             costCents,
             system,
-            tileCondition: 1,
+            tileCondition: installedDrainage.tileCondition ?? 1,
             waterwayFraction,
             wetSpotFraction,
             geometrySource: {

@@ -1367,7 +1367,7 @@ export function settleDueContractorBookings(
               yearIndex: clock.yearIndex,
               phase: clock.phase,
               code: 'CONTRACTOR_BOOKING_DEFERRED',
-              message: `Contractor booking ${item.id} deferred one day: field ${target.id} is ${reason}; no charge posted. Use ${reason === 'saturated' ? 'set_drainage_outlet' : 'end_day'}.`,
+              message: `Contractor booking ${item.id} deferred one day: field ${target.id} is ${reason}; no charge posted. Use ${reason === 'saturated' ? 'manage_water_ops action:outlet' : 'end_day'}.`,
             },
           ],
         };

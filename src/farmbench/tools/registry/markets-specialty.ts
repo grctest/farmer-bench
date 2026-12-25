@@ -75,7 +75,10 @@ import { hygieneFor } from '../../engine/sprayer-hygiene.ts';
 import type { InventoryLotState } from '../../engine/state/storage-state.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import { consumeInventoryQuantity } from '../../engine/storage-logistics.ts';
-import { finishedGoodSaleGate } from '../../engine/value-added-processing.ts';
+import {
+  effectiveShelfLifeDays,
+  finishedGoodSaleGate,
+} from '../../engine/value-added-processing.ts';
 import {
   asRecord,
   numberArg,
@@ -1809,7 +1812,7 @@ function saleConditionProvenance(
       return {
         packaged: batch.packagingState?.packaged ?? false,
         packagingCostCents: batch.packagingState?.costCents ?? 0,
-        shelfLifeDays: batch.shelfLifeDays,
+        shelfLifeDays: effectiveShelfLifeDays(state, batch),
       };
     }
   }

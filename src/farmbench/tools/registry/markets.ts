@@ -2368,7 +2368,9 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           status: 'sold',
         });
         const livestock = [...state.livestock];
-        if (removal.herd.head <= 0) {
+        // A herd that still owns a poultry cycle keeps its zero-head row so a
+        // full processing delivery does not destroy the incubator and batches.
+        if (removal.herd.head <= 0 && herd.poultryCycle === undefined) {
           livestock.splice(herdIndex, 1);
         } else {
           livestock[herdIndex] = appendHerdMovement(removal.herd, {

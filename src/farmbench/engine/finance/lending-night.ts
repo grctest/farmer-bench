@@ -10,6 +10,7 @@ import {
   auditCertificationsNight,
   certificationsWithTransitional,
 } from '../certifications.ts';
+import { CALIBRATED_LENDERS } from '../calibrated-finance.ts';
 import {
   auditComplianceFilings,
   recordViolation,
@@ -82,14 +83,20 @@ export function operatingLineRateBps(
     clock.yearIndex,
   );
   const standingFactor = lenderStandingTermFactor(state);
-  return Math.round(
-    (DEFAULT_PRIME_PCT +
-      (creditRateSpreadPct(rating === 'D' ? 'C' : rating) +
-        stepUpPts +
-        packageSpreadPts) *
-        standingFactor) *
-      100,
+  const allInPct =
+    DEFAULT_PRIME_PCT +
+    (creditRateSpreadPct(rating === 'D' ? 'C' : rating) +
+      stepUpPts +
+      packageSpreadPts) *
+      standingFactor;
+  // The calibrated commercial operating lender band bounds what the line may
+  // charge; the rating spread is a bounded adjustment inside that band.
+  const band = CALIBRATED_LENDERS.commercialOperating;
+  const bandedPct = Math.min(
+    band.maxRatePct,
+    Math.max(band.minRatePct, allInPct),
   );
+  return Math.round(bandedPct * 100);
 }
 
 /** Accrues interest legs and covers negative cash from the operating line. */

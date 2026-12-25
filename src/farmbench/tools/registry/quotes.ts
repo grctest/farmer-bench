@@ -302,7 +302,14 @@ const getMarketChannels: Entry = {
       );
       const rows = channels
         .filter(
-          (channel) => cropId.length === 0 || channel.crop_ids.includes(cropId),
+          (channel) =>
+            cropId.length === 0 ||
+            channel.crop_ids.includes(cropId) ||
+            // A finished good sells through any direct channel (the sale path
+            // exempts processed_* from the crop_ids gate), so discovery must
+            // list them too (VA-06).
+            (cropId.startsWith('processed_') &&
+              channel.channel_type === 'direct'),
         )
         .map((channel) => {
           // Sale and read share one canonical key, so the capacity readout

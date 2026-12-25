@@ -64,6 +64,17 @@ export interface HerdSnapshot extends HerdChoice {
   readonly tankSafeMaxC?: unknown;
   readonly tankFullDumpC?: unknown;
   readonly coolerWorking?: unknown;
+  readonly coolerCapacityCPerTick?: unknown;
+  readonly penConditionBand?: unknown;
+  readonly ammoniaPpm?: unknown;
+  readonly shelterKind?: unknown;
+  readonly heaterEffective?: unknown;
+  readonly ventilationAirflowHours?: unknown;
+  readonly frozenFraction?: unknown;
+  readonly dystociaRisk?: unknown;
+  readonly colostrum?: unknown;
+  readonly brooder?: unknown;
+  readonly litterConditionPct?: unknown;
   readonly dumpShare?: unknown;
   readonly newbornHead?: unknown;
   readonly coldWetRisk?: unknown;
@@ -90,6 +101,8 @@ export interface HerdCareRow {
   };
   readonly housingHeadroom?: number;
   readonly beddingAgeDays?: number;
+  /** Daily health points charged while the herd is neglected. */
+  readonly healthPenaltyPerDay?: number;
   readonly dueDay?: number;
   readonly enablingTool?: string;
   readonly blockedCapabilities: readonly string[];
@@ -120,6 +133,7 @@ export function herdCareRows(readiness: unknown): HerdCareRow[] {
     const severity = asNumber(disease['severity']);
     const housingHeadroom = asNumber(row['housingHeadroom']);
     const beddingAgeDays = asNumber(row['beddingAgeDays']);
+    const healthPenaltyPerDay = asNumber(row['healthPenaltyPerDay']);
     const dueDay = asNumber(row['dueDay']);
     const enablingTool = asText(row['enablingTool']);
     const diagnostics = Array.isArray(row['diagnostics'])
@@ -159,6 +173,9 @@ export function herdCareRows(readiness: unknown): HerdCareRow[] {
             }),
         ...(housingHeadroom === undefined ? {} : { housingHeadroom }),
         ...(beddingAgeDays === undefined ? {} : { beddingAgeDays }),
+        ...(healthPenaltyPerDay === undefined
+          ? {}
+          : { healthPenaltyPerDay }),
         ...(dueDay === undefined ? {} : { dueDay }),
         ...(enablingTool === undefined ? {} : { enablingTool }),
         blockedCapabilities: asTextList(row['blockedCapabilities']),
@@ -1290,6 +1307,7 @@ export function eggLayReadout(herd: HerdSnapshot): EggLayReadout | undefined {
 export interface FlockReadout {
   readonly registered: boolean;
   readonly photoperiodHours?: number;
+  readonly stimulatoryHours?: number;
   readonly daysToMolt?: number | null;
   readonly moltRecoveryRemaining?: number;
   readonly enablingTool?: string;
@@ -1300,12 +1318,14 @@ export function flockReadout(herd: HerdSnapshot): FlockReadout | undefined {
   const record = asRecord(herd.flock);
   if (Object.keys(record).length === 0) return undefined;
   const photoperiodHours = asNumber(record['photoperiodHours']);
+  const stimulatoryHours = asNumber(record['stimulatoryHours']);
   const daysToMolt = record['daysToMolt'];
   const moltRecoveryRemaining = asNumber(record['moltRecoveryRemaining']);
   const enablingTool = asText(record['enablingTool']);
   return {
     registered: record['registered'] === true,
     ...(photoperiodHours === undefined ? {} : { photoperiodHours }),
+    ...(stimulatoryHours === undefined ? {} : { stimulatoryHours }),
     ...(daysToMolt === null
       ? { daysToMolt: null }
       : asNumber(daysToMolt) === undefined

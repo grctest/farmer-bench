@@ -124,12 +124,14 @@ import {
   mineralStatus,
 } from './livestock-nutrition.ts';
 import {
+  assessBrooder,
   assessColdWetNewborn,
   evaluateRation,
   RATION_TRANSITION_DAYS,
   rationSwitchPenalty,
   SPECIES_RATIONS,
 } from './livestock-ration.ts';
+import { REPORTABLE_STANDSTILL_DAYS } from './livestock-reportable.ts';
 import {
   DEFAULT_ALERT_DAILY_FEED_KG_PER_HEAD,
   DEFAULT_ALERT_DAILY_WATER_L_PER_HEAD,
@@ -197,7 +199,12 @@ import {
   POSTHARVEST_GRADED_SHELF_LIFE_DAYS,
   POSTHARVEST_LINES,
 } from './postharvest.ts';
-import { layerProductionFactor, poultryFlockObservation } from './poultry.ts';
+import {
+  layerProductionFactor,
+  poultryFlockObservation,
+  STIMULATORY_LIGHT_HOURS,
+} from './poultry.ts';
+import { brooderTargetTempC } from './species-husbandry.ts';
 import {
   FSA_ACREAGE_REPORT_DEADLINE_DAY,
   FSA_PAYMENT_DAY,
@@ -256,6 +263,7 @@ import {
   soilTemperatureGate,
 } from './timing-curves.ts';
 import {
+  effectiveShelfLifeDays,
   finishedGoodPriceCentsPerKg,
   MAX_PROCESSING_LINES,
   PROCESSING_LINES,
@@ -2020,6 +2028,19 @@ export function enterpriseAlerts(state: FarmState): AlertObservation[] {
         enablingTool: 'get_herd_status',
       });
     }
+    if (
+      herd.disease?.pathogen === 'high_path_ai' &&
+      (herd.speciesId === 'layer' || herd.speciesId === 'broiler')
+    ) {
+      const zoneMiles = herd.disease.controlZoneMiles ?? 6.2;
+      alerts.push({
+        id: `hpai:${herd.id}:report`,
+        kind: 'event',
+        severity: 'high',
+        message: `${herd.id} has a reportable HPAI case: ${REPORTABLE_STANDSTILL_DAYS}-day standstill and ${zoneMiles}-mile control zone; call manage_livestock action=report_disease, then plan manage_livestock action=depopulate`,
+        enablingTool: 'manage_livestock action:report_disease',
+      });
+    }
   }
   for (const item of state.scheduled) {
     if (item.kind !== 'parturition') continue;
@@ -2334,9 +2355,13 @@ export function valueAddedAlerts(state: FarmState): AlertObservation[] {
   const now = state.clock.yearIndex * 365 + state.clock.day;
   const shelfLife = (batch: (typeof valueAdded.batches)[number]) => {
     const produced = batch.producedYearIndex * 365 + batch.producedDay;
+    // Holding-structure temperature scales the finished shelf life; the same
+    // helper the sale gate uses keeps the countdown honest.
+    const effectiveDays = effectiveShelfLifeDays(state, batch);
     return {
       ageDays: Math.max(0, now - produced),
-      daysToExpiry: produced + batch.shelfLifeDays - now,
+      shelfLifeDays: effectiveDays,
+      daysToExpiry: produced + effectiveDays - now,
     };
   };
   const spoiledBatches = valueAdded.batches.filter((batch) => batch.spoiled);
@@ -2377,7 +2402,7 @@ export function valueAddedAlerts(state: FarmState): AlertObservation[] {
     const deadlineOrdinal =
       row.batch.producedYearIndex * DAYS_PER_CROP_YEAR +
       row.batch.producedDay +
-      row.batch.shelfLifeDays;
+      row.shelfLifeDays;
     const deadlineYearIndex = Math.floor(
       (deadlineOrdinal - 1) / DAYS_PER_CROP_YEAR,
     );
@@ -2445,8 +2470,12 @@ export function valueAddedObservation(
     const producedOrdinal = batch.producedYearIndex * 365 + batch.producedDay;
     const ageDays =
       now === undefined ? undefined : Math.max(0, now - producedOrdinal);
+    const effectiveDays =
+      state === undefined
+        ? batch.shelfLifeDays
+        : effectiveShelfLifeDays(state, batch);
     const daysToExpiry =
-      ageDays === undefined ? undefined : batch.shelfLifeDays - ageDays;
+      ageDays === undefined ? undefined : effectiveDays - ageDays;
     const outputLot =
       state === undefined
         ? undefined
@@ -2458,7 +2487,7 @@ export function valueAddedObservation(
       kind: batch.kind,
       producedYearIndex: batch.producedYearIndex,
       producedDay: batch.producedDay,
-      shelfLifeDays: batch.shelfLifeDays,
+      shelfLifeDays: effectiveDays,
       spoiled: batch.spoiled,
       ...(batch.sourceLotId === undefined
         ? {}
@@ -4479,10 +4508,36 @@ export function herdDecisionProjection(
             flock: {
               registered: flock.registered,
               photoperiodHours: flock.photoperiodHours,
+              stimulatoryHours: STIMULATORY_LIGHT_HOURS,
               daysToMolt: flock.daysToMolt,
               moltRecoveryRemaining: flock.moltRecoveryRemaining,
               enablingTool: flock.enablingAction,
             },
+            ...(() => {
+              const detail = herd.speciesDetail;
+              if (detail?.kind !== 'poultry') return {};
+              const ageDays = herd.daysSinceBirth ?? 0;
+              const brooderTempC = detail.brooderTempC;
+              return {
+                ...(brooderTempC === undefined
+                  ? {}
+                  : (() => {
+                      const assessment = assessBrooder(brooderTempC, ageDays);
+                      return {
+                        brooder: {
+                          tempC: brooderTempC,
+                          targetC: brooderTargetTempC(ageDays),
+                          code: assessment.code,
+                          healthPenalty: assessment.healthPenalty,
+                          note: assessment.note,
+                        },
+                      };
+                    })()),
+                ...(detail.litterConditionPct === undefined
+                  ? {}
+                  : { litterConditionPct: detail.litterConditionPct }),
+              };
+            })(),
           };
         })()
       : {}),

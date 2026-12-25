@@ -36,6 +36,7 @@ import {
 } from '@/game/entity-choices';
 import {
   batchEntityLabel,
+  fieldEntityLabel,
   herdEntityLabel,
   toolCapabilityLabel,
 } from '@/game/entity-label';
@@ -772,6 +773,73 @@ function ConditionGauge({ band }: { band: HerdConditionBand }) {
   );
 }
 
+function CalvingRiskPanel({ herd }: { herd: HerdSnapshot }) {
+  const risk = asRecord(herd.dystociaRisk);
+  const colostrum = asRecord(herd.colostrum);
+  const severity = typeof risk['severity'] === 'string' ? risk['severity'] : undefined;
+  const reasons = Array.isArray(risk['reasons'])
+    ? risk['reasons'].filter((entry): entry is string => typeof entry === 'string')
+    : [];
+  const newborns = asNumberLike(colostrum['newborns']);
+  const calvesFed = asNumberLike(colostrum['calvesFed']);
+  const calvesMissed = asNumberLike(colostrum['calvesMissed']);
+  const reserveL = asNumberLike(colostrum['reserveL']);
+  const windowOpen = colostrum['windowOpen'] === true;
+  const ageDays = asNumberLike(colostrum['ageDays']);
+  const rows: HerdLine[] = [];
+  if (severity !== undefined) {
+    rows.push({
+      label: 'Dam-side calving risk',
+      value:
+        risk['sireWeightKnown'] === true
+          ? 'steady - sire birth weight recorded'
+          : `${severity}${reasons.length > 0 ? ` (${reasons.join(', ')})` : ''}`,
+      tone:
+        severity === 'severe'
+          ? 'danger'
+          : severity === 'watch'
+            ? 'warning'
+            : 'success',
+    });
+  }
+  if (newborns !== undefined) {
+    rows.push({
+      label: 'Colostrum window',
+      value: windowOpen
+        ? `open${ageDays === undefined ? '' : ` - day ${ageDays}`}`
+        : 'closed',
+      tone: windowOpen ? 'warning' : 'success',
+    });
+    rows.push({
+      label: 'Newborns fed',
+      value: `${calvesFed ?? 0} of ${newborns} fed${
+        calvesMissed !== undefined && calvesMissed > 0
+          ? ` · ${calvesMissed} missed`
+          : ''
+      }`,
+      tone: (calvesMissed ?? 0) > 0 ? 'warning' : 'success',
+    });
+  }
+  if (reserveL !== undefined) {
+    rows.push({
+      label: 'Colostrum reserve',
+      value: `${reserveL} L`,
+    });
+  }
+  return (
+    <section aria-label="Calving and colostrum" className="space-y-1">
+      <h4 className={H}>Calving and colostrum</h4>
+      {rows.length === 0 ? (
+        <p className={`text-xs ${M}`}>
+          Calving risk and colostrum status: not published for this herd.
+        </p>
+      ) : (
+        <LineTable label="Calving and colostrum" rows={rows} />
+      )}
+    </section>
+  );
+}
+
 function ReproTimeline({ items }: { items: readonly ReproEntry[] }) {
   return (
     <section aria-label="Reproduction timeline" className="space-y-1">
@@ -1095,6 +1163,30 @@ function EggPanel({
       });
     }
   }
+  const brooder = asRecord(herd.brooder);
+  const brooderTemp = asNumberLike(brooder['tempC']);
+  if (brooderTemp !== undefined) {
+    rows.push({
+      label: 'Brooder',
+      value: `${brooderTemp} °C · target ${asNumberLike(brooder['targetC']) ?? '?'} °C${
+        typeof brooder['note'] === 'string' ? ` · ${brooder['note']}` : ''
+      }`,
+      tone:
+        brooder['code'] === 'BROODER_OK'
+          ? 'success'
+          : brooder['code'] === 'BROODER_COLD'
+            ? 'danger'
+            : 'warning',
+    });
+  }
+  const litterCondition = asNumberLike(herd.litterConditionPct);
+  if (litterCondition !== undefined) {
+    rows.push({
+      label: 'Litter condition',
+      value: `${litterCondition}%`,
+      tone: litterCondition < 40 ? 'danger' : 'success',
+    });
+  }
   if (flock !== undefined) {
     rows.push(
       {
@@ -1104,7 +1196,15 @@ function EggPanel({
       },
       ...(flock.photoperiodHours === undefined
         ? []
-        : [{ label: 'Photoperiod', value: `${flock.photoperiodHours} h` }]),
+        : [
+            {
+              label: 'Photoperiod',
+              value:
+                flock.stimulatoryHours === undefined
+                  ? `${flock.photoperiodHours} h`
+                  : `${flock.photoperiodHours} h · ${flock.photoperiodHours >= flock.stimulatoryHours ? 'at or above' : 'below'} the ${flock.stimulatoryHours} h stimulatory point`,
+            },
+          ]),
       ...(flock.daysToMolt === undefined || flock.daysToMolt === null
         ? []
         : [{ label: 'Days to molt', value: String(flock.daysToMolt) }]),
@@ -1297,6 +1397,8 @@ function TankThermometer({
 function MilkingPanel({
   herd,
   parlour,
+  actions,
+  onOpenAction,
 }: {
   herd: HerdSnapshot;
   parlour?: {
@@ -1308,7 +1410,10 @@ function MilkingPanel({
     readonly qualifiedCrew: number;
     readonly enablingTool: string;
   };
+  actions: readonly GameActionView[];
+  onOpenAction: DeskProps['onOpenAction'];
 }) {
+  const collect = actions.find((action) => action.id === 'collect');
   const rows: HerdLine[] = [];
   const lactation = asNumberLike(herd.lactationDay);
   if (lactation !== undefined) {
@@ -1327,6 +1432,13 @@ function MilkingPanel({
       label: 'Cooler',
       value: herd.coolerWorking === true ? 'working' : 'down',
       tone: herd.coolerWorking === true ? 'success' : 'danger',
+    });
+  }
+  const coolerCapacity = asNumberLike(herd.coolerCapacityCPerTick);
+  if (coolerCapacity !== undefined) {
+    rows.push({
+      label: 'Cooler capacity',
+      value: `${coolerCapacity} °C/tick`,
     });
   }
   const dumpShare = asNumberLike(herd.dumpShare);
@@ -1412,6 +1524,16 @@ function MilkingPanel({
           safeMaxC={asNumberLike(herd.tankSafeMaxC)}
           dumpC={asNumberLike(herd.tankFullDumpC)}
         />
+      )}
+      {collect === undefined ? null : (
+        <div className="flex flex-wrap gap-1.5">
+          <ActionVerbButton
+            action={collect}
+            id={herd.id}
+            label="Collect milk"
+            onOpenAction={onOpenAction}
+          />
+        </div>
       )}
       <p className={`text-[11px] ${M}`}>
         Fat and protein come from the last milk test; the milk grade and
@@ -1533,6 +1655,26 @@ function BatchPanel({ herd }: { herd: HerdSnapshot }) {
       value: String(nutrition.waterDaysRemaining),
     });
   }
+  if (typeof herd.penConditionBand === 'string') {
+    rows.push({
+      label: 'Pen condition',
+      value: herd.penConditionBand,
+      tone:
+        herd.penConditionBand === 'clean'
+          ? 'success'
+          : herd.penConditionBand === 'wet'
+            ? 'warning'
+            : 'danger',
+    });
+  }
+  const ammonia = asNumberLike(herd.ammoniaPpm);
+  if (ammonia !== undefined) {
+    rows.push({
+      label: 'Barn ammonia',
+      value: `${ammonia} ppm`,
+      tone: ammonia >= 25 ? 'danger' : 'success',
+    });
+  }
   return (
     <section aria-label="Batch" className="space-y-2">
       <h4 className={H}>Batch finish</h4>
@@ -1604,10 +1746,19 @@ function ProtectionPanel({ herd }: { herd: HerdSnapshot }) {
     : [];
   const rows: HerdLine[] = [];
   if (herd.predationRiskBand !== undefined) {
+    const band = String(herd.predationRiskBand);
+    const meaning =
+      band === 'high'
+        ? 'high - 2% or more chance of a kill tonight'
+        : band === 'medium'
+          ? 'medium - 1-2% chance of a kill tonight'
+          : band === 'low'
+            ? 'low - under 1% chance of a kill tonight'
+            : band;
     rows.push({
       label: 'Predation risk',
-      value: String(herd.predationRiskBand),
-      tone: herd.predationRiskBand === 'high' ? 'danger' : 'info',
+      value: meaning,
+      tone: band === 'high' ? 'danger' : band === 'medium' ? 'warning' : 'success',
     });
   }
   if (herd.predationProtectionPct !== undefined) {
@@ -2030,6 +2181,31 @@ function GrazingPanel({
       tone: cover < 7 ? 'danger' : cover < 21 ? 'warning' : 'success',
     });
   }
+  if (typeof herd.shelterKind === 'string') {
+    rows.push({ label: 'Shelter', value: titleCase(herd.shelterKind.replace(/[_-]+/g, ' ')) });
+  }
+  if (herd.heaterEffective === true) {
+    rows.push({ label: 'Heated water', value: 'yes', tone: 'success' });
+  } else if (herd.heaterEffective === false) {
+    rows.push({ label: 'Heated water', value: 'no - trough can freeze', tone: 'warning' });
+  }
+  const ventilation = asNumberLike(herd.ventilationAirflowHours);
+  if (ventilation !== undefined) {
+    rows.push({
+      label: 'Ventilation delivered',
+      value: `${ventilation} h`,
+    });
+  }
+  const frozen =
+    asNumberLike(herd.frozenFraction) ??
+    nutritionReadout(herd)?.frozenWaterFraction;
+  if (frozen !== undefined) {
+    rows.push({
+      label: 'Frozen water share',
+      value: `${Math.round(frozen * 100)}%`,
+      tone: frozen > 0 ? 'warning' : 'success',
+    });
+  }
   if (weather !== undefined) {
     rows.push({
       label: 'Outside today',
@@ -2355,6 +2531,7 @@ function HerdPage({
                 <ReproTimeline items={timeline} />
                 <LifecycleRows stages={lifecycle} />
               </div>
+              <CalvingRiskPanel herd={herd} />
             </>
           ) : tab === 'eggs' ? (
             <EggPanel
@@ -2371,7 +2548,12 @@ function HerdPage({
               onOpenAction={onOpenAction}
             />
           ) : tab === 'milking' ? (
-            <MilkingPanel herd={herd} parlour={parlour} />
+            <MilkingPanel
+              herd={herd}
+              parlour={parlour}
+              actions={actions}
+              onOpenAction={onOpenAction}
+            />
           ) : tab === 'wool' ? (
             <WoolPanel herd={herd} />
           ) : tab === 'batch' ? (
@@ -2511,18 +2693,39 @@ function Detail({ selected, ctx }: { selected?: EntityRecordView; ctx: Ctx }) {
  * Care due for one herd, read from `readiness.herdCare`. Every chip is an
  * engine value; a missing figure is simply absent rather than guessed.
  */
+const CARE_DUE_LABELS: Readonly<Record<string, string>> = {
+  feed: 'Feed',
+  water: 'Water',
+  bedding: 'Bedding',
+  pen_cleaning_due: 'Pen cleaning',
+  vet: 'Vet visit',
+  inspection: 'Inspection',
+  feed_reserve_empty: 'Feed reserve empty',
+  water_reserve_empty: 'Water reserve empty',
+};
+
+function careDueLabel(code: string): string {
+  return CARE_DUE_LABELS[code] ?? titleCase(code.replace(/[_-]+/g, ' '));
+}
+
 function CareDueCard({ row }: { row: HerdCareRow }) {
   const disease = row.disease;
   return (
     <div className="flex flex-wrap items-center gap-1 text-[10px]">
       {row.due.length === 0 ? null : (
         <Badge variant="destructive">
-          Care due: {row.due.join(', ')}
+          Care due: {row.due.map(careDueLabel).join(', ')}
           {row.dueDay === undefined
             ? ' · due day not reported'
             : ` · day ${row.dueDay}`}
         </Badge>
       )}
+      {row.healthPenaltyPerDay !== undefined &&
+      row.healthPenaltyPerDay > 0 ? (
+        <Badge variant="destructive">
+          Health -{row.healthPenaltyPerDay}/day
+        </Badge>
+      ) : null}
       {row.neglected ? <Badge variant="destructive">Neglected</Badge> : null}
       {row.withdrawalTicks > 0 ? (
         <Badge variant="outline">

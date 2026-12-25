@@ -5,6 +5,7 @@ import { nextFieldId, uniqueId, uniqueNoticeId } from '../../core/ids.ts';
 import {
   CALIBRATED_LENDERS,
   crpAnnualPaymentCents,
+  crpPaymentDay,
   STORY_COUNTY_LAND,
 } from '../../engine/calibrated-finance.ts';
 import { clockAtTick } from '../../engine/clock.ts';
@@ -2580,6 +2581,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             parcelId,
             leaseId: signedLease?.leaseId,
             annualPaymentCents: crpAnnualPaymentCents(held?.acres ?? 0),
+            nextPaymentDay: crpPaymentDay(),
             enrollmentEffects: crpEnrollmentEffects(
               held?.acres ?? 0,
               held?.acres ?? 0,

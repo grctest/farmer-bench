@@ -394,7 +394,6 @@ function advanceDrainageNight(
         ...(upkeptWaterway === undefined
           ? {}
           : { waterwayCondition: upkeptWaterway }),
-        pondDepthMm: effects.pondDepthMm,
       },
     };
   });

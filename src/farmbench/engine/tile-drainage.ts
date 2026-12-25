@@ -65,6 +65,14 @@ export interface FieldDrainage {
   readonly lastTileInspectionDay?: number;
   readonly lastTileInspectionYear?: number;
   /**
+   * Crop year the current tile run was installed. Purpose: age-aware blowout
+   * probability needs a persisted install year so the live path supplies
+   * `yearsSinceInstall` instead of always defaulting to zero. Owner:
+   * engine/tile-drainage.ts. Sync: set by `installTile` callers; absent on
+   * legacy fields means age is not penalized.
+   */
+  readonly installYearIndex?: number;
+  /**
    * Crop year of the last storm blowout on this field. Purpose: the nightly
    * storm roll is at most once per field per season; a repaired run cannot be
    * blown out again the same year. Owner: engine/tile-drainage.ts. Sync: read

@@ -272,7 +272,7 @@ describe('zoned cut settlement', () => {
     const field = base.fields[0];
     if (field === undefined) throw new Error('missing opening field');
     const stand = flowerStand({ day: 160 });
-    return crewed({
+    const state = crewed({
       ...base,
       clock: { ...clockAtTick((160 - 1) * PHASES_PER_DAY) },
       fields: [
@@ -299,6 +299,7 @@ describe('zoned cut settlement', () => {
         },
       ],
     });
+    return buildFlowerCoolerStructure(state, { clock: state.clock });
   }
 
   function zonedOrder(state: FarmState) {

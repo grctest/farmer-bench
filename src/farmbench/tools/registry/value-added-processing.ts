@@ -26,6 +26,7 @@ import {
   PROCESSING_LINES,
   processValueAddedBatch,
   SHELF_LIFE_SPOILAGE_SHARE,
+  effectiveShelfLifeDays,
 } from '../../engine/value-added-processing.ts';
 import {
   asRecord,
@@ -194,15 +195,14 @@ export const valueAddedToolEntries: readonly OrderedToolDefinition[] = [
         const batchReadout = batches.map((batch) => {
           const produced = batch.producedYearIndex * 365 + batch.producedDay;
           const ageDays = Math.max(0, now - produced);
-          const shelfLifeRemainingDays = Math.max(
-            0,
-            batch.shelfLifeDays - ageDays,
-          );
-          const expired = ageDays >= batch.shelfLifeDays;
+          const effectiveDays = effectiveShelfLifeDays(state, batch);
+          const shelfLifeRemainingDays = Math.max(0, effectiveDays - ageDays);
+          const expired = ageDays >= effectiveDays;
           return {
             ...batch,
             batchId: batch.id,
             ageDays,
+            effectiveShelfLifeDays: effectiveDays,
             shelfLifeRemainingDays,
             spoilageSharePct:
               batch.spoiled || expired
@@ -243,6 +243,7 @@ export const valueAddedToolEntries: readonly OrderedToolDefinition[] = [
             lines,
             batches: batchReadout,
             profiles: PROCESSING_LINES,
+            expectedRevenueBasis: 'register_gross',
             finishedLots: state.inventory
               .filter((lot) => lot.id.startsWith('VAL-LOT-'))
               .map((lot) => {
@@ -258,7 +259,11 @@ export const valueAddedToolEntries: readonly OrderedToolDefinition[] = [
                 const shelfLifeRemainingDays =
                   batch === undefined || produced === undefined
                     ? undefined
-                    : Math.max(0, batch.shelfLifeDays - (now - produced));
+                    : Math.max(
+                        0,
+                        effectiveShelfLifeDays(state, batch) -
+                          (now - produced),
+                      );
                 const flower = lot.storageQuality?.flowerQuality;
                 const expired =
                   batch !== undefined && (shelfLifeRemainingDays ?? 0) <= 0;
@@ -273,7 +278,7 @@ export const valueAddedToolEntries: readonly OrderedToolDefinition[] = [
                     ? {}
                     : {
                         batchId: batch.id,
-                        shelfLifeDays: batch.shelfLifeDays,
+                        shelfLifeDays: effectiveShelfLifeDays(state, batch),
                         shelfLifeRemainingDays,
                         spoilageSharePct:
                           batch.spoiled === true ||

@@ -4355,6 +4355,8 @@ export interface HerdDetailView {
   readonly flock?: {
     readonly registered: boolean;
     readonly photoperiodHours: number;
+    /** Photoperiod at which the lay curve flattens (engine stimulatory point). */
+    readonly stimulatoryHours?: number;
     readonly daysToMolt: number | null;
     readonly moltRecoveryRemaining: number;
     readonly enablingTool: string;
@@ -4452,6 +4454,38 @@ export interface HerdView {
   readonly poultryBatches?: readonly PoultryBatchView[];
   readonly predationRiskBand?: string;
   readonly predationProtectionPct?: number;
+  /** Cooler capacity in °C/tick for a dairy herd with a working cooler. */
+  readonly coolerCapacityCPerTick?: number;
+  /** Feedlot pen condition band from the same helper the nightly gain uses. */
+  readonly penConditionBand?: 'clean' | 'wet' | 'muddy' | 'frozen';
+  /** Barn ammonia in ppm for a feedlot, from ammoniaPpmForHerd. */
+  readonly ammoniaPpm?: number;
+  /** Dam-side calving risk for a bred herd, from the same helper get_herd_status uses. */
+  readonly dystociaRisk?: {
+    readonly sireWeightKnown: boolean;
+    readonly severity: 'routine' | 'watch' | 'severe';
+    readonly score: number;
+    readonly reasons: readonly string[];
+  };
+  /** Newborn colostrum window and feeding counts, from colostrumStatus. */
+  readonly colostrum?: {
+    readonly windowOpen: boolean;
+    readonly reserveL: number;
+    readonly calvesFed: number;
+    readonly calvesMissed: number;
+    readonly newborns: number;
+    readonly ageDays: number | null;
+  };
+  /** Brooder reading for a poultry flock, from assessBrooder. */
+  readonly brooder?: {
+    readonly tempC: number;
+    readonly targetC: number;
+    readonly code: 'BROODER_COLD' | 'BROODER_OK' | 'BROODER_HOT';
+    readonly healthPenalty: number;
+    readonly note: string;
+  };
+  /** Poultry floor litter condition; below the low band costs health. */
+  readonly litterConditionPct?: number;
   readonly detail?: HerdDetailView;
   readonly [key: string]: unknown;
 }

@@ -149,6 +149,8 @@ export const ZONE_GDD_TARGETS: Readonly<Record<string, number>> = {
   sugar_beet: 1550,
   alfalfa: 1000,
   cover_mix: 750,
+  cut_flowers: 650,
+  sunflower_flowers: 720,
 };
 
 /** Base temperatures (°C). */
@@ -168,6 +170,8 @@ export const ZONE_GDD_BASE_C: Readonly<Record<string, number>> = {
   sugar_beet: 5,
   alfalfa: 5,
   cover_mix: 5,
+  cut_flowers: 5,
+  sunflower_flowers: 6.7,
 };
 
 /** Legume N credits (lb/ac) for rotation planning. Soybean mirrors the catalog's published 40 lb/ac credit. */

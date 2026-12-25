@@ -1,6 +1,10 @@
 /** Lifecycle-chain duty completion and missing-record audit rows. */
 import { uniqueId } from '../core/ids.ts';
-import { LIFECYCLE_CHAINS } from './lifecycle-chains.ts';
+import {
+  LIFECYCLE_CHAINS,
+  VALUE_ADDED_CHAIN,
+  VALUE_ADDED_PRODUCTION_DUTY_ID,
+} from './lifecycle-chains.ts';
 import type { ChainAuditRecordState, FarmState } from './state/types.ts';
 
 /** Structured chain audit row exchanged between chain audit callers. */
@@ -106,11 +110,55 @@ function dutyEvidenceFor(
   const chain = LIFECYCLE_CHAINS.find((candidate) => candidate.id === chainId);
   const duty = chain?.duties.find((candidate) => candidate.id === dutyId);
   if (duty === undefined) return false;
-  return state.workOrders.some(
+  const fromWorkOrder = state.workOrders.some(
     (order) =>
       order.status === 'complete' &&
       (order.operation === dutyId || duty.toolNames.includes(order.operation)),
   );
+  if (fromWorkOrder) return true;
+  if (chain === undefined) return false;
+  return (
+    chainId === VALUE_ADDED_CHAIN.id &&
+    dutyId === VALUE_ADDED_PRODUCTION_DUTY_ID &&
+    valueAddedProductionEvidence(state, chain)
+  );
+}
+
+/**
+ * State-derived evidence for the direct-tool value-added production duty: a
+ * live `valueAdded.batches` row with a source-lot lineage and a production day
+ * inside the chain season, or an operations-log row bound to that batch id.
+ * Purpose: the production duty is written by a direct engine helper, not a
+ * work order, so the audit cannot require one. Owner: chain-audit; Sync: no
+ * caller flag is trusted here — only persisted batch/lineage/log state.
+ */
+function valueAddedProductionEvidence(
+  state: FarmState,
+  chain: { readonly seasonStartDay?: number; readonly seasonEndDay?: number },
+): boolean {
+  const batches = state.extendedSystems?.valueAdded?.batches ?? [];
+  if (batches.length === 0) return false;
+  const seasonStart = chain.seasonStartDay ?? 1;
+  const seasonEnd = chain.seasonEndDay ?? 365;
+  const log = state.extendedSystems?.operationsLog ?? [];
+  return batches.some((batch) => {
+    if (batch.spoiled) return false;
+    const logged = log.some((entry) => entry.targetId === batch.id);
+    if (logged) return true;
+    const inSeason =
+      batch.producedYearIndex === state.clock.yearIndex &&
+      batch.producedDay >= seasonStart &&
+      batch.producedDay <= seasonEnd;
+    if (!inSeason) return false;
+    const lineageExists =
+      state.inventory.some((lot) => lot.id === batch.outputLotId) ||
+      (batch.sourceLotId !== undefined &&
+        (state.inventory.some((lot) => lot.id === batch.sourceLotId) ||
+          state.inventory.some(
+            (lot) => lot.processedFromLotId === batch.sourceLotId,
+          )));
+    return lineageExists;
+  });
 }
 
 /** Record chain audit; status and evidence come from state, never the caller. */

@@ -91,7 +91,6 @@ export const WORK_ORDER_OPERATIONS = [
   'mow_forage',
   'rake_forage',
   'bale_forage',
-  'cut_flowers',
   'milking',
   // Manual muster anchor: the herd-work session gates crew hours and settles
   // the order, so it binds an operator but no field machine.

@@ -70,12 +70,19 @@ export function blowoutProbabilityForField(input: {
   readonly rainMm: number;
   readonly windMs?: number;
   readonly storm?: boolean;
+  /** Current crop year, so the persisted install year can price tile age. */
+  readonly yearIndex?: number;
 }): number {
   const drainage = input.field.drainage;
   if (drainage?.tileInstalled !== true) return 0;
+  const yearsSinceInstall =
+    input.yearIndex !== undefined && drainage.installYearIndex !== undefined
+      ? Math.max(0, input.yearIndex - drainage.installYearIndex)
+      : undefined;
   const common = {
     rainMm: input.rainMm,
     slopePct: slopePctForField(input.field),
+    ...(yearsSinceInstall === undefined ? {} : { yearsSinceInstall }),
     ...(drainage.tileCondition === undefined
       ? {}
       : { tileCondition: drainage.tileCondition }),
@@ -177,6 +184,7 @@ export function settleFieldWeatherAndSoil(input: {
         rainMm: drought ? 0 : localWeather.precipMm,
         windMs: localWeather.windMs,
         storm: true,
+        yearIndex: context.completedClock.yearIndex,
       });
       const roll = uniform(
         seed,

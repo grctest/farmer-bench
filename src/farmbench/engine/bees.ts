@@ -461,6 +461,25 @@ export function pollinationContribution(colony: ColonyState): number {
   return colony.healthPct * colony.population;
 }
 
+/**
+ * Pollination offer fee per hive for one year: the calibrated fee with a seeded
+ * ±10% bid factor. Purpose: the offer quote and its inputs are an exported
+ * engine symbol (BEE-A1), not a tool-local formula. Owner: apiary/bees.
+ */
+export function pollinationOfferFeeCentsPerHive(
+  seed: string,
+  yearIndex: number,
+): number {
+  const bidFactor =
+    seed.length > 0
+      ? 0.9 + uniform(seed, 'apiary', yearIndex, 'pollination-bid', 0) * 0.2
+      : 1;
+  return Math.max(
+    1,
+    Math.round(calibratedPollinationFeeCentsPerHive() * bidFactor),
+  );
+}
+
 /** Bumper-flow honey waits in booked storage or sells at an oversupply discount. */
 
 /** Carryover dry-storage cost per lb per week (provisional). */

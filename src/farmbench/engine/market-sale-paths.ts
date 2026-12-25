@@ -181,7 +181,46 @@ type LotQualityPricingEvidence = {
   } | null;
   readonly heatDamageApplied?: unknown;
   readonly refusalReason?: string | null;
+  readonly storageQuality?: SettledStorageQuality | null;
 };
+
+/**
+ * Root-lot storage truth that must reach settlement even when the lot is sold
+ * before a Night decay pass has rewritten `valueCents`. Bound: only the
+ * persisted state-derived shares, never a caller price claim.
+ */
+export interface SettledStorageQuality {
+  readonly clampCondition?: 'protected' | 'warm' | 'wet' | 'frozen' | null;
+  readonly cellarRotPct?: number | null;
+  readonly storageLossPct?: number | null;
+  readonly sugarContentPct?: number | null;
+  readonly tarePct?: number | null;
+}
+
+/** Bounded clamp/rot dock from persisted root storage truth (0 = no dock). */
+export function rootStorageSettlementDock(
+  storage: SettledStorageQuality | null | undefined,
+): number {
+  if (storage === undefined || storage === null) return 0;
+  const clampCondition = storage.clampCondition ?? null;
+  const conditionDock =
+    clampCondition === 'frozen'
+      ? 0.1
+      : clampCondition === 'wet'
+        ? 0.07
+        : clampCondition === 'warm'
+          ? 0.04
+          : 0;
+  const rotShare = Math.max(
+    0,
+    Math.min(0.6, (storage.cellarRotPct ?? 0) / 100),
+  );
+  const lossShare = Math.max(
+    0,
+    Math.min(0.95, storage.storageLossPct ?? 0),
+  );
+  return Math.max(0, Math.min(0.6, Math.max(lossShare, conditionDock + rotShare)));
+}
 
 /** Resolves persisted lot quality into the shared settlement input. */
 export function lotQualityPricingInputs(
@@ -201,6 +240,7 @@ export function lotQualityPricingInputs(
   | 'proteinPct'
   | 'overheated'
   | 'refusalReason'
+  | 'storageQuality'
 > {
   const proteinPct = lot.proteinPct ?? lot.harvestReport?.proteinPct;
   return {
@@ -226,6 +266,9 @@ export function lotQualityPricingInputs(
     ...(typeof lot.refusalReason === 'string' && lot.refusalReason.length > 0
       ? { refusalReason: lot.refusalReason }
       : {}),
+    ...(lot.storageQuality === undefined || lot.storageQuality === null
+      ? {}
+      : { storageQuality: lot.storageQuality }),
   };
 }
 
@@ -572,6 +615,8 @@ export interface SettledLotPricingInput {
   readonly overheated?: boolean;
   /** Persisted crop-explicit refusal reason carried on the lot. */
   readonly refusalReason?: string | null;
+  /** Persisted root-lot storage truth (clamp condition, rot, sugar/tare). */
+  readonly storageQuality?: SettledStorageQuality | null;
 }
 
 /** Resolved per-unit sale price and the state signals behind it. */
@@ -803,6 +848,20 @@ export function settledLotPriceCents(
         : 0;
   const applyDock = (price: number): number =>
     dockCentsPerUnit > 0 ? Math.max(1, price - dockCentsPerUnit) : price;
+  // Persisted root storage truth docks the payable even before a Night decay
+  // pass rewrites `valueCents`; the cap never stacks on top of an already
+  // value-reduced lot because it is a `min` against the same grade quote.
+  const storageDock = rootStorageSettlementDock(input.storageQuality);
+  const applyStorageCap = (price: number): number =>
+    storageDock > 0
+      ? Math.min(
+          price,
+          Math.max(
+            1,
+            Math.round(gradeAdjustedMarketPriceCents * (1 - storageDock)),
+          ),
+        )
+      : price;
   if (
     settledValueCentsPerUnit !== null &&
     Number.isSafeInteger(settledValueCentsPerUnit) &&
@@ -823,7 +882,7 @@ export function settledLotPriceCents(
         : Math.min(settledValueCentsPerUnit, gradeAdjustedMarketPriceCents);
     return {
       priceCentsPerUnit: applyDock(
-        applyCounterpartyTerms(Math.max(1, payable)),
+        applyCounterpartyTerms(applyStorageCap(Math.max(1, payable))),
       ),
       settledValueCentsPerUnit,
       gradeAdjustedMarketPriceCents,
@@ -834,7 +893,7 @@ export function settledLotPriceCents(
   }
   return {
     priceCentsPerUnit: applyDock(
-      applyCounterpartyTerms(gradeAdjustedMarketPriceCents),
+      applyCounterpartyTerms(applyStorageCap(gradeAdjustedMarketPriceCents)),
     ),
     settledValueCentsPerUnit: null,
     gradeAdjustedMarketPriceCents,

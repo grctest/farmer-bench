@@ -35,6 +35,7 @@ import {
 } from './lifecycle-chains.ts';
 import { weanedPremiumCentsFromLot } from './livestock-value.ts';
 import { gradeMultiplier } from './market-sale-paths.ts';
+import { STRUCTURE_FAILED_CONDITION_PCT } from './infrastructure-service.ts';
 import type {
   InventoryLotState,
   StructureState,
@@ -600,6 +601,39 @@ export interface ProcessingBatchState {
 }
 
 /**
+ * Storage-condition multiplier on a finished batch's shelf life: a working
+ * cooler outlives a bench, a hot store does not, and a failed structure gives
+ * no benefit. Purpose: couples expiry to the holding structure's temperature
+ * (VA-09) without a caller label. Owner: value-added processing; Sync:
+ * `state.structures[].holdingTempC` / `condition` are the only inputs.
+ */
+export function finishedShelfLifeMultiplier(
+  state: FarmState,
+  batch: ProcessingBatchState,
+): number {
+  const lot = state.inventory.find((entry) => entry.id === batch.outputLotId);
+  const structureId = lot?.storageStructureId;
+  if (structureId === undefined) return 1;
+  const structure = state.structures.find((entry) => entry.id === structureId);
+  if (structure === undefined) return 1;
+  if (structure.condition <= STRUCTURE_FAILED_CONDITION_PCT) return 1;
+  const holding = structure.holdingTempC;
+  if (holding === undefined || !Number.isFinite(holding)) return 1;
+  if (holding <= 7) return 1.5;
+  if (holding <= 12) return 1.2;
+  if (holding >= 21) return 0.75;
+  return 1;
+}
+
+/** Effective shelf life in days for a finished batch in its current storage. */
+export function effectiveShelfLifeDays(
+  state: FarmState,
+  batch: ProcessingBatchState,
+): number {
+  return Math.round(batch.shelfLifeDays * finishedShelfLifeMultiplier(state, batch));
+}
+
+/**
  * Latest treatment-withdrawal tick inherited from the consumed lot's own herd.
  * Purpose: a clean herd's milk must not inherit another herd's withdrawal when
  * it enters a batch; Owner: value-added processing; Sync: uses the same source
@@ -639,7 +673,9 @@ export function finishedGoodSaleGate(
   if (batch !== undefined) {
     const now = clock.yearIndex * 365 + clock.day;
     const expires =
-      batch.producedYearIndex * 365 + batch.producedDay + batch.shelfLifeDays;
+      batch.producedYearIndex * 365 +
+      batch.producedDay +
+      effectiveShelfLifeDays(state, batch);
     if (now >= expires) return 'EXPIRED_PRODUCT';
   }
   if (batch?.sourceLotId === undefined || !traceabilityComplete(lot)) {
@@ -1260,7 +1296,9 @@ export function advanceProcessingNight(
   const now = clock.yearIndex * 365 + clock.day;
   const retainedBatches = activeProcessingBatches(state, batches);
   const expiryOrdinal = (batch: ProcessingBatchState): number =>
-    batch.producedYearIndex * 365 + batch.producedDay + batch.shelfLifeDays;
+    batch.producedYearIndex * 365 +
+    batch.producedDay +
+    effectiveShelfLifeDays(state, batch);
   const expired = retainedBatches.filter(
     (batch) => !batch.spoiled && now >= expiryOrdinal(batch),
   );

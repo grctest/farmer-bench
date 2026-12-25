@@ -6,7 +6,6 @@
 import grainHandlingCatalog from '../../catalog/data/grain-handling.json' with {
   type: 'json',
 };
-import { runDayFromCalendarDate } from '../../core/calendar.ts';
 import { CANONICAL_UNITS } from '../../core/units.ts';
 import { fieldMoaResistance } from '../agronomy.ts';
 import { assertBinEntryState } from '../bin-entry.ts';
@@ -26,7 +25,6 @@ import {
   isFertilizerProductId,
   isNitrogenFertilizerProductId,
 } from '../fertilizer.ts';
-import { isFlowerCropId } from '../flower-contract.ts';
 import { assertHarvestSummaryState } from '../harvest-summary.ts';
 import { assertInfrastructureState } from '../infrastructure-assets.ts';
 import { accountBalanceCents, assertLedgerBalanced } from '../ledger.ts';
@@ -52,7 +50,10 @@ import {
 } from '../scheduler/work-orders.ts';
 import { assertSoilState } from '../soil.ts';
 import { assertSoilTestRecord } from '../soil-test.ts';
-import { assertAdvancedSystemsState } from './invariants-advanced-systems.ts';
+import {
+  assertAdvancedSystemsState,
+  flowerCutLedgerError,
+} from './invariants-advanced-systems.ts';
 import {
   assertCareLedgers,
   assertCommunity,
@@ -509,7 +510,8 @@ function assertFoodSafetyState(state: FarmState): void {
         `lot ${lot.id} residueTestResult fineCents must be a non-negative safe integer`,
       );
     }
-    const retests = (lot as { residueTestRetests?: unknown }).residueTestRetests;
+    const retests = (lot as { residueTestRetests?: unknown })
+      .residueTestRetests;
     if (
       retests !== undefined &&
       (!Number.isSafeInteger(retests) || (retests as number) < 0)
@@ -1211,42 +1213,9 @@ function assertCropStands(state: FarmState): void {
     }
     // A persisted cut ledger must be internally consistent and exist on every ornamental
     // stand, or a stale or caller-authored counter could mint a cut after the plan is exhausted.
-    if (isFlowerCropId(stand.cropId) && stand.flowerCutting === undefined) {
-      throw new TypeError(
-        `field ${field.id} has a flower stand without a cut ledger`,
-      );
-    }
-    if (stand.flowerCutting !== undefined) {
-      const cutting = stand.flowerCutting;
-      const windowsValid = cutting.windows.every((window) => {
-        try {
-          return (
-            runDayFromCalendarDate(window.start.month, window.start.day) <=
-            runDayFromCalendarDate(window.end.month, window.end.day)
-          );
-        } catch {
-          return false;
-        }
-      });
-      if (
-        !Number.isSafeInteger(cutting.expectedCutsPerYear) ||
-        cutting.expectedCutsPerYear < 1 ||
-        cutting.maturityStage !== 'flowering' ||
-        cutting.windows.length === 0 ||
-        !windowsValid ||
-        !Number.isSafeInteger(cutting.cutsThisYear) ||
-        cutting.cutsThisYear < 0 ||
-        cutting.cutsThisYear > cutting.expectedCutsPerYear ||
-        !Number.isSafeInteger(cutting.cycleStartYearIndex) ||
-        cutting.cycleStartYearIndex < 0 ||
-        !Number.isSafeInteger(cutting.cycleStartDay) ||
-        cutting.cycleStartDay < 1 ||
-        cutting.cycleStartDay > 365
-      ) {
-        throw new TypeError(
-          `field ${field.id} has an invalid flower cut ledger`,
-        );
-      }
+    const flowerCutError = flowerCutLedgerError(`field ${field.id}`, stand);
+    if (flowerCutError !== null) {
+      throw new TypeError(flowerCutError);
     }
     if (stand.qualityAccumulator !== null) {
       const accumulator = stand.qualityAccumulator;
@@ -1866,10 +1835,9 @@ function assertMarket(state: FarmState): void {
         (contract.scaleShrinkQuantity ?? 0) !== 0 ||
         (contract.moistureRejectedQuantity ?? 0) !== 0);
     const contractType = contract.type ?? 'forward';
-    const deferredTermsInvalid =
-      excusedStatus
-        ? false
-        : contractType === 'deferred_pay'
+    const deferredTermsInvalid = excusedStatus
+      ? false
+      : contractType === 'deferred_pay'
         ? !Number.isSafeInteger(contract.paymentYearIndex) ||
           (contract.paymentYearIndex ?? -1) < contract.deliveryYearIndex ||
           !Number.isSafeInteger(contract.paymentDay) ||
@@ -1931,8 +1899,8 @@ function assertMarket(state: FarmState): void {
               contract.deliveredQuantity -
               (contract.scaleShrinkQuantity ?? 0),
           ) > 1e-8)) ||
-      ((contract.moistureRejectedQuantity ?? 0) < 0 ||
-        (contract.moistureRejectedQuantity ?? 0) > contract.quantity) ||
+      (contract.moistureRejectedQuantity ?? 0) < 0 ||
+      (contract.moistureRejectedQuantity ?? 0) > contract.quantity ||
       (contract.status === 'open' &&
         (contract.deliveredQuantity !== 0 ||
           contract.shortfallQuantity !== 0 ||

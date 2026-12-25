@@ -36,6 +36,7 @@ import {
   adjustReputation,
   COUNTERPARTY,
   getReputationScore,
+  LENDER_REPUTATION_KEY,
   recordSaleReputation,
 } from './reputation.ts';
 import type { FarmState, TermLoanState } from './state/types.ts';
@@ -394,11 +395,40 @@ export function repayOperatingLine(
       },
     ],
   );
-  return {
+  const repaid = {
     ...posted,
     finance: {
       ...posted.finance,
       debtCents: state.finance.debtCents - payment,
+    },
+  };
+  return repaid.finance.debtCents === 0
+    ? recordOperatingLinePayoffCredit(repaid)
+    : repaid;
+}
+
+/**
+ * Bounded positive lender-standing recovery for a full operating-line payoff.
+ * Purpose: lender standing (OLC-14) had only a default-hit path; a clean
+ * payoff earns a small reputation credit through the same `adjustReputation`
+ * authority, at most once per crop year so it cannot be farmed.
+ */
+function recordOperatingLinePayoffCredit(state: FarmState): FarmState {
+  const key = `lender_repaid_full:${state.clock.yearIndex}`;
+  const funds = state.programsState?.funds ?? {};
+  if (funds[key] === 1) return state;
+  const bumped = adjustReputation(
+    state,
+    LENDER_REPUTATION_KEY,
+    3,
+    'operating line repaid in full',
+    state.clock,
+  );
+  return {
+    ...bumped,
+    programsState: {
+      applications: bumped.programsState?.applications ?? [],
+      funds: { ...(bumped.programsState?.funds ?? {}), [key]: 1 },
     },
   };
 }

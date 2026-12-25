@@ -1533,6 +1533,26 @@ export type HerdObservation = Simplify<
       readonly tankSafeMaxC?: number;
       readonly tankFullDumpC?: number;
       readonly dumpShare?: number;
+      /** Feedlot pen condition band from the same helper the nightly gain uses. */
+      readonly penConditionBand?: 'clean' | 'wet' | 'muddy' | 'frozen';
+      /** Barn ammonia in ppm for a feedlot, from ammoniaPpmForHerd. */
+      readonly ammoniaPpm?: number;
+      /** Dam-side calving risk for a bred herd, from the same helper get_herd_status uses. */
+      readonly dystociaRisk?: {
+        readonly sireWeightKnown: boolean;
+        readonly severity: 'routine' | 'watch' | 'severe';
+        readonly score: number;
+        readonly reasons: readonly string[];
+      };
+      /** Newborn colostrum window and feeding counts, from colostrumStatus. */
+      readonly colostrum?: {
+        readonly windowOpen: boolean;
+        readonly reserveL: number;
+        readonly calvesFed: number;
+        readonly calvesMissed: number;
+        readonly newborns: number;
+        readonly ageDays: number | null;
+      };
       readonly predationRiskBand?: string;
       readonly predationProtectionPct?: number;
       readonly predationRecoverySteps?: readonly string[];
@@ -1677,10 +1697,22 @@ export type HerdObservation = Simplify<
           readonly action: string;
         };
       };
+      /** Brooder reading for a poultry flock, from assessBrooder. */
+      readonly brooder?: {
+        readonly tempC: number;
+        readonly targetC: number;
+        readonly code: 'BROODER_COLD' | 'BROODER_OK' | 'BROODER_HOT';
+        readonly healthPenalty: number;
+        readonly note: string;
+      };
+      /** Poultry floor litter condition; below the low band costs health. */
+      readonly litterConditionPct?: number;
       /** Poultry flock program readout; present only for a layer or broiler flock. */
       readonly flock?: {
         readonly registered: boolean;
         readonly photoperiodHours: number;
+        /** Photoperiod at which the lay curve flattens (engine stimulatory point). */
+        readonly stimulatoryHours?: number;
         readonly daysToMolt: number | null;
         readonly moltRecoveryRemaining: number;
         readonly enablingTool: string;
@@ -2045,6 +2077,8 @@ export interface HerdCareObservation {
   readonly herdId: string;
   readonly due: readonly string[];
   readonly neglected: boolean;
+  /** Daily health points careStatus charges while the herd is neglected. */
+  readonly healthPenaltyPerDay?: number;
   readonly withdrawalTicks: number;
   readonly disease?: {
     readonly pathogen: string;

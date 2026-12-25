@@ -82,7 +82,7 @@ export function toScoutingObservationState(
     day: record.observedAt.day,
     focus: record.focus,
     pressure,
-    uncertainty: clampUnit(record.noiseMultiplier * 0.25),
+    uncertainty: clampUnit(1 - record.observation.precision),
     source: record.noiseMultiplier < 1 ? 'sensor' : 'walk',
     ...(treatment === undefined ? {} : { treatment }),
   };

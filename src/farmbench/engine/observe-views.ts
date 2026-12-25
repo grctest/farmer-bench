@@ -17,6 +17,8 @@ import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
 import type { LoadedCatalogBundle } from '../catalog/loader.ts';
 import type { EcosystemProgram } from '../catalog/schemas.ts';
 import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
+import { pledgedCollateralHeadroomCents } from './credit.ts';
+import { deriveCollateralFunds, lenderLineLimitCents } from './lender.ts';
 import { compareCodeUnits } from '../core/canonical.ts';
 import {
   isRowCrop,
@@ -162,7 +164,11 @@ import {
   amesPrecipitationAnchorGapForSeason,
   amesSolarAnchorGapMm,
 } from './calibrated-weather.ts';
-import { careStatus, latestHerdDiagnostics } from './care.ts';
+import {
+  careStatus,
+  damSideDystociaRisk,
+  latestHerdDiagnostics,
+} from './care.ts';
 import {
   certificationActivationNote,
   certificationExpectedRecords,
@@ -271,7 +277,6 @@ import {
   theftUpliftForKind,
 } from './farm-security.ts';
 import { upcomingObligationItems } from './finance/obligations-night.ts';
-import { taxableIncomeIncludingPatronageCents } from './finance/transfers-night.ts';
 import {
   customWorkBuyerStanding,
   publishedCustomWorkOffers,
@@ -353,12 +358,14 @@ import {
   withdrawalTicksRemaining,
 } from './livestock-health.ts';
 import {
+  ammoniaPpmForHerd,
   BEDDING_DRY_DAYS,
   FLY_WINDOW_DAYS,
   isFlySeason,
   penConditionBand,
 } from './livestock-husbandry.ts';
 import { assessColdWetNewborn, cullPriceCurve } from './livestock-ration.ts';
+import { colostrumStatus } from './livestock-nutrition.ts';
 import { milkHoldStatus } from './livestock-reportable.ts';
 import { farmWelfare, herdWelfare } from './livestock-welfare.ts';
 import {
@@ -550,7 +557,7 @@ import {
   SPECIALTY_TASK_REQUIREMENTS,
   TASK_KIND_SPECS,
 } from './task-assignments.ts';
-import { stateDerivedTaxPosition } from './tax.ts';
+import { stateDerivedTaxPosition, taxYearIncomeCents } from './tax.ts';
 import { effectiveDrainageCoefficientMmPerDay } from './tile-drainage.ts';
 import {
   transplantAlerts,
@@ -2082,7 +2089,8 @@ export function buildSalesObservationSlices(
   if (coop !== undefined) {
     slices.coopPatronage = {
       cashPatronageCents: coop.cashPatronageCents ?? 0,
-      taxableIncomeCents: taxableIncomeIncludingPatronageCents(state),
+      // CP-08: scope to the current crop year; taxYearIncomeCents includes coop_patronage (cash and equity legs).
+      taxableIncomeCents: taxYearIncomeCents(state),
       lastPatronageYearIndex: coop.lastPatronageYearIndex ?? null,
       enablingTool: 'get_coop_status',
     };
@@ -4720,6 +4728,7 @@ function projectHerdBlocks(
               herd,
               todayWeather === undefined ? undefined : weatherView.tMinC,
             ),
+            ammoniaPpm: Math.round(ammoniaPpmForHerd(herd) * 10) / 10,
           }
         : {}),
       ...(herd.speciesId === 'dairy_cow'
@@ -4767,6 +4776,30 @@ function projectHerdBlocks(
               },
             };
           })()
+        : {}),
+      ...(/beef|dairy|cow|cattle/.test(herd.speciesId)
+        ? {
+            dystociaRisk: (() => {
+              const risk = damSideDystociaRisk(herd);
+              return {
+                sireWeightKnown: risk.sireWeightKnown,
+                severity: risk.severity,
+                score: risk.score,
+                reasons: risk.reasons,
+              };
+            })(),
+            colostrum: (() => {
+              const status = colostrumStatus(herd, clock);
+              return {
+                windowOpen: status.windowOpen,
+                reserveL: status.reserveL,
+                calvesFed: status.calvesFed,
+                calvesMissed: status.calvesMissed,
+                newborns: status.newborns,
+                ageDays: status.ageDays,
+              };
+            })(),
+          }
         : {}),
       ...(() => {
         const risk = riskViews.find((view) => view.herdId === herd.id);
@@ -5357,6 +5390,7 @@ export function buildObservationContext(
         due: [...status.reasons],
         beddingAgeDays: status.lastBeddingDays,
         neglected: status.neglected,
+        healthPenaltyPerDay: status.healthPenaltyPerDay,
         withdrawalTicks: Math.max(
           0,
           ...(herd.treatments ?? []).map((treatment) =>
@@ -5847,10 +5881,31 @@ export function buildObservationTail(
 
   const obligations = upcomingObligationItems(state, 14);
   // The operating line is available credit, not cash: a payable wall is only
-  // real when cash plus undrawn line headroom cannot cover it.
-  const lineHeadroomCents = Math.max(
+  // real when cash plus undrawn line headroom cannot cover it. The persisted
+  // lender package ceiling (plus pledged-collateral headroom) caps the draw.
+  const nominalHeadroomCents = Math.max(
     0,
     state.finance.operatingLineCents - state.finance.debtCents,
+  );
+  const lenderLimitCents = lenderLineLimitCents(
+    state.programsState?.funds ?? {},
+    clock.yearIndex,
+  );
+  const persistedHeadroomCents =
+    lenderLimitCents === null
+      ? nominalHeadroomCents
+      : Math.max(
+          0,
+          lenderLimitCents +
+            pledgedCollateralHeadroomCents(
+              deriveCollateralFunds(state),
+              state.programsState?.applications ?? [],
+            ) -
+            state.finance.debtCents,
+        );
+  const lineHeadroomCents = Math.min(
+    nominalHeadroomCents,
+    persistedHeadroomCents,
   );
   const availableCoverCents = state.finance.cashCents + lineHeadroomCents;
   let cumulativePayables = 0;
@@ -5888,7 +5943,7 @@ export function buildObservationTail(
           // A payable wall is a solvency prompt: critical keeps it ahead of
           // routine high alerts when the prompt trims to its cap.
           severity: 'critical' as const,
-          message: `Projected cash shortfall: ${obligations.totalCents - state.finance.cashCents} cents of payables due within 14 days exceed cash on hand; call project_cash_flow to plan cover`,
+          message: `Projected cash shortfall: ${obligations.totalCents - availableCoverCents} cents of payables due within 14 days exceed cash plus undrawn operating-line headroom; call project_cash_flow to plan cover`,
           enablingTool: 'project_cash_flow',
         },
       ]

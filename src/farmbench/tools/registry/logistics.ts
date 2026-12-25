@@ -1496,7 +1496,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           lotId.startsWith('L-') && lotId.endsWith('-ELEV')
             ? lotId.slice(2, -5)
             : lotId;
-        const ticketId = elevatorSettlementTicketId({
+        let ticketId = elevatorSettlementTicketId({
           lotId,
           yearIndex: state.clock.yearIndex,
           day: state.clock.day,
@@ -1686,6 +1686,43 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           lot.quantity,
           numberArg(input, 'quantityBu', lot.quantity),
         );
+        // A partial settlement leaves the lot alive, so its replay key carries
+        // the settled bushels. A retried partial matches its own key (rejected)
+        // while a second, differently sized partial gets a fresh key. Whole-lot
+        // settlements keep the base id.
+        if (quantity < lot.quantity - 1e-9) {
+          const settledBu = Math.round(quantity * 1000) / 1000;
+          // Same-day partial settlements need distinct replay keys even when
+          // the settled bushels repeat, so include the per-lot/day settlement
+          // index. Replays echo the issued `ticketId`, which the early guard
+          // matches verbatim.
+          const priorSameDay = (state.elevator?.settlements ?? []).filter(
+            (settlement) =>
+              settlement.lotId === lotId &&
+              settlement.yearIndex === state.clock.yearIndex &&
+              settlement.day === state.clock.day,
+          ).length;
+          ticketId = `${elevatorSettlementTicketId({
+            lotId,
+            yearIndex: state.clock.yearIndex,
+            day: state.clock.day,
+            workOrderId,
+          })}-Q${settledBu}-N${priorSameDay + 1}`;
+          const partialReplay = (state.elevator?.settlements ?? []).find(
+            (settlement) => settlement.ticketId === ticketId,
+          );
+          if (partialReplay !== undefined) {
+            return {
+              state,
+              code: 'ALREADY_SETTLED',
+              data: {
+                ticketId: partialReplay.ticketId,
+                lotId,
+                workOrderId,
+              },
+            };
+          }
+        }
         const queueDest = lot.storageStructureId ?? 'elevator';
         const receiving = unifiedReceivingQueue(
           state,

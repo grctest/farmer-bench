@@ -1319,26 +1319,28 @@ export function EquipmentDesk({
             </div>
             {fuel.yardCapacityL === undefined ||
             fuel.yardCapacityL <= 0 ? null : (
-              <MetricGauge
-                label="Yard diesel"
-                value={Math.round(
-                  (fuel.yardDieselL / fuel.yardCapacityL) * 100,
+              <>
+                <MetricGauge
+                  label="Yard diesel"
+                  value={Math.round(
+                    (fuel.yardDieselL / fuel.yardCapacityL) * 100,
+                  )}
+                  tone={
+                    fuel.yardDieselL <= 0
+                      ? 'danger'
+                      : fuel.yardDieselL / fuel.yardCapacityL < 0.2
+                        ? 'warning'
+                        : 'success'
+                  }
+                />
+                {reserveTotalL === undefined || reserveTotalL <= 0 ? null : (
+                  <p className={`text-[10px] ${MUTED}`}>
+                    Machine reserve floor: {reserveTotalL} L across the fleet
+                    is kept unreachable in machine tanks; field work pauses
+                    when a tank is down to its reserve.
+                  </p>
                 )}
-                tone={
-                  fuel.yardDieselL <= 0
-                    ? 'danger'
-                    : fuel.yardDieselL / fuel.yardCapacityL < 0.2
-                      ? 'warning'
-                      : 'success'
-                }
-              />
-              {reserveTotalL === undefined || reserveTotalL <= 0 ? null : (
-                <p className={`text-[10px] ${MUTED}`}>
-                  Machine reserve floor: {reserveTotalL} L across the fleet is
-                  kept unreachable in machine tanks; field work pauses when a
-                  tank is down to its reserve.
-                </p>
-              )}
+              </>
             )}
             {dieselMarketRow?.changeCents === undefined ? null : (
               <>

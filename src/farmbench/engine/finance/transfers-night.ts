@@ -36,9 +36,10 @@ import {
 
 // @lat: [[finance-night#Night finance internals#Transfers and compliance]]
 /**
- * Taxable income including cooperative patronage cash. `coop_patronage` is an
- * income account, so a distribution is taxable when received; tax measurement
- * should delegate to this list rather than maintain a shorter one.
+ * Taxable income including cooperative patronage. Both legs of a patronage
+ * split — cash and allocated equity — are qualified allocations that are
+ * taxable on receipt, so both credit the `coop_patronage` income account; tax
+ * measurement should delegate to this list rather than maintain a shorter one.
  */
 export function taxableIncomeIncludingPatronageCents(state: FarmState): number {
   const incomeAccounts = [
@@ -391,6 +392,7 @@ export function crpRentalNight(
       (application) => application.startsWith('crp:'),
     );
     const unenrolled: string[] = [];
+    let processedCount = 0;
     let remainingCapCents = CALIBRATED_PROGRAMS.crp.annualCapCents;
     for (const key of enrolled) {
       const parcelId = key.slice('crp:'.length);
@@ -405,6 +407,7 @@ export function crpRentalNight(
           lease.conservationRestriction?.code === CRP_COVER_RESTRICTION_CODE,
       );
       if (parcel.tenure === 'leased' && activeLease === undefined) continue;
+      processedCount += 1;
       const breached = crpCoverCashCropBreached(next, parcelId);
       if (breached) {
         if (activeLease !== undefined) {
@@ -490,13 +493,15 @@ export function crpRentalNight(
         },
       };
     }
-    next = {
-      ...next,
-      programsState: {
-        applications: next.programsState?.applications ?? [],
-        funds: { ...(next.programsState?.funds ?? {}), [paidKey]: 1 },
-      },
-    };
+    if (processedCount > 0) {
+      next = {
+        ...next,
+        programsState: {
+          applications: next.programsState?.applications ?? [],
+          funds: { ...(next.programsState?.funds ?? {}), [paidKey]: 1 },
+        },
+      };
+    }
   }
   return next;
 }

@@ -2604,6 +2604,7 @@ const getDrainageRisk: OrderedToolDefinition = {
       const blowoutProbability = blowoutProbabilityForField({
         field,
         rainMm,
+        yearIndex: state.clock.yearIndex,
       });
       const sedimentLossKgHa =
         drainage === undefined
@@ -2643,7 +2644,11 @@ const getDrainageRisk: OrderedToolDefinition = {
           sedimentLossKgHa,
           trafficabilityReason: soilTrafficabilityReason(field.soil),
           enablingTool:
-            drainage?.tileInstalled === true ? 'repair_tile' : 'install_tile',
+            drainage?.tileInstalled !== true
+              ? 'install_tile'
+              : drainage.tileBlowout === true
+                ? 'repair_tile'
+                : 'manage_water_ops',
         },
       };
     },

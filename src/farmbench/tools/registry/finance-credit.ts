@@ -1371,7 +1371,11 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
                 0,
                 payoffCents - state.finance.cashCents,
               ),
-              enablingTool: 'borrow_operating_line',
+              // An operating-line draw raises the payoff by the same amount it
+              // adds to cash, so the hint names a non-debt cash source instead.
+              enablingTool: 'sell_spot',
+              reasonDetail:
+                'operating-line borrowing cannot close this gap: it raises the operating principal by the amount borrowed',
             },
           };
         }

@@ -161,13 +161,29 @@ export function buyAutomationAsset(
     return { ok: false, code: 'VALIDATION_ERROR' };
   }
   const assets = state.extendedSystems?.automationAssets?.assets ?? [];
+  // Kinds whose Night effect reads no linked enterprise are farm-wide, so a
+  // distinct `linkedId` cannot scope a second unit: refuse same-kind duplicates
+  // outright instead of letting a new id bypass the one-time purchase gate.
+  const linkedIdIgnored =
+    kind === 'grain_dryer_controller' ||
+    kind === 'security_camera' ||
+    kind === 'generator_auto_transfer';
+  if (!linkedIdIgnored && linkedId !== undefined && linkedId !== '') {
+    const exists =
+      profile.scaleBasis === 'head'
+        ? state.livestock.some((herd) => herd.id === linkedId)
+        : state.fields.some((field) => field.id === linkedId);
+    if (!exists) return { ok: false, code: 'UNKNOWN_ID' };
+  }
   // A second unit of the same kind (or a second link to the same enterprise)
   // is refused before any cash or ledger posting; the generator install is
   // likewise a one-time event, not additive capacity from a duplicate switch.
   const duplicate = assets.some(
     (asset) =>
       asset.kind === kind &&
-      (linkedId === undefined || asset.linkedId === undefined
+      (linkedIdIgnored ||
+      linkedId === undefined ||
+      asset.linkedId === undefined
         ? true
         : asset.linkedId === linkedId),
   );

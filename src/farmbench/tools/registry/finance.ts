@@ -84,6 +84,7 @@ import {
 } from '../../engine/credit.ts';
 import { farmAcreageForAid } from '../../engine/disaster-aid.ts';
 import { upcomingObligationItems } from '../../engine/finance/obligations-night.ts';
+import { operatingLineRateBps } from '../../engine/finance/lending-night.ts';
 import {
   applyCustomWorkStandingHit,
   borrowOperatingLine,
@@ -1297,6 +1298,12 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         const obligations = upcomingObligationItems(state, requested);
         const projectedBalanceCents =
           state.finance.cashCents - obligations.totalCents;
+        const availableCreditCents = Math.max(
+          0,
+          state.finance.operatingLineCents - state.finance.debtCents,
+        );
+        const projectedBalanceWithCreditCents =
+          projectedBalanceCents + availableCreditCents;
         const historicalLedgerCashFlow = buildCashFlowReport(state.ledger);
         return {
           state,
@@ -1307,8 +1314,12 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             obligations,
             cashOnHandCents: state.finance.cashCents,
             projectedBalanceCents,
+            availableCreditCents,
+            projectedBalanceWithCreditCents,
             shortfallCents: Math.max(0, -projectedBalanceCents),
             critical: projectedBalanceCents < 0,
+            coveredByLineCredit:
+              projectedBalanceCents < 0 && projectedBalanceWithCreditCents >= 0,
             historicalLedgerCashFlow,
             ledgerCashFlow: historicalLedgerCashFlow,
           },
@@ -1511,6 +1522,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               0,
               state.finance.operatingLineCents - state.finance.debtCents,
             ),
+            lineRateBps: operatingLineRateBps(state, state.clock),
             operatingLine: {
               tierCapCents: state.finance.operatingLineCents,
               persistedLineLimitCents: lenderLineLimitCents(
@@ -1584,8 +1596,6 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         const whatIf = input['whatIf'] === true;
         const applications = state.programsState?.applications ?? [];
         const persistedRating = creditRatingFromApplications(applications);
-        const authoritativeRating =
-          persistedRating === 'D' ? 'C' : persistedRating;
         const ignoredRateArgs = CREDIT_RATE_TENOR_ARG_KEYS.filter(
           (key) => key !== 'baseRateBps' && input[key] !== undefined,
         );
@@ -1785,11 +1795,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
                 rating: persistedRating,
               }),
               rating: persistedRating,
-              rateBps: creditRateBps(
-                'operating_line',
-                authoritativeRating,
-                DEFAULT_PRIME_PCT,
-              ),
+              rateBps: operatingLineRateBps(state, state.clock),
             },
             ...(whatIf
               ? {
@@ -1823,11 +1829,13 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             })),
             defaultedLoanId: state.finance?.defaultedLoanId ?? null,
             primePct: DEFAULT_PRIME_PCT,
-            rateBps: creditRateBps(
-              'operating_line',
-              persistedRating === 'D' ? 'C' : persistedRating,
-              DEFAULT_PRIME_PCT,
-            ),
+            rateBps: whatIf
+              ? creditRateBps(
+                  'operating_line',
+                  persistedRating === 'D' ? 'C' : persistedRating,
+                  DEFAULT_PRIME_PCT,
+                )
+              : operatingLineRateBps(state, state.clock),
             nextDue: upcomingObligationItems(state, 30).items[0] ?? null,
             pledgedCollateral,
             pledgedCollateralIds: collateralIds,

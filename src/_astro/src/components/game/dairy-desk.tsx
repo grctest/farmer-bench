@@ -182,6 +182,12 @@ function HerdMilkRoom({
         <dd className="text-right tabular-nums">
           {dumpShareText(row.dumpShare)}
         </dd>
+        <dt className={MUTED}>Cooler capacity</dt>
+        <dd className="text-right tabular-nums">
+          {row.coolerCapacityCPerTick === undefined
+            ? 'Not reported'
+            : `${row.coolerCapacityCPerTick} °C/tick`}
+        </dd>
         <dt className={MUTED}>Product units</dt>
         <dd className="text-right tabular-nums">
           {row.productUnits === undefined
