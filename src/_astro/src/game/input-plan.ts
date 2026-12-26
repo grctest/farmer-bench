@@ -555,14 +555,18 @@ export interface NitrogenPlannerView {
   readonly fertilizerPriceCentsPerLb?: number;
   /** MRTN rate priced at the published fertilizer quote; an estimate. */
   readonly mrtnCostCents?: number;
+  /** Projected grain protein for a barley field, from the engine field read. */
+  readonly projectedGrainProteinPct?: number;
+  /** Published malting protein band, [min, max] percent. */
+  readonly maltingProteinBandPct?: readonly number[];
 }
 
 /**
  * Nitrogen planner rows: the soil-N pool and daily flux the field
  * observation publishes, the nutrient advisory's MRTN band and rotation
- * credits, and the fertilizer quote's price per pound. Split-N staging lives
- * in the fertilize work-order preview; projected grain protein is not
- * published to the web client, so neither is reconstructed here.
+ * credits, the fertilizer quote's price per pound, and the engine's barley
+ * protein read and malting band. Split-N staging lives in the fertilize
+ * work-order preview.
  */
 export function nitrogenPlannerViews(
   fields: readonly unknown[],
@@ -602,6 +606,13 @@ export function nitrogenPlannerViews(
       finiteNumber(flux['leachingKgHa']) ??
       finiteNumber(record['leachingKgHa']);
     const mrtn = advice?.mrtn;
+    const projectedGrainProteinPct = finiteNumber(
+      record['projectedGrainProteinPct'],
+    );
+    const bandValue = record['maltingProteinBandPct'];
+    const maltingProteinBandPct = Array.isArray(bandValue)
+      ? bandValue.filter((entry): entry is number => typeof entry === 'number')
+      : undefined;
     if (
       soilNitrateKgHa === undefined &&
       soilAmmoniumKgHa === undefined &&
@@ -611,12 +622,20 @@ export function nitrogenPlannerViews(
       denitrificationKgHa === undefined &&
       leachingKgHa === undefined &&
       advice?.soilNitrogenLbAc === undefined &&
-      mrtn === undefined
+      mrtn === undefined &&
+      projectedGrainProteinPct === undefined
     ) {
       return;
     }
     rows.push({
       id,
+      ...(projectedGrainProteinPct === undefined
+        ? {}
+        : { projectedGrainProteinPct }),
+      ...(maltingProteinBandPct === undefined ||
+      maltingProteinBandPct.length < 2
+        ? {}
+        : { maltingProteinBandPct }),
       ...(soilNitrateKgHa === undefined ? {} : { soilNitrateKgHa }),
       ...(soilAmmoniumKgHa === undefined ? {} : { soilAmmoniumKgHa }),
       ...(activeOrganicNKgHa === undefined ? {} : { activeOrganicNKgHa }),

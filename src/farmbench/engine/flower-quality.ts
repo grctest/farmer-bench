@@ -144,6 +144,130 @@ export interface FlowerNightInput {
 export const NO_COOLER_TEMPERATURE_C = 24;
 export const NO_COOLER_RH_PCT = 55;
 
+/** Resolved holding inputs and per-day penalties behind one flower night pass. */
+interface FlowerDecayParameters {
+  readonly mode: 'cooler' | 'no_cooler';
+  readonly temperatureC: number;
+  readonly rhPct: number;
+  readonly temperaturePenalty: number;
+  readonly humidityPenalty: number;
+  readonly spoilageFactor: number;
+  readonly decayPerDay: number;
+}
+
+function flowerDecayParameters(input: FlowerNightInput): FlowerDecayParameters {
+  const linkedCooler =
+    typeof input.holdingTemperatureC === 'number' ||
+    typeof input.holdingRhPct === 'number';
+  const mode = input.holdingMode ?? (linkedCooler ? 'cooler' : 'no_cooler');
+  const temperatureC =
+    mode === 'no_cooler'
+      ? NO_COOLER_TEMPERATURE_C
+      : (input.holdingTemperatureC ?? 12);
+  const rhPct =
+    mode === 'no_cooler' ? NO_COOLER_RH_PCT : (input.holdingRhPct ?? 70);
+  const temperaturePenalty = clamp((temperatureC - 4) * 0.18, 0, 3);
+  const humidityPenalty = rhPct < 80 ? clamp((80 - rhPct) * 0.03, 0, 2) : 0;
+  const spoilageFactor = Number.isFinite(input.spoilageFactor)
+    ? Math.max(1, Math.min(2, input.spoilageFactor ?? 1))
+    : 1;
+  const decayPerDay =
+    (1 + temperaturePenalty + humidityPenalty) * spoilageFactor;
+  return {
+    mode,
+    temperatureC,
+    rhPct,
+    temperaturePenalty,
+    humidityPenalty,
+    spoilageFactor,
+    decayPerDay,
+  };
+}
+
+/** Per-day decay rate and the one-night grade step for a held flower lot. */
+export interface FlowerDecayProfile {
+  readonly mode: 'cooler' | 'no_cooler';
+  readonly holdingTemperatureC: number;
+  readonly holdingRhPct: number;
+  readonly temperaturePenalty: number;
+  readonly humidityPenalty: number;
+  readonly spoilageFactor: number;
+  readonly decayPerDay: number;
+  /** Grade after one more night at these holding conditions. */
+  readonly nextGrade: FlowerGrade;
+  /** Why the grade can step, when it does. */
+  readonly nextGradeReason?: string;
+}
+
+/**
+ * Resolves the decay profile behind the next night pass without mutating a lot.
+ * Purpose: the bench can show the per-day rate, the warm/humidity penalty and
+ * the grade the next night would settle at, from the same math as
+ * `advanceFlowerQuality`.
+ */
+export function flowerDecayProfile(
+  input: FlowerNightInput,
+): FlowerDecayProfile {
+  const params = flowerDecayParameters(input);
+  const next = advanceFlowerQuality({ ...input, days: 1 });
+  const initial = input.quality.initialVaseLifeDays;
+  const remainingAfterNight =
+    input.quality.remainingVaseLifeDays - params.decayPerDay;
+  const damageAfterNight = Math.round(
+    clamp(input.quality.damagePct + params.decayPerDay * 2, 0, 100),
+  );
+  let nextGradeReason: string | undefined;
+  if (next.grade !== input.quality.grade) {
+    if (remainingAfterNight <= 0 || damageAfterNight >= 75) {
+      nextGradeReason = 'vase life exhausted or damage at 75%';
+    } else if (remainingAfterNight < initial * 0.35 || damageAfterNight >= 45) {
+      nextGradeReason = 'vase life below 35% of initial or damage at 45%';
+    } else if (remainingAfterNight < initial * 0.65 || damageAfterNight >= 25) {
+      nextGradeReason = 'vase life below 65% of initial or damage at 25%';
+    }
+  }
+  return {
+    mode: params.mode,
+    holdingTemperatureC: params.temperatureC,
+    holdingRhPct: params.rhPct,
+    temperaturePenalty: Math.round(params.temperaturePenalty * 100) / 100,
+    humidityPenalty: Math.round(params.humidityPenalty * 100) / 100,
+    spoilageFactor: params.spoilageFactor,
+    decayPerDay: Math.round(params.decayPerDay * 100) / 100,
+    nextGrade: next.grade,
+    ...(nextGradeReason === undefined ? {} : { nextGradeReason }),
+  };
+}
+
+/** One step of the monotonic vase-life curve for a held flower lot. */
+export interface FlowerVaseLifeCurvePoint {
+  readonly inDays: number;
+  readonly remainingVaseLifeDays: number;
+  readonly grade: FlowerGrade;
+}
+
+/**
+ * Bounded monotonic vase-life curve from the same per-night decay math as
+ * `advanceFlowerQuality`. Stops when the bunch reaches zero vase life.
+ */
+export function flowerVaseLifeCurve(
+  input: FlowerNightInput,
+  days = 7,
+): readonly FlowerVaseLifeCurvePoint[] {
+  const points: FlowerVaseLifeCurvePoint[] = [];
+  let quality = input.quality;
+  for (let inDays = 1; inDays <= days; inDays += 1) {
+    quality = advanceFlowerQuality({ ...input, quality, days: 1 });
+    points.push({
+      inDays,
+      remainingVaseLifeDays: quality.remainingVaseLifeDays,
+      grade: quality.grade,
+    });
+    if (quality.remainingVaseLifeDays <= 0) break;
+  }
+  return points;
+}
+
 /**
  * Degrades flower quality and downgrades the grade monotonically. Purpose:
  * perishable inventory cannot hold premium value forever. Owner:
@@ -156,32 +280,24 @@ export function advanceFlowerQuality(
     throw new RangeError('flower decay days must be non-negative and finite');
   }
   if (input.days === 0) return input.quality;
-  const linkedCooler =
-    typeof input.holdingTemperatureC === 'number' ||
-    typeof input.holdingRhPct === 'number';
-  const mode = input.holdingMode ?? (linkedCooler ? 'cooler' : 'no_cooler');
-  const temperature =
-    mode === 'no_cooler'
-      ? NO_COOLER_TEMPERATURE_C
-      : (input.holdingTemperatureC ?? 12);
-  const humidity =
-    mode === 'no_cooler' ? NO_COOLER_RH_PCT : (input.holdingRhPct ?? 70);
-  const temperaturePenalty = clamp((temperature - 4) * 0.18, 0, 3);
-  const humidityPenalty =
-    humidity < 80 ? clamp((80 - humidity) * 0.03, 0, 2) : 0;
-  const spoilage = Number.isFinite(input.spoilageFactor)
-    ? Math.max(1, Math.min(2, input.spoilageFactor ?? 1))
-    : 1;
-  const decayPerDay = (1 + temperaturePenalty + humidityPenalty) * spoilage;
+  const params = flowerDecayParameters(input);
   const remaining = Math.max(
     0,
-    input.quality.remainingVaseLifeDays - input.days * decayPerDay,
+    input.quality.remainingVaseLifeDays - input.days * params.decayPerDay,
   );
   const turgorPct = Math.round(
-    clamp(input.quality.turgorPct - input.days * decayPerDay * 3, 0, 100),
+    clamp(
+      input.quality.turgorPct - input.days * params.decayPerDay * 3,
+      0,
+      100,
+    ),
   );
   const damagePct = Math.round(
-    clamp(input.quality.damagePct + input.days * decayPerDay * 2, 0, 100),
+    clamp(
+      input.quality.damagePct + input.days * params.decayPerDay * 2,
+      0,
+      100,
+    ),
   );
   let index = GRADE_ORDER.indexOf(input.quality.grade);
   if (index < 0) index = 0;

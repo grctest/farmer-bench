@@ -119,6 +119,7 @@ export interface StructureStatus {
  */
 export function structureStatus(structure: {
   readonly condition: number;
+  readonly status?: 'healthy' | 'watch' | 'heating' | 'failed';
   readonly stormDamagePct?: number;
   readonly prepFreshDaysRemaining?: number;
   readonly riskSummary?: {
@@ -127,6 +128,25 @@ export function structureStatus(structure: {
     readonly wetHolding: boolean;
   };
 }): StructureStatus {
+  if (structure.status !== undefined) {
+    return {
+      label:
+        structure.status === 'heating'
+          ? 'Heating'
+          : structure.status === 'failed'
+            ? 'Failed'
+            : structure.status === 'watch'
+              ? 'Watch'
+              : 'Healthy',
+      tone:
+        structure.status === 'heating' || structure.status === 'failed'
+          ? 'danger'
+          : structure.status === 'watch'
+            ? 'warning'
+            : 'success',
+      reason: `the engine published status ${structure.status}`,
+    };
+  }
   if (structure.riskSummary?.heating === true) {
     return {
       label: 'Heating',
@@ -289,7 +309,8 @@ function LotPassportPanel({
                         </p>
                       )}
                       <p className={MUTED}>
-                        Clamp condition: {lot.clampCondition ?? 'not published'}.
+                        Clamp condition: {lot.clampCondition ?? 'not published'}
+                        .
                       </p>
                       <p className={MUTED}>
                         Frost exposure against the days left: not published for
@@ -355,11 +376,19 @@ function StorageHints({
   const aerationAirTemp = lot?.aerationAirTemperatureC;
   const aerationRh = lot?.aerationRelativeHumidityPct;
   const fanHoursToday = lot?.aerationFanHoursUsedToday;
+  const safeMoistureMin = numeric(lot?.safeStorageMoistureMinPct);
+  const safeMoistureMax = numeric(lot?.safeStorageMoistureMaxPct);
   const guidance = storageGuidance({
     lotId: typeof facts['lotId'] === 'string' ? facts['lotId'] : 'lot',
     productId: typeof product === 'string' ? product : 'unknown',
     unit: typeof unit === 'string' ? unit : undefined,
     moisturePct: numeric(moisture) ?? null,
+    ...(safeMoistureMin === undefined
+      ? {}
+      : { safeStorageMoistureMinPct: safeMoistureMin }),
+    ...(safeMoistureMax === undefined
+      ? {}
+      : { safeStorageMoistureMaxPct: safeMoistureMax }),
     holdingTempC: numeric(temperature) ?? null,
     holdingRhPct: numeric(humidity) ?? null,
     storability: numeric(factValue(facts, ['storability'])) ?? null,
@@ -711,7 +740,10 @@ function StructureDetail({
         ) : (
           <ul className="max-h-40 space-y-0.5 overflow-auto tabular-nums">
             {lots.map((lot) => (
-              <li key={lot.lotId} className="flex flex-wrap items-baseline gap-2">
+              <li
+                key={lot.lotId}
+                className="flex flex-wrap items-baseline gap-2"
+              >
                 <span className="font-medium">
                   {productLabel(productNames, lot.productId)}
                 </span>
@@ -764,6 +796,188 @@ function StructureDetail({
   );
 }
 
+type StorageDeskData = NonNullable<ReturnType<typeof storageDesk>>;
+type DryingLot = NonNullable<StorageDeskData['drying']>[number];
+type DryingBatch = NonNullable<StorageDeskData['dryingBatches']>[number];
+type DryerView = StorageDeskData['dryer'];
+
+/**
+ * Bounded grain-drying form and batch list. Every coefficient (safe band,
+ * fuel rate, per-call ceiling, capacity) is read from the storage projection;
+ * nothing is re-quoted here beyond the engine's own linear drying math.
+ */
+function DryingPanel({
+  drying,
+  batches,
+  dryer,
+  productNames,
+  storageAction,
+  onOpenAction,
+}: {
+  drying: readonly DryingLot[];
+  batches: readonly DryingBatch[];
+  dryer: DryerView;
+  productNames: ReadonlyMap<string, string>;
+  storageAction: DeskAction | undefined;
+  onOpenAction: DeskProps['onOpenAction'];
+}) {
+  const [targets, setTargets] = useState<Record<string, string>>({});
+  const targetFor = (lot: DryingLot): number => {
+    const raw = targets[lot.lotId];
+    const parsed =
+      raw === undefined || raw.trim() === '' ? Number.NaN : Number(raw);
+    if (!Number.isFinite(parsed)) return lot.targetMoisturePct;
+    return Math.min(lot.safeMaxPct, Math.max(lot.safeMinPct, parsed));
+  };
+  const dryerBlocked = dryer?.outOfService === true;
+  return (
+    <div className="space-y-2">
+      {dryer === undefined ? (
+        <p className={`text-xs ${MUTED}`}>
+          No persisted dryer: the engine plans against its provisional
+          throughput until one is built.
+        </p>
+      ) : (
+        <p className={`text-xs ${MUTED}`}>
+          Dryer {dryer.id}: {dryer.capacityBuPerHour} bu/h ·{' '}
+          {dryer.fuelLitresPerBu} L/bu
+          {dryer.conditionPct === undefined
+            ? ''
+            : ` · condition ${dryer.conditionPct}%`}
+          {dryer.maxAirTemperatureC === undefined
+            ? ''
+            : ` · air ceiling ${dryer.maxAirTemperatureC} °C`}
+          {dryer.fuelGallonsAvailable === undefined
+            ? ''
+            : ` · ${dryer.fuelGallonsAvailable} gal fuel`}
+          {dryerBlocked ? ' · out of service' : ''}.
+        </p>
+      )}
+      {drying.length === 0 ? (
+        <p className={`text-xs ${MUTED}`}>
+          No grain lot carries a published drying gate.
+        </p>
+      ) : (
+        <ul className="space-y-2">
+          {drying.map((lot) => {
+            const target = targetFor(lot);
+            const points = Math.max(0, lot.moisturePct - target);
+            const outputBu =
+              (lot.quantityBu * (100 - lot.moisturePct)) / (100 - target);
+            const shrinkBu = lot.quantityBu - outputBu;
+            const fuelGallons =
+              lot.quantityBu * points * lot.fuelGallonsPerPoint;
+            const passes =
+              lot.maxBushelsPerPass <= 0 || lot.quantityBu <= 0
+                ? 0
+                : Math.ceil(lot.quantityBu / lot.maxBushelsPerPass);
+            const blocked = dryerBlocked || storageAction === undefined;
+            return (
+              <li key={lot.lotId} className="rounded border px-2 py-1 text-xs">
+                <div className="flex flex-wrap items-baseline gap-1.5">
+                  <span className="font-medium">
+                    {productLabel(productNames, lot.productId)}
+                  </span>
+                  <span className={MUTED}>
+                    {lot.moisturePct}% · safe band {lot.safeMinPct}–
+                    {lot.safeMaxPct}%
+                  </span>
+                  <Badge variant="outline">{lot.quantityBu} bu</Badge>
+                  {lot.moisturePointsToSafePct > 0 ? (
+                    <Badge variant="secondary">
+                      {lot.moisturePointsToSafePct.toFixed(1)} pts over safe
+                    </Badge>
+                  ) : (
+                    <Badge variant="outline">at or below safe band</Badge>
+                  )}
+                </div>
+                <div
+                  className={`mt-1 flex items-center gap-1.5 text-[11px] ${MUTED}`}
+                >
+                  <span>Target moisture</span>
+                  <Input
+                    type="number"
+                    aria-label={`Target moisture for ${lot.lotId}`}
+                    min={lot.safeMinPct}
+                    max={lot.safeMaxPct}
+                    step={0.5}
+                    value={targets[lot.lotId] ?? String(lot.targetMoisturePct)}
+                    onChange={(event) =>
+                      setTargets((previous) => ({
+                        ...previous,
+                        [lot.lotId]: event.target.value,
+                      }))
+                    }
+                    className="h-6 w-20"
+                  />
+                  <span>
+                    % ({lot.safeMinPct}–{lot.safeMaxPct}%)
+                  </span>
+                </div>
+                <p className={MUTED}>
+                  At {target.toFixed(1)}%: {points.toFixed(1)} pts removed ·
+                  shrink {shrinkBu.toFixed(1)} bu · {lot.hours.toFixed(1)} h ·{' '}
+                  {fuelGallons.toFixed(1)} gal · {money(lot.costCents)}
+                </p>
+                <p className={MUTED}>
+                  One pass accepts at most {lot.maxBushelsPerPass} bu (
+                  {lot.maxHoursPerPass.toFixed(1)} h at {lot.capacityBuPerHour}{' '}
+                  bu/h); this lot needs {passes} pass
+                  {passes === 1 ? '' : 'es'}.
+                </p>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="mt-1"
+                  disabled={blocked}
+                  title={
+                    storageAction === undefined
+                      ? 'manage_storage action is not available'
+                      : dryerBlocked
+                        ? 'the dryer is out of service'
+                        : 'Open the dry_batch form with this target'
+                  }
+                  onClick={() => {
+                    if (storageAction === undefined) return;
+                    onOpenAction(storageAction.id, {
+                      action: 'dry_batch',
+                      lotId: lot.lotId,
+                      targetMoisturePct: target,
+                    });
+                  }}
+                >
+                  Dry batch at {target.toFixed(1)}%
+                </Button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <h5 className={LABEL}>Drying batches</h5>
+      {batches.length === 0 ? (
+        <p className={`text-xs ${MUTED}`}>No drying batches recorded.</p>
+      ) : (
+        <ul className="space-y-0.5 text-xs">
+          {batches.map((batch) => (
+            <li
+              key={`${batch.position}:${batch.batchId}`}
+              className="flex flex-wrap items-baseline gap-1.5"
+            >
+              <span className="font-medium">{batch.batchId}</span>
+              <Badge variant="outline">{batch.status}</Badge>
+              <span className={MUTED}>
+                lot {batch.lotId} · {batch.startMoisturePct}% →{' '}
+                {batch.targetMoisturePct}% · {batch.hours} h · {batch.fuelUsedL}{' '}
+                L fuel
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export function StorageDesk({
   context,
   actions,
@@ -807,8 +1021,7 @@ export function StorageDesk({
   const productNames = new Map<string, string>();
   for (const raw of context.products) {
     const product = asRecord(raw);
-    const id =
-      product['productId'] ?? product['product_id'] ?? product['id'];
+    const id = product['productId'] ?? product['product_id'] ?? product['id'];
     const name = product['name'];
     if (typeof id === 'string' && typeof name === 'string') {
       productNames.set(id, name);
@@ -927,7 +1140,10 @@ export function StorageDesk({
       lot.wetHoldingLimitHours === undefined ||
       lot.wetHoldingLimitHours === null
         ? lowest
-        : Math.min(lowest ?? Number.POSITIVE_INFINITY, lot.wetHoldingLimitHours),
+        : Math.min(
+            lowest ?? Number.POSITIVE_INFINITY,
+            lot.wetHoldingLimitHours,
+          ),
     undefined,
   );
   return (
@@ -1228,6 +1444,21 @@ export function StorageDesk({
           </CardContent>
         </Card>
       )}
+      {storage === undefined ? null : (
+        <Card>
+          <CardContent className="space-y-2">
+            <CardTitle>Grain drying</CardTitle>
+            <DryingPanel
+              drying={storage.drying ?? []}
+              batches={storage.dryingBatches ?? []}
+              dryer={storage.dryer}
+              productNames={productNames}
+              storageAction={storageAction}
+              onOpenAction={open}
+            />
+          </CardContent>
+        </Card>
+      )}
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
           <CardContent className="space-y-2">
@@ -1261,7 +1492,9 @@ export function StorageDesk({
                             <span className="font-medium">
                               {record.label ?? titleCase(record.kind)}
                             </span>
-                            <span className={MUTED}>{titleCase(record.kind)}</span>
+                            <span className={MUTED}>
+                              {titleCase(record.kind)}
+                            </span>
                           </button>
                         </li>
                       ))}

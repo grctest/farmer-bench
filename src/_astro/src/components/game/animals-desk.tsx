@@ -1137,6 +1137,9 @@ function TreatmentClockList({ herd }: { herd: HerdSnapshot }) {
       {clocks.map((clock, index) => (
         <span key={`${clock.label}-${index}`} className="tabular-nums">
           {clock.label}: {clock.days} day(s) left
+          {clock.animalIds === undefined
+            ? null
+            : ` · ${clock.animalIds.join(', ')}`}
         </span>
       ))}
     </p>
@@ -1407,6 +1410,7 @@ function TankThermometer({
 function MilkingPanel({
   herd,
   parlour,
+  milkQuality,
   actions,
   onOpenAction,
 }: {
@@ -1419,6 +1423,13 @@ function MilkingPanel({
     readonly mastitisCases: number;
     readonly qualifiedCrew: number;
     readonly enablingTool: string;
+  };
+  milkQuality?: {
+    readonly milkGrade?: {
+      readonly grade: string;
+      readonly multiplier: number;
+      readonly reasons: readonly string[];
+    } | null;
   };
   actions: readonly GameActionView[];
   onOpenAction: DeskProps['onOpenAction'];
@@ -1476,6 +1487,27 @@ function MilkingPanel({
           : ` · year ${milk.testedYearIndex}`
       }`,
     });
+  }
+  const grade = milkQuality?.milkGrade;
+  if (grade !== undefined) {
+    rows.push(
+      grade === null
+        ? { label: 'Milk grade', value: 'Not gradable yet' }
+        : {
+            label: 'Milk grade',
+            value: `${titleCase(grade.grade)} · ×${grade.multiplier}${
+              grade.reasons.length === 0
+                ? ''
+                : ` (${grade.reasons.join(', ')})`
+            }`,
+            tone:
+              grade.grade === 'premium'
+                ? 'success'
+                : grade.grade === 'utility'
+                  ? 'warning'
+                  : 'info',
+          },
+    );
   }
   const hold = milkHoldReadout(herd);
   if (hold !== undefined) {
@@ -1552,8 +1584,9 @@ function MilkingPanel({
         </div>
       )}
       <p className={`text-[11px] ${M}`}>
-        Fat and protein come from the last milk test; the milk grade and
-        component price are settled at the outlet and are not published here.
+        Fat and protein come from the last milk test; the milk grade is the
+        engine's component grade. The component price is settled at the outlet
+        and is not published here.
       </p>
     </section>
   );
@@ -2209,9 +2242,18 @@ function SpeciesChores({
                     disabled={!choreAction.available}
                     title={choreAction.reason ?? choreAction.description}
                     aria-label={choreAction.available ? undefined : `${choreAction.label} — unavailable: ${choreAction.reason ?? choreAction.description}`}
-                    onClick={() =>
-                      onOpenAction(choreAction.id, { choreId: chore.choreId })
-                    }
+                    onClick={() => {
+                      const prefill: Record<string, unknown> = {
+                        choreId: chore.choreId,
+                      };
+                      if (
+                        chore.herdId !== undefined &&
+                        choreAction.propertyKeys.includes('herd_id')
+                      ) {
+                        prefill['herd_id'] = chore.herdId;
+                      }
+                      onOpenAction(choreAction.id, prefill);
+                    }}
                   >
                     {choreAction.label}
                   </Button>
@@ -2422,6 +2464,7 @@ function HerdPage({
   currentDay,
   currentYearIndex,
   parlour,
+  milkQuality,
   weather,
   actions,
   onOpenAction,
@@ -2447,6 +2490,13 @@ function HerdPage({
     readonly mastitisCases: number;
     readonly qualifiedCrew: number;
     readonly enablingTool: string;
+  };
+  milkQuality?: {
+    readonly milkGrade?: {
+      readonly grade: string;
+      readonly multiplier: number;
+      readonly reasons: readonly string[];
+    } | null;
   };
   actions: readonly GameActionView[];
   onOpenAction: DeskProps['onOpenAction'];
@@ -2709,6 +2759,7 @@ function HerdPage({
             <MilkingPanel
               herd={herd}
               parlour={parlour}
+              milkQuality={milkQuality}
               actions={actions}
               onOpenAction={onOpenAction}
             />
@@ -3293,6 +3344,7 @@ function StockingCard({
 function ReservesCard({ pasture }: { pasture: PastureDeskView }) {
   const reserve = pasture.reserve;
   if (reserve === undefined) return null;
+  const closure = pasture.forageBudgetClosure;
   const rows: HerdLine[] = [
     { label: 'Pasture acres', value: String(reserve.pastureAcres) },
     { label: 'Estimated hay', value: `${reserve.estimatedHayKg} kg` },
@@ -3306,6 +3358,28 @@ function ReservesCard({ pasture }: { pasture: PastureDeskView }) {
             ? 'warning'
             : 'danger',
     },
+    ...(reserve.coverDays === undefined
+      ? []
+      : [
+          {
+            label: 'Days of cover',
+            value: `${reserve.coverDays} d`,
+            tone:
+              reserve.coverDays < 7
+                ? ('danger' as const)
+                : reserve.coverDays < 21
+                  ? ('warning' as const)
+                  : ('success' as const),
+          },
+        ]),
+    ...(reserve.dailyForageDemandKg === undefined
+      ? []
+      : [
+          {
+            label: 'Daily forage demand',
+            value: `${reserve.dailyForageDemandKg} kg/day`,
+          },
+        ]),
   ];
   return (
     <section aria-label="Reserves" className="space-y-2">
@@ -3319,10 +3393,69 @@ function ReservesCard({ pasture }: { pasture: PastureDeskView }) {
         label="Grazed intake"
         reason="the reserve slice carries stored-forage totals only; the rotation board shows what each paddock offers."
       />
-      <NotPublished
-        label="Days of cover"
-        reason="no daily herd consumption is published beside the reserve, so cover days are not computed here."
-      />
+      {reserve.coverDays === undefined ? (
+        <NotPublished
+          label="Days of cover"
+          reason="no daily herd consumption is published beside the reserve, so cover days are not computed here."
+        />
+      ) : null}
+      {closure === undefined ? null : (
+        <div className="space-y-1">
+          <h5 className={H}>Winter feed budget</h5>
+          <LineTable
+            label="Winter feed budget"
+            rows={[
+              {
+                label: 'Target cover',
+                value: `${closure.targetHeadDays} head-days`,
+              },
+              {
+                label: 'Cover on hand',
+                value: `${closure.coverHeadDays} head-days`,
+                tone:
+                  closure.coverShortfallHeadDays > 0 ? 'warning' : 'success',
+              },
+              {
+                label: 'Shortfall',
+                value: `${closure.coverShortfallHeadDays} head-days`,
+                tone:
+                  closure.coverShortfallHeadDays > 0 ? 'danger' : 'success',
+              },
+              { label: 'Emergency feed', value: `${closure.emergencyFeedKg} kg` },
+              {
+                label: 'Emergency feed cost',
+                value: money(closure.emergencyFeedCostCents),
+              },
+            ]}
+          />
+          <p className={`text-[11px] ${M}`}>Basis: {closure.basis}.</p>
+        </div>
+      )}
+      {(pasture.filingEvidence ?? []).length === 0 ? null : (
+        <div className="space-y-1">
+          <h5 className={H}>Disaster-aid filings</h5>
+          <ul className="space-y-0.5 text-xs">
+            {(pasture.filingEvidence ?? []).map((filing) => (
+              <li key={filing.eventId}>
+                <span className="font-medium">{filing.name}</span>
+                {' · '}
+                {filing.filed ? 'filed' : 'not filed'}
+                {filing.claimed ? ' · claimed' : ''}
+                {' · '}
+                {filing.documents === undefined ||
+                filing.documents.length === 0
+                  ? 'no documents on file'
+                  : `${filing.documents.length} document${
+                      filing.documents.length === 1 ? '' : 's'
+                    } on file`}
+                {filing.missingDocuments.length === 0
+                  ? ''
+                  : ` · missing ${filing.missingDocuments.join(', ')}`}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </section>
   );
 }
@@ -4229,6 +4362,9 @@ export function AnimalsDesk({
           currentDay={context.session.day}
           currentYearIndex={context.calendar?.yearIndex}
           parlour={context.parlourCrew?.find(
+            (row) => row.herdId === openHerd.id,
+          )}
+          milkQuality={context.desks?.quality?.dairy?.find(
             (row) => row.herdId === openHerd.id,
           )}
           weather={

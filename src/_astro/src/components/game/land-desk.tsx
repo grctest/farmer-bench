@@ -592,11 +592,23 @@ export function LandDesk({ context, actions, onOpenAction }: DeskProps) {
                     <th scope="col" className="py-1 font-medium">
                       Status
                     </th>
+                    <th scope="col" className="py-1 font-medium">
+                      Window
+                    </th>
                     <th scope="col" className="py-1 text-right font-medium">
                       Opening bid
                     </th>
                     <th scope="col" className="py-1 text-right font-medium">
                       Reserve
+                    </th>
+                    <th scope="col" className="py-1 text-right font-medium">
+                      Reserve /ac
+                    </th>
+                    <th scope="col" className="py-1 text-right font-medium">
+                      Top neighbour bid /ac
+                    </th>
+                    <th scope="col" className="py-1 text-right font-medium">
+                      Neighbour bids
                     </th>
                   </tr>
                 </thead>
@@ -614,6 +626,17 @@ export function LandDesk({ context, actions, onOpenAction }: DeskProps) {
                       </th>
                       <td className="py-1">{row.parcelId ?? NOT_REPORTED}</td>
                       <td className="py-1">{row.status ?? NOT_REPORTED}</td>
+                      <td className="py-1">
+                        {row.windowCode ?? NOT_REPORTED}
+                        {row.isOpen === undefined
+                          ? ''
+                          : row.isOpen
+                            ? ' · open'
+                            : ' · closed'}
+                        {row.daysUntilClose === undefined
+                          ? ''
+                          : ` · ${row.daysUntilClose} d`}
+                      </td>
                       <td className="py-1 text-right">
                         {row.openingBidCents === undefined
                           ? NOT_REPORTED
@@ -623,6 +646,21 @@ export function LandDesk({ context, actions, onOpenAction }: DeskProps) {
                         {row.reserveCents === undefined
                           ? NOT_REPORTED
                           : money(row.reserveCents)}
+                      </td>
+                      <td className="py-1 text-right">
+                        {row.reserveCentsPerAcre === undefined
+                          ? NOT_REPORTED
+                          : money(row.reserveCentsPerAcre)}
+                      </td>
+                      <td className="py-1 text-right">
+                        {row.topNeighbourBidCentsPerAcre === undefined
+                          ? NOT_REPORTED
+                          : money(row.topNeighbourBidCentsPerAcre)}
+                      </td>
+                      <td className="py-1 text-right">
+                        {row.neighbourBidCount === undefined
+                          ? NOT_REPORTED
+                          : row.neighbourBidCount}
                       </td>
                     </tr>
                   ))}

@@ -14,6 +14,8 @@ export interface FieldChoice {
   readonly plantingGateOpen?: boolean;
   readonly soilWaterMm?: number;
   readonly trafficable?: boolean;
+  /** Engine's own trafficability verdict word: trafficable|saturated|frozen. */
+  readonly trafficabilityReason?: string;
   readonly gddFraction?: number;
   /** Published RMA final-planting day for the field's crop, when named. */
   readonly finalPlantingDay?: number;
@@ -96,6 +98,9 @@ export function fieldChoices(context: TurnContext): FieldChoice[] {
       ...(typeof record['trafficable'] === 'boolean'
         ? { trafficable: record['trafficable'] }
         : {}),
+      ...(typeof record['trafficabilityReason'] === 'string'
+        ? { trafficabilityReason: record['trafficabilityReason'] }
+        : {}),
       ...(numberIn(record, ['gddFraction']) === undefined
         ? {}
         : { gddFraction: numberIn(record, ['gddFraction']) }),
@@ -113,6 +118,11 @@ export interface HerdChoice {
   readonly healthPct?: number;
   readonly feedReserveKg?: number;
   readonly waterReserveL?: number;
+  /** Current saleable output units (milk, eggs, wool…) the herd carries. */
+  readonly productUnits?: number;
+  readonly avgWeightKg?: number;
+  readonly lactationDay?: number;
+  readonly thi?: number;
   readonly housingId?: string;
   readonly premisesId?: string;
   readonly withdrawalDays?: number;
@@ -168,6 +178,18 @@ export function herdChoices(context: TurnContext): HerdChoice[] {
               'drinkableWaterL',
             ]),
           }),
+      ...(numberIn(record, ['productUnits']) === undefined
+        ? {}
+        : { productUnits: numberIn(record, ['productUnits']) }),
+      ...(numberIn(record, ['avgWeightKg']) === undefined
+        ? {}
+        : { avgWeightKg: numberIn(record, ['avgWeightKg']) }),
+      ...(numberIn(record, ['lactationDay']) === undefined
+        ? {}
+        : { lactationDay: numberIn(record, ['lactationDay']) }),
+      ...(numberIn(record, ['thi']) === undefined
+        ? {}
+        : { thi: numberIn(record, ['thi']) }),
       ...(typeof record['housingId'] === 'string'
         ? { housingId: record['housingId'] }
         : {}),
@@ -191,7 +213,7 @@ export interface HousingChoice {
 }
 
 export function housingChoices(context: TurnContext): HousingChoice[] {
-  return context.housings.map((raw, index) => {
+  return (context.housings ?? []).map((raw, index) => {
     const record = asRecord(raw);
     return {
       id: idOf(

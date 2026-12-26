@@ -60,6 +60,8 @@ export interface GridFieldRow {
   /** Per-zone strip allocation from the live grid. */
   readonly strips?: readonly GridZoneStripRow[];
   readonly stripsUnavailable?: string;
+  /** True when the zone strip list was cut by the projection's array cap. */
+  readonly stripsTruncated?: boolean;
   readonly headlandRows?: number;
   readonly headlandCells?: number;
   readonly fieldCells?: number;
@@ -68,6 +70,10 @@ export interface GridFieldRow {
   readonly lastTickPhase?: string;
   readonly dirtyBefore?: number;
   readonly closedChunks?: number;
+  /** Sorted dirty chunk ids the tick started from, when published. */
+  readonly dirtyChunkIds?: readonly number[];
+  /** Sorted dirty chunk ids the Night close actually closed. */
+  readonly closedChunkIds?: readonly number[];
   /** Whether qDay is the settled seam or only the last tick's stats. */
   readonly qualitySource?: 'settled' | 'last-tick';
   /** Night-close nutrient quality per zone, already burn-adjusted. */
@@ -128,6 +134,9 @@ export function gridFieldRows(context: TurnContext): GridFieldRow[] {
     ...(field.stripsUnavailable === undefined
       ? {}
       : { stripsUnavailable: field.stripsUnavailable }),
+    ...(field.stripsTruncated === undefined
+      ? {}
+      : { stripsTruncated: field.stripsTruncated }),
     ...(field.headlandRows === undefined
       ? {}
       : { headlandRows: field.headlandRows }),
@@ -147,6 +156,12 @@ export function gridFieldRows(context: TurnContext): GridFieldRow[] {
     ...(field.closedChunks === undefined
       ? {}
       : { closedChunks: field.closedChunks }),
+    ...(field.dirtyChunkIds === undefined
+      ? {}
+      : { dirtyChunkIds: field.dirtyChunkIds }),
+    ...(field.closedChunkIds === undefined
+      ? {}
+      : { closedChunkIds: field.closedChunkIds }),
     ...(field.qualitySource === undefined
       ? {}
       : { qualitySource: field.qualitySource }),
@@ -219,6 +234,52 @@ export function worldIdentityRows(context: TurnContext): WorldIdentityRow[] {
 }
 
 const GRID_TOOL = /^(get_grid_status|get_zone_detail|get_zone_alerts)$/;
+
+export interface GridChunkSpan {
+  readonly chunkId: number;
+  readonly startRow: number;
+  readonly startCol: number;
+  readonly rows: number;
+  readonly cols: number;
+  readonly cells: number;
+}
+
+/**
+ * Cell span for one chunk id from the published grid geometry. Returns
+ * undefined unless width cells, height cells and chunk cells are all known,
+ * so a missing geometry never produces an invented span.
+ */
+export function gridChunkSpan(
+  geometry: {
+    readonly widthCells?: number;
+    readonly heightCells?: number;
+    readonly chunkCells?: number;
+  },
+  chunkId: number,
+): GridChunkSpan | undefined {
+  const { widthCells, heightCells, chunkCells } = geometry;
+  if (
+    widthCells === undefined ||
+    heightCells === undefined ||
+    chunkCells === undefined ||
+    widthCells <= 0 ||
+    heightCells <= 0 ||
+    chunkCells <= 0 ||
+    !Number.isInteger(chunkId) ||
+    chunkId < 0
+  ) {
+    return undefined;
+  }
+  const chunkCols = Math.ceil(widthCells / chunkCells);
+  const chunkRow = Math.floor(chunkId / chunkCols);
+  const chunkCol = chunkId % chunkCols;
+  const startRow = chunkRow * chunkCells;
+  const startCol = chunkCol * chunkCells;
+  if (startRow >= heightCells || startCol >= widthCells) return undefined;
+  const rows = Math.min(chunkCells, heightCells - startRow);
+  const cols = Math.min(chunkCells, widthCells - startCol);
+  return { chunkId, startRow, startCol, rows, cols, cells: rows * cols };
+}
 
 /** Unit label per published layer name; a name without one says so. */
 export function layerUnit(name: string): string {
@@ -355,6 +416,22 @@ export function GridTelemetryBoard({
             Night-close mean
           </p>
         </div>
+        {spatial?.fieldsTruncated === true ? (
+          <p role="status" className="text-[11px] text-warning">
+            Showing {rows.length} of {spatial.fieldsTotal ?? '?'} fields -
+            the grid projection caps its field list.
+          </p>
+        ) : null}
+        {rows.some((row) => row.stripsTruncated === true) ? (
+          <p role="status" className="text-[11px] text-warning">
+            Zone strip rows are capped for{' '}
+            {rows
+              .filter((row) => row.stripsTruncated === true)
+              .map((row) => row.fieldId)
+              .join(', ')}
+            .
+          </p>
+        ) : null}
         {identity.length === 0 ? (
           <p className="text-xs text-muted-foreground">
             World identity not published.
@@ -730,6 +807,40 @@ export function GridTelemetryBoard({
                 </li>
               ))}
             </ul>
+            {rows.some(
+              (row) =>
+                (row.dirtyChunkIds?.length ?? 0) > 0 ||
+                (row.closedChunkIds?.length ?? 0) > 0,
+            ) ? (
+              <div className="space-y-0.5 text-[11px]">
+                <p className="text-muted-foreground">
+                  Chunk detail · sorted by chunk id
+                </p>
+                {rows.map((row) => {
+                  const dirtyIds = row.dirtyChunkIds ?? [];
+                  const closedIds = row.closedChunkIds ?? [];
+                  if (dirtyIds.length === 0 && closedIds.length === 0) {
+                    return null;
+                  }
+                  const describe = (chunkId: number): string => {
+                    const span = gridChunkSpan(row, chunkId);
+                    if (span === undefined) return `#${chunkId}`;
+                    return `#${chunkId} r${span.startRow}-${span.startRow + span.rows - 1} c${span.startCol}-${span.startCol + span.cols - 1} (${span.cells} cells)`;
+                  };
+                  return (
+                    <p key={`chunks-${row.fieldId}`}>
+                      <span className="font-mono">{row.fieldId}</span>{' '}
+                      {dirtyIds.length === 0
+                        ? 'dirty: none'
+                        : `dirty: ${dirtyIds.slice(0, 16).map(describe).join(' · ')}${dirtyIds.length > 16 ? ` · +${dirtyIds.length - 16} more` : ''}`}
+                      {closedIds.length === 0
+                        ? ' · closed: none'
+                        : ` · closed: ${closedIds.slice(0, 16).map(describe).join(' · ')}${closedIds.length > 16 ? ` · +${closedIds.length - 16} more` : ''}`}
+                    </p>
+                  );
+                })}
+              </div>
+            ) : null}
             {rows.some((row) => row.dayClose !== undefined) ? (
               rows.map((row) => {
                 const receipt = row.dayClose;

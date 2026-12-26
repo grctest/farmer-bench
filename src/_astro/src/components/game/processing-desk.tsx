@@ -823,6 +823,45 @@ export function ProcessingDesk(props: DeskProps) {
               </ul>
             </div>
           )}
+          {valueAdded === undefined || valueAdded.batches.length === 0 ? null : (
+            <div className="border-t pt-2">
+              <h4 className="text-xs font-medium">
+                Batch queue · {valueAdded.batchesInFlight} in flight ·{' '}
+                {valueAdded.spoiledBatches} spoiled
+              </h4>
+              <ul className="space-y-0.5 text-xs">
+                {valueAdded.batches.map((batch) => (
+                  <li
+                    key={batch.id}
+                    className="flex flex-wrap items-baseline gap-2"
+                  >
+                    <span className="font-mono">{plainId(batch.id)}</span>
+                    <span>{titleCase(batch.kind)}</span>
+                    <span className="tabular-nums">
+                      {batch.outputQuantity ?? batch.processedKg ?? '?'}{' '}
+                      {batch.outputUnit ?? 'kg'}
+                    </span>
+                    {batch.ageDays === undefined ? null : (
+                      <span className={`tabular-nums ${MUTED}`}>
+                        age {batch.ageDays} d
+                      </span>
+                    )}
+                    {batch.daysToExpiry === undefined ? null : (
+                      <span className={`tabular-nums ${MUTED}`}>
+                        {batch.daysToExpiry} d left
+                      </span>
+                    )}
+                    {batch.outputGrade === undefined ? null : (
+                      <span className={MUTED}>grade {batch.outputGrade}</span>
+                    )}
+                    {batch.spoiled ? (
+                      <Badge variant="destructive">spoiled</Badge>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </CardContent>
       </Card>
 

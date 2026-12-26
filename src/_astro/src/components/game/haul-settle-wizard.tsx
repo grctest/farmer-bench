@@ -142,8 +142,15 @@ export function HaulSettleWizard({
             </li>
             {elevator === undefined ? null : (
               <li className="text-muted-foreground">
-                Elevator queue {elevator.queueDays} days ·{' '}
-                {elevator.bookedUnits}/{elevator.capacityUnits} units booked
+                Elevator queue{' '}
+                {elevator.queueDays === undefined
+                  ? 'not published'
+                  : `${elevator.queueDays} days`}{' '}
+                ·{' '}
+                {elevator.bookedUnits === undefined ||
+                elevator.capacityUnits === undefined
+                  ? 'bookings not published'
+                  : `${elevator.bookedUnits}/${elevator.capacityUnits} units booked`}
               </li>
             )}
           </ul>

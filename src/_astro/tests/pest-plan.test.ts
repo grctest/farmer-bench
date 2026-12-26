@@ -483,6 +483,46 @@ describe('wildlife species cards', () => {
     expect(chips[1]?.confidencePct).toBe(80);
   });
 
+  test('field chips carry per-species identity and pressure', () => {
+    const chips = wildlifeFieldChips([
+      {
+        fieldId: 'F-1',
+        wildlifeObservation: {
+          pressure: 0.3,
+          observationAgeDays: 0,
+          confidencePct: 100,
+          stale: false,
+          species: [
+            {
+              id: 'crow',
+              name: 'Crows',
+              pressure: 0.2,
+              vulnerableToday: false,
+              damageRemaining: 1,
+            },
+            {
+              id: 'rabbit',
+              name: 'Rabbits',
+              pressure: 0.25,
+              vulnerableToday: true,
+              damageRemaining: 0.5,
+            },
+          ],
+        },
+      },
+    ]);
+    expect(chips[0]?.species?.map((entry) => entry.id)).toEqual([
+      'crow',
+      'rabbit',
+    ]);
+    expect(chips[0]?.species?.[0]).toMatchObject({
+      name: 'Crows',
+      pressure: 0.2,
+      vulnerableToday: false,
+    });
+    expect(chips[0]?.species?.[1]?.damageRemaining).toBe(0.5);
+  });
+
   test('money at the break-even line is the cheapest targeting control', () => {
     expect(
       wildlifeBreakEvenCentsPerAcre([

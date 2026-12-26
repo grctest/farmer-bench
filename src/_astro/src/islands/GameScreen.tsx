@@ -899,30 +899,57 @@ function GameScreenInner() {
         >
           Shortcuts (?)
         </button>
-        {pinnedDeadline === undefined ? null : (
-          <Badge
-            variant={
-              pinnedDeadline.late ||
-              (pinnedDeadline.daysUntil ?? Number.POSITIVE_INFINITY) <= 7
-                ? 'destructive'
-                : 'outline'
-            }
-            title={
-              pinnedDeadline.enablingTool === undefined
-                ? 'Nearest deadline'
-                : `Nearest deadline · open ${pinnedDeadline.enablingTool}`
-            }
-            className="text-red-700 dark:text-red-300"
-          >
-            {titleCase(pinnedDeadline.kind)} ·{' '}
-            {pinnedDeadline.daysUntil === undefined
-              ? 'date not published'
-              : pinnedDeadline.late
-                ? `${-pinnedDeadline.daysUntil}d late`
-                : `in ${pinnedDeadline.daysUntil}d`}
-            {urgentDeadlines > 1 ? ` · +${urgentDeadlines - 1} urgent` : ''}
-          </Badge>
-        )}
+        {pinnedDeadline === undefined
+          ? null
+          : (() => {
+              const toolName = pinnedDeadline.enablingTool
+                ?.trim()
+                .split(/\s+/)[0];
+              const pinAction =
+                toolName === undefined
+                  ? undefined
+                  : actions.find(
+                      (entry) =>
+                        entry.toolName === toolName && entry.available,
+                    );
+              const chip = (
+                <Badge
+                  variant={
+                    pinnedDeadline.late ||
+                    (pinnedDeadline.daysUntil ?? Number.POSITIVE_INFINITY) <= 7
+                      ? 'destructive'
+                      : 'outline'
+                  }
+                  title={
+                    pinnedDeadline.enablingTool === undefined
+                      ? 'Nearest deadline'
+                      : `Nearest deadline · open ${pinnedDeadline.enablingTool}`
+                  }
+                  className="text-red-700 dark:text-red-300"
+                >
+                  {titleCase(pinnedDeadline.kind)} ·{' '}
+                  {pinnedDeadline.daysUntil === undefined
+                    ? 'date not published'
+                    : pinnedDeadline.late
+                      ? `${-pinnedDeadline.daysUntil}d late`
+                      : `in ${pinnedDeadline.daysUntil}d`}
+                  {urgentDeadlines > 1 ? ` · +${urgentDeadlines - 1} urgent` : ''}
+                </Badge>
+              );
+              return pinAction === undefined ? (
+                chip
+              ) : (
+                <button
+                  type="button"
+                  className="fb-focus"
+                  aria-label={`Open ${pinAction.label} for ${pinnedDeadline.kind}`}
+                  title={`Open ${pinAction.label}`}
+                  onClick={() => openAction(pinAction)}
+                >
+                  {chip}
+                </button>
+              );
+            })()}
         <button
           type="button"
           className="fb-focus ml-auto rounded text-destructive hover:underline disabled:opacity-50"

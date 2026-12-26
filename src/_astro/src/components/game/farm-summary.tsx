@@ -361,8 +361,12 @@ export function Hud({
                   </p>
                 )}
                 <GuardStrip guards={context.guards} />
-                {(context.weather?.days ?? []).length === 0 ? null : (
-                  <WeatherStrip weather={context.weather} />
+                {(context.weather?.days ?? []).length === 0 &&
+                context.desks?.weather?.climate === undefined ? null : (
+                  <WeatherStrip
+                    weather={context.weather}
+                    climate={context.desks?.weather?.climate}
+                  />
                 )}
               </div>
             </details>

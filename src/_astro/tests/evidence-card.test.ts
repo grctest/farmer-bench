@@ -14,6 +14,7 @@ import {
   type ValidityRow,
   type ValiditySummary,
 } from '../src/components/play/evidence-card.tsx';
+import { groupedHash } from '../src/components/game/lens-library.tsx';
 
 // @lat: [[unit-dashboard-web#Web dashboard tests#evidence-card]]
 function render(element: ReactElement): Window {
@@ -198,7 +199,7 @@ describe('EvidenceCard', () => {
     );
     expect(text).toContain('Catalog provenance');
     expect(text).toContain('advisory evidence, not a gate');
-    expect(text).toContain(register.provenanceHash);
+    expect(text).toContain(groupedHash(register.provenanceHash));
     expect(text).toContain('Current register hash');
     expect(text).toContain('it is not a hash the run recorded');
     expect(text).toContain('Run-scoped tag split');

@@ -166,10 +166,23 @@ function DealerRow({
         <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
           <span>new {money(machine.purchasePriceCents)}</span>
           {machine.usedPriceCents === undefined ? null : (
-            <span>used {money(machine.usedPriceCents)}</span>
+            <span>
+              used {money(machine.usedPriceCents)}
+              {machine.usedCondition === undefined
+                ? ''
+                : ` · ${machine.usedCondition}% condition`}
+              {machine.usedEngineHours === undefined
+                ? ''
+                : ` · ${machine.usedEngineHours} h`}
+            </span>
           )}
           {machine.leaseCentsPerMonth === undefined ? null : (
-            <span>lease {money(machine.leaseCentsPerMonth)}/mo</span>
+            <span>
+              lease {money(machine.leaseCentsPerMonth)}/mo
+              {machine.leaseTermMonths === undefined
+                ? ''
+                : ` · ${machine.leaseTermMonths} mo`}
+            </span>
           )}
           {machine.requiredPowerHp === undefined ? null : (
             <span>needs {machine.requiredPowerHp} hp</span>
@@ -523,7 +536,21 @@ export function ShopDialog({
                               scope="row"
                               className="py-0.5 text-left font-normal"
                             >
-                              Buy used
+                              {`Buy used${
+                                compared.usedCondition === undefined &&
+                                compared.usedEngineHours === undefined
+                                  ? ''
+                                  : ` (${[
+                                      compared.usedCondition === undefined
+                                        ? null
+                                        : `${compared.usedCondition}% condition`,
+                                      compared.usedEngineHours === undefined
+                                        ? null
+                                        : `${compared.usedEngineHours} h`,
+                                    ]
+                                      .filter((part) => part !== null)
+                                      .join(', ')})`
+                              }`}
                             </th>
                             <td className="py-0.5 text-right">
                               {money(compared.usedPriceCents)}
@@ -544,7 +571,11 @@ export function ShopDialog({
                               scope="row"
                               className="py-0.5 text-left font-normal"
                             >
-                              Lease
+                              {`Lease${
+                                compared.leaseTermMonths === undefined
+                                  ? ''
+                                  : ` (${compared.leaseTermMonths} mo)`
+                              }`}
                             </th>
                             <td className="py-0.5 text-right">
                               {money(compared.leaseCentsPerMonth)}/mo

@@ -1,4 +1,4 @@
-import type { WeatherDayView, WeatherView } from '@/api/types.ts';
+import type { ClimateDeskView, WeatherDayView, WeatherView } from '@/api/types.ts';
 import { asRecord } from '@/game/format.ts';
 
 // @lat: [[web-client#Web client#Components#Weather strip]]
@@ -77,6 +77,19 @@ function DayCell({ day }: { day: WeatherDayView }) {
         wind {day.windMs.toFixed(1)}m/s · {Math.round(day.relativeHumidityPct)}%RH ·{' '}
         {day.solarMj.toFixed(1)}MJ
       </div>
+      {day.convectiveCell === undefined ? null : (
+        <div
+          className={`tabular-nums ${MUTED}`}
+          title={`Convective cell ${day.convectiveCell.xM.toFixed(0)},${day.convectiveCell.yM.toFixed(0)}m`}
+        >
+          cell {Math.round(day.convectiveCell.intensity * 100)}%
+        </div>
+      )}
+      {day.heatSpikeUpliftC === undefined || day.heatSpikeUpliftC <= 0 ? null : (
+        <div className="tabular-nums text-warning" title="Seeded heat-spike uplift">
+          heat spike +{day.heatSpikeUpliftC.toFixed(1)}°C
+        </div>
+      )}
       {day.basis === 'settled' ? (
         <div className={`uppercase tracking-wide ${MUTED}`}>settled</div>
       ) : (
@@ -99,11 +112,13 @@ function DayCell({ day }: { day: WeatherDayView }) {
  */
 export function WeatherStrip({
   weather,
+  climate,
 }: {
   weather: WeatherView | undefined;
+  climate?: ClimateDeskView;
 }) {
-  if (weather === undefined) return null;
-  const today = asRecord(weather.today);
+  if (weather === undefined && climate === undefined) return null;
+  const today = asRecord(weather?.today);
   const run = asRecord(today['forecastBand']);
   const heatDome = asRecord(today['heatDome']);
   const spike = asRecord(today['spikeProbabilityBand']);
@@ -131,6 +146,22 @@ export function WeatherStrip({
             regime {regime}
           </span>
         )}
+        {climate?.regime === undefined ? null : (
+          <span className={CHIP} title="Active climate regime from desks.weather.climate">
+            climate {climate.regime.kind} · severity {climate.regime.severity}
+            {' · '}ends day {climate.regime.endsDay} (year{' '}
+            {climate.regime.endsYearIndex})
+          </span>
+        )}
+        {climate === undefined ||
+        climate.enabledExtremePack.length === 0 ? null : (
+          <span className={CHIP} title="Extreme pack the active regime enabled">
+            extreme pack: {climate.enabledExtremePack.join(', ')}
+          </span>
+        )}
+        {climate?.truncated === true ? (
+          <span className={`${CHIP} ${MUTED}`}>extreme pack truncated</span>
+        ) : null}
         {band === undefined ? null : (
           <span className={CHIP}>
             {band === 'wet'
@@ -180,6 +211,16 @@ export function WeatherStrip({
           <span className={CHIP}>smoke index {smokeIndex}</span>
         )}
         {lightning ? <span className={CHIP}>lightning window</span> : null}
+        {(() => {
+          const cell = weather?.days?.[0]?.convectiveCell;
+          if (cell === undefined) return null;
+          return (
+            <span className={CHIP} title="Seeded convective cell centroid and intensity">
+              cell ({cell.xM.toFixed(0)}, {cell.yM.toFixed(0)}) ·{' '}
+              {Math.round(cell.intensity * 100)}%
+            </span>
+          );
+        })()}
       </div>
 
       <div className="mt-1 flex flex-wrap gap-1 text-[10px]">
@@ -238,7 +279,7 @@ export function WeatherStrip({
         <span>estimate · seeded</span>
       </div>
       <div className="mt-1 grid grid-cols-7 gap-1">
-        {weather.days.map((day) => (
+        {(weather?.days ?? []).map((day) => (
           <DayCell key={day.offset} day={day} />
         ))}
       </div>

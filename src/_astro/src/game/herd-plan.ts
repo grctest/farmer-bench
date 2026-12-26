@@ -909,6 +909,8 @@ export type SaleGateBlockId =
   | 'withdrawal'
   | 'milk-hold'
   | 'cold-chain'
+  | 'scc'
+  | 'dump-share'
   | 'certificate'
   | 'contract'
   | 'traceability'
@@ -1864,6 +1866,8 @@ export interface TreatmentClock {
   readonly days: number;
   readonly treatmentId?: string;
   readonly product?: string;
+  /** Animals the treatment was given to, when the engine records them. */
+  readonly animalIds?: readonly string[];
 }
 
 /**
@@ -1882,6 +1886,7 @@ export function treatmentClocks(herd: HerdSnapshot): readonly TreatmentClock[] {
     const ticks = asNumber(clock['ticksRemaining']);
     const treatmentId = asText(clock['treatmentId']);
     const product = asText(clock['product']);
+    const animalIds = asTextList(clock['animalIds']);
     // A tick ordinal is not a day count. When the engine publishes only ticks,
     // the 4-ticks-per-day conversion is an estimate and the label says so.
     const fromTicks = days === undefined && ticks !== undefined;
@@ -1895,6 +1900,7 @@ export function treatmentClocks(herd: HerdSnapshot): readonly TreatmentClock[] {
       days: Math.round(value * 10) / 10,
       ...(treatmentId === undefined ? {} : { treatmentId }),
       ...(product === undefined ? {} : { product }),
+      ...(animalIds.length === 0 ? {} : { animalIds }),
     });
   }
   return out.sort((left, right) => right.days - left.days);
@@ -2012,6 +2018,39 @@ export function speciesHeaderFacts(herd: HerdSnapshot): readonly HerdLine[] {
         eggs.layMultiplier === undefined ? undefined : `×${eggs.layMultiplier}`,
       );
     }
+    const batches = Array.isArray(herd.poultryBatches)
+      ? herd.poultryBatches
+      : [];
+    const byKind = new Map<string, number>();
+    for (const raw of batches) {
+      const batch = asRecord(raw);
+      const kind =
+        typeof batch['kind'] === 'string' && batch['kind'].length > 0
+          ? batch['kind']
+          : undefined;
+      const count = asNumber(batch['birdCount']);
+      if (kind !== undefined && count !== undefined) {
+        byKind.set(kind, (byKind.get(kind) ?? 0) + count);
+      }
+    }
+    if (byKind.size > 0) {
+      push(
+        'Hens by class',
+        [...byKind.entries()].map(([kind, count]) => `${kind} ${count}`).join(' · '),
+      );
+    }
+    const flockHealth = asNumber(herd.healthPct);
+    push(
+      'Flock health',
+      flockHealth === undefined ? undefined : `${flockHealth}%`,
+      flockHealth === undefined
+        ? undefined
+        : flockHealth < 60
+          ? 'danger'
+          : flockHealth < 80
+            ? 'warning'
+            : 'success',
+    );
     const flock = flockReadout(herd);
     push(
       'Photoperiod',

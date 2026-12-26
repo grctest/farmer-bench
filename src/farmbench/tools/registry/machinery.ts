@@ -63,6 +63,7 @@ import {
   herdsReferencingMachine,
   isFreezingSeason,
   lowFuelReserveObservation,
+  MACHINE_LEASE_MONTHS,
   MACHINE_SERVICE_DISTANCE_KM,
   MACHINE_SERVICE_INTERVAL_HOURS,
   machineAgeYearsAt,
@@ -78,6 +79,7 @@ import {
   resolveFactoryOptions,
   sprayerWaterFreezeRisk,
   USED_MACHINE_CONDITION,
+  USED_MACHINE_ENGINE_HOURS,
 } from '../../engine/machinery.ts';
 import { equipmentDealerQuote } from '../../engine/quote.ts';
 import { getCounterpartyReputation } from '../../engine/reputation.ts';
@@ -1208,8 +1210,8 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           equipmentId: equipment.id,
           purchaseCostCents: costCents,
           condition: used ? USED_MACHINE_CONDITION : 100,
-          engineHours: used ? 2000 : 0,
-          lastServiceEngineHours: used ? 2000 : 0,
+          engineHours: used ? USED_MACHINE_ENGINE_HOURS : 0,
+          lastServiceEngineHours: used ? USED_MACHINE_ENGINE_HOURS : 0,
           maintenanceScheduled: false,
           winterExposureEligible: true,
           fullConditionValueCents: fullConditionBasisCents,
@@ -1221,7 +1223,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
                 {
                   machineId,
                   condition: USED_MACHINE_CONDITION,
-                  engineHours: 2000,
+                  engineHours: USED_MACHINE_ENGINE_HOURS,
                   resaleValueCents: 0,
                   fullConditionValueCents: fullConditionBasisCents,
                   ...(equipment.id === 'bulk_tank'
@@ -1933,7 +1935,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
         const posted = applyEffects(state, [
           {
             type: 'post',
-            memo: `Equipment lease ${equipment.id} (month 1/12)`,
+            memo: `Equipment lease ${equipment.id} (month 1/${MACHINE_LEASE_MONTHS})`,
             entries: [
               {
                 accountId: 'rent',
@@ -1952,7 +1954,11 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
         let dueYearIndex = state.clock.yearIndex;
         let dueDay = state.clock.day;
         const scheduled = [...state.scheduled];
-        for (let monthNumber = 2; monthNumber <= 12; monthNumber += 1) {
+        for (
+          let monthNumber = 2;
+          monthNumber <= MACHINE_LEASE_MONTHS;
+          monthNumber += 1
+        ) {
           dueDay += 30;
           while (dueDay > 365) {
             dueDay -= 365;
@@ -1985,7 +1991,10 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           maintenanceScheduled: false,
           winterExposureEligible: true,
           resaleValueCents: 0,
-          fullConditionValueCents: leaseMachineCostCents(monthlyCents, 12),
+          fullConditionValueCents: leaseMachineCostCents(
+            monthlyCents,
+            MACHINE_LEASE_MONTHS,
+          ),
           leaseExpiryYearIndex: expiryYearIndex,
           leaseExpiryDay: expiryDay,
           ...catalogFuelStamp(equipment),
@@ -2039,8 +2048,11 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
             ...machine,
             leased: true,
             monthlyCents,
-            totalLeaseCents: leaseMachineCostCents(monthlyCents, 12),
-            termMonths: 12,
+            totalLeaseCents: leaseMachineCostCents(
+              monthlyCents,
+              MACHINE_LEASE_MONTHS,
+            ),
+            termMonths: MACHINE_LEASE_MONTHS,
             leadTimeDays,
             delivered: leadTimeDays === 0,
             queuePosition: deliveryQueuePosition(state, leadTimeDays),

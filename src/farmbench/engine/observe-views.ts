@@ -18,7 +18,13 @@ import type { LoadedCatalogBundle } from '../catalog/loader.ts';
 import type { EcosystemProgram } from '../catalog/schemas.ts';
 import { DAYS_PER_CROP_YEAR, PHASES_PER_DAY } from '../core/calendar.ts';
 import { pledgedCollateralHeadroomCents } from './credit.ts';
-import { deriveCollateralFunds, lenderLineLimitCents } from './lender.ts';
+import {
+  deriveCollateralFunds,
+  hasLienPayoff,
+  hasLienRelease,
+  isCollateralPledged,
+  lenderLineLimitCents,
+} from './lender.ts';
 import { compareCodeUnits } from '../core/canonical.ts';
 import {
   CROP_PROTECTION_LABELS,
@@ -233,6 +239,7 @@ import {
   cropQualitySaleOverlay,
   forageMaturityFeedFactor,
   harvestQualityOverlay,
+  MALTING_PROTEIN_BAND_PCT,
   potatoFieldCureForecast,
 } from './crop-quality.ts';
 import {
@@ -398,6 +405,7 @@ import {
 import {
   COLOSTRUM_WINDOW_DAYS,
   colostrumStatus,
+  dailyForageAllowanceKgPerHead,
 } from './livestock-nutrition.ts';
 import { milkHoldStatus } from './livestock-reportable.ts';
 import { farmWelfare, herdWelfare } from './livestock-welfare.ts';
@@ -632,6 +640,8 @@ import {
 } from './water-rights.ts';
 import {
   type DailyWeather,
+  convectiveCellForDay,
+  convectiveRainCorrelation,
   dailyWeather,
   driftDepositionFactor,
   driftSetbackDistanceM,
@@ -803,7 +813,10 @@ export interface EnvironmentalDerivedReadout {
   readonly enablingTool: string;
   readonly forageBudgetClosure?: ForageBudgetClosure;
   readonly replacementPressure?: ReplacementPressureView;
-  readonly grazingReserve?: GrazingReserveView;
+  readonly grazingReserve?: GrazingReserveView & {
+    readonly coverDays: number;
+    readonly dailyForageDemandKg: number;
+  };
 }
 
 export const PARASITE_CLEAN_FLOOR = 0.01;
@@ -1225,9 +1238,26 @@ export function projectEnvironmentalDerived(
       ? {}
       : { replacementPressure: replacementPressureView(state) }),
     ...(state.fields.some((field) => (field.pastureAcres ?? 0) > 0)
-      ? { grazingReserve: grazingReserveView(state) }
+      ? {
+          grazingReserve: {
+            ...grazingReserveView(state),
+            coverDays: forageCoverDays(state),
+            dailyForageDemandKg: forageDailyDemandKg(state),
+          },
+        }
       : {}),
   };
+}
+
+/** Daily grazed-forage demand across the herd, in kg/day. */
+function forageDailyDemandKg(state: FarmState): number {
+  const total = state.livestock.reduce(
+    (sum, herd) =>
+      sum +
+      Math.max(0, herd.head) * dailyForageAllowanceKgPerHead(herd.speciesId),
+    0,
+  );
+  return Math.round(total * 10) / 10;
 }
 
 /**
@@ -1443,8 +1473,19 @@ export function buildSalesObservationSlices(
     .filter((lot) => lot.quantity > 0)
     .sort(byId)
     .slice(0, SALES_SLICE_LIMIT);
+  const collateralApplications = state.programsState?.applications ?? [];
+  const pledgeState = (lotId: string) => {
+    const lienReleased = hasLienRelease(collateralApplications, lotId);
+    return {
+      pledged:
+        isCollateralPledged(collateralApplications, lotId) && !lienReleased,
+      payoffReady: hasLienPayoff(collateralApplications, lotId),
+      lienReleased,
+    };
+  };
   if (saleable.length > 0) {
     slices.saleableLots = saleable.map((lot) => {
+      const pledge = pledgeState(lot.id);
       const quality = readGrainLotQuality(lot);
       const handlingProfile = grainHandlingProfiles().find(
         (profile) =>
@@ -1456,6 +1497,7 @@ export function buildSalesObservationSlices(
         catalogTestWeight === null || catalogTestWeight === undefined
           ? null
           : (catalogTestWeight.min + catalogTestWeight.max) / 2;
+      const safeStorageMoisture = handlingProfile?.safe_storage_moisture_pct;
       // Finished goods settle at the engine register, not the grain market
       // register: quote the same price the sale ticket will pay.
       const finishedPriceCentsPerKg = finishedGoodPriceCentsPerKg(
@@ -1541,9 +1583,26 @@ export function buildSalesObservationSlices(
         buyerStandingMultiplier: quoteMultiplier,
         netQuoteCentsPerUnit,
         proteinPct: quality.proteinPct,
+        ...(lot.productId === 'barley'
+          ? {
+              maltingProteinBandPct: [
+                MALTING_PROTEIN_BAND_PCT.min,
+                MALTING_PROTEIN_BAND_PCT.max,
+              ],
+            }
+          : {}),
+        ...(typeof lot.germinationPct === 'number'
+          ? { germinationPct: lot.germinationPct }
+          : {}),
         testWeightLbPerBu: quality.testWeightLbPerBu,
         typicalTestWeightLbPerBu,
         moisturePct: quality.moisturePct,
+        ...(safeStorageMoisture === null || safeStorageMoisture === undefined
+          ? {}
+          : {
+              safeStorageMoistureMinPct: safeStorageMoisture.min,
+              safeStorageMoistureMaxPct: safeStorageMoisture.max,
+            }),
         phiViolated: quality.phiViolated,
         mycotoxinRiskIndex: mycotoxin,
         sampleGradeSuspected:
@@ -1579,6 +1638,9 @@ export function buildSalesObservationSlices(
         quoteYearIndex,
         quoteDay,
         quoteAgeDays,
+        ...(pledge.pledged ? { pledged: true } : {}),
+        ...(pledge.payoffReady ? { payoffReady: true } : {}),
+        ...(pledge.lienReleased ? { lienReleased: true } : {}),
         ...(hasCropQualityOutlook ? { cropQualityOutlook } : {}),
         enablingTool: 'sell_spot',
       };
@@ -1586,17 +1648,19 @@ export function buildSalesObservationSlices(
     slices.gradeDiscountLadder = gradeDiscountLadder();
   }
 
-  const futures = (market?.positions ?? [])
+  const allFutures = (market?.positions ?? [])
     .filter((position) => position.quantityBu > 0)
-    .sort(byId)
-    .slice(0, SALES_SLICE_LIMIT);
-  const options = (state.options?.positions ?? [])
+    .sort(byId);
+  const allOptions = (state.options?.positions ?? [])
     .filter((position) => position.status === 'open' && position.quantity > 0)
-    .sort(byId)
-    .slice(0, SALES_SLICE_LIMIT);
+    .sort(byId);
+  const futures = allFutures.slice(0, SALES_SLICE_LIMIT);
+  const options = allOptions.slice(0, SALES_SLICE_LIMIT);
   if (futures.length > 0 || options.length > 0) {
     const marginAssetCents = futuresMarginAssetCents(state);
     slices.marketPositions = {
+      futuresTotal: allFutures.length,
+      optionsTotal: allOptions.length,
       futures: futures.map((position) => {
         const markCents = futuresMarkPriceCents(
           market ?? { pricesCents: {} },
@@ -4711,6 +4775,15 @@ function projectFieldBlocks(
             },
           );
           const point = forecast.point;
+          const convectiveCell = convectiveCellForDay(seed, clock.day);
+          const location = profile.locationM;
+          const distanceKm =
+            location === undefined
+              ? undefined
+              : Math.hypot(
+                  location.xM - convectiveCell.xM,
+                  location.yM - convectiveCell.yM,
+                ) / 1000;
           return {
             weatherOutlook: {
               fieldId: field.id,
@@ -4732,6 +4805,15 @@ function projectFieldBlocks(
                 // reads this band, never a bare point.
                 band: publishedForecastBand(forecast),
               },
+              convectiveCellIntensity:
+                Math.round(convectiveCell.intensity * 1000) / 1000,
+              ...(distanceKm === undefined
+                ? {}
+                : {
+                    convectiveCorrelation:
+                      Math.round(convectiveRainCorrelation(distanceKm) * 1000) /
+                      1000,
+                  }),
               enablingTool: 'get_weather_forecast',
             },
           };
@@ -7210,6 +7292,7 @@ export function buildObservationTail(
     taxDueCents: taxForm.taxDueCents,
     prepaidCents: taxForm.prepaidCents,
     balanceDueCents: taxForm.balanceDueCents,
+    refundCents: taxForm.refundCents,
     filedThisYear: state.finance.taxLastFiled?.yearIndex === clock.yearIndex,
     extensionThisYear: (state.programsState?.applications ?? []).includes(
       `tax_extension:${clock.yearIndex}`,

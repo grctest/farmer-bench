@@ -362,6 +362,8 @@ describe('milk sale gate', () => {
       'withdrawal',
       'milk-hold',
       'cold-chain',
+      'scc',
+      'dump-share',
       'buyer-test',
     ]);
     expect(gate.blocked).toBe(false);
@@ -417,6 +419,33 @@ describe('milk sale gate', () => {
     expect(
       gate.blocks.find((block) => block.id === 'cold-chain')?.status,
     ).toBe('not-published');
+  });
+
+  test('an SCC reading and a dump share each surface in the gate', () => {
+    const [clean] = dairyHerdRows(
+      [{ id: 'H-4', speciesId: 'dairy_cow', dumpShare: 0 }],
+      [{ herdId: 'H-4', scc: 120 }],
+    );
+    const cleanGate = milkSaleGate(clean!);
+    expect(cleanGate.blocks.find((block) => block.id === 'scc')?.status).toBe(
+      'open',
+    );
+    expect(
+      cleanGate.blocks.find((block) => block.id === 'dump-share')?.status,
+    ).toBe('open');
+
+    const [rejected] = dairyHerdRows(
+      [{ id: 'H-5', speciesId: 'dairy_cow', dumpShare: 1 }],
+      [{ herdId: 'H-5', scc: 800 }],
+    );
+    const rejectedGate = milkSaleGate(rejected!);
+    expect(rejectedGate.blocked).toBe(true);
+    expect(
+      rejectedGate.blocks.find((block) => block.id === 'scc')?.status,
+    ).toBe('blocked');
+    expect(
+      rejectedGate.blocks.find((block) => block.id === 'dump-share')?.status,
+    ).toBe('blocked');
   });
 });
 

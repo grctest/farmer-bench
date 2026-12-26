@@ -192,12 +192,26 @@ export function buildEntityOptions(
   const base: Record<string, EntityOption[]> = {
     fieldId: fieldChoices(context).map((field) => {
       const energySite = energyFieldIds.has(field.id);
+      const openOrders = (context.workOrders ?? []).filter(
+        (order) =>
+          order.fieldId === field.id &&
+          order.status !== 'complete' &&
+          order.status !== 'cancelled' &&
+          order.status !== 'failed',
+      );
+      const trafficBlock =
+        field.trafficable === false
+          ? field.trafficabilityReason !== undefined &&
+            field.trafficabilityReason !== 'trafficable'
+            ? `not trafficable now: ${field.trafficabilityReason}`
+            : 'not trafficable now'
+          : undefined;
       const facts = [
         `${field.acres} ac`,
         field.crop === undefined
           ? undefined
           : `${field.crop}${field.stage === undefined ? '' : ` · ${field.stage}`}`,
-        field.trafficable === false ? 'not trafficable now' : undefined,
+        trafficBlock,
         field.soilTemperatureC === undefined
           ? undefined
           : `soil ${field.soilTemperatureC} °C${
@@ -206,16 +220,27 @@ export function buildEntityOptions(
                 : ` (seedbed needs ${field.minSoilTempC} °C)`
             }`,
         field.plantingGateOpen === false ? 'seedbed gate closed' : undefined,
+        field.gddFraction === undefined
+          ? undefined
+          : `GDD ${Math.round(field.gddFraction * 100)}%`,
+        field.finalPlantingDay === undefined
+          ? undefined
+          : `final planting day ${field.finalPlantingDay}`,
         field.soilWaterMm === undefined
           ? undefined
           : `soil water ${field.soilWaterMm} mm`,
+        openOrders.length === 0
+          ? undefined
+          : `${openOrders.length} open work order${openOrders.length === 1 ? '' : 's'}`,
         energySite ? 'energy site (FIELD_IS_ENERGY_SITE)' : undefined,
       ].filter((entry): entry is string => entry !== undefined);
       return {
         value: field.id,
         label: humanizeId(field.id),
         ...(facts.length === 0 ? {} : { detail: facts.join(' · ') }),
-        ...(energySite ? { disabled: true } : {}),
+        ...(energySite || field.trafficable === false
+          ? { disabled: true }
+          : {}),
       };
     }),
     herdId: herdChoices(context).map((herd) => {
@@ -229,6 +254,22 @@ export function buildEntityOptions(
         herd.head === undefined ? undefined : `${herd.head} head`,
         pen === undefined ? undefined : `pen ${pen}`,
         herd.healthPct === undefined ? undefined : `health ${herd.healthPct}%`,
+        herd.productUnits === undefined
+          ? undefined
+          : `${herd.productUnits} product unit${herd.productUnits === 1 ? '' : 's'}`,
+        herd.avgWeightKg === undefined
+          ? undefined
+          : `avg ${herd.avgWeightKg} kg`,
+        herd.lactationDay === undefined
+          ? undefined
+          : `lactation day ${herd.lactationDay}`,
+        herd.feedReserveKg === undefined
+          ? undefined
+          : `feed ${herd.feedReserveKg} kg`,
+        herd.waterReserveL === undefined
+          ? undefined
+          : `water ${herd.waterReserveL} L`,
+        herd.thi === undefined ? undefined : `THI ${herd.thi}`,
         herd.withdrawalDays === undefined
           ? undefined
           : `withdrawal ${herd.withdrawalDays} d`,
@@ -300,9 +341,26 @@ export function buildEntityOptions(
         ...(facts.length === 0 ? {} : { detail: facts.join(' · ') }),
       };
     }),
-    cropId: optionsFrom(context?.crops, ['cropId', 'crop_id'], {
-      withId: false,
-    }),
+    cropId: (() => {
+      const annual = optionsFrom(context?.crops, ['cropId', 'crop_id'], {
+        withId: false,
+      });
+      const seen = new Set(annual.map((option) => option.value));
+      const perennials = (
+        context.desks?.catalogues?.perennialCrops ?? []
+      ).flatMap((crop) => {
+        if (seen.has(crop.id)) return [];
+        seen.add(crop.id);
+        return [
+          {
+            value: crop.id,
+            label: crop.label,
+            detail: `perennial · first fruit year ${crop.bearingAgeYears}`,
+          },
+        ];
+      });
+      return [...annual, ...perennials];
+    })(),
     productId: optionsFrom(context?.products, ['productId', 'product_id'], {
       withId: false,
     }),
@@ -387,6 +445,16 @@ export function buildEntityOptions(
     base['subscriptionId'] = subscriptionOptions;
     base['subscription_id'] = subscriptionOptions;
     base['infoSubscriptionId'] = subscriptionOptions;
+  }
+  const trainingSystems = context.desks?.catalogues?.trainingSystems ?? [];
+  if (trainingSystems.length > 0) {
+    const trainingOptions: EntityOption[] = trainingSystems.map((system) => ({
+      value: system.id,
+      label: humanizeId(system.id),
+      detail: `yield ×${system.yieldFactor} · cost ×${system.costFactor}`,
+    }));
+    base['trainingSystem'] = trainingOptions;
+    base['training_system'] = trainingOptions;
   }
   const pledgedLots = context.desks?.lender?.pledgedLots ?? [];
   if (pledgedLots.length > 0) {
@@ -497,11 +565,28 @@ export function buildEntityOptions(
   }
   const beneficials = context.desks?.beneficials?.profiles ?? [];
   if (beneficials.length > 0) {
-    base['beneficialId'] = beneficials.map((profile) => ({
-      value: profile.id,
-      label: profile.name ?? humanizeId(profile.id),
-      detail: profile.id,
-    }));
+    base['beneficialId'] = beneficials.map((profile) => {
+      const targetIds = profile.targetPestIds ?? [];
+      const facts = [
+        profile.targetKind === undefined ? undefined : profile.targetKind,
+        targetIds.length === 0 ? undefined : `targets ${targetIds.join(', ')}`,
+        profile.efficacy === undefined
+          ? undefined
+          : `efficacy ${Math.round(profile.efficacy * 100)}%`,
+        profile.costCentsPerAcre === undefined
+          ? undefined
+          : `${money(profile.costCentsPerAcre)}/ac`,
+        profile.persistenceDays === undefined
+          ? undefined
+          : `${profile.persistenceDays} d`,
+      ].filter((entry): entry is string => entry !== undefined);
+      return {
+        value: profile.id,
+        label: profile.name ?? humanizeId(profile.id),
+        detail: [...facts, profile.id].join(' · '),
+        ...(profile.provisional === true ? { group: 'Provisional' } : {}),
+      };
+    });
   }
   const chores = context.desks?.speciesChores?.chores ?? [];
   if (chores.length > 0) {
@@ -512,12 +597,27 @@ export function buildEntityOptions(
     }));
   }
   const controls = context.desks?.ecology?.wildlife?.controls ?? [];
-  const controlOptions: EntityOption[] = controls.map((control) => ({
-    value: control.id,
-    label: control.name,
-    detail: control.id,
-    group: 'Wildlife',
-  }));
+  const catalogSecurityControls =
+    context.desks?.catalogues?.securityControls ?? [];
+  const controlOptions: EntityOption[] = [
+    ...catalogSecurityControls.map((control) => ({
+      value: control.id,
+      label: control.label,
+      detail: [
+        money(control.costCents),
+        `coverage ${Math.round(control.coverage * 100)}%`,
+        control.powerRequired ? 'needs power' : 'no power needed',
+        `${control.persistenceDays} d`,
+      ].join(' · '),
+      group: 'Security controls',
+    })),
+    ...controls.map((control) => ({
+      value: control.id,
+      label: control.name,
+      detail: control.id,
+      group: 'Wildlife',
+    })),
+  ];
   for (const raw of context.records ?? []) {
     const record = asRecord(raw);
     const kind = typeof record['kind'] === 'string' ? record['kind'] : '';
@@ -752,9 +852,9 @@ export function buildEntityOptions(
     base['zone_id'] = base['zoneId'];
   }
 
-  const contractCards =
-    context.desks?.sales?.contracts?.contracts ?? [];
-  if (contractCards.length > 0) {
+  const contractCards = context.desks?.sales?.contracts?.contracts ?? [];
+  const optionContracts = context.desks?.catalogues?.optionsContracts ?? [];
+  if (contractCards.length > 0 || optionContracts.length > 0) {
     const contractOptions: EntityOption[] = contractCards.map((contract) => ({
       value: contract.id,
       label: `${humanizeId(contract.cropId)} · ${contract.buyer}`,
@@ -764,8 +864,24 @@ export function buildEntityOptions(
         contract.status,
       ].join(' · '),
     }));
-    base['contractId'] ??= contractOptions;
-    base['contract_id'] = base['contractId'];
+    // Option contracts pick with the same `contractId` key; the catalog row
+    // names the underlying, kind, strike band and expiry so the open-option
+    // form cannot confuse them with a forward sale contract.
+    const optionOptions: EntityOption[] = optionContracts.map((contract) => ({
+      value: contract.id,
+      label: `${contract.name} · ${contract.kind}`,
+      detail: [
+        contract.id,
+        `${money(contract.minStrikeCents)}–${money(contract.maxStrikeCents)} /${contract.unit}`,
+        `premium ${contract.premiumPct}% · margin ${contract.marginPct}%`,
+        `expires ${contract.expiryMonth}/${contract.expiryDay}`,
+      ].join(' · '),
+    }));
+    const allContracts = [...contractOptions, ...optionOptions];
+    if (allContracts.length > 0) {
+      base['contractId'] ??= allContracts;
+      base['contract_id'] = base['contractId'];
+    }
   }
 
   const pestProfiles = unique(
@@ -897,14 +1013,44 @@ export function buildEntityOptions(
       (slot) => slot.elevatorId,
     ),
   );
-  if (elevatorIds.length > 0) {
-    const elevatorOptions = elevatorIds.map((id) => ({
-      value: id,
-      label: humanizeId(id),
-      detail: id,
-    }));
-    base['dest'] = elevatorOptions;
-    base['destination'] = elevatorOptions;
+  const elevatorOptions: EntityOption[] = elevatorIds.map((id) => ({
+    value: id,
+    label: humanizeId(id),
+    detail: id,
+  }));
+  const outletOptions = new Map<string, EntityOption>();
+  for (const quote of context.desks?.sales?.outletMatrix ?? []) {
+    if (outletOptions.has(quote.channelId)) continue;
+    const facts = [
+      quote.channelType,
+      quote.dailyCapacityUnits === undefined ||
+      quote.dailyCapacityUnits === null
+        ? undefined
+        : `${quote.remainingCapacity ?? quote.dailyCapacityUnits} of ${quote.dailyCapacityUnits} ${quote.unit}/day open`,
+      quote.effectivePremiumPct === 0
+        ? undefined
+        : `${quote.effectivePremiumPct >= 0 ? '+' : ''}${quote.effectivePremiumPct}% basis`,
+      quote.gradeAccepted
+        ? undefined
+        : `grade refused${
+            quote.acceptedGrades === undefined ||
+            quote.acceptedGrades.length === 0
+              ? ''
+              : ` (accepts ${quote.acceptedGrades.join(', ')})`
+          }`,
+    ].filter((entry): entry is string => entry !== undefined);
+    outletOptions.set(quote.channelId, {
+      value: quote.channelId,
+      label: quote.name,
+      ...(facts.length === 0 ? {} : { detail: facts.join(' · ') }),
+    });
+  }
+  const destinationOptions = [...elevatorOptions, ...outletOptions.values()];
+  if (destinationOptions.length > 0) {
+    base['dest'] = destinationOptions;
+    base['destination'] = destinationOptions;
+  }
+  if (elevatorOptions.length > 0) {
     base['elevatorId'] = elevatorOptions;
   }
   const slotIds = unique(

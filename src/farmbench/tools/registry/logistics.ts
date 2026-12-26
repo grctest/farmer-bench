@@ -2158,6 +2158,9 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           day: state.clock.day,
           netCents: cashPosted,
           workOrderId,
+          lines: settlementTicket.lines,
+          grossCents: settlementTicket.grossCents,
+          deductionsCents: settlementTicket.deductionsCents,
         });
         return {
           state: {

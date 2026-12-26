@@ -377,8 +377,12 @@ export function deskKpis(tab: string, context: TurnContext): KpiItem[] {
           }
         : {
             label: 'Elevator queue',
-            value: `${elevator.queueDays} d`,
-            basis: 'settled',
+            value:
+              elevator.queueDays === undefined
+                ? 'Not published'
+                : `${elevator.queueDays} d`,
+            basis:
+              elevator.queueDays === undefined ? 'not-published' : 'settled',
           },
     );
     const receipts = context.desks?.sales?.settlementReceipts;

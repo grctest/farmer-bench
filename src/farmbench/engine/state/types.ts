@@ -419,6 +419,19 @@ export interface ElevatorSettlementRecord {
   readonly day: number;
   readonly netCents: number;
   readonly workOrderId?: string;
+  /**
+   * Itemized ticket lines as computed at posting time, so the receipt board can
+   * reconcile row by row instead of only printing the posted net. Optional:
+   * legacy receipts predate the itemized ticket and carry only `netCents`.
+   */
+  readonly lines?: readonly {
+    readonly label: string;
+    readonly amountCents: number;
+  }[];
+  /** Gross before deductions, as printed on the itemized ticket. */
+  readonly grossCents?: number;
+  /** Sum of the deduction lines (zero or negative), as printed on the ticket. */
+  readonly deductionsCents?: number;
 }
 
 /**

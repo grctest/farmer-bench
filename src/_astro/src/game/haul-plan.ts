@@ -156,22 +156,42 @@ const MATRIX_NOT_PUBLISHED: readonly DestinationUnpublished[] = [
 export function destinationBoard(
   elevator: ElevatorView | undefined,
 ): DestinationBoardView {
-  const notPublished = [...MATRIX_NOT_PUBLISHED];
+  const notPublished: DestinationUnpublished[] = [...MATRIX_NOT_PUBLISHED];
   if (elevator === undefined) {
     return { rows: [], totalRows: 0, notPublished };
   }
   const capacityUnits = elevator.capacityUnits;
   const bookedUnits = elevator.bookedUnits;
+  if (capacityUnits === undefined) {
+    notPublished.push({
+      field: 'capacityUnits',
+      reason: 'the elevator slice publishes no pooled capacity',
+    });
+  }
+  if (bookedUnits === undefined) {
+    notPublished.push({
+      field: 'bookedUnits',
+      reason: 'the elevator slice publishes no pooled booking count',
+    });
+  }
   // The pooled summary counts NPC bookings only; the farm's own reservations
   // are per slot, so they are subtracted here to keep the free figure honest.
   const farmReservedUnits = elevator.slots.reduce(
     (total, slot) => total + (slot.farmBookedUnits ?? 0),
     0,
   );
-  const committedUnits = bookedUnits + farmReservedUnits;
-  const availableUnits = Math.max(0, capacityUnits - committedUnits);
+  const committedUnits =
+    bookedUnits === undefined ? undefined : bookedUnits + farmReservedUnits;
+  const availableUnits =
+    capacityUnits === undefined || committedUnits === undefined
+      ? undefined
+      : Math.max(0, capacityUnits - committedUnits);
   const fillPct =
-    capacityUnits > 0 ? Math.round((committedUnits / capacityUnits) * 100) : 0;
+    capacityUnits === undefined ||
+    capacityUnits <= 0 ||
+    committedUnits === undefined
+      ? undefined
+      : Math.round((committedUnits / capacityUnits) * 100);
   const slots = elevator.slots.map((slot): DestinationSlotRow => {
     const farmBookedUnits = slot.farmBookedUnits ?? 0;
     const available =
@@ -200,17 +220,27 @@ export function destinationBoard(
   const allRows = sortBy(slots, (left) => left.day);
   const rows = allRows.slice(0, 7);
   return {
-    capacityUnits,
-    bookedUnits,
-    availableUnits,
-    fillPct,
-    capacityWords: `${committedUnits.toLocaleString()} of ${capacityUnits.toLocaleString()} bu committed - ${availableUnits.toLocaleString()} bu free in the slot window`,
-    queueDays: elevator.queueDays,
+    ...(capacityUnits === undefined ? {} : { capacityUnits }),
+    ...(bookedUnits === undefined ? {} : { bookedUnits }),
+    ...(availableUnits === undefined ? {} : { availableUnits }),
+    ...(fillPct === undefined ? {} : { fillPct }),
+    ...(capacityUnits === undefined || committedUnits === undefined
+      ? {}
+      : {
+          capacityWords: `${committedUnits.toLocaleString()} of ${capacityUnits.toLocaleString()} bu committed - ${(availableUnits ?? 0).toLocaleString()} bu free in the slot window`,
+        }),
+    ...(elevator.queueDays === undefined
+      ? {}
+      : { queueDays: elevator.queueDays }),
     ...(elevator.handlingCentsPerBu === undefined
       ? {}
       : { handlingCentsPerBu: elevator.handlingCentsPerBu }),
-    freightCentsPerKm: elevator.freightCentsPerKm,
-    queueCostCentsPerHour: elevator.queueCostCentsPerHour,
+    ...(elevator.freightCentsPerKm === undefined
+      ? {}
+      : { freightCentsPerKm: elevator.freightCentsPerKm }),
+    ...(elevator.queueCostCentsPerHour === undefined
+      ? {}
+      : { queueCostCentsPerHour: elevator.queueCostCentsPerHour }),
     rows,
     totalRows: allRows.length,
     notPublished,

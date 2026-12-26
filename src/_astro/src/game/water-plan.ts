@@ -1527,16 +1527,14 @@ export function assetWatchRows(raw: unknown): AssetWatchRow[] {
 }
 
 /**
- * Watch rows that block field access. The blocked-field banner names these
- * rows and nothing else; the service state and affects come from the engine.
+ * Watch rows the engine reports as blocked. The blocked banner names every
+ * blocked asset (field access, irrigation, pump, ...) and words each row from
+ * its published affects; the service state and affects come from the engine.
  */
 export function blockedAccessRows(
   rows: readonly AssetWatchRow[],
 ): AssetWatchRow[] {
-  return rows.filter(
-    (row) =>
-      row.serviceState === 'blocked' && row.affects.includes('field_access'),
-  );
+  return rows.filter((row) => row.serviceState === 'blocked');
 }
 
 /** One energy installation with the structure condition that derates it. */

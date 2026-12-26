@@ -18,6 +18,8 @@ import {
   apiarySummary,
   bloomWindows,
   fieldBloomRows,
+  forageDecidingGate,
+  forageGateRows,
   foragePct,
   forageWeather,
   hiveNeedRank,
@@ -28,9 +30,9 @@ import {
   ticksToDays,
   winterRiskTone,
 } from '@/game/apiary-plan';
-import type { GameActionView } from '@/game/types';
 import { fieldEntityLabel } from '@/game/entity-label';
 import { asRecord } from '@/game/format.ts';
+import type { GameActionView } from '@/game/types';
 import { money, titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types';
 
@@ -216,10 +218,7 @@ function hiveFacts(hive: ApiaryHive): { label: string; value: string }[] {
         ? 'not inside the horizon'
         : `day ${hive.mite.predictedThresholdDay}`,
     );
-    add(
-      'Mite window',
-      hive.mite.treatmentWindowOpen ? 'open' : 'closed',
-    );
+    add('Mite window', hive.mite.treatmentWindowOpen ? 'open' : 'closed');
     add(
       'Mite withdrawal',
       hive.mite.withdrawalUntilTick === null
@@ -518,7 +517,7 @@ function QuickActions({
           <Button
             key={action.id}
             size="sm"
-                  className="min-h-11"
+            className="min-h-11"
             variant="outline"
             disabled={!action.available}
             title={action.reason ?? action.description}
@@ -550,8 +549,7 @@ function HiveDetail({
     <Card>
       <CardContent className="space-y-2">
         <CardTitle className="text-sm">{label}</CardTitle>
-        {hive.hold === undefined ||
-        hive.hold.holdUntilTick === null ? null : (
+        {hive.hold === undefined || hive.hold.holdUntilTick === null ? null : (
           <div
             role="status"
             className="rounded border border-warning/50 bg-warning/10 p-2 text-xs"
@@ -677,7 +675,7 @@ function HivesTab({
       <div className="flex flex-wrap items-center gap-2">
         <Button
           size="sm"
-                  className="min-h-11"
+          className="min-h-11"
           variant="outline"
           aria-pressed={sortBy === 'attention'}
           onClick={() =>
@@ -777,8 +775,7 @@ function BloomTab({
                   fieldId: row.fieldId,
                   ...(row.cropId === undefined ? {} : { crop: row.cropId }),
                 })}
-                : until day{' '}
-                {row.cutBlackoutUntilDay}
+                : until day {row.cutBlackoutUntilDay}
                 {row.blackoutDaysLeft === undefined
                   ? ''
                   : ` (${row.blackoutDaysLeft} days left)`}
@@ -894,6 +891,7 @@ function ForageTab({
   context: DeskProps['context'];
 }) {
   const weather = forageWeather(context);
+  const gateHive = hives.find((hive) => hive.forageGates !== undefined);
   const weatherRows = [
     {
       label: 'Max temp',
@@ -938,6 +936,12 @@ function ForageTab({
           <p className={`text-xs ${MUTED}`}>
             These are the settled day values the engine forage index reads.
           </p>
+          {gateHive?.forageGates === undefined ? null : (
+            <p className={`text-xs ${MUTED}`}>
+              Flight gate today:{' '}
+              {forageDecidingGate(gateHive.forageGates) ?? 'not published'}.
+            </p>
+          )}
         </CardContent>
       </Card>
       <Card>
@@ -967,10 +971,52 @@ function ForageTab({
             })
           )}
           <p className={`text-xs ${MUTED}`}>
-            The index is the engine value over temperature, wind, rain, bloom,
-            smoke and drought. Per-gate breakdowns are not published.
+            The index is the engine value over temperature, wind, rain, frost,
+            bloom, smoke and drought. Per-gate terms below are those engine
+            multipliers, not client-side guesses.
           </p>
           <p className="text-xs">{loopHealthSentence(hives)}</p>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardContent className="space-y-2">
+          <CardTitle>Forage gate breakdown</CardTitle>
+          {gateHive?.forageGates === undefined ? (
+            <p className={`text-sm ${MUTED}`}>
+              No per-gate terms are published for these hives yet.
+            </p>
+          ) : (
+            hives.map((hive) => {
+              const gates = hive.forageGates;
+              if (gates === undefined) {
+                return (
+                  <p key={hive.colonyId} className={`text-xs ${MUTED}`}>
+                    {labelFor(hive.colonyId)}: per-gate terms not published.
+                  </p>
+                );
+              }
+              return (
+                <div key={hive.colonyId} className="space-y-1">
+                  <p className="text-xs font-medium">
+                    {labelFor(hive.colonyId)}
+                  </p>
+                  <p className={`text-xs ${MUTED}`}>
+                    {gates.grounded
+                      ? 'Driving rain grounds foragers: the index is zero.'
+                      : `Deciding gate: ${
+                          forageDecidingGate(gates) ?? 'not published'
+                        }.`}
+                  </p>
+                  <FactGrid
+                    rows={forageGateRows(gates).map((row) => ({
+                      label: `${row.limiting ? '▾ ' : ''}${row.label}`,
+                      value: `×${row.pct}%`,
+                    }))}
+                  />
+                </div>
+              );
+            })
+          )}
         </CardContent>
       </Card>
     </div>
@@ -983,7 +1029,8 @@ function ForageTab({
  * pollination score: when no colony publishes overlap it says so.
  */
 function loopHealthSentence(hives: readonly ApiaryHive[]): string {
-  if (hives.length === 0) return 'Loop health: no hives yet, so there is no loop to judge.';
+  if (hives.length === 0)
+    return 'Loop health: no hives yet, so there is no loop to judge.';
   const inBloom = hives.filter((hive) => hive.inBloom).length;
   const stressed = hives.filter((hive) => hive.waterStressed).length;
   const forageValues = hives.flatMap((hive) => {
@@ -997,9 +1044,7 @@ function loopHealthSentence(hives: readonly ApiaryHive[]): string {
           forageValues.reduce((total, value) => total + value, 0) /
             forageValues.length,
         );
-  const pollination = hives.some(
-    (hive) => hive.bloomOverlapDays !== undefined,
-  )
+  const pollination = hives.some((hive) => hive.bloomOverlapDays !== undefined)
     ? 'Pollination side: colony bloom overlap is published.'
     : 'Pollination side: Not published - no colony reports bloom overlap.';
   const water =
@@ -1057,9 +1102,7 @@ function PollinationTab({
             </div>
           </dl>
           <p className={`text-xs ${MUTED}`}>{channel.price.label}</p>
-          <p className={`text-xs ${MUTED}`}>
-            {channel.supplyPressure.label}
-          </p>
+          <p className={`text-xs ${MUTED}`}>{channel.supplyPressure.label}</p>
         </CardContent>
       </Card>
       <Card>
@@ -1315,7 +1358,8 @@ function HoneyLotCard({ context }: { context: DeskProps['context'] }) {
   const channel = apiaryChannel(context);
   const honeyGate = context.desks?.sales?.honey;
   const gateParts: string[] = [];
-  if (honeyGate?.grade !== undefined) gateParts.push(`grade ${honeyGate.grade}`);
+  if (honeyGate?.grade !== undefined)
+    gateParts.push(`grade ${honeyGate.grade}`);
   if (honeyGate?.moisturePct !== undefined) {
     gateParts.push(`moisture ${honeyGate.moisturePct}%`);
   }
@@ -1375,7 +1419,8 @@ function HoneyLotCard({ context }: { context: DeskProps['context'] }) {
             Honey sale gate: {gateParts.join(' · ')}.
           </p>
         )}
-        {honeyGate?.issues === undefined || honeyGate.issues.length === 0 ? null : (
+        {honeyGate?.issues === undefined ||
+        honeyGate.issues.length === 0 ? null : (
           <p className="text-xs text-warning">
             Grading issues: {honeyGate.issues.join('; ')}.
           </p>

@@ -1115,11 +1115,38 @@ export function PestDesk({ context, actions, onOpenAction }: DeskProps) {
                         <option key={chip.fieldId} value={chip.fieldId}>
                           {chip.fieldId}
                           {chip.stale ? ' · stale' : ''}
+                          {chip.species === undefined
+                            ? ''
+                            : ` · ${chip.species.map((entry) => entry.name).join(', ')}`}
                         </option>
                       ))}
                     </select>
                   </label>
                 )}
+                {(() => {
+                  const chip = wildlifeChips.find(
+                    (entry) => entry.fieldId === scoutedFieldId,
+                  );
+                  if (chip?.species === undefined || chip.species.length === 0) {
+                    return null;
+                  }
+                  return (
+                    <ul className="flex flex-wrap gap-1">
+                      {chip.species.map((entry) => (
+                        <li
+                          key={`${chip.fieldId}:${entry.id}`}
+                          className="rounded border px-1.5 py-0.5 text-[11px] tabular-nums"
+                        >
+                          <span className="font-medium">{entry.name}</span>
+                          {entry.pressure === null
+                            ? ' · not scouted'
+                            : ` · ${Math.round(entry.pressure * 1000) / 10}% pressure`}
+                          {entry.vulnerableToday ? '' : ' · off season'}
+                        </li>
+                      ))}
+                    </ul>
+                  );
+                })()}
                 {wildlifeCards.map((card) => (
                   <div
                     key={card.id}
@@ -1779,6 +1806,9 @@ function CropProtectionDrawer({
     .sort((left, right) => right.efficacy - left.efficacy)[0];
   const options = protectionCompare({
     ...(selected.acres === undefined ? {} : { acres: selected.acres }),
+    ...(selected.cropValueCentsPerAcre === undefined
+      ? {}
+      : { cropValueCentsPerAcre: selected.cropValueCentsPerAcre }),
     ...(selected.treatmentCostCentsPerAcre === undefined
       ? {}
       : { treatmentCostCentsPerAcre: selected.treatmentCostCentsPerAcre }),

@@ -44,6 +44,19 @@ function number(value: unknown): number | undefined {
     : undefined;
 }
 
+/** A signed millimetre difference from the regional normal. */
+function signedMm(mm: number): string {
+  const rounded = Math.round(mm * 10) / 10;
+  return `${rounded > 0 ? '+' : ''}${rounded} mm`;
+}
+
+/** Field ids stay recognisable while reading as words. */
+function humanizeFieldId(fieldId: string): string {
+  return fieldId.includes('_')
+    ? titleCase(fieldId.replaceAll('_', ' '))
+    : fieldId;
+}
+
 /**
  * The plain tool a published enabling tool refers to. Engine verbs arrive as
  * `manage_greenhouse action=enable`, while the action catalog is keyed by
@@ -173,11 +186,34 @@ export function needsYouRows(context: TurnContext): NeedsYouRow[] {
     const kind = text(entry['kind']);
     const tool = text(entry['enablingTool']);
     const severity = text(entry['severity']);
+    const deadlineDay = number(entry['deadlineDay']);
+    const lossPerDayCents = number(entry['lossPerDayCents']);
+    const responseScore = number(entry['responseScore']);
+    const confidence = number(entry['confidence']);
+    const remainingActions = Array.isArray(entry['remainingActions'])
+      ? entry['remainingActions'].length
+      : 0;
+    const detailParts = [
+      severity ?? 'severity not reported',
+      deadlineDay === undefined ? undefined : `contain by day ${deadlineDay}`,
+      lossPerDayCents === undefined
+        ? undefined
+        : `${money(lossPerDayCents)}/day while open`,
+      remainingActions === 0
+        ? undefined
+        : `${remainingActions} action${remainingActions === 1 ? '' : 's'} left`,
+      responseScore === undefined
+        ? undefined
+        : `response ${Math.round(responseScore)}%`,
+      confidence === undefined
+        ? undefined
+        : `confidence ${Math.round((confidence <= 1 ? confidence * 100 : confidence))}%`,
+    ].filter((part): part is string => part !== undefined);
     rows.push({
       id: `alert:${id}`,
       source: 'alert',
       label: message,
-      detail: severity ?? 'severity not reported',
+      detail: detailParts.join(' · '),
       urgency: alertUrgency(severity, index),
       ...(tool === undefined ? {} : { tool: plainToolName(tool) }),
       ...(kind === undefined ? {} : { entity: { kind, id } }),
@@ -299,9 +335,12 @@ export function freshnessState(context: TurnContext): FreshnessState {
   if (builtAt === undefined) {
     return { stale: false, label: 'Build time not published' };
   }
+  const tickMoved =
+    context.session.tick !== undefined && builtAt.tick !== context.session.tick;
   const stale =
     builtAt.day !== context.session.day ||
-    builtAt.phase !== context.session.phase;
+    builtAt.phase !== context.session.phase ||
+    tickMoved;
   const built = `Built at ${builtAt.phase}, day ${builtAt.day}`;
   return {
     stale,
@@ -388,6 +427,248 @@ function cashClass(state: CashRow['state']): string {
     : state === 'unavailable'
       ? 'text-muted-foreground'
       : '';
+}
+
+/**
+ * Active enterprises with their published state and visible lever count, so a
+ * newly activated domain announces itself on the desk without opening a
+ * disclosure or claiming a recency the engine never computed.
+ */
+export interface ActiveDomainRow {
+  readonly domain: string;
+  readonly state: 'present' | 'missing';
+  readonly opportunities: number;
+  readonly tools: number;
+  readonly note: string;
+}
+
+export function activeDomainRows(context: TurnContext): ActiveDomainRow[] {
+  return (context.desks?.domainCoverage?.rows ?? [])
+    .filter((row) => row.active)
+    .map((row) => ({
+      domain: row.domain,
+      state: row.state === 'missing' ? 'missing' : 'present',
+      opportunities: row.opportunities,
+      tools: row.tools,
+      note: row.note,
+    }));
+}
+
+export interface WeatherTrafficFieldRow {
+  readonly fieldId: string;
+  readonly trafficable: boolean;
+  readonly reason: string;
+  readonly sprayCode?: string;
+  readonly harvestCode?: string;
+}
+
+export interface WeatherTrafficReadout {
+  readonly isWetDay?: boolean;
+  readonly dailyAnchorGapMm?: number;
+  readonly seasonAnchorGapMm?: number;
+  readonly worstFieldId?: string;
+  readonly fields: readonly WeatherTrafficFieldRow[];
+}
+
+/**
+ * Today's regime and field trafficability the engine already projects in
+ * `weather.today`. Values the observation did not publish stay absent rather
+ * than reading as a dry day or a trafficable field.
+ */
+export function weatherTrafficReadout(
+  context: TurnContext,
+): WeatherTrafficReadout | undefined {
+  const today = context.weather?.today;
+  if (today === null || today === undefined) return undefined;
+  const fields = Object.values(today.trafficabilityByFieldId ?? {}).map(
+    (row) => ({
+      fieldId: row.fieldId,
+      trafficable: row.trafficable,
+      reason: row.reason,
+      ...(row.sprayCode === undefined ? {} : { sprayCode: row.sprayCode }),
+      ...(row.harvestCode === undefined
+        ? {}
+        : { harvestCode: row.harvestCode }),
+    }),
+  );
+  const worstFieldId =
+    today.worstCase === null || today.worstCase === undefined
+      ? undefined
+      : today.worstCase.fieldId;
+  const readout: WeatherTrafficReadout = {
+    ...(today.isWetDay === undefined ? {} : { isWetDay: today.isWetDay }),
+    ...(today.dailyAnchorGapMm === undefined
+      ? {}
+      : { dailyAnchorGapMm: today.dailyAnchorGapMm }),
+    ...(today.seasonAnchorGapMm === undefined
+      ? {}
+      : { seasonAnchorGapMm: today.seasonAnchorGapMm }),
+    ...(worstFieldId === undefined ? {} : { worstFieldId }),
+    fields,
+  };
+  if (
+    readout.isWetDay === undefined &&
+    readout.dailyAnchorGapMm === undefined &&
+    readout.seasonAnchorGapMm === undefined &&
+    readout.worstFieldId === undefined &&
+    readout.fields.length === 0
+  ) {
+    return undefined;
+  }
+  return readout;
+}
+
+export interface ForecastBandReadout {
+  readonly p10: number;
+  readonly p50: number;
+  readonly p90: number;
+}
+
+/** One field's published local weather: settled values beside the engine band. */
+export interface FieldOutlookReadout {
+  readonly fieldId: string;
+  readonly day: number;
+  readonly settledMinC: number;
+  readonly settledMaxC: number;
+  readonly settledPrecipMm: number;
+  readonly settledHumidityPct: number;
+  readonly forecastMinC: number;
+  readonly forecastMaxC: number;
+  readonly forecastPrecipMm: number;
+  readonly forecastHumidityPct: number;
+  readonly basis: string;
+  readonly settlementInput: boolean;
+  readonly uncertaintyLabel?: string;
+  readonly horizonDays?: number;
+  readonly precipBand?: ForecastBandReadout;
+  readonly convectiveCellIntensity?: number;
+  readonly convectiveCorrelation?: number;
+  readonly enablingTool: string;
+}
+
+/**
+ * Per-field local weather the engine publishes on `desks.weather.fieldOutlooks`.
+ * Settled readings stay beside the advisory forecast band; nothing is
+ * interpolated where the engine withheld a band.
+ */
+export function fieldOutlookReadouts(
+  context: TurnContext,
+): readonly FieldOutlookReadout[] {
+  return (context.desks?.weather?.fieldOutlooks ?? []).map((outlook) => {
+    const band = outlook.forecast.band;
+    return {
+      fieldId: outlook.fieldId,
+      day: outlook.day,
+      settledMinC: outlook.settled.tMinC,
+      settledMaxC: outlook.settled.tMaxC,
+      settledPrecipMm: outlook.settled.precipMm,
+      settledHumidityPct: outlook.settled.relativeHumidityPct,
+      forecastMinC: outlook.forecast.tMinC,
+      forecastMaxC: outlook.forecast.tMaxC,
+      forecastPrecipMm: outlook.forecast.precipMm,
+      forecastHumidityPct: outlook.forecast.relativeHumidityPct,
+      basis: outlook.forecast.basis,
+      settlementInput: outlook.forecast.settlementInput,
+      ...(band === undefined
+        ? {}
+        : {
+            uncertaintyLabel: band.uncertaintyLabel,
+            horizonDays: band.horizonDays,
+            precipBand: band.precipMm,
+          }),
+      ...(outlook.convectiveCellIntensity === undefined
+        ? {}
+        : { convectiveCellIntensity: outlook.convectiveCellIntensity }),
+      ...(outlook.convectiveCorrelation === undefined
+        ? {}
+        : { convectiveCorrelation: outlook.convectiveCorrelation }),
+      enablingTool: outlook.enablingTool,
+    };
+  });
+}
+
+/** Yard upkeep backlog the engine publishes on `desks.infrastructure.upkeep`. */
+export interface UpkeepReadout {
+  readonly itemCount: number;
+  readonly dueCount: number;
+  readonly deferredCount: number;
+  readonly debtProxyCents: number;
+  readonly enablingTool: string;
+}
+
+export function upkeepReadout(context: TurnContext): UpkeepReadout | undefined {
+  const upkeep = context.desks?.infrastructure?.upkeep;
+  if (upkeep === undefined) return undefined;
+  return {
+    itemCount: upkeep.itemCount,
+    dueCount: upkeep.dueCount,
+    deferredCount: upkeep.deferredCount,
+    debtProxyCents: upkeep.debtProxyCents,
+    enablingTool: upkeep.enablingTool,
+  };
+}
+
+export interface SettlementBasisReadout {
+  readonly basis?: string;
+  readonly persistedIds: readonly string[];
+  readonly projectionIds: readonly string[];
+  readonly forecastIds: readonly string[];
+  readonly projectionsExcludedFromSettlement: boolean;
+  readonly truncated: boolean;
+  readonly advisoryBasis?: string;
+  readonly advisorySettlementInput?: boolean;
+  readonly advisoryFieldIds: readonly string[];
+  readonly advisoryHerdIds: readonly string[];
+  readonly forecastFieldIds: readonly string[];
+  readonly advisoryNote?: string;
+}
+
+/**
+ * The settlement-basis disclosure published on the turn context: which ids
+ * settle cash, which are projection-only, and which forecasts were cited.
+ */
+export function settlementBasisReadout(
+  context: TurnContext,
+): SettlementBasisReadout | undefined {
+  const basis = context.basis;
+  if (basis === undefined) return undefined;
+  const settlement = basis.settlement;
+  const advisory = basis.advisory;
+  return {
+    ...(settlement === undefined || settlement.basis.length === 0
+      ? {}
+      : { basis: settlement.basis }),
+    persistedIds: settlement?.persistedIds ?? [],
+    projectionIds: settlement?.projectionIds ?? [],
+    forecastIds: settlement?.forecastIds ?? [],
+    projectionsExcludedFromSettlement:
+      settlement?.projectionsExcludedFromSettlement === true,
+    truncated: settlement?.truncated === true || advisory?.truncated === true,
+    ...(advisory === undefined || advisory.basis.length === 0
+      ? {}
+      : { advisoryBasis: advisory.basis }),
+    ...(advisory === undefined
+      ? {}
+      : { advisorySettlementInput: advisory.settlementInput }),
+    advisoryFieldIds: advisory?.fieldIds ?? [],
+    advisoryHerdIds: advisory?.herdIds ?? [],
+    forecastFieldIds: advisory?.forecastFieldIds ?? [],
+    ...(advisory === undefined || advisory.note.length === 0
+      ? {}
+      : { advisoryNote: advisory.note }),
+  };
+}
+
+/**
+ * Run-level physical-delivery policy, shown before a delivery is refused.
+ * Undefined when the observation did not publish the policy.
+ */
+export function deliveryPolicyLine(context: TurnContext): string | undefined {
+  const enabled = context.desks?.sales?.deliveryEnforcementEnabled;
+  if (enabled === undefined) return undefined;
+  return enabled
+    ? 'Delivery enforcement is on: a late or missed delivery is refused.'
+    : 'Delivery enforcement is off: deliveries are recorded, not refused.';
 }
 
 /** One domain group on the Opportunity Board, in engine rank order. */
@@ -507,7 +788,7 @@ export function OpportunityBoard({
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h3 className="font-medium">Opportunity board</h3>
           <p className="text-xs text-muted-foreground">
-            Ranked by the engine's own relevance order
+            Ordered by the engine&apos;s static relevance rank, not by recency
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
@@ -773,6 +1054,7 @@ export function FarmDesk({
   );
   const domains = context.domains ?? [];
   const coverage = context.desks?.domainCoverage?.rows ?? [];
+  const activeDomains = activeDomainRows(context);
   const careRows = herdCareRows(context.desks?.readiness);
   const bookings = contractorBookingRows(context);
   const manure = context.desks?.manure;
@@ -814,6 +1096,11 @@ export function FarmDesk({
       (right.valueCents ?? 0) - (left.valueCents ?? 0),
   );
   const [seeAllDomains, setSeeAllDomains] = useState(false);
+  const weatherTraffic = weatherTrafficReadout(context);
+  const fieldOutlooks = fieldOutlookReadouts(context);
+  const upkeep = upkeepReadout(context);
+  const settlementBasis = settlementBasisReadout(context);
+  const deliveryPolicy = deliveryPolicyLine(context);
 
   const renderRow = (row: NeedsYouRow) => {
     const tool = row.tool === undefined ? undefined : plainToolName(row.tool);
@@ -910,6 +1197,14 @@ export function FarmDesk({
             out of date - refresh before deciding.
           </p>
         ) : null}
+        {deliveryPolicy === undefined ? null : (
+          <p
+            role="status"
+            className="rounded border border-border/60 px-2 py-1 text-xs text-muted-foreground"
+          >
+            {deliveryPolicy}
+          </p>
+        )}
         <div>
           <h3 className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
             Needs you ({allRows.length})
@@ -932,6 +1227,35 @@ export function FarmDesk({
           )}
         </div>
 
+        {activeDomains.length === 0 ? null : (
+          <div>
+            <h3 className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+              Active domains
+            </h3>
+            <div className="flex flex-wrap gap-1 text-[11px]">
+              {activeDomains.map((row) => (
+                <Badge
+                  key={row.domain}
+                  variant={row.state === 'missing' ? 'outline' : 'secondary'}
+                  title={`${row.domain} · ${row.tools} tool${row.tools === 1 ? '' : 's'} tagged · ${row.opportunities} lever${row.opportunities === 1 ? '' : 's'} today${row.note.length === 0 ? '' : ` · ${row.note}`}`}
+                >
+                  {humanDomain(row.domain)} ·{' '}
+                  {row.state === 'missing'
+                    ? 'needs setup'
+                    : row.opportunities === 0
+                      ? 'no lever today'
+                      : `${row.opportunities} lever${row.opportunities === 1 ? '' : 's'} today`}
+                </Badge>
+              ))}
+            </div>
+            <p className="mt-0.5 text-[10px] text-muted-foreground">
+              Active enterprises stay visible even when their disclosure is
+              closed; the engine publishes no activation day, so no recency is
+              claimed.
+            </p>
+          </div>
+        )}
+
         {careRows.length === 0 ? null : (
           <div>
             <h3 className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
@@ -952,6 +1276,12 @@ export function FarmDesk({
                         ? 'Herd'
                         : `${titleCase(herd.speciesId)} herd · ${herd.head} head`}
                     </span>
+                    {herd?.productUnits === undefined ? null : (
+                      <span className="text-[11px] text-muted-foreground">
+                        {herd.productUnits} product unit
+                        {herd.productUnits === 1 ? '' : 's'}
+                      </span>
+                    )}
                     {care.due.length === 0 ? null : (
                       <Badge
                         variant={care.neglected ? 'destructive' : 'secondary'}
@@ -1121,6 +1451,229 @@ export function FarmDesk({
             ))}
           </dl>
         </div>
+
+        {weatherTraffic === undefined ? null : (
+          <div>
+            <h3 className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+              Weather &amp; trafficability
+            </h3>
+            <ul className="space-y-0.5 text-xs">
+              {weatherTraffic.isWetDay === undefined ? null : (
+                <li>
+                  Wet day:{' '}
+                  {weatherTraffic.isWetDay
+                    ? 'yes - traffic and spraying are constrained'
+                    : 'no'}
+                </li>
+              )}
+              {weatherTraffic.dailyAnchorGapMm === undefined ? null : (
+                <li>
+                  Rain today vs the regional normal:{' '}
+                  <span className="tabular-nums">
+                    {signedMm(weatherTraffic.dailyAnchorGapMm)}
+                  </span>
+                </li>
+              )}
+              {weatherTraffic.seasonAnchorGapMm === undefined ? null : (
+                <li>
+                  Season to date vs the regional normal:{' '}
+                  <span className="tabular-nums">
+                    {signedMm(weatherTraffic.seasonAnchorGapMm)}
+                  </span>
+                </li>
+              )}
+              {weatherTraffic.worstFieldId === undefined ? null : (
+                <li>
+                  First field the ground blocks:{' '}
+                  {humanizeFieldId(weatherTraffic.worstFieldId)}
+                </li>
+              )}
+            </ul>
+            {weatherTraffic.fields.length === 0 ? (
+              <p className="mt-0.5 text-[11px] text-muted-foreground">
+                The engine published no per-field trafficability grid.
+              </p>
+            ) : (
+              <ul className="mt-1 space-y-0.5 text-xs">
+                {weatherTraffic.fields.map((field) => (
+                  <li
+                    key={field.fieldId}
+                    className="flex flex-wrap items-baseline gap-1.5"
+                  >
+                    <span className="font-medium">
+                      {humanizeFieldId(field.fieldId)}
+                    </span>
+                    <Badge
+                      variant={field.trafficable ? 'secondary' : 'destructive'}
+                    >
+                      {field.trafficable ? 'trafficable' : 'not trafficable'}
+                    </Badge>
+                    <span className="text-[11px] text-muted-foreground">
+                      {field.reason}
+                      {field.sprayCode === undefined
+                        ? ''
+                        : ` · spray ${field.sprayCode}`}
+                      {field.harvestCode === undefined
+                        ? ''
+                        : ` · harvest ${field.harvestCode}`}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+
+        {fieldOutlooks.length === 0 ? null : (
+          <div>
+            <h3 className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+              Field weather outlook
+            </h3>
+            <ul className="space-y-0.5 text-xs">
+              {fieldOutlooks.map((outlook) => (
+                <li
+                  key={`${outlook.fieldId}-${outlook.day}`}
+                  className="flex flex-wrap items-baseline gap-1.5"
+                >
+                  <span className="font-medium">
+                    {humanizeFieldId(outlook.fieldId)}
+                  </span>
+                  <span className="text-muted-foreground">
+                    day {outlook.day}
+                  </span>
+                  <span className="tabular-nums">
+                    {outlook.settledMinC}/{outlook.settledMaxC} °C settled ·{' '}
+                    {outlook.settledPrecipMm} mm
+                  </span>
+                  <span className="text-[11px] text-muted-foreground">
+                    forecast {outlook.forecastMinC}/{outlook.forecastMaxC} °C ·{' '}
+                    {outlook.forecastPrecipMm} mm
+                    {outlook.precipBand === undefined
+                      ? ''
+                      : ` (${outlook.precipBand.p10}-${outlook.precipBand.p90} mm)`}
+                    {outlook.uncertaintyLabel === undefined
+                      ? ''
+                      : ` · ${outlook.uncertaintyLabel}`}
+                    {outlook.settlementInput
+                      ? ' · settles cash'
+                      : ' · advisory only'}
+                  </span>
+                  {outlook.convectiveCellIntensity === undefined ? null : (
+                    <span className="w-full text-[10px] text-muted-foreground">
+                      convective cell intensity{' '}
+                      {outlook.convectiveCellIntensity}
+                      {outlook.convectiveCorrelation === undefined
+                        ? ''
+                        : ` · correlation ${outlook.convectiveCorrelation}`}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {upkeep === undefined ? null : (
+          <div>
+            <h3 className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+              Yard upkeep
+            </h3>
+            <ul className="space-y-0.5 text-xs">
+              <li>
+                Backlog:{' '}
+                <span className="tabular-nums">{upkeep.itemCount}</span> item
+                {upkeep.itemCount === 1 ? '' : 's'} ·{' '}
+                <span className="tabular-nums">{upkeep.dueCount}</span> due ·{' '}
+                <span className="tabular-nums">{upkeep.deferredCount}</span>{' '}
+                deferred
+              </li>
+              <li>
+                Debt proxy:{' '}
+                <span className="tabular-nums">
+                  {money(upkeep.debtProxyCents)}
+                </span>{' '}
+                · {toolDisplayName(actions, plainToolName(upkeep.enablingTool))}
+              </li>
+            </ul>
+          </div>
+        )}
+
+        {settlementBasis === undefined ? null : (
+          <details>
+            <summary className="cursor-pointer text-xs text-muted-foreground">
+              Settlement basis
+              {settlementBasis.basis === undefined
+                ? ''
+                : ` · ${settlementBasis.basis}`}
+              {settlementBasis.forecastIds.length === 0
+                ? ''
+                : ` · ${settlementBasis.forecastIds.length} forecast id${settlementBasis.forecastIds.length === 1 ? '' : 's'} cited`}
+            </summary>
+            <div className="mt-1 space-y-1 text-xs">
+              <ul className="space-y-0.5">
+                <li>
+                  Persisted settlement inputs:{' '}
+                  <span className="tabular-nums">
+                    {settlementBasis.persistedIds.length}
+                  </span>
+                  {settlementBasis.persistedIds.length === 0
+                    ? ''
+                    : ` (${settlementBasis.persistedIds.join(', ')})`}
+                </li>
+                <li>
+                  Projection-only ids:{' '}
+                  <span className="tabular-nums">
+                    {settlementBasis.projectionIds.length}
+                  </span>
+                  {settlementBasis.projectionIds.length === 0
+                    ? ''
+                    : ` (${settlementBasis.projectionIds.join(', ')})`}
+                </li>
+                <li>
+                  Forecast ids cited:{' '}
+                  <span className="tabular-nums">
+                    {settlementBasis.forecastIds.length}
+                  </span>
+                  {settlementBasis.forecastIds.length === 0
+                    ? ' - no forecast settles cash'
+                    : ` (${settlementBasis.forecastIds.join(', ')})`}
+                </li>
+                {settlementBasis.forecastFieldIds.length === 0 ? null : (
+                  <li>
+                    Forecast-lit fields:{' '}
+                    {settlementBasis.forecastFieldIds.join(', ')}
+                  </li>
+                )}
+              </ul>
+              <p className="text-[11px] text-muted-foreground">
+                Projections are excluded from settlement:{' '}
+                {settlementBasis.projectionsExcludedFromSettlement
+                  ? 'yes'
+                  : 'not stated'}
+                {settlementBasis.truncated ? ' · id lists truncated' : ''}
+                {settlementBasis.advisoryNote === undefined
+                  ? ''
+                  : ` · ${settlementBasis.advisoryNote}`}
+              </p>
+              {settlementBasis.advisoryFieldIds.length === 0 &&
+              settlementBasis.advisoryHerdIds.length === 0 ? null : (
+                <p className="text-[11px] text-muted-foreground">
+                  Advisory only:{' '}
+                  {[
+                    settlementBasis.advisoryFieldIds.length === 0
+                      ? undefined
+                      : `fields ${settlementBasis.advisoryFieldIds.join(', ')}`,
+                    settlementBasis.advisoryHerdIds.length === 0
+                      ? undefined
+                      : `herds ${settlementBasis.advisoryHerdIds.join(', ')}`,
+                  ]
+                    .filter((entry): entry is string => entry !== undefined)
+                    .join(' · ')}
+                </p>
+              )}
+            </div>
+          </details>
+        )}
 
         <details>
           <summary className="cursor-pointer text-xs text-muted-foreground">

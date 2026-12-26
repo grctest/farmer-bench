@@ -1278,6 +1278,14 @@ export function wildlifeSpeciesCards(
   });
 }
 
+export interface WildlifeFieldSpeciesChip {
+  readonly id: string;
+  readonly name: string;
+  readonly pressure: number | null;
+  readonly vulnerableToday: boolean;
+  readonly damageRemaining: number | null;
+}
+
 export interface WildlifeFieldChip {
   readonly fieldId: string;
   readonly pressure: number | null;
@@ -1285,6 +1293,33 @@ export interface WildlifeFieldChip {
   readonly confidencePct: number | null;
   readonly stale: boolean;
   readonly birdDamagePct?: number;
+  /** Per-species fresh pressure from the engine's wildlife observation. */
+  readonly species?: readonly WildlifeFieldSpeciesChip[];
+}
+
+function wildlifeFieldSpecies(
+  value: unknown,
+): readonly WildlifeFieldSpeciesChip[] | undefined {
+  const rows = Array.isArray(value) ? value : [];
+  const species = rows.slice(0, 12).flatMap((entry) => {
+    const row = asRecord(entry);
+    const id = row['id'];
+    const name = row['name'];
+    if (typeof id !== 'string' || id.length === 0) return [];
+    return [
+      {
+        id,
+        name: typeof name === 'string' && name.length > 0 ? name : id,
+        pressure: typeof row['pressure'] === 'number' ? row['pressure'] : null,
+        vulnerableToday: row['vulnerableToday'] === true,
+        damageRemaining:
+          typeof row['damageRemaining'] === 'number'
+            ? row['damageRemaining']
+            : null,
+      },
+    ];
+  });
+  return species.length === 0 ? undefined : species;
 }
 
 /**
@@ -1308,6 +1343,7 @@ export function wildlifeFieldChips(
     const ageDays = observation['observationAgeDays'];
     const confidencePct = observation['confidencePct'];
     const birdDamagePct = observation['birdDamagePct'];
+    const species = wildlifeFieldSpecies(observation['species']);
     return [
       {
         fieldId,
@@ -1316,6 +1352,7 @@ export function wildlifeFieldChips(
         confidencePct: typeof confidencePct === 'number' ? confidencePct : null,
         stale: observation['stale'] === true,
         ...(typeof birdDamagePct === 'number' ? { birdDamagePct } : {}),
+        ...(species === undefined ? {} : { species }),
       },
     ];
   });
@@ -1333,6 +1370,8 @@ export interface ProtectionReadout {
   readonly name: string;
   readonly kind: string;
   readonly acres?: number;
+  /** Catalog crop value per acre, when the crop publishes a yield/price. */
+  readonly cropValueCentsPerAcre?: number;
   readonly provisional: boolean;
   readonly actionThreshold: number;
   readonly maxYieldLossPct: number;
@@ -1399,6 +1438,7 @@ export function protectionReadouts(
   fieldPests: readonly {
     readonly fieldId: string;
     readonly cropId?: string;
+    readonly cropValueCentsPerAcre?: number;
     readonly profiles: readonly DeskProfileLike[];
   }[],
 ): ProtectionReadout[] {
@@ -1456,6 +1496,9 @@ export function protectionReadouts(
       rows.push({
         fieldId: entry.fieldId,
         ...(entry.cropId === undefined ? {} : { cropId: entry.cropId }),
+        ...(entry.cropValueCentsPerAcre === undefined
+          ? {}
+          : { cropValueCentsPerAcre: entry.cropValueCentsPerAcre }),
         profileId: profile.profileId,
         name: profile.name,
         kind: profile.kind,
@@ -1561,6 +1604,8 @@ export interface ProtectionOption {
 
 export interface ProtectionCompareInput {
   readonly acres?: number;
+  /** Catalog crop value per acre, when published, to price the untreated band. */
+  readonly cropValueCentsPerAcre?: number;
   readonly treatmentCostCentsPerAcre?: number;
   readonly treatmentEfficacy?: number;
   readonly maxYieldLossPct: number;
@@ -1629,15 +1674,28 @@ export function protectionCompare(
       note: `Suppresses the target for ${input.release.persistenceDays} day(s); re-scout before it expires.`,
     });
   }
+  const untreatedLossShare =
+    pressure === undefined
+      ? undefined
+      : Math.min(1, pressure * input.maxYieldLossPct);
+  const untreatedLossCents =
+    input.cropValueCentsPerAcre === undefined ||
+    untreatedLossShare === undefined
+      ? undefined
+      : Math.round(input.cropValueCentsPerAcre * untreatedLossShare);
   options.push({
     id: 'wait',
     label: 'Wait and re-scout',
     tone: 'info',
     resistance: 'no resistance cost',
     note:
-      pressure === undefined
+      pressure === undefined || untreatedLossShare === undefined
         ? `No cost. Untreated pressure can reach ${pct(input.maxYieldLossPct)} loss.`
-        : `No cost. At pressure ${Math.round(pressure * 100) / 100}, untreated loss can reach ${pct(Math.min(1, pressure * input.maxYieldLossPct))} (estimate).`,
+        : `No cost. At pressure ${Math.round(pressure * 100) / 100}, untreated loss can reach ${pct(untreatedLossShare)} (estimate)${
+            untreatedLossCents === undefined
+              ? ''
+              : `, about $${Math.round(untreatedLossCents / 100).toLocaleString('en-US')}/ac at catalog crop value`
+          }.`,
   });
   return options;
 }

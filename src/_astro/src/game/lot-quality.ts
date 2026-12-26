@@ -21,6 +21,8 @@ export interface InspectionGauge {
   /** Names what the max is: an engine limit or a display scale. */
   readonly scale: string;
   readonly unit?: string;
+  /** Published crop-safe band this reading is judged against, when one exists. */
+  readonly safeBand?: string;
 }
 
 export interface BuyerComparisonRow {
@@ -118,6 +120,12 @@ export function lotQuality(
     });
   }
   if (lot.moisturePct !== null) {
+    const moistureBandMax = lot.safeStorageMoistureMaxPct ?? 15;
+    const moistureBandMin = lot.safeStorageMoistureMinPct ?? moistureBandMax;
+    const bandLabel =
+      moistureBandMin === moistureBandMax
+        ? `${moistureBandMax}%`
+        : `${moistureBandMin}-${moistureBandMax}%`;
     lines.push({
       label: 'Moisture',
       value: `${lot.moisturePct}%${
@@ -126,9 +134,14 @@ export function lotQuality(
           ? ''
           : ` (projected ${lot.projectedMoisturePct}%)`
       }`,
-      ...(lot.moisturePct > 15
-        ? { reason: 'high moisture: dry or aerate', tone: 'warning' as const }
-        : {}),
+      ...(lot.moisturePct > moistureBandMax
+        ? {
+            reason: `high moisture: dry or aerate to the ${bandLabel} safe band`,
+            tone: 'warning' as const,
+          }
+        : lot.safeStorageMoistureMaxPct === undefined
+          ? {}
+          : { reason: `within the ${bandLabel} safe band` }),
     });
   }
   if (
@@ -153,6 +166,69 @@ export function lotQuality(
           }
         : { label: 'Protein', value: `${lot.proteinPct}%` },
     );
+  }
+  if (
+    lot.maltingProteinBandPct !== undefined &&
+    lot.maltingProteinBandPct.length >= 2
+  ) {
+    lines.push({
+      label: 'Malting band',
+      value: `${lot.maltingProteinBandPct[0]}–${lot.maltingProteinBandPct[1]}%`,
+      reason: 'barley protein band',
+      tone: 'muted',
+    });
+  }
+  const outlook = lot.cropQualityOutlook;
+  if (outlook === undefined) {
+    // No engine storage-quality overlay published for this lot.
+  } else {
+    if (outlook.projectedGerminationPct !== undefined) {
+      const decay = outlook.germinationDecayPctPer30Days;
+      lines.push({
+        label: 'Germination',
+        value: `${outlook.projectedGerminationPct}%${
+          decay === undefined ? '' : ` · decays ${decay}%/30d`
+        }`,
+        reason: 'projected from stored quality',
+        ...(outlook.projectedGerminationPct < 95
+          ? { tone: 'warning' as const }
+          : {}),
+      });
+    } else if (outlook.germinationDecayPctPer30Days !== undefined) {
+      lines.push({
+        label: 'Germination decay',
+        value: `${outlook.germinationDecayPctPer30Days}%/30d`,
+        reason: 'stored malting barley loses germination',
+        tone: 'warning',
+      });
+    }
+    if (outlook.potatoCellarRotSharePct !== undefined) {
+      lines.push({
+        label: 'Cellar rot',
+        value: `${outlook.potatoCellarRotSharePct}%`,
+        reason: 'potato holding window',
+        tone: outlook.potatoCellarRotSharePct > 0 ? 'warning' : 'muted',
+      });
+    }
+    if (outlook.sugarBeetStorability !== undefined) {
+      lines.push({
+        label: 'Storability',
+        value: share(outlook.sugarBeetStorability),
+        reason: 'sugar content and tare',
+        tone: outlook.sugarBeetStorability < 0.75 ? 'warning' : 'muted',
+      });
+    }
+  }
+  if (
+    (outlook?.projectedGerminationPct === undefined) &&
+    lot.germinationPct !== undefined &&
+    lot.germinationPct !== null
+  ) {
+    lines.push({
+      label: 'Germination',
+      value: `${lot.germinationPct}%`,
+      tone: lot.germinationPct < 95 ? 'warning' : 'muted',
+    });
   }
   if (lot.testWeightLbPerBu !== null) {
     lines.push({
@@ -181,6 +257,14 @@ export function lotQuality(
       label: 'Total dockage',
       value: share(lot.dockagePct),
       tone: 'warning',
+    });
+  }
+  if (lot.stoneLoad !== undefined && lot.stoneLoad !== null) {
+    lines.push({
+      label: 'Stones',
+      value: lot.stoneLoad === 0 ? 'none' : `${lot.stoneLoad} of 3`,
+      reason: 'field stone load stamped at harvest',
+      tone: lot.stoneLoad >= 2 ? 'warning' : 'muted',
     });
   }
   if (classFromProduct(lot.cropId) === 'grain') {
@@ -404,13 +488,21 @@ export function inspectionGauges(lot: SaleableLotView): InspectionGauge[] {
     });
   }
   if (lot.moisturePct !== null) {
+    const safeMax = lot.safeStorageMoistureMaxPct;
+    const safeMin = lot.safeStorageMoistureMinPct ?? safeMax;
     gauges.push({
       label: 'Moisture',
       value: lot.moisturePct,
       max: 25,
-      tone: lot.moisturePct > 15 ? 'warning' : 'success',
+      tone: lot.moisturePct > (safeMax ?? 15) ? 'warning' : 'success',
       scale: DISPLAY_SCALE,
       unit: '%',
+      ...(safeMax === undefined
+        ? {}
+        : {
+            safeBand:
+              safeMin === safeMax ? `${safeMax}%` : `${safeMin}-${safeMax}%`,
+          }),
     });
   }
   if (lot.testWeightLbPerBu !== null) {
@@ -527,6 +619,8 @@ export function storageLotPassport(lot: {
   readonly unit?: string;
   readonly storageStructureId?: string;
   readonly moisturePct?: number | null;
+  readonly safeStorageMoistureMinPct?: number | null;
+  readonly safeStorageMoistureMaxPct?: number | null;
   readonly grade?: string | null;
   readonly storability?: number | null;
   readonly storageLossPct?: number | null;
@@ -588,14 +682,18 @@ export function storageLotPassport(lot: {
   }
   if (lot.moisturePct !== undefined && lot.moisturePct !== null) {
     // Fruit water is maturity, not grain moisture: a produce lot at 85% is
-    // normal, so the 15% grain band never applies to it. Grain uses the same
-    // crop-aware band as the drying guidance instead of one flat number.
-    const safeMoisturePct =
+    // normal, so the grain band never applies to it. Grain reads the catalog
+    // band the engine publishes instead of a flat client number.
+    const moistureBand =
       productClass === 'grain'
-        ? grainSafeMoisturePct(lot.productId)
+        ? grainMoistureBand(lot)
         : productClass === 'forage'
-          ? FORAGE_SAFE_MOISTURE_PCT
+          ? {
+              minPct: FORAGE_SAFE_MOISTURE_PCT,
+              maxPct: FORAGE_SAFE_MOISTURE_PCT,
+            }
           : undefined;
+    const safeMoisturePct = moistureBand?.maxPct;
     const wet =
       productClass !== 'produce' &&
       safeMoisturePct !== undefined &&
@@ -606,9 +704,9 @@ export function storageLotPassport(lot: {
         ? `${lot.moisturePct}% fruit water`
         : `${lot.moisturePct}%`,
       wet ? 'warning' : undefined,
-      safeMoisturePct === undefined
+      moistureBand === undefined
         ? undefined
-        : `safe band ${safeMoisturePct}% for this crop`,
+        : `safe band ${grainMoistureBandLabel(moistureBand)} for this crop`,
     );
     if (wet) {
       flags.push('Moisture above the safe storage band; dry or aerate.');
@@ -783,6 +881,8 @@ export interface StorageGuidanceLot {
   readonly productId: string;
   readonly unit?: string;
   readonly moisturePct?: number | null;
+  readonly safeStorageMoistureMinPct?: number | null;
+  readonly safeStorageMoistureMaxPct?: number | null;
   readonly holdingTempC?: number | null;
   readonly holdingRhPct?: number | null;
   readonly storability?: number | null;
@@ -1043,8 +1143,32 @@ function grainSafeMoisturePct(productId: string): number {
   return 15;
 }
 
+function grainMoistureBand(lot: StorageGuidanceLot): {
+  readonly minPct: number;
+  readonly maxPct: number;
+} {
+  const publishedMin = finite(lot.safeStorageMoistureMinPct);
+  const publishedMax = finite(lot.safeStorageMoistureMaxPct);
+  if (publishedMax !== undefined) {
+    return { minPct: publishedMin ?? publishedMax, maxPct: publishedMax };
+  }
+  const fallback = grainSafeMoisturePct(lot.productId);
+  return { minPct: fallback, maxPct: fallback };
+}
+
+function grainMoistureBandLabel(band: {
+  readonly minPct: number;
+  readonly maxPct: number;
+}): string {
+  return band.minPct === band.maxPct
+    ? `${band.maxPct}%`
+    : `${band.minPct}-${band.maxPct}%`;
+}
+
 function grainGuidance(lot: StorageGuidanceLot): StorageGuidance {
-  const safe = grainSafeMoisturePct(lot.productId);
+  const band = grainMoistureBand(lot);
+  const safe = band.maxPct;
+  const safeLabel = grainMoistureBandLabel(band);
   const moisture = finite(lot.moisturePct);
   const temperature = finite(lot.holdingTempC);
   const storability = finite(lot.storability);
@@ -1059,7 +1183,7 @@ function grainGuidance(lot: StorageGuidanceLot): StorageGuidance {
   } else {
     if (wet) {
       risks.push(
-        `Moisture ${moisture}% is above the ${safe}% safe band for this grain; mold and heating risk rise.`,
+        `Moisture ${moisture}% is above the ${safeLabel} safe band for this grain; mold and heating risk rise.`,
       );
     }
     if (hot) {
@@ -1080,7 +1204,7 @@ function grainGuidance(lot: StorageGuidanceLot): StorageGuidance {
     wet
       ? `Dry ${moisture}% grain down to ${safe}% moisture or below, then aerate the bin.`
       : moisture !== undefined
-        ? `At ${moisture}% the grain is within the ${safe}% safe band; aerate to keep it there.`
+        ? `At ${moisture}% the grain is within the ${safeLabel} safe band; aerate to keep it there.`
         : `Dry grain to ${safe}% moisture or below before binning, then aerate the bin.`
   }${dryBean ? ' Keep drying air below 35 °C (dry-bean ceiling); hotter air heat-damages the lot.' : ''}`;
   return {

@@ -62,8 +62,8 @@ describe('market depth', () => {
       }),
     );
     const text = window.document.body.textContent ?? '';
-    expect(text).toContain('LOT-1');
-    expect(text).toContain('corn');
+    expect(text).toContain('Lot 1');
+    expect(text).toContain('Corn');
     expect(text).toContain('No. 2');
     expect(text).toContain('$4.38');
     expect(text).toContain('15.5%');
@@ -74,7 +74,7 @@ describe('market depth', () => {
   test('saleable lots explain an empty board', () => {
     const text = render(createElement(SaleableLots, { lots: [] })).document.body
       .textContent;
-    expect(text).toContain('No saleable lots');
+    expect(text).toContain('Nothing to sell yet');
   });
 
   test('buyer board lists standing, fee bands and elevator queue', () => {
@@ -111,7 +111,7 @@ describe('market depth', () => {
         },
       }),
     ).document.body.textContent;
-    expect(text).toContain('COOP-1');
+    expect(text).toContain('Buyer 1');
     expect(text).toContain('trusted');
     expect(text).toContain('72/100');
     expect(text).toContain('Handling');
@@ -139,7 +139,7 @@ describe('market depth', () => {
         suspended: ['COOP-1'],
       }),
     ).document.body.textContent;
-    expect(text).toContain('COOP-1');
+    expect(text).toContain('Buyer 1');
     expect(text).toContain('suspended');
     expect(text).toContain('cull or disposal route');
   });
@@ -187,13 +187,13 @@ describe('market depth', () => {
     );
     const text = window.document.body.textContent ?? '';
     expect(text).toContain('Best open buyer');
-    expect(text).toContain('EL-1');
-    expect(text).toContain('COOP-1 is suspended');
+    expect(text).toContain('EL 1');
+    expect(text).toContain('COOP 1 is suspended');
     const rows = [...window.document.querySelectorAll('tbody tr')].map(
       (row) => row.textContent ?? '',
     );
-    expect(rows[0]).toContain('EL-1');
-    expect(rows[1]).toContain('COOP-1');
+    expect(rows[0]).toContain('Buyer #1');
+    expect(rows[1]).toContain('Buyer #2');
     expect(rows[1]).toContain('suspended');
   });
 
@@ -238,13 +238,13 @@ describe('market depth', () => {
         },
       }),
     ).document.body.textContent;
-    expect(text).toContain('FUT-1');
+    expect(text).toContain('5000 bu');
     expect(text).toContain('short');
     expect(text).toContain('high');
     expect(text).toContain('Margin cover');
     expect(text).toContain('floor $120.00');
     expect(text).toContain('call $20.00');
-    expect(text).toContain('OPT-1');
+    expect(text).toContain('2 @ $4.50');
     expect(text).toContain('long put');
     expect(text).toContain('$21.00');
     expect(text).toContain('day 25');
@@ -381,8 +381,8 @@ describe('contract book', () => {
     const text = render(createElement(ContractBook, { book })).document.body
       .textContent;
     expect(text).toContain('Contract book');
-    expect(text).toContain('C-1');
-    expect(text).toContain('hta');
+    expect(text).toContain('Corn');
+    expect(text).toContain('HTA');
     expect(text).toContain('600');
     expect(text).toContain('1 open · 1 receivables · 1 negotiating');
     expect(text).toContain(
@@ -439,7 +439,7 @@ describe('contract book', () => {
     };
     const text = render(createElement(NegotiationTab, { book })).document.body
       .textContent;
-    expect(text).toContain('N-2');
+    expect(text).toContain('Output negotiation');
     expect(text).toContain('Accepted band');
     expect(text).toContain('$50.00-$200.00');
     expect(text).toContain('Countered at $40.00');
@@ -473,7 +473,7 @@ describe('custom hire board', () => {
         onOpenTool: (tool: string) => opened.push(tool),
       }),
     ).document.body.textContent;
-    expect(text).toContain('OFF-1');
+    expect(text).toContain('Custom work offer');
     expect(text).toContain('$50.00');
     expect(text).toContain('10 units');
     expect(text).toContain('licence required');
@@ -622,7 +622,7 @@ describe('market desk', () => {
     expect(text).toContain('elevator');
     expect(text).toContain('76/100');
     expect(text).toContain('Input-market shocks');
-    expect(text).toContain('fertilizer-port');
+    expect(text).toContain('Fertilizer Port');
     expect(text).toContain('SETTLE-WO-1-0-5-LOT-1');
     expect(text).toContain('$123.45');
   });
@@ -681,7 +681,7 @@ describe('certification desk', () => {
     expect(text).toContain('organic');
     expect(text).toContain('USDA Organic');
     expect(text).toContain('18%');
-    expect(text).toContain('3000¢');
+    expect(text).toContain('$30.00/acre');
     expect(text).toContain('25%');
     expect(text).toContain('3 yr');
     expect(text).not.toContain('LOAN-APP');
@@ -773,7 +773,7 @@ describe('engine slice', () => {
     expect(text).toContain('HERD-1');
     expect(text).toContain('late');
     expect(text).toContain('$1,200.00/head');
-    expect(text).toContain('manage livestock action sell');
+    expect(text).toContain('Manage livestock action:sell');
     expect(text).toContain('HERD-2');
   });
 
@@ -828,11 +828,11 @@ describe('typed readout', () => {
         },
       }),
     ).document.body.textContent;
-    expect(text).toContain('certifications[0].certificationId');
+    expect(text).toContain('Certifications[0] · Certification Id');
     expect(text).toContain('organic');
     expect(text).toContain('18%');
     expect(text).toContain('$30.00');
-    expect(text).toContain('chain.missing');
+    expect(text).toContain('Chain · Missing');
     expect(text).toContain('1');
   });
 
@@ -846,7 +846,7 @@ describe('typed readout', () => {
         value: { settlementQuoteCents: null, rows: [] },
       }),
     ).document.body.textContent;
-    expect(text).toContain('settlementQuoteCents');
+    expect(text).toContain('Settlement Quote Cents');
     expect(text).toContain('not published');
     expect(text).toContain('none');
   });
@@ -1215,7 +1215,7 @@ describe('settlement destination board', () => {
       }),
     );
     const text = window.document.body.textContent ?? '';
-    expect(text).toContain('FL-1');
+    expect(text).toContain('Cut Flowers');
     expect(text).toContain('A');
     expect(text).toContain('vase 2 d left');
     expect(text).toContain('turgor 92%');
@@ -1230,7 +1230,7 @@ describe('settlement destination board', () => {
     expect(text).toContain('settled 20 of 50 bunch cap');
     expect(text).toContain('30 headroom');
     expect(text).toContain('labour $1.50, cooler $1.00');
-    expect(text).toContain('manage_storage action=hold_flowers');
+    expect(text).toContain('Manage storage action=hold flowers');
   });
 
   test('florist bench renders the grade ladder when the engine publishes it', () => {
@@ -1802,7 +1802,7 @@ describe('sale gate banner', () => {
     ).document.body.textContent;
     expect(text).toContain('Withdrawal');
     expect(text).toContain('4 days left');
-    expect(text).toContain('Manage withdrawal');
+    expect(text).toContain('Manage livestock — withdrawal status');
     expect(text).toContain('Not checked');
     expect(text).toContain('No PHI record is published for this herd.');
   });

@@ -85,7 +85,7 @@ describe('seed lot entity options', () => {
       'LOT-SEED-1',
       'LOT-SEED-2',
     ]);
-    expect(options['seedLotId']?.[0]?.label).toBe('seed-corn (LOT-SEED-1)');
+    expect(options['seedLotId']?.[0]?.label).toBe('Seed corn');
   });
 
   test('leaves seedLotId unset when the seed board has no lots', () => {

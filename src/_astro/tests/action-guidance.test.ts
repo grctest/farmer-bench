@@ -140,6 +140,55 @@ describe('guidance text', () => {
     expect(supply?.tone).toBe('warning');
   });
 
+  test('seed orders preview the deposit and restocking share', () => {
+    const base = context();
+    const ctx = context({
+      tools: [tool({ name: 'order_input' })],
+      crops: [
+        {
+          cropId: 'corn',
+          name: 'Corn',
+          seedRateQuantity: 33_500,
+          seedRateUnit: 'seeds/ac',
+        },
+      ],
+      products: [
+        {
+          ...base.products[0]!,
+          basePriceCents: 500,
+          stockQuantity: 100,
+          seedDepositPct: 0.1,
+          seedRestockingFeePct: 0.1,
+        },
+      ],
+    });
+    const action = buildGameActions(ctx).find(
+      (entry) => entry.id === 'order-input',
+    );
+    if (action === undefined) throw new Error('order action missing');
+    const lines = actionSummaryLines({
+      action,
+      choice: {
+        ...defaultChoice(action),
+        values: {
+          ...defaultChoice(action).values,
+          product: 'seed-corn',
+          quantity: 33_500,
+        },
+      },
+      context: ctx,
+    });
+    expect(lines.find((line) => line.label === 'Deposit')?.value).toContain(
+      '$16,750.00',
+    );
+    expect(
+      lines.find((line) => line.label === 'Restocking')?.value,
+    ).toContain('10%');
+    expect(
+      lines.find((line) => line.label === 'Implied acres')?.value,
+    ).toContain('33500 seeds/ac');
+  });
+
   test('repaying shows cash before and after', () => {
     const ctx = context({
       tools: [tool({ name: 'repay_operating_line', domain: 'finance' })],

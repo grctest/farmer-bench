@@ -9,6 +9,9 @@ export type SaleableLotView = NonNullable<
 export type OutletQuoteView = NonNullable<
   SalesDeskView['outletMatrix']
 >[number];
+export type OptionContractOfferView = NonNullable<
+  NonNullable<DeskViews['catalogues']>['optionsContracts']
+>[number];
 export type MarketPositionsView = NonNullable<SalesDeskView['marketPositions']>;
 export type BuyerStandingView = NonNullable<SalesDeskView['buyerStanding']>;
 export type CounterpartyStandingView =

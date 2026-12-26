@@ -6,8 +6,10 @@ import type { ContractorServiceQuoteView } from './desk-views';
 export interface ContractorWeekChoice {
   readonly weekIndex: number;
   readonly startDay: number;
-  readonly rateCentsPerAcre: number;
-  readonly remainingCapacityPct: number;
+  /** Absent when the engine did not quote a rate for this week. */
+  readonly rateCentsPerAcre?: number;
+  /** Absent when the engine did not publish a capacity figure. */
+  readonly remainingCapacityPct?: number;
   readonly availableCrewDays?: number;
   readonly poolCrewDays?: number;
   readonly bookedCrewDays?: number;
@@ -24,8 +26,12 @@ export function contractorWeekChoices(
     .map((week) => ({
       weekIndex: week.weekIndex,
       startDay: week.weekIndex * 7 + 1,
-      rateCentsPerAcre: week.quotedRateCents,
-      remainingCapacityPct: week.remainingCapacityPct,
+      ...(week.quotedRateCents === undefined
+        ? {}
+        : { rateCentsPerAcre: week.quotedRateCents }),
+      ...(week.remainingCapacityPct === undefined
+        ? {}
+        : { remainingCapacityPct: week.remainingCapacityPct }),
       ...(week.availableCrewDays === undefined
         ? {}
         : { availableCrewDays: week.availableCrewDays }),

@@ -162,6 +162,53 @@ function orderLines(
         : { label: 'Cash after', value: `${money(after)} est.`, tone: 'muted' },
     );
   }
+  const depositPct =
+    product === undefined
+      ? undefined
+      : pickNumber(product, ['seedDepositPct', 'depositPct']);
+  if (depositPct !== undefined && depositPct > 0) {
+    const deposit =
+      total === undefined
+        ? undefined
+        : Math.max(1, Math.round(total * depositPct));
+    lines.push({
+      label: 'Deposit',
+      value:
+        deposit === undefined
+          ? `${Math.round(depositPct * 100)}% of the order · non-refundable`
+          : `${money(deposit)} · ${Math.round(depositPct * 100)}% non-refundable`,
+      tone: 'muted',
+    });
+  }
+  const restockPct =
+    product === undefined
+      ? undefined
+      : pickNumber(product, ['seedRestockingFeePct', 'restockingFeePct']);
+  if (restockPct !== undefined && restockPct > 0) {
+    lines.push({
+      label: 'Restocking',
+      value: `${Math.round(restockPct * 100)}% of the order · forfeited if cancelled`,
+      tone: 'muted',
+    });
+  }
+  if (productId.startsWith('seed-') && unit === 'seeds') {
+    const cropId = productId.slice('seed-'.length);
+    const crop = context.crops
+      .map(asRecord)
+      .find((entry) => pickString(entry, ['cropId', 'id']) === cropId);
+    const rate =
+      crop === undefined
+        ? undefined
+        : pickNumber(crop, ['seedRateQuantity', 'seedRate']);
+    if (rate !== undefined && rate > 0) {
+      const acres = quantity / rate;
+      lines.push({
+        label: 'Implied acres',
+        value: `${Math.round(acres * 100) / 100} ac at ${rate} seeds/ac`,
+        tone: 'muted',
+      });
+    }
+  }
   const delivery = chosenNumber(choice, 'deliveryDay');
   lines.push({
     label: 'Delivery',

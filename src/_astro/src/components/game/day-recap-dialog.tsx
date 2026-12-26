@@ -224,6 +224,18 @@ function NightCloseSection({ context }: { context: TurnContext }) {
                 .join(', ')}
             </p>
           )}
+          {night.cancelledWorkOrders === undefined ||
+          night.cancelledWorkOrders.length === 0 ? null : (
+            <p>
+              Cancelled:{' '}
+              {night.cancelledWorkOrders
+                .map(
+                  (order) =>
+                    `${order.operation} ${order.id}${order.reason === null ? '' : ` - ${order.reason}`}`,
+                )
+                .join(', ')}
+            </p>
+          )}
           {night.dueYesterday === undefined ||
           night.dueYesterday.length === 0 ? null : (
             <p>

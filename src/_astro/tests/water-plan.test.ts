@@ -652,7 +652,7 @@ describe('assetWatchRows', () => {
     expect(assetWatchRows({ rows: [] })).toEqual([]);
   });
 
-  test('names only blocked rows that affect field access', () => {
+  test('names every blocked row, not only field-access blocks', () => {
     const rows = assetWatchRows([
       {
         assetId: 'IF-1',
@@ -673,7 +673,10 @@ describe('assetWatchRows', () => {
         affects: ['field_access'],
       },
     ]);
-    expect(blockedAccessRows(rows).map((row) => row.assetId)).toEqual(['IF-1']);
+    expect(blockedAccessRows(rows).map((row) => row.assetId)).toEqual([
+      'IF-1',
+      'IF-2',
+    ]);
   });
 });
 

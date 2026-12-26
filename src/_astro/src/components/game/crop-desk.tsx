@@ -1601,11 +1601,19 @@ function NitrogenPlanner({ views }: { views: readonly NitrogenPlannerView[] }) {
                     : ` · MRTN rate ≈ ${money(row.mrtnCostCents)}/ac (estimate)`}
                 </p>
               )}
+              {row.projectedGrainProteinPct === undefined ? null : (
+                <p className="tabular-nums">
+                  Projected grain protein{' '}
+                  {row.projectedGrainProteinPct.toFixed(2)}%
+                  {row.maltingProteinBandPct === undefined
+                    ? ''
+                    : ` · malting band ${row.maltingProteinBandPct[0]}–${row.maltingProteinBandPct[1]}%`}
+                </p>
+              )}
               <p className={`text-[10px] ${MUTED}`}>
                 Soil N is the engine&apos;s reading; MRTN and credits are
                 advisory. Split staging is decided in the fertilize work order
-                and its preview reports the split discount. Projected grain
-                protein is on the barley field read, not this view.
+                and its preview reports the split discount.
               </p>
             </li>
           );

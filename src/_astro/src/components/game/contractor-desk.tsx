@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { contractorCapacityDays, contractorQuoteTable } from '@/game/crew-plan';
-import { contractorDesk } from '@/game/desk-views';
+import { contractorDesk, type ContractorDeskView } from '@/game/desk-views';
 import { asRecord } from '@/game/format.ts';
 import { liveMetricsFor } from '@/game/record-context';
 import {
@@ -53,9 +53,21 @@ const SERVICES: readonly [string, string, RegExp][] = [
   ['Drilling', 'Seed drilled in tight rows.', /drill/i],
   ['Tile drainage', 'Tile installed to drain ground.', /tile|drain/i],
 ];
+const SERVICE_KEY: Record<string, string> = {
+  Combine: 'combine_harvest',
+  Spraying: 'spraying',
+  Hauling: 'hauling',
+  Trucking: 'trucking',
+  Baling: 'baling',
+  Tillage: 'till',
+  Planting: 'plant',
+  Drilling: 'drill',
+  'Tile drainage': 'tiling',
+};
 const SERVICE_LABEL: Record<string, string> = {
   spraying: 'Spraying',
   combineHarvest: 'Combine harvest',
+  combine_harvest: 'Combine harvest',
   till: 'Tillage',
   drill: 'Drilling',
   plant: 'Planting',
@@ -326,6 +338,103 @@ function VerificationPanel(p: {
   );
 }
 
+function PublishedBookings(p: {
+  bookings: readonly ContractorDeskView['bookings'][number][];
+}) {
+  if (p.bookings.length === 0) return null;
+  return (
+    <div className="border-t pt-2">
+      <h3 className={LABEL}>Published booking terms</h3>
+      <ul className="space-y-1">
+        {p.bookings.map((b) => (
+          <li key={b.id} className="rounded border p-1.5 text-xs">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-mono">{b.id}</span>
+              <span className="font-medium">
+                {b.service === undefined || b.service === null
+                  ? 'service not published'
+                  : (SERVICE_LABEL[b.service] ?? titleCase(b.service))}
+              </span>
+              {b.weekIndex === undefined ? null : (
+                <span className={MUTED}>week {b.weekIndex}</span>
+              )}
+              {b.status === undefined ? null : (
+                <Badge variant="outline">{b.status}</Badge>
+              )}
+              {b.recordedOnly === true ? (
+                <Badge variant="secondary">recorded only</Badge>
+              ) : null}
+              {b.nextEnablingTool === undefined ||
+              b.nextEnablingTool === null ? null : (
+                <Badge variant="outline">next: {b.nextEnablingTool}</Badge>
+              )}
+            </div>
+            <dl className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px]">
+              <div className="flex gap-1">
+                <dt className={MUTED}>Crew-days</dt>
+                <dd className="tabular-nums">
+                  {b.crewDays === undefined ? 'not published' : b.crewDays}
+                </dd>
+              </div>
+              <div className="flex gap-1">
+                <dt className={MUTED}>Locked cost</dt>
+                <dd className="tabular-nums">
+                  {b.lockedCostCents === undefined
+                    ? 'not published'
+                    : money(b.lockedCostCents)}
+                </dd>
+              </div>
+              {b.ratePerAcre === undefined ||
+              b.ratePerAcre === null ? null : (
+                <div className="flex gap-1">
+                  <dt className={MUTED}>Rate /ac</dt>
+                  <dd className="tabular-nums">{money(b.ratePerAcre)}</dd>
+                </div>
+              )}
+              <div className="flex gap-1">
+                <dt className={MUTED}>Cancel penalty</dt>
+                <dd className="tabular-nums">
+                  {b.cancellationPenaltyCents === undefined
+                    ? 'not published'
+                    : money(b.cancellationPenaltyCents)}
+                </dd>
+              </div>
+              {b.fieldId === undefined || b.fieldId === null ? null : (
+                <div className="flex gap-1">
+                  <dt className={MUTED}>Field</dt>
+                  <dd className="font-mono">{b.fieldId}</dd>
+                </div>
+              )}
+              {b.enablingTool === undefined ||
+              b.enablingTool === null ? null : (
+                <div className="flex gap-1">
+                  <dt className={MUTED}>Unblock</dt>
+                  <dd className="font-mono">{b.enablingTool}</dd>
+                </div>
+              )}
+              {b.standStage === undefined || b.standStage === null ? null : (
+                <div className="flex gap-1">
+                  <dt className={MUTED}>Stand</dt>
+                  <dd>{b.standStage}</dd>
+                </div>
+              )}
+            </dl>
+            {b.recordedOnly === true ? (
+              <p className={`mt-1 text-[11px] ${MUTED}`}>
+                This hire records cost and crew-days; move the grain with{' '}
+                <span className="font-mono">
+                  {b.nextEnablingTool ?? 'haul_load'}
+                </span>{' '}
+                afterwards.
+              </p>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export function ContractorDesk({ context, actions, onOpenAction }: DeskProps) {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<EntityRecordView>();
@@ -357,7 +466,20 @@ export function ContractorDesk({ context, actions, onOpenAction }: DeskProps) {
   const quoteRows = contractorQuoteTable(contractor);
   const capacityDays = contractorCapacityDays(contractor, context.session.day);
   const claimed = new Set<string>();
-  const book = (a?: Action) => a && onOpenAction(a.id, prefillFor(a, selected));
+  const book = (a?: Action, service?: string) => {
+    if (!a) return;
+    const prefill: Record<string, unknown> = { ...prefillFor(a, selected) };
+    const serviceKey = a.propertyKeys.find((key) => key === 'service');
+    if (serviceKey !== undefined && service !== undefined) {
+      prefill[serviceKey] = service;
+    }
+    onOpenAction(a.id, prefill);
+  };
+  const publishedRecordedOnly = new Set(
+    (contractor?.bookings ?? [])
+      .filter((b) => b.recordedOnly === true && typeof b.service === 'string')
+      .map((b) => b.service as string),
+  );
   const serviceRows = SERVICES.map(([name, blurb, re]) => {
     const found = tools.filter(
       (t) =>
@@ -370,14 +492,32 @@ export function ContractorDesk({ context, actions, onOpenAction }: DeskProps) {
       blurb,
       count: found.length,
       hire: found.find((t) => t.available) ?? found[0],
+      recordedOnly:
+        publishedRecordedOnly.has(SERVICE_KEY[name] ?? '') ||
+        /recorded[- ]only/i.test(
+          (found.find((t) => t.available) ?? found[0])?.description ?? '',
+        ),
     };
   });
   const focus = selected === undefined ? bookings : [selected];
+  const poolCrewDaysPublished = quoteRows
+    .flatMap((row) => row.weeks.map((week) => week.poolCrewDays))
+    .filter((value): value is number => typeof value === 'number');
+  const poolCrewDaysLabel =
+    poolCrewDaysPublished.length === 0
+      ? undefined
+      : `${Math.min(...poolCrewDaysPublished)}–${Math.max(...poolCrewDaysPublished)} crew-days/week`;
   const chips: [string, string | number][] = [
     ['Services available', enabled],
     ['Active bookings', bookings.filter(open).length],
     ['Acres / fields', acresFor(focus, context)],
     ['Cash', money(context.finance.cashCents)],
+    [
+      'Regional NPC capacity',
+      contractor === undefined
+        ? 'not published'
+        : `${contractor.npcContractorCapacityPct}%`,
+    ],
   ];
 
   return (
@@ -412,7 +552,7 @@ export function ContractorDesk({ context, actions, onOpenAction }: DeskProps) {
 
       <div className="grid gap-3 lg:grid-cols-2">
         <Panel title="Contractor services">
-          {serviceRows.map(({ name, blurb, count, hire }) => (
+          {serviceRows.map(({ name, blurb, count, hire, recordedOnly }) => (
             <div
               key={name}
               className="flex items-start justify-between gap-2 rounded border p-1.5"
@@ -422,9 +562,9 @@ export function ContractorDesk({ context, actions, onOpenAction }: DeskProps) {
                   {name} {count > 0 && <span className={MUTED}>({count})</span>}
                 </p>
                 <p className={`text-[11px] ${MUTED}`}>{blurb}</p>
-                {/recorded[- ]only/i.test(hire?.description ?? '') ? (
+                {recordedOnly ? (
                   <p className="text-[11px] text-warning">
-                    Records the hire - move the grain yourself after booking.
+                    Records the hire — move the grain yourself after booking.
                   </p>
                 ) : null}
               </div>
@@ -521,6 +661,7 @@ export function ContractorDesk({ context, actions, onOpenAction }: DeskProps) {
               ))}
             </div>
           )}
+          <PublishedBookings bookings={contractor?.bookings ?? []} />
         </Panel>
 
         <Panel title="Quote comparison">
@@ -534,7 +675,7 @@ export function ContractorDesk({ context, actions, onOpenAction }: DeskProps) {
                 <table className="w-full text-xs tabular-nums">
                   <caption className="pb-1 text-left text-[10px] uppercase tracking-wide text-muted-foreground">
                     Next 8 quoted weeks per service · cheapest week highlighted
-                    · crew-days include your bookings
+                    · booked crew-days = regional pool bookings + your own
                   </caption>
                   <thead>
                     <tr className="border-b text-left text-muted-foreground">
@@ -542,7 +683,7 @@ export function ContractorDesk({ context, actions, onOpenAction }: DeskProps) {
                         Week / service
                       </th>
                       <th scope="col" className="py-1 text-right font-medium">
-                        Starts
+                        Days
                       </th>
                       <th scope="col" className="py-1 text-right font-medium">
                         Base rate
@@ -551,7 +692,7 @@ export function ContractorDesk({ context, actions, onOpenAction }: DeskProps) {
                         Rate / acre
                       </th>
                       <th scope="col" className="py-1 text-right font-medium">
-                        Booked
+                        Booked (pool+you)
                       </th>
                       <th scope="col" className="py-1 text-right font-medium">
                         Pool
@@ -594,8 +735,8 @@ export function ContractorDesk({ context, actions, onOpenAction }: DeskProps) {
                                 </Badge>
                               ) : null}
                             </th>
-                            <td className="py-1 text-right">
-                              day {week.startDay}
+                            <td className="py-1 text-right tabular-nums">
+                              day {week.startDay}–{week.startDay + 6}
                             </td>
                             <td className="py-1 text-right">
                               {week.baseRateCents === undefined
@@ -603,7 +744,9 @@ export function ContractorDesk({ context, actions, onOpenAction }: DeskProps) {
                                 : money(week.baseRateCents)}
                             </td>
                             <td className="py-1 text-right">
-                              {money(week.rateCentsPerAcre)}
+                              {week.rateCentsPerAcre === undefined
+                                ? 'not published'
+                                : money(week.rateCentsPerAcre)}
                             </td>
                             <td className="py-1 text-right">
                               {week.bookedCrewDays === undefined
@@ -619,7 +762,9 @@ export function ContractorDesk({ context, actions, onOpenAction }: DeskProps) {
                               {week.availableCrewDays ?? '—'}
                             </td>
                             <td className="py-1 text-right">
-                              {week.remainingCapacityPct}%
+                              {week.remainingCapacityPct === undefined
+                                ? '—'
+                                : `${week.remainingCapacityPct}%`}
                             </td>
                           </tr>
                         );
@@ -662,6 +807,11 @@ export function ContractorDesk({ context, actions, onOpenAction }: DeskProps) {
                     allocation
                   </span>
                 )}
+                <span className={`tabular-nums ${MUTED}`}>
+                  {poolCrewDaysLabel === undefined
+                    ? 'base pool crew-days not published'
+                    : `base pool ${poolCrewDaysLabel}`}
+                </span>
               </div>
               <p className={`mt-1 text-[11px] ${MUTED}`}>
                 Standing changes how much of the regional pool you are offered

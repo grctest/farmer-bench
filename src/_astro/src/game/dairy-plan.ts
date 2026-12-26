@@ -413,12 +413,15 @@ export function dairyHerdRows(
     const holdDaysRemaining = asNumber(holdRecord['daysRemaining']);
     const qualityRow = qualityByHerd.get(id);
     const milkGradeRaw = qualityRow?.['milkGrade'];
+    const milkGradeRecord = asRecord(milkGradeRaw);
     const milkGrade =
       typeof milkGradeRaw === 'string'
         ? milkGradeRaw
         : milkGradeRaw === null
           ? null
-          : undefined;
+          : typeof milkGradeRecord['grade'] === 'string'
+            ? milkGradeRecord['grade']
+            : undefined;
     const missedFactorRaw = qualityRow?.['missedMilkingFactor'];
     const missedMilkingFactor =
       typeof missedFactorRaw === 'number' && Number.isFinite(missedFactorRaw)
@@ -643,6 +646,64 @@ export function milkSaleGate(row: DairyHerdRow): SaleGateView {
           detail: `Bulk tank ${row.tankTempC ?? '?'} °C.`,
         }),
       ),
+    row.scc === undefined || row.scc === null
+      ? {
+          id: 'scc',
+          label: 'Somatic cell count',
+          status: 'not-published',
+          detail:
+            'No SCC reading is reported for this herd; the engine rejects milk at 750k cells/mL (SCC_REJECTED).',
+        }
+      : sccBand(row.scc) === 'reject'
+        ? {
+            id: 'scc',
+            label: 'Somatic cell count',
+            status: 'blocked',
+            detail: `${row.scc}k cells/mL is at or above the 750k reject limit; the engine returns SCC_REJECTED.`,
+            remedy: 'milk_test',
+          }
+        : sccBand(row.scc) === 'elevated' || sccBand(row.scc) === 'mastitis'
+          ? {
+              id: 'scc',
+              label: 'Somatic cell count',
+              status: 'warn',
+              detail: `${row.scc}k cells/mL is above the 200k elevated band; the engine still buys it at a discount.`,
+            }
+          : {
+              id: 'scc',
+              label: 'Somatic cell count',
+              status: 'open',
+              detail: `${row.scc}k cells/mL, below the 200k elevated band.`,
+            },
+    row.dumpShare === undefined
+      ? {
+          id: 'dump-share',
+          label: 'Dump share',
+          status: 'not-published',
+          detail:
+            'No dump share is reported for this herd; the engine refuses DUMPED at 100%.',
+        }
+      : row.dumpShare >= 1
+        ? {
+            id: 'dump-share',
+            label: 'Dump share',
+            status: 'blocked',
+            detail: 'The whole load is being dumped; the engine refuses DUMPED.',
+            remedy: 'manage_livestock',
+          }
+        : row.dumpShare > 0
+          ? {
+              id: 'dump-share',
+              label: 'Dump share',
+              status: 'warn',
+              detail: `${Math.round(row.dumpShare * 100)}% of the load is dumped; the engine prices the remainder.`,
+            }
+          : {
+              id: 'dump-share',
+              label: 'Dump share',
+              status: 'open',
+              detail: 'No milk is being discarded.',
+            },
     {
       id: 'buyer-test',
       label: 'Buyer residue test',

@@ -261,6 +261,11 @@ const LABELS: Readonly<Record<string, string>> = {
   netQuantity: 'Net quantity',
   shrinkPct: 'Shrink',
   salePriceCents: 'Sale price',
+  priceCentsPerUnit: 'Price per unit',
+  deliveredQuantity: 'Delivered quantity',
+  scaleShrinkQuantity: 'Scale shrink',
+  shortfallQuantity: 'Shortfall',
+  settlementCents: 'Settlement',
   costBasisCents: 'Cost basis (memo)',
   bookBasisCents: 'Book basis (memo)',
   capitalGainCents: 'Capital gain (memo)',
@@ -423,7 +428,18 @@ function flattenDetails(details: SettlementDetails): [string, Scalar][] {
     if (isScalar(value)) add(key, value);
   }
   for (const [key, value] of Object.entries(details)) {
-    if (isScalar(value) || Array.isArray(value)) continue;
+    if (isScalar(value)) continue;
+    if (Array.isArray(value)) {
+      // A per-contract settlement ships as a list of row records; itemize its
+      // scalar columns so shrink, drying and shortfall reach the receipt.
+      for (const item of value) {
+        if (item === null || typeof item !== 'object') continue;
+        for (const [nestedKey, nestedValue] of Object.entries(item)) {
+          if (isScalar(nestedValue)) add(nestedKey, nestedValue);
+        }
+      }
+      continue;
+    }
     if (value === null || typeof value !== 'object') continue;
     for (const [nestedKey, nestedValue] of Object.entries(value)) {
       if (isScalar(nestedValue)) add(nestedKey, nestedValue);

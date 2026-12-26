@@ -474,17 +474,41 @@ function securityControlView(
   };
 }
 
+/**
+ * Per-factor terms behind the published theft deterrence multiplier. Purpose:
+ * the Security desk and status tool report the same arithmetic the theft-night
+ * path applies, so a 1.25x factor is never a mystery multiplier.
+ */
+export interface TheftDeterrenceBreakdown {
+  /** Loss share from serviced cameras (CAMERA_LOSS_SHARE, or 1 with none). */
+  readonly cameraShare: number;
+  /** Combined loss share from installed, powered, serviced controls. */
+  readonly controlShare: number;
+  /** Loss share from a fresh patrol (0.9 when fresh, else 1). */
+  readonly patrolShare: number;
+  /** Perimeter exposure multiplier from failed or missing assets. */
+  readonly exposureShare: number;
+  /** Product of every share before the 0.05..1 clamp. */
+  readonly rawFactor: number;
+  /** Published factor after clamping and the 3-decimal rounding. */
+  readonly factor: number;
+  /** True when the published factor hit the 0.05 floor. */
+  readonly floorApplied: boolean;
+}
+
 // @lat: [[finance-night#Night finance internals#Transfers and compliance]]
-/** Multiplicative realized-loss share from cameras, controls and patrols.
+/** Multiplicative realized-loss shares from cameras, controls, patrol and exposure.
  * An explicit site only credits that site's patrol; without one the most
  * recent patrol on any site keeps the legacy farm-wide behaviour. */
-export function theftDeterrenceFactor(
+export function theftDeterrenceBreakdown(
   state: FarmState,
   siteId?: string,
-): number {
-  let factor = installedSecurityCameras(state) > 0 ? CAMERA_LOSS_SHARE : 1;
+): TheftDeterrenceBreakdown {
+  const cameraShare =
+    installedSecurityCameras(state) > 0 ? CAMERA_LOSS_SHARE : 1;
   const security = state.extendedSystems?.security;
   const now = state.clock.yearIndex * 365 + state.clock.day;
+  let controlShare = 1;
   for (const control of security?.controls ?? []) {
     const profile = SECURITY_CONTROLS[control.controlId];
     const elapsed =
@@ -500,7 +524,7 @@ export function theftDeterrenceFactor(
       continue;
     }
     if (profile.powerRequired && !powerAvailable(state)) continue;
-    factor *= 1 - profile.coverage * (control.conditionPct / 100);
+    controlShare *= 1 - profile.coverage * (control.conditionPct / 100);
   }
   const patrolFresh = (stamp: SecurityPatrolStamp | undefined): boolean => {
     if (stamp === undefined) return false;
@@ -517,9 +541,30 @@ export function theftDeterrenceFactor(
             yearIndex: security.lastPatrolYearIndex,
             day: security.lastPatrolDay,
           };
-  if (patrolFresh(patrolStamp)) factor *= 0.9;
-  factor *= theftExposureFactor(state);
-  return Math.max(0.05, Math.min(1, Math.round(factor * 1000) / 1000));
+  const patrolShare = patrolFresh(patrolStamp) ? 0.9 : 1;
+  const exposureShare = theftExposureFactor(state);
+  const rawFactor =
+    Math.round(
+      cameraShare * controlShare * patrolShare * exposureShare * 1000,
+    ) / 1000;
+  const clamped = Math.max(0.05, Math.min(1, rawFactor));
+  return {
+    cameraShare,
+    controlShare,
+    patrolShare,
+    exposureShare,
+    rawFactor,
+    factor: clamped,
+    floorApplied: rawFactor < 0.05,
+  };
+}
+
+/** Multiplicative realized-loss share from cameras, controls and patrols. */
+export function theftDeterrenceFactor(
+  state: FarmState,
+  siteId?: string,
+): number {
+  return theftDeterrenceBreakdown(state, siteId).factor;
 }
 
 /** Status-facing view of installed controls, camera wear and patrol cover.
@@ -532,6 +577,7 @@ export function securityStatusView(
   readonly alarms: readonly SecurityAlarmRecord[];
   readonly openAlarms: number;
   readonly theftDeterrenceFactor: number;
+  readonly theftDeterrenceFactors: TheftDeterrenceBreakdown;
   readonly theftExposureFactor: number;
   readonly failedPerimeterAssetIds: readonly string[];
   readonly powered: boolean;
@@ -561,6 +607,7 @@ export function securityStatusView(
     alarms: security?.alarms ?? [],
     openAlarms: securityAlerts(state).length,
     theftDeterrenceFactor: theftDeterrenceFactor(state, siteId),
+    theftDeterrenceFactors: theftDeterrenceBreakdown(state, siteId),
     theftExposureFactor: theftExposureFactor(state),
     failedPerimeterAssetIds: failedPerimeterAssetIds(state),
     powered: powerAvailable(state),

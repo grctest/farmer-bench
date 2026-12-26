@@ -44,6 +44,7 @@ import {
   FuturesCurveBoard,
   MarketEventBoard,
   MarketingSignals,
+  OptionChainBoard,
   PositionBook,
   SaleableLots,
   SettlementReceiptBoard,
@@ -938,7 +939,12 @@ export function MarketDesk({
     }
   }
   const prices = context.marketPrices ?? [];
+  const spotByCrop = new Map(
+    prices.map((price) => [price.productId, price.priceCents]),
+  );
   const recentCloses = context.desks?.market?.recentCloses ?? [];
+  const seasonalCloses =
+    context.desks?.market?.seasonalCloses ?? recentCloses;
   const curves = context.desks?.market?.futuresCurve ?? [];
   const spikeMultiplier = context.desks?.market?.spikeMultiplier;
   const supplyShocks = context.desks?.market?.supplyShocks ?? [];
@@ -1392,7 +1398,7 @@ export function MarketDesk({
       <div className="grid gap-3 lg:grid-cols-2">
         <SeasonPositionCard
           prices={prices}
-          closes={recentCloses}
+          closes={seasonalCloses}
           productNames={productNames}
           currentYearIndex={context.session.yearIndex}
         />
@@ -1472,6 +1478,12 @@ export function MarketDesk({
               receivableByBuyer={receivableByBuyer}
             />
             <PositionBook
+              positions={sales?.marketPositions}
+              onOpenAction={onOpenAction}
+            />
+            <OptionChainBoard
+              contracts={context.desks?.catalogues?.optionsContracts}
+              spotByCrop={spotByCrop}
               positions={sales?.marketPositions}
               onOpenAction={onOpenAction}
             />

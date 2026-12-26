@@ -1450,6 +1450,15 @@ function heatSpikeUpliftC(seed: string, day: number): number {
     : 0;
 }
 
+/** Published per-day summer heat-spike uplift in °C, zero outside months 6-8. */
+export function heatSpikeUpliftForDay(seed: string, day: number): number {
+  if (!Number.isSafeInteger(day) || day < 1 || day > DAYS_PER_CROP_YEAR) {
+    throw new RangeError(`day must be between 1 and ${DAYS_PER_CROP_YEAR}`);
+  }
+  const uplift = heatSpikeUpliftC(seed, day);
+  return Math.round(uplift * 10) / 10;
+}
+
 /** Applies a persistent climate regime to one day of regional weather. */
 export function applyClimateRegime(
   weather: DailyWeather,

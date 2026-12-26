@@ -28,6 +28,24 @@ describe('dairy quality join', () => {
     expect(rows[0]?.missedMilkingFactor).toBeUndefined();
     expect(rows[1]?.milkGrade).toBeUndefined();
   });
+
+  test('a published milk-grade object reads its grade word', () => {
+    const rows = dairyHerdRows(
+      [{ id: 'H-1', speciesId: 'dairy_cow' }],
+      [],
+      [
+        {
+          herdId: 'H-1',
+          milkGrade: {
+            grade: 'premium',
+            multiplier: 1.08,
+            reasons: ['fat and protein above target'],
+          },
+        },
+      ],
+    );
+    expect(rows[0]?.milkGrade).toBe('premium');
+  });
 });
 
 describe('finance row labels', () => {

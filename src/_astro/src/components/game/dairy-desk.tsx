@@ -74,13 +74,19 @@ function dumpShareText(share: number | undefined): string {
   return `${pct < 1 ? '<1' : Math.round(pct)}% of milk discarded.`;
 }
 
-function withdrawalText(row: DairyHerdRow): string {
+function withdrawalText(row: DairyHerdRow, currentDay?: number): string {
   const withdrawal = row.withdrawal;
   if (withdrawal === undefined) return 'No withdrawal reported.';
   const parts: string[] = [];
   if (withdrawal.product !== undefined) parts.push(withdrawal.product);
   if (withdrawal.daysRemaining !== undefined && withdrawal.daysRemaining > 0) {
-    parts.push(`${withdrawal.daysRemaining} day(s) left`);
+    parts.push(
+      `${withdrawal.daysRemaining} day(s) left${
+        currentDay === undefined
+          ? ''
+          : ` · clear on day ${currentDay + withdrawal.daysRemaining}`
+      }`,
+    );
   } else if (
     withdrawal.ticksRemaining !== undefined &&
     withdrawal.ticksRemaining > 0
@@ -205,6 +211,32 @@ function HerdMilkRoom({
             cooling marks but are display guidance; the engine's dump and sale
             rules remain the authority.
           </p>
+          {row.tankBand === 'critical' ? (
+            <p className="text-[11px] text-destructive">
+              Chill now or the load is docked
+              {row.tankSafeMaxC === undefined
+                ? ''
+                : `: the tank is above the engine's ${row.tankSafeMaxC} °C safe maximum`}
+              .
+            </p>
+          ) : null}
+          {row.tankTempC !== undefined &&
+          row.tankTargetC !== undefined &&
+          row.coolerCapacityCPerTick !== undefined &&
+          row.coolerCapacityCPerTick > 0 &&
+          row.tankTempC > row.tankTargetC ? (
+            <p className={`text-[11px] ${MUTED}`}>
+              Time to cold: needs{' '}
+              {Math.round((row.tankTempC - row.tankTargetC) * 10) / 10} °C to
+              reach the {row.tankTargetC} °C target; at the published{' '}
+              {row.coolerCapacityCPerTick} °C/tick cooler rate that is roughly{' '}
+              {Math.ceil(
+                (row.tankTempC - row.tankTargetC) /
+                  row.coolerCapacityCPerTick,
+              )}{' '}
+              tick(s) (estimate; the engine remains the authority).
+            </p>
+          ) : null}
         </div>
       )}
 
@@ -252,10 +284,13 @@ function HerdMilkRoom({
           {row.healthPct === undefined ? 'Not reported' : `${row.healthPct}%`}
         </dd>
         <dt className={MUTED}>SCC</dt>
-        <dd className="text-right tabular-nums">
+        <dd
+          className="text-right tabular-nums"
+          title="Somatic cell count in thousands of cells per mL"
+        >
           {row.scc === undefined || row.scc === null
             ? 'Not reported'
-            : `${row.scc.toLocaleString('en-US')} cells/mL${
+            : `${row.scc.toLocaleString('en-US')}k cells/mL${
                 sccBandValue === undefined
                   ? ''
                   : ` · ${sccBandLabel(sccBandValue)}`
@@ -301,7 +336,7 @@ function HerdMilkRoom({
               ? `${
                   row.milkHold.daysRemaining === undefined
                     ? 'Hold active · days left not published'
-                    : `${row.milkHold.daysRemaining} day(s) left`
+                    : `${row.milkHold.daysRemaining} day(s) left · clear on day ${currentDay + row.milkHold.daysRemaining}`
                 }${
                   row.milkHold.remainingTicks === undefined
                     ? ''
@@ -429,7 +464,7 @@ function HerdMilkRoom({
           withdrawalActive(row.withdrawal) ? 'text-destructive' : MUTED
         }`}
       >
-        {withdrawalText(row)}
+        {withdrawalText(row, currentDay)}
       </p>
 
       <div className="flex flex-wrap gap-1.5 border-t pt-2">

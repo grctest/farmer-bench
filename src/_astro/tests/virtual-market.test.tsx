@@ -230,8 +230,8 @@ describe('virtualized market surfaces', () => {
     const rows = listItems();
     expect(rows.length).toBeGreaterThan(0);
     expect(rows.length).toBeLessThan(400);
-    expect(document.body.textContent).toContain('P-000');
-    expect(document.body.textContent).not.toContain('P-199');
+    expect(document.body.textContent).toContain('P 000');
+    expect(document.body.textContent).not.toContain('P 199');
   });
 
   test('market desk windows a long inventory table', async () => {
@@ -255,8 +255,11 @@ describe('virtualized market surfaces', () => {
     const rows = listItems();
     expect(rows.length).toBeGreaterThan(0);
     expect(rows.length).toBeLessThan(120);
-    expect(document.body.textContent).toContain('INV-000');
-    expect(document.body.textContent).not.toContain('INV-119');
+    const inventoryText = rows
+      .map((row) => row.textContent ?? '')
+      .join(' ');
+    expect(inventoryText).toContain('INV 000');
+    expect(inventoryText).not.toContain('INV 119');
   });
 
   test('market records filter, select and stay windowed', async () => {
@@ -324,7 +327,7 @@ describe('virtualized market surfaces', () => {
       />,
     );
     const sellButtons = [...document.querySelectorAll('button')].filter(
-      (button) => button.getAttribute('aria-label')?.startsWith('Sell P-'),
+      (button) => button.getAttribute('aria-label')?.startsWith('Sell P '),
     );
     expect(sellButtons.length).toBeGreaterThan(0);
     const last = sellButtons[sellButtons.length - 1];
@@ -343,8 +346,8 @@ describe('virtualized market surfaces', () => {
     );
     expect(listItems().length).toBeGreaterThan(0);
     expect(listItems().length).toBeLessThan(200);
-    expect(document.body.textContent).toContain('C-000');
-    expect(document.body.textContent).not.toContain('C-199');
+    expect(document.querySelector('[title="Contract C-000"]')).not.toBeNull();
+    expect(document.querySelector('[title="Contract C-199"]')).toBeNull();
     const terms = getAllByRole(document.body, 'button', {
       name: 'Contract terms',
     });
@@ -359,8 +362,8 @@ describe('virtualized market surfaces', () => {
     );
     expect(listItems().length).toBeGreaterThan(0);
     expect(listItems().length).toBeLessThan(200);
-    expect(document.body.textContent).toContain('C-000');
-    expect(document.body.textContent).not.toContain('C-199');
+    expect(document.querySelector('[title="Contract C-000"]')).not.toBeNull();
+    expect(document.querySelector('[title="Contract C-199"]')).toBeNull();
   });
 
   test('contract book windows negotiation sessions', async () => {
@@ -370,8 +373,8 @@ describe('virtualized market surfaces', () => {
     );
     expect(listItems().length).toBeGreaterThan(0);
     expect(listItems().length).toBeLessThan(120);
-    expect(document.body.textContent).toContain('N-000');
-    expect(document.body.textContent).not.toContain('N-119');
+    expect(document.querySelector('[title="Session N-000"]')).not.toBeNull();
+    expect(document.querySelector('[title="Session N-119"]')).toBeNull();
   });
 
   test('buyer board windows buyer cards', async () => {
@@ -412,6 +415,41 @@ describe('virtualized market surfaces', () => {
     expect(listItems().length).toBeLessThan(120);
     expect(document.body.textContent).toContain('Lot 1');
     expect(document.body.textContent).not.toContain('LOT-119');
+    await interact(() =>
+      fireEvent.click(
+        getByRole(document.body, 'button', { name: 'Sell lot LOT-000' }),
+      ),
+    );
+    expect(sold).toEqual(['LOT-000']);
+  });
+
+  test('a pledged saleable lot shows the badge and blocks the sell action', async () => {
+    const sold: string[] = [];
+    const rows = lots(2).map((lot, index) =>
+      index === 0 ? { ...lot, pledged: true } : lot,
+    );
+    await render(
+      <SaleableLots lots={rows} onSell={(lot) => sold.push(lot.lotId)} />,
+    );
+    expect(document.body.textContent).toContain('pledged');
+    const sellButton = getByRole(document.body, 'button', {
+      name: 'Sell lot LOT-000',
+    }) as HTMLButtonElement;
+    expect(sellButton.disabled).toBe(true);
+    await interact(() => fireEvent.click(sellButton));
+    expect(sold).toEqual([]);
+  });
+
+  test('a pledged lot whose lien was released can still be sold', async () => {
+    const sold: string[] = [];
+    const rows = lots(1).map((lot) => ({
+      ...lot,
+      pledged: true,
+      lienReleased: true,
+    }));
+    await render(
+      <SaleableLots lots={rows} onSell={(lot) => sold.push(lot.lotId)} />,
+    );
     await interact(() =>
       fireEvent.click(
         getByRole(document.body, 'button', { name: 'Sell lot LOT-000' }),

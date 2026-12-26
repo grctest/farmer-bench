@@ -53,6 +53,7 @@ export interface ApiaryHive {
   readonly placement?: string;
   readonly inBloom: boolean;
   readonly forageIndex?: number;
+  readonly forageGates?: ForageGateFactors;
   readonly waterL?: number;
   readonly waterStressed: boolean;
   readonly waterCapacityL?: number;
@@ -118,6 +119,81 @@ export interface ForageWeather {
   readonly precipMm?: number;
   readonly relativeHumidityPct?: number;
   readonly smokeIndex?: number;
+}
+
+/** Per-gate terms behind the engine forage index (all 0..1 multipliers). */
+export interface ForageGateFactors {
+  readonly temperature: number;
+  readonly wind: number;
+  readonly rain: number;
+  readonly frost: number;
+  readonly bloom: number;
+  readonly smoke: number;
+  readonly drought: number;
+  readonly grounded: boolean;
+}
+
+export interface ForageGateRow {
+  readonly gate: string;
+  readonly label: string;
+  readonly factor: number;
+  readonly pct: number;
+  readonly limiting: boolean;
+}
+
+const FORAGE_GATE_LABELS: Readonly<Record<string, string>> = {
+  temperature: 'Temperature',
+  wind: 'Wind',
+  rain: 'Rain',
+  frost: 'Frost',
+  bloom: 'Bloom',
+  smoke: 'Smoke',
+  drought: 'Drought',
+};
+
+/**
+ * Readable per-gate rows for the published forage index. Ordering follows the
+ * engine field order so the same weather yields the same table.
+ */
+export function forageGateRows(gates: ForageGateFactors): ForageGateRow[] {
+  const entries: readonly (readonly [string, number])[] = [
+    ['temperature', gates.temperature],
+    ['wind', gates.wind],
+    ['rain', gates.rain],
+    ['frost', gates.frost],
+    ['bloom', gates.bloom],
+    ['smoke', gates.smoke],
+    ['drought', gates.drought],
+  ];
+  const lowest = gates.grounded
+    ? undefined
+    : entries
+        .filter(([, factor]) => Number.isFinite(factor))
+        .reduce<number | undefined>(
+          (min, [, factor]) =>
+            min === undefined || factor < min ? factor : min,
+          undefined,
+        );
+  return entries
+    .filter(([, factor]) => Number.isFinite(factor))
+    .map(([gate, factor]) => ({
+      gate,
+      label: FORAGE_GATE_LABELS[gate] ?? gate,
+      factor,
+      pct: Math.round(factor * 100),
+      limiting: lowest !== undefined && factor === lowest,
+    }));
+}
+
+/** Names the gate that decides today's forage index, when one is published. */
+export function forageDecidingGate(
+  gates: ForageGateFactors,
+): string | undefined {
+  if (gates.grounded) return 'driving rain grounds foragers';
+  const limiting = forageGateRows(gates).find((row) => row.limiting);
+  return limiting === undefined
+    ? undefined
+    : `${limiting.label} (×${limiting.pct}%)`;
 }
 
 export interface PollinationRow {
@@ -228,6 +304,38 @@ function holdOf(record: UnknownRecord): HoldCountdownReadout | undefined {
   };
 }
 
+function forageGatesOf(record: UnknownRecord): ForageGateFactors | undefined {
+  const raw = asRecord(record['forageGates']);
+  const temperature = num(raw, 'temperature');
+  const wind = num(raw, 'wind');
+  const rain = num(raw, 'rain');
+  const frost = num(raw, 'frost');
+  const bloom = num(raw, 'bloom');
+  const smoke = num(raw, 'smoke');
+  const drought = num(raw, 'drought');
+  if (
+    temperature === undefined ||
+    wind === undefined ||
+    rain === undefined ||
+    frost === undefined ||
+    bloom === undefined ||
+    smoke === undefined ||
+    drought === undefined
+  ) {
+    return undefined;
+  }
+  return {
+    temperature,
+    wind,
+    rain,
+    frost,
+    bloom,
+    smoke,
+    drought,
+    grounded: bool(raw, 'grounded'),
+  };
+}
+
 function parseHive(record: UnknownRecord): ApiaryHive | undefined {
   const colonyId = str(record, 'colonyId') ?? str(record, 'id');
   if (colonyId === undefined) return undefined;
@@ -274,6 +382,9 @@ function parseHive(record: UnknownRecord): ApiaryHive | undefined {
     ...(num(record, 'forageIndex') === undefined
       ? {}
       : { forageIndex: num(record, 'forageIndex') }),
+    ...(forageGatesOf(record) === undefined
+      ? {}
+      : { forageGates: forageGatesOf(record) }),
     ...(num(record, 'waterL') === undefined
       ? {}
       : { waterL: num(record, 'waterL') }),

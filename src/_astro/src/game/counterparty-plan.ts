@@ -117,6 +117,10 @@ function rowFromFacts(
   const lastCauseDay = firstNumber(facts, /lastUpdateDay/i);
   const defaults = firstNumber(facts, /(^|\.)defaults$/i);
   const violations = firstNumber(facts, /(^|\.)violations$/i);
+  const distanceKm =
+    firstNumber(facts, /(^|\.)distanceKm$/i) ??
+    firstNumber(facts, /(^|\.)distance$/i);
+  const bearing = firstNumber(facts, /(^|\.)bearing/i);
   return {
     id,
     kind,
@@ -130,6 +134,8 @@ function rowFromFacts(
     ...(lastCauseDay === undefined ? {} : { lastCauseDay }),
     ...(defaults === undefined ? {} : { defaults }),
     ...(violations === undefined ? {} : { violations }),
+    ...(distanceKm === undefined ? {} : { distanceKm }),
+    ...(bearing === undefined ? {} : { bearing }),
   };
 }
 
@@ -150,6 +156,8 @@ function mergeRows(
   const lastCauseDay = base.lastCauseDay ?? extra.lastCauseDay;
   const defaults = base.defaults ?? extra.defaults;
   const violations = base.violations ?? extra.violations;
+  const distanceKm = base.distanceKm ?? extra.distanceKm;
+  const bearing = base.bearing ?? extra.bearing;
   const kind =
     GENERIC_KIND.test(base.kind) && !GENERIC_KIND.test(extra.kind)
       ? extra.kind
@@ -167,6 +175,8 @@ function mergeRows(
     ...(lastCauseDay === undefined ? {} : { lastCauseDay }),
     ...(defaults === undefined ? {} : { defaults }),
     ...(violations === undefined ? {} : { violations }),
+    ...(distanceKm === undefined ? {} : { distanceKm }),
+    ...(bearing === undefined ? {} : { bearing }),
   };
 }
 
@@ -249,6 +259,9 @@ export interface CounterpartyRow {
   readonly lastCauseDay?: number;
   readonly defaults?: number;
   readonly violations?: number;
+  /** Published neighbour distance and bearing, when the community slice carries them. */
+  readonly distanceKm?: number;
+  readonly bearing?: number;
 }
 
 /**

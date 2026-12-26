@@ -2415,4 +2415,64 @@ describe('second projection pass', () => {
     expect(hazard?.alerts[0]?.severity).toBe('high');
     expect(hazard?.enablingTool).toBe('manage_livestock');
   });
+
+  test('seed products publish the deposit and restocking shares', async () => {
+    const run = await createRun({ seed: 'seed-deposit-share' });
+    const session = createSession(run);
+    const context = buildTurnContext({
+      session,
+      sessionView: sessionView('run-ref'),
+      turnId: 'turn-1',
+      round: 0,
+      phase: 'morning',
+    });
+    const seed = context.products.find((product) => product.category === 'seed');
+    expect(seed).toBeDefined();
+    expect(seed?.seedDepositPct).toBe(0.1);
+    expect(seed?.seedRestockingFeePct).toBe(0.1);
+    const other = context.products.find(
+      (product) => product.category !== 'seed',
+    );
+    expect(other).toBeDefined();
+    expect(other?.seedDepositPct).toBeUndefined();
+    expect(other?.seedRestockingFeePct).toBeUndefined();
+  });
+
+  test('saleable lots publish the storage-quality outlook', async () => {
+    const run = await createRun({ seed: 'crop-quality-outlook' });
+    const session = createSession(run);
+    const state = session.run.state;
+    const baseLot = state.inventory[0];
+    if (baseLot === undefined) throw new Error('missing inventory lot');
+    const patched = {
+      ...state,
+      inventory: [
+        {
+          ...baseLot,
+          id: 'LOT-BARLEY-1',
+          productId: 'barley',
+          quantity: 100,
+          unit: 'bu',
+          grade: 'No. 1',
+          moisturePct: 14,
+          germinationPct: 96,
+          storageQuality: {
+            cropId: 'barley',
+            storedYearIndex: state.clock.yearIndex,
+            storedDay: state.clock.day,
+          },
+        },
+      ],
+    } as unknown as typeof state;
+    const context = buildTurnContext({
+      session: { ...session, run: { ...session.run, state: patched } },
+      sessionView: sessionView('run-ref'),
+      turnId: 'turn-1',
+      round: 0,
+      phase: 'morning',
+    });
+    const lot = context.desks?.sales?.saleableLots?.[0];
+    expect(lot?.cropQualityOutlook?.projectedGerminationPct).toBe(96);
+    expect(lot?.cropQualityOutlook?.germinationDecayPctPer30Days).toBeGreaterThan(0);
+  });
 });

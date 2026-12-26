@@ -71,8 +71,10 @@ function firstNumber(
 export interface ContractorQuoteWeekRow {
   readonly weekIndex: number;
   readonly startDay: number;
-  readonly rateCentsPerAcre: number;
-  readonly remainingCapacityPct: number;
+  /** Absent when the engine did not quote a rate for this week. */
+  readonly rateCentsPerAcre?: number;
+  /** Absent when the engine did not publish a capacity figure. */
+  readonly remainingCapacityPct?: number;
   readonly crewDays?: number;
   readonly poolCrewDays?: number;
   readonly bookedCrewDays?: number;
@@ -107,8 +109,12 @@ export function contractorQuoteTable(
     const weeks = quote.weeks.map((week) => ({
       weekIndex: week.weekIndex,
       startDay: week.weekIndex * 7 + 1,
-      rateCentsPerAcre: week.quotedRateCents,
-      remainingCapacityPct: week.remainingCapacityPct,
+      ...(week.quotedRateCents === undefined
+        ? {}
+        : { rateCentsPerAcre: week.quotedRateCents }),
+      ...(week.remainingCapacityPct === undefined
+        ? {}
+        : { remainingCapacityPct: week.remainingCapacityPct }),
       ...(week.poolCrewDays === undefined
         ? {}
         : { poolCrewDays: week.poolCrewDays }),
@@ -134,10 +140,14 @@ export function contractorQuoteTable(
     let cheapestWeek: number | undefined;
     let cheapestRate: number | undefined;
     for (const week of weeks) {
-      if (cheapestRate === undefined || week.rateCentsPerAcre < cheapestRate) {
-        cheapestWeek = week.weekIndex;
-        cheapestRate = week.rateCentsPerAcre;
+      if (
+        week.rateCentsPerAcre === undefined ||
+        (cheapestRate !== undefined && week.rateCentsPerAcre >= cheapestRate)
+      ) {
+        continue;
       }
+      cheapestWeek = week.weekIndex;
+      cheapestRate = week.rateCentsPerAcre;
     }
     const nextWeek = finite(quote.nextWeekWithCapacity);
     const peakWeek = finite(quote.peakWeek);
@@ -187,6 +197,7 @@ export function contractorCapacityDays(
     const quote = view.quotes?.[service];
     if (quote === undefined) continue;
     for (const week of quote.weeks) {
+      if (week.remainingCapacityPct === undefined) continue;
       const previous = weekCapacity.get(week.weekIndex) ?? 0;
       weekCapacity.set(
         week.weekIndex,

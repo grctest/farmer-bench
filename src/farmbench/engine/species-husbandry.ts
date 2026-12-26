@@ -674,6 +674,7 @@ export function speciesChoreAlerts(state: FarmState): readonly {
   readonly enablingTool?: string;
   readonly dueDay?: number;
   readonly choreId?: string;
+  readonly herdId?: string;
 }[] {
   const now = choreOrdinal(state.clock.yearIndex, state.clock.day);
   const alerts: {
@@ -684,6 +685,7 @@ export function speciesChoreAlerts(state: FarmState): readonly {
     enablingTool?: string;
     dueDay?: number;
     choreId?: string;
+    herdId?: string;
   }[] = [];
   for (const herd of state.livestock) {
     const penOverdue = penCleaningDueDays(herd, state.clock);
@@ -758,6 +760,7 @@ export function speciesChoreAlerts(state: FarmState): readonly {
           ? 'register_species_detail'
           : `perform_species_chore choreId=${choreId}`,
         choreId,
+        herdId: herd.id,
         dueDay,
       });
       if (daysSince >= profile.intervalDays * 2) {
@@ -768,6 +771,7 @@ export function speciesChoreAlerts(state: FarmState): readonly {
           severity: 'medium',
           enablingTool: `perform_species_chore choreId=${choreId}`,
           choreId,
+          herdId: herd.id,
           dueDay,
         });
       }
@@ -783,6 +787,7 @@ export const MAX_SPECIES_CHORE_PROJECTION = 8;
 export function speciesChoreProjection(state: FarmState): readonly {
   readonly id: string;
   readonly choreId: string;
+  readonly herdId?: string;
   readonly message: string;
   readonly severity: 'low' | 'medium' | 'high';
   readonly requires: string;
@@ -795,6 +800,7 @@ export function speciesChoreProjection(state: FarmState): readonly {
     .map((alert) => ({
       id: alert.id,
       choreId: alert.choreId ?? '',
+      ...(alert.herdId === undefined ? {} : { herdId: alert.herdId }),
       message: alert.message,
       severity: alert.severity,
       requires: alert.choreId ?? '',

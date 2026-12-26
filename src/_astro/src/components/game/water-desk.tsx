@@ -428,6 +428,11 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
   const forecastMinC = numberValue(winterView['forecastMinC']);
   const burstCostCents = numberValue(winterView['burstCostEstimateCents']);
   const freezeRisk = winterView['freezeRiskTonight'] === true;
+  const projectedFields = Array.isArray(winterView['projectedFields'])
+    ? winterView['projectedFields'].filter(
+        (field): field is string => typeof field === 'string',
+      )
+    : undefined;
   const tonightMinC =
     context.weather.days.find((entry) => entry.offset === 0)?.tMinC ??
     context.weather.days[0]?.tMinC;
@@ -509,7 +514,7 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
       : actions.find(
           (action) => action.toolName === toolName && action.available,
         );
-  const energySites = energySiteRows(context.records);
+  const energySites = energySiteRows(context.records, context.session.yearIndex);
   const energyExport = asRecord(asRecord(context.desks?.sales)['energyExport']);
   const exportMeterKwh = numberValue(energyExport['exportMeterKwh']);
   const exportTariff = numberValue(energyExport['tariffCentsPerKwh']);
@@ -522,16 +527,16 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
       ? energyExport['enablingTool']
       : 'settle_power_export';
   const exportAction =
-    watchActionFor(exportToolName) ??
-    actions.find(
-      (action) =>
-        (action.toolName === 'sell_power_export' ||
-          action.toolName === 'settle_power_export') &&
-        action.available,
-    );
+    watchActionFor('sell_power_export') ??
+    watchActionFor('settle_power_export') ??
+    watchActionFor(exportToolName);
   const gridSeam = asRecord(infrastructure['power']);
   const gridUp =
     typeof gridSeam['gridUp'] === 'boolean' ? gridSeam['gridUp'] : undefined;
+  const autoTransfer =
+    typeof gridSeam['autoTransfer'] === 'boolean'
+      ? gridSeam['autoTransfer']
+      : undefined;
   const pivotFields = context.fields.flatMap((raw) => {
     const record = asRecord(raw);
     const pct = numberValue(record['pivotUniformityPct']);
@@ -1119,10 +1124,11 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
             )}
             {rights.length === 0 ? null : (
               <p className={`text-[11px] ${MUTED}`}>
-                Renew buys a fresh right for the field: remaining ML resets and
-                the expiry restarts from this year. A right always covers the
-                whole field, and the energy tariff comes from the catalog, so
-                the form&apos;s acres and tariff are fixed.
+                Renew buys a fresh right for the field: the used ML carries
+                over to the new right and the expiry restarts from this year.
+                A right always covers the whole field, and the energy tariff
+                comes from the catalog, so the form&apos;s acres and tariff are
+                fixed.
               </p>
             )}
             {renewals.length === 0 ? (
@@ -1317,6 +1323,13 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
                   : `${dueCount} system${dueCount === 1 ? '' : 's'} not winterised.`}
               </p>
             )}
+            {projectedFields === undefined ? null : (
+              <p className={`text-[11px] ${MUTED}`}>
+                {projectedFields.length === 0
+                  ? 'No fields are projected for winterisation.'
+                  : `Projected fields: ${projectedFields.join(', ')}`}
+              </p>
+            )}
             {winter.rows.length === 0 ? (
               <p className={`text-sm ${MUTED}`}>
                 No frost or winterisation rows reported.
@@ -1442,6 +1455,15 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
                     <Badge variant="outline">
                       {site.technology ?? 'technology not published'}
                     </Badge>
+                    {site.settledThisYear === undefined ? null : (
+                      <Badge
+                        variant={site.settledThisYear ? 'secondary' : 'outline'}
+                      >
+                        {site.settledThisYear
+                          ? 'settled this year'
+                          : 'not settled this year'}
+                      </Badge>
+                    )}
                     {site.fieldId === undefined ? null : (
                       <span className={MUTED}>
                         on {fieldEntityLabel({ fieldId: site.fieldId })}
@@ -1527,6 +1549,18 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
                         ? 'Not published - no settlement yet'
                         : site.lastSettledKwhGenerated.toLocaleString()}
                     </dd>
+                    <dt className={MUTED}>Last settled year</dt>
+                    <dd className="text-right">
+                      {site.lastSettledYearIndex === undefined
+                        ? 'Not published'
+                        : `year ${site.lastSettledYearIndex}`}
+                    </dd>
+                    <dt className={MUTED}>Settlement due</dt>
+                    <dd className="text-right tabular-nums">
+                      {site.settlementDueDay === undefined
+                        ? 'Not published'
+                        : `day ${site.settlementDueDay}`}
+                    </dd>
                   </dl>
                 </li>
               ))}
@@ -1578,9 +1612,16 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
                     className="min-h-11"
                     onClick={() => open(exportAction.id)}
                   >
-                    Settle export
+                    {exportCreditCents === undefined
+                      ? 'Settle export'
+                      : `Settle export · ${money(exportCreditCents)}`}
                   </Button>
                 )}
+                <p className={`text-[11px] ${MUTED}`}>
+                  The engine&apos;s export share and the exact quote are not
+                  published in this slice; the credit above is the engine's
+                  last published estimate.
+                </p>
               </>
             )}
           </div>
@@ -2302,7 +2343,11 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
                   >
                     <Badge variant="destructive">blocked</Badge>
                     <span>
-                      Field access is blocked - {row.kind}{' '}
+                      {row.affects.includes('field_access')
+                        ? `Field access is blocked - ${row.kind} `
+                        : row.affects.length === 0
+                          ? `Out of service - ${row.kind} `
+                          : `${row.affects.join(', ')} blocked - ${row.kind} `}
                       <span className="font-mono">{row.assetId}</span> has
                       failed.
                     </span>
@@ -2393,6 +2438,21 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
                         ))}
                       </span>
                     )}
+                    {row.affects.some((affect) =>
+                      /irrigation|pump/i.test(affect),
+                    ) ? (
+                      <Badge
+                        variant={
+                          autoTransfer === false ? 'destructive' : 'outline'
+                        }
+                      >
+                        {autoTransfer === true
+                          ? 'transfer switch: backup reaches the farm'
+                          : autoTransfer === false
+                            ? 'transfer switch off: no backup path'
+                            : 'transfer switch not published'}
+                      </Badge>
+                    ) : null}
                     {row.pausedWorkOrderIds.length === 0 ? null : (
                       <>
                         <span className={MUTED}>

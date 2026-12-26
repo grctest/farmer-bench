@@ -30,6 +30,9 @@ type StandOutlook = {
   readonly highC?: ValueBand;
   readonly precipMm?: ValueBand;
   readonly uncertaintyLabel?: string;
+  /** Seeded convective-cell intensity and field correlation for the day's rain. */
+  readonly convectiveCellIntensity?: number;
+  readonly convectiveCorrelation?: number;
 };
 
 type StandFlowerCutting = {
@@ -63,6 +66,12 @@ type StandRow = {
   readonly cropStage?: string;
   readonly emergedPlantsPerAcre?: number;
   readonly targetPlantsPerAcre?: number;
+  /** Pre-emergence forecast the engine publishes before planting. */
+  readonly establishment?: {
+    readonly populationFactor?: number;
+    readonly seedQuality?: number;
+    readonly yieldPotentialPerAcre?: number;
+  };
   readonly standGddAccrued?: number;
   readonly gddFraction?: number;
   readonly crustLossPct?: number;
@@ -153,7 +162,17 @@ function outlookOf(raw: unknown): StandOutlook | undefined {
   const uncertaintyLabel =
     textIn(band, ['uncertaintyLabel']) ??
     textIn(forecast, ['uncertaintyLabel']);
-  if (lowC === undefined && highC === undefined && precipMm === undefined) {
+  const convectiveCellIntensity = numberIn(outlook, [
+    'convectiveCellIntensity',
+  ]);
+  const convectiveCorrelation = numberIn(outlook, ['convectiveCorrelation']);
+  if (
+    lowC === undefined &&
+    highC === undefined &&
+    precipMm === undefined &&
+    convectiveCellIntensity === undefined &&
+    convectiveCorrelation === undefined
+  ) {
     return undefined;
   }
   return {
@@ -161,6 +180,10 @@ function outlookOf(raw: unknown): StandOutlook | undefined {
     ...(highC === undefined ? {} : { highC }),
     ...(precipMm === undefined ? {} : { precipMm }),
     ...(uncertaintyLabel === undefined ? {} : { uncertaintyLabel }),
+    ...(convectiveCellIntensity === undefined
+      ? {}
+      : { convectiveCellIntensity }),
+    ...(convectiveCorrelation === undefined ? {} : { convectiveCorrelation }),
   };
 }
 
@@ -265,7 +288,10 @@ function standRow(entry: unknown, index: number): StandRow | undefined {
     scouted === false ||
     compaction !== undefined ||
     weedStage !== undefined ||
-    weedPressure !== undefined;
+    weedPressure !== undefined ||
+    Object.values(asRecord(field['establishment'])).some(
+      (value) => typeof value === 'number',
+    );
   if (
     cropId === undefined &&
     Object.keys(crop).length === 0 &&
@@ -284,6 +310,32 @@ function standRow(entry: unknown, index: number): StandRow | undefined {
     'targetPlantsPerAcre',
     'target_plants_per_acre',
   ]);
+  const establishmentRecord = asRecord(field['establishment']);
+  const establishmentPopulationFactor = numberIn(establishmentRecord, [
+    'populationFactor',
+  ]);
+  const establishmentSeedQuality = numberIn(establishmentRecord, [
+    'seedQuality',
+  ]);
+  const establishmentYieldPotential = numberIn(establishmentRecord, [
+    'yieldPotentialPerAcre',
+  ]);
+  const establishment =
+    establishmentPopulationFactor === undefined &&
+    establishmentSeedQuality === undefined &&
+    establishmentYieldPotential === undefined
+      ? undefined
+      : {
+          ...(establishmentPopulationFactor === undefined
+            ? {}
+            : { populationFactor: establishmentPopulationFactor }),
+          ...(establishmentSeedQuality === undefined
+            ? {}
+            : { seedQuality: establishmentSeedQuality }),
+          ...(establishmentYieldPotential === undefined
+            ? {}
+            : { yieldPotentialPerAcre: establishmentYieldPotential }),
+        };
   const standGddAccrued = numberIn(field, ['standGddAccrued']);
   const gddFraction = numberIn(field, ['gddFraction']);
   const crustLossPct = numberIn(field, ['crustLossPct', 'crust_loss_pct']);
@@ -321,6 +373,7 @@ function standRow(entry: unknown, index: number): StandRow | undefined {
     ...(cropStage === undefined ? {} : { cropStage }),
     ...(emergedPlantsPerAcre === undefined ? {} : { emergedPlantsPerAcre }),
     ...(targetPlantsPerAcre === undefined ? {} : { targetPlantsPerAcre }),
+    ...(establishment === undefined ? {} : { establishment }),
     ...(standGddAccrued === undefined ? {} : { standGddAccrued }),
     ...(gddFraction === undefined ? {} : { gddFraction }),
     ...(crustLossPct === undefined ? {} : { crustLossPct }),
@@ -391,6 +444,16 @@ function OutlookLine({ outlook }: { outlook: StandOutlook }) {
   }
   if (outlook.precipMm !== undefined) {
     parts.push(`rain ${rangeText(outlook.precipMm, 'mm')}`);
+  }
+  if (outlook.convectiveCellIntensity !== undefined) {
+    parts.push(
+      `cell ${Math.round(outlook.convectiveCellIntensity * 100)}%`,
+    );
+  }
+  if (outlook.convectiveCorrelation !== undefined) {
+    parts.push(
+      `cell corr ${Math.round(outlook.convectiveCorrelation * 100)}%`,
+    );
   }
   return (
     <p className={`text-[10px] ${MUTED}`}>
@@ -749,6 +812,37 @@ export function FieldStandCard({
                           ? ' Engine verdict: replant recommended.'
                           : ' Engine verdict: no replant call.'}
                       </p>
+                    </div>
+                  )}
+                  {row.establishment === undefined ? null : (
+                    <div className={`mt-1 space-y-0.5 text-[11px] ${MUTED}`}>
+                      <p>
+                        <span className="font-medium text-foreground">
+                          Establishment forecast
+                        </span>{' '}
+                        <span className="tabular-nums">
+                          {[
+                            row.establishment.populationFactor === undefined
+                              ? 'population factor not published'
+                              : `population factor ×${round(row.establishment.populationFactor)}`,
+                            row.establishment.seedQuality === undefined
+                              ? 'seed quality not published'
+                              : `seed quality ${round(row.establishment.seedQuality)}`,
+                            row.establishment.yieldPotentialPerAcre ===
+                            undefined
+                              ? 'yield potential not published'
+                              : `yield potential ${Math.round(
+                                  row.establishment.yieldPotentialPerAcre,
+                                ).toLocaleString('en-US')}/ac`,
+                          ].join(' · ')}
+                        </span>
+                      </p>
+                      {row.emergedPlantsPerAcre === undefined ? (
+                        <p>
+                          Published before emergence: the engine's stand
+                          forecast, not a measured plant count.
+                        </p>
+                      ) : null}
                     </div>
                   )}
                   {row.populationBonusSplit === undefined ||

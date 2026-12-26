@@ -240,6 +240,17 @@ function countdownLabel(days: number | undefined): string {
   return ` · in ${days}d`;
 }
 
+function covenantFigure(covenant: string, value: number): string {
+  if (!Number.isFinite(value)) return '∞';
+  if (covenant === 'min_working_capital' || covenant === 'capex_cap') {
+    return money(value);
+  }
+  if (covenant === 'max_debt_to_nav' || covenant === 'min_current_ratio') {
+    return value.toFixed(2);
+  }
+  return value > 0 ? 'yes' : 'no';
+}
+
 function LenderShelfCard({
   lender,
   actions,
@@ -315,6 +326,120 @@ function LenderShelfCard({
             ? ''
             : ` · package ${lender.packageComplete ? 'complete' : 'incomplete'}`}
         </p>
+      )}
+      {lender.enforcement === undefined || !lender.enforcement.active ? null : (
+        <div className="mt-2 rounded-md border border-destructive/40 p-2 text-[11px]">
+          <p className="font-medium text-destructive">
+            Enforcement: what happens next
+          </p>
+          {lender.enforcement.reasons.length === 0 ? null : (
+            <ul className="mt-1 list-disc pl-4">
+              {lender.enforcement.reasons.map((reason) => (
+                <li key={reason}>{reason}</li>
+              ))}
+            </ul>
+          )}
+          <p className={`mt-1 ${MUTED}`}>
+            The lender can demand cure, charge a waiver fee and step the rate
+            up.
+            {lender.enforcement.waiverFeeCents === undefined
+              ? ''
+              : ` Waiver fee ${money(lender.enforcement.waiverFeeCents)}.`}
+            {lender.enforcement.rateStepUpPts === undefined
+              ? ''
+              : ` Rate step-up +${lender.enforcement.rateStepUpPts} pts.`}
+            {lender.enforcement.cureByDay === undefined
+              ? ''
+              : ` Cure by day ${lender.enforcement.cureByDay}.`}
+            {lender.enforcement.lineFrozen === true
+              ? ' The operating line did not roll and is frozen.'
+              : ''}
+            {lender.enforcement.defaultedLoanId === undefined
+              ? ''
+              : ` Defaulted term loan ${lender.enforcement.defaultedLoanId}.`}
+          </p>
+          {lender.enforcement.cureTools === undefined ? null : (
+            <div className="mt-1 flex flex-wrap items-center gap-1">
+              <span className={MUTED}>Exit enforcement:</span>
+              {lender.enforcement.cureTools.map((tool) => {
+                const action = actions.find(
+                  (candidate) => candidate.toolName === tool,
+                );
+                return action === undefined ? null : (
+                  <Button
+                    key={tool}
+                    size="sm"
+                    variant="outline"
+                    onClick={() => onOpenAction(action.id)}
+                  >
+                    {action.label}
+                  </Button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+      {lender.missingPackageDocuments === undefined ? null : (
+        <div className="mt-2 rounded-md border border-border p-2 text-[11px]">
+          <p className="font-medium">Review package: missing documents</p>
+          <ul className="mt-1 list-disc pl-4">
+            {lender.missingPackageDocuments.map((document) => (
+              <li key={document}>
+                {titleCase(document.replace(/[_-]+/g, ' '))}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {lender.covenants === undefined ||
+      lender.covenants.length === 0 ? null : (
+        <div className="mt-2 overflow-auto">
+          <table className="w-full text-xs tabular-nums">
+            <caption className="pb-1 text-left text-[10px] uppercase tracking-wide text-muted-foreground">
+              Covenant tests the lender runs at review and again on day{' '}
+              {lender.nextCovenantCheckDay}
+            </caption>
+            <thead>
+              <tr className="border-b text-left text-muted-foreground">
+                <th scope="col" className="py-1 font-medium">
+                  Covenant
+                </th>
+                <th scope="col" className="py-1 text-right font-medium">
+                  Threshold
+                </th>
+                <th scope="col" className="py-1 text-right font-medium">
+                  Observed
+                </th>
+                <th scope="col" className="py-1 font-medium">
+                  Status
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {lender.covenants.map((row) => (
+                <tr key={row.covenant} className="border-b border-border/50">
+                  <th scope="row" className="py-1 text-left font-normal">
+                    {titleCase(row.covenant.replace(/[_-]+/g, ' '))}
+                  </th>
+                  <td className="py-1 text-right">
+                    {covenantFigure(row.covenant, row.threshold)}
+                  </td>
+                  <td className="py-1 text-right">
+                    {covenantFigure(row.covenant, row.observed)}
+                  </td>
+                  <td className="py-1">
+                    {row.breached ? (
+                      <Badge variant="destructive">Breached</Badge>
+                    ) : (
+                      'Pass'
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
       {lender.pledgedLots.length === 0 ? (
         <p className={`text-xs ${MUTED}`}>
@@ -545,11 +670,15 @@ function TaxCard({
       return action === undefined ? [] : [action];
     })
     .slice(0, 3);
-  const lines: readonly { readonly label: string; readonly value: number }[] = [
+  const lines: readonly {
+    readonly label: string;
+    readonly value: number | undefined;
+  }[] = [
     { label: 'Income', value: tax.incomeCents },
     { label: 'Tax due', value: tax.taxDueCents },
     { label: 'Prepaid', value: tax.prepaidCents },
     { label: 'Balance due', value: tax.balanceDueCents },
+    { label: 'Refund', value: tax.refundCents },
   ];
   return (
     <Panel title="Tax sheet">
@@ -575,7 +704,13 @@ function TaxCard({
         {lines.map((line) => (
           <div key={line.label} className="contents">
             <dt className={MUTED}>{line.label}</dt>
-            <dd className="text-right tabular-nums">{money(line.value)}</dd>
+            <dd className="text-right tabular-nums">
+              {line.value === undefined ? (
+                <span className={MUTED}>Not published</span>
+              ) : (
+                money(line.value)
+              )}
+            </dd>
           </div>
         ))}
       </dl>
@@ -1078,6 +1213,10 @@ export function FinanceDesk({ context, actions, onOpenAction }: DeskProps) {
   const creditBuildRecord = asRecord(deskFinance['creditBuild']);
   const informationFeeList = Array.isArray(deskFinance['informationFees'])
     ? (deskFinance['informationFees'] as Record<string, unknown>[])
+    : [];
+  const payablesRecord = asRecord(deskFinance['payables']);
+  const payableItemList = Array.isArray(payablesRecord['items'])
+    ? (payablesRecord['items'] as Record<string, unknown>[])
     : [];
   const carryoverReport = carryoverDelta(
     {
@@ -1870,6 +2009,94 @@ export function FinanceDesk({ context, actions, onOpenAction }: DeskProps) {
                   }
                 />
               )}
+            </>
+          )}
+        </Panel>
+
+        <Panel title="Payable wall">
+          {payableItemList.length === 0 ? (
+            <p className={`text-sm ${MUTED}`}>
+              No payables reported inside the engine obligation window.
+            </p>
+          ) : (
+            <>
+              <div className="mb-1 flex flex-wrap items-baseline gap-2 text-xs">
+                <span>
+                  Due in {String(payablesRecord['horizonDays'] ?? 30)} days:{' '}
+                  <MoneyValue
+                    cents={num(payablesRecord['totalCents']) ?? 0}
+                  />
+                </span>
+                <span className={MUTED}>
+                  Payables only — receivables and scheduled income are not
+                  netted.
+                </span>
+                {typeof payablesRecord['cashCents'] === 'number' ? (
+                  <span className={MUTED}>
+                    Cash on hand:{' '}
+                    <MoneyValue cents={payablesRecord['cashCents']} />
+                  </span>
+                ) : null}
+                {typeof payablesRecord['shortfallCents'] === 'number' &&
+                payablesRecord['shortfallCents'] > 0 ? (
+                  <span className="text-warning" role="status">
+                    Shortfall{' '}
+                    <MoneyValue cents={payablesRecord['shortfallCents']} />
+                  </span>
+                ) : null}
+                {payablesRecord['truncated'] === true ? (
+                  <span className={MUTED}>
+                    showing {payableItemList.length} of{' '}
+                    {String(payablesRecord['totalItems'] ?? '?')}
+                  </span>
+                ) : null}
+              </div>
+              <ul
+                aria-label="Payable wall"
+                className="max-h-56 space-y-0.5 overflow-auto text-xs"
+              >
+                {payableItemList.map((entry) => {
+                  const daysUntil = num(entry['daysUntil']);
+                  const overdueDays = num(entry['overdueDays']) ?? 0;
+                  const severity = String(entry['severity'] ?? 'low');
+                  return (
+                    <li
+                      key={String(entry['id'])}
+                      className="flex flex-wrap items-baseline gap-2"
+                    >
+                      <Badge
+                        variant={
+                          severity === 'overdue'
+                            ? 'destructive'
+                            : severity === 'high'
+                              ? 'secondary'
+                              : 'outline'
+                        }
+                      >
+                        {daysUntil === undefined
+                          ? 'undated'
+                          : entry['overdue'] === true
+                            ? `${overdueDays}d late`
+                            : `${daysUntil}d`}
+                      </Badge>
+                      <span>
+                        {String(entry['label'] ?? entry['kind'] ?? 'payable')}
+                      </span>
+                      <span className="tabular-nums">
+                        <MoneyValue
+                          cents={num(entry['amountCents']) ?? 0}
+                        />
+                      </span>
+                      {typeof entry['dueDay'] === 'number' ? (
+                        <span className={`tabular-nums ${MUTED}`}>
+                          due Y{String(entry['dueYearIndex'] ?? 0)} day{' '}
+                          {entry['dueDay']}
+                        </span>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
             </>
           )}
         </Panel>

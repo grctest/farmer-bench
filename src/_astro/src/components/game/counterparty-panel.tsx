@@ -119,6 +119,12 @@ function RowButton({
           {row.name ?? row.id}
         </span>
         <span className={MUTED}>{row.name === undefined ? row.role ?? row.kind : row.kind}</span>
+        {row.distanceKm === undefined ? null : (
+          <span className={`tabular-nums ${MUTED}`}>
+            {Math.round(row.distanceKm * 10) / 10} km
+            {row.bearing === undefined ? '' : ` · ${Math.round(row.bearing)}°`}
+          </span>
+        )}
         {row.standing === undefined ? null : (
           <span className={`ml-auto tabular-nums ${MUTED}`}>
             {row.standing}
@@ -183,6 +189,12 @@ function SelectedCounterparty({
         </span>
         {row.role === undefined ? null : (
           <Badge variant="outline">{row.role}</Badge>
+        )}
+        {row.distanceKm === undefined ? null : (
+          <Badge variant="outline">
+            {Math.round(row.distanceKm * 10) / 10} km
+            {row.bearing === undefined ? '' : ` · bearing ${Math.round(row.bearing)}°`}
+          </Badge>
         )}
         {band === undefined ? null : <Badge variant="outline">{band}</Badge>}
       </div>

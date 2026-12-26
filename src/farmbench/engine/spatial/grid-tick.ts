@@ -204,6 +204,10 @@ export interface GridFieldStats {
   readonly phase: SimClock['phase'];
   readonly dirtyBefore: number;
   readonly dirtyClosed: number;
+  /** Sorted dirty chunk ids the tick started from, bounded by the caller. */
+  readonly dirtyChunkIds?: readonly number[];
+  /** Sorted dirty chunk ids the Night close actually closed. */
+  readonly closedChunkIds?: readonly number[];
   readonly chunks: number;
   readonly cells: number;
   readonly qDayByZone: Readonly<Record<string, number>>;
@@ -1646,7 +1650,8 @@ export function applyGridTickToState(
       fieldId: field.id,
       profile,
     });
-    const dirtyBefore = entry.dirty.dirtyCount;
+    const dirtyChunkIds = entry.dirty.dirtyList();
+    const dirtyBefore = dirtyChunkIds.length;
     // One kernel slice over every dirty chunk. Each phase is a quarter of the
     // day, including Night, which then closes (or resets) the same chunks.
     const runCellKernels = (): boolean => {
@@ -1745,6 +1750,8 @@ export function applyGridTickToState(
           phase: clock.phase,
           dirtyBefore,
           dirtyClosed: closed.closed,
+          dirtyChunkIds,
+          closedChunkIds: closed.closed > 0 ? dirtyChunkIds : [],
           chunks: entry.field.grid.chunks,
           cells: entry.field.grid.cells,
           qDayByZone: closed.qDayByZone,
@@ -1771,6 +1778,8 @@ export function applyGridTickToState(
           phase: clock.phase,
           dirtyBefore,
           dirtyClosed: 0,
+          dirtyChunkIds,
+          closedChunkIds: [],
           chunks: entry.field.grid.chunks,
           cells: entry.field.grid.cells,
           qDayByZone: {},
@@ -1840,6 +1849,8 @@ export function applyGridTickToState(
       phase: clock.phase,
       dirtyBefore,
       dirtyClosed: 0,
+      dirtyChunkIds,
+      closedChunkIds: [],
       chunks: entry.field.grid.chunks,
       cells: entry.field.grid.cells,
       qDayByZone: {},

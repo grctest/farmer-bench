@@ -1,6 +1,9 @@
 /** Builds compact agent-visible observations and deltas from internal farm state. */
 import type { Merge, Simplify } from 'type-fest';
 
+import optionsContractsCatalog from '../catalog/data/options/contracts.json' with {
+  type: 'json',
+};
 import parcelsCatalog from '../catalog/data/parcels.json' with { type: 'json' };
 import marketsCatalog from '../catalog/data/markets/markets.json' with {
   type: 'json',
@@ -60,6 +63,11 @@ import { rootHoldingAlerts } from './crop-quality.ts';
 import { bulkTankObservation } from './dairy-operations.ts';
 import { validateRegisteredToolReference } from './enabling-tool-integrity.ts';
 import { AGRITOURISM_OFFERINGS } from './diversified-enterprises.ts';
+import { SECURITY_CONTROLS } from './farm-security.ts';
+import {
+  PERENNIAL_PROFILES,
+  TRAINING_SYSTEM_FACTORS,
+} from './perennial-blocks.ts';
 import { type FarmPlan, latestFarmPlan } from './farm-plan.ts';
 import { patronageDueCents } from './finance/transfers-night.ts';
 import {
@@ -422,6 +430,30 @@ function v6ObservationViews(state: FarmState, seed?: string) {
         seasonStartDay: offering.seasonStartDay,
         seasonEndDay: offering.seasonEndDay,
         standingDelta: offering.standingDelta,
+      }),
+    ),
+    trainingSystems: Object.entries(TRAINING_SYSTEM_FACTORS).map(
+      ([id, factor]) => ({
+        id,
+        yieldFactor: factor.yieldFactor,
+        costFactor: factor.costFactor,
+      }),
+    ),
+    perennialCrops: Object.entries(PERENNIAL_PROFILES).map(
+      ([id, profile]) => ({
+        id,
+        label: profile.label,
+        bearingAgeYears: profile.bearingAgeYears,
+      }),
+    ),
+    securityControls: Object.entries(SECURITY_CONTROLS).map(
+      ([id, control]) => ({
+        id,
+        label: control.label,
+        costCents: control.costCents,
+        coverage: control.coverage,
+        powerRequired: control.powerRequired,
+        persistenceDays: control.persistenceDays,
       }),
     ),
   };
@@ -2394,6 +2426,8 @@ export interface StorageObservation {
       readonly sampleGradeSuspected: boolean;
       readonly wetHolding: boolean;
     };
+    /** Engine verdict assembled from the risk summary, condition and storm damage. */
+    readonly status?: 'healthy' | 'watch' | 'heating' | 'failed';
     readonly enablingTool: string;
   }[];
   readonly lots: readonly {
@@ -2404,6 +2438,9 @@ export interface StorageObservation {
     /** Absent for a held produce lot, which lives in cool holding, not a bin. */
     readonly storageStructureId?: string;
     readonly moisturePct?: number | null;
+    /** Crop-safe storage moisture band from the catalog handling profile. */
+    readonly safeStorageMoistureMinPct?: number;
+    readonly safeStorageMoistureMaxPct?: number;
     readonly grade?: string | null;
     readonly storability?: number;
     readonly curingDays?: number;
@@ -2430,6 +2467,26 @@ export interface StorageObservation {
     /** State-derived Fusarium/DON risk carried from harvest grading. */
     readonly donRiskPct?: number;
     readonly fusariumRejected?: boolean;
+    /** Persisted flower-quality readout and the next-night decay profile. */
+    readonly flowerGrade?: string | null;
+    readonly vaseLifeDaysRemaining?: number | null;
+    readonly initialVaseLifeDays?: number | null;
+    readonly turgorPct?: number | null;
+    readonly damagePct?: number | null;
+    readonly stemLengthCm?: number | null;
+    readonly bloomCount?: number | null;
+    readonly flowerUnit?: string;
+    readonly flowerDecayPerDay?: number;
+    readonly flowerTemperaturePenalty?: number;
+    readonly flowerHumidityPenalty?: number;
+    readonly flowerWarmHold?: boolean;
+    readonly flowerNextGrade?: string;
+    readonly flowerNextGradeReason?: string;
+    readonly flowerVaseLifeCurve?: readonly {
+      readonly inDays: number;
+      readonly remainingVaseLifeDays: number;
+      readonly grade: string;
+    }[];
     readonly fieldId?: string;
     readonly zoneId?: string;
     readonly cutNumber?: number;
@@ -2765,6 +2822,9 @@ export interface SaleableLotObservation {
   /** Catalog typical test weight for this crop, the honest gauge scale. */
   readonly typicalTestWeightLbPerBu: number | null;
   readonly moisturePct: number | null;
+  /** Crop-safe storage moisture band from the catalog handling profile. */
+  readonly safeStorageMoistureMinPct?: number;
+  readonly safeStorageMoistureMaxPct?: number;
   readonly phiViolated: boolean;
   readonly mycotoxinRiskIndex: number | null;
   readonly sampleGradeSuspected: boolean;
@@ -2793,6 +2853,12 @@ export interface SaleableLotObservation {
   readonly inspectionRecommended?: boolean;
   readonly traceable: boolean;
   readonly provenanceLotId: string;
+  /** True while a live collateral pledge blocks a free sale of this lot. */
+  readonly pledged?: boolean;
+  /** True when a payoff artifact is posted for a pledged lot. */
+  readonly payoffReady?: boolean;
+  /** True when the lender released its lien on this lot. */
+  readonly lienReleased?: boolean;
   /** Crop-year and day the market close behind this quote was struck. */
   readonly quoteYearIndex: number;
   readonly quoteDay: number;
@@ -2803,6 +2869,10 @@ export interface SaleableLotObservation {
 
 /** Engine-marked futures and option positions for a market-facing persona. */
 export interface SalesMarketPositions {
+  /** Open futures before the bounded slice, so the cap is visible. */
+  readonly futuresTotal?: number;
+  /** Open options before the bounded slice, so the cap is visible. */
+  readonly optionsTotal?: number;
   readonly futures: readonly {
     readonly id: string;
     readonly cropId: string;
@@ -3802,6 +3872,42 @@ export interface Observation {
       readonly channelType: string;
       readonly cropIds: readonly string[];
     }[];
+    /** Listed option series: strike range, premium, margin and expiry. */
+    readonly optionsContracts?: readonly {
+      readonly id: string;
+      readonly name: string;
+      readonly underlyingCropId: string;
+      readonly kind: 'call' | 'put';
+      readonly unit: string;
+      readonly contractSize: number;
+      readonly minStrikeCents: number;
+      readonly maxStrikeCents: number;
+      readonly premiumPct: number;
+      readonly marginPct: number;
+      readonly expiryMonth: number;
+      readonly expiryDay: number;
+    }[];
+    /** Published perennial training systems for the block-establish picker. */
+    readonly trainingSystems?: readonly {
+      readonly id: string;
+      readonly yieldFactor: number;
+      readonly costFactor: number;
+    }[];
+    /** Published perennial crop profiles so crop pickers include them. */
+    readonly perennialCrops?: readonly {
+      readonly id: string;
+      readonly label: string;
+      readonly bearingAgeYears: number;
+    }[];
+    /** Published farm security controls for the install-security picker. */
+    readonly securityControls?: readonly {
+      readonly id: string;
+      readonly label: string;
+      readonly costCents: number;
+      readonly coverage: number;
+      readonly powerRequired: boolean;
+      readonly persistenceDays: number;
+    }[];
   };
   /** Wildlife control catalogue: costs, targets and efficacy from WILDLIFE_CONTROLS. */
   readonly wildlife?: {
@@ -4190,6 +4296,8 @@ export interface Observation {
     readonly taxDueCents: number;
     readonly prepaidCents: number;
     readonly balanceDueCents: number;
+    /** Overpayment the engine would refund; same formula as the tax sheet. */
+    readonly refundCents: number;
     readonly filedThisYear: boolean;
     readonly extensionThisYear: boolean;
   };
@@ -5322,6 +5430,23 @@ export function buildObservation(
       readonly purchase_price_cents_per_acre?: number | null;
     }[];
   };
+  const optionRows = (options.catalog?.options ??
+    optionsContractsCatalog) as unknown as {
+    readonly contracts?: readonly {
+      readonly id: string;
+      readonly name: string;
+      readonly underlying_crop_id: string;
+      readonly kind: 'call' | 'put';
+      readonly unit: string;
+      readonly contract_size: number;
+      readonly min_strike_cents: number;
+      readonly max_strike_cents: number;
+      readonly premium_pct: number;
+      readonly margin_pct: number;
+      readonly expiry_month: number;
+      readonly expiry_day: number;
+    }[];
+  };
   return {
     yearIndex: clock.yearIndex,
     day: clock.day,
@@ -5641,6 +5766,20 @@ export function buildObservation(
           annualRentCentsPerAcre: parcel.annual_rent_cents_per_acre ?? null,
           purchasePriceCentsPerAcre:
             parcel.purchase_price_cents_per_acre ?? null,
+        })),
+        optionsContracts: (optionRows.contracts ?? []).map((contract) => ({
+          id: contract.id,
+          name: contract.name,
+          underlyingCropId: contract.underlying_crop_id,
+          kind: contract.kind,
+          unit: contract.unit,
+          contractSize: contract.contract_size,
+          minStrikeCents: contract.min_strike_cents,
+          maxStrikeCents: contract.max_strike_cents,
+          premiumPct: contract.premium_pct,
+          marginPct: contract.margin_pct,
+          expiryMonth: contract.expiry_month,
+          expiryDay: contract.expiry_day,
         })),
         ...(() => {
           const tool = validateRegisteredToolReference(

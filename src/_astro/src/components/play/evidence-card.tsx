@@ -1,9 +1,28 @@
 import { useState } from 'react';
 import { match } from 'ts-pattern';
 import type { CatalogProvenanceView, RunReportView } from '@/api/types.ts';
+import { groupedHash } from '@/components/game/lens-library';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { titleCase } from '@/lib/format';
+
+function HashValue({ value, label }: { value: string; label: string }) {
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5">
+      <span className="break-all font-mono text-xs">{groupedHash(value)}</span>
+      <Button
+        size="sm"
+        variant="ghost"
+        aria-label={`Copy ${label}`}
+        onClick={() => {
+          void navigator.clipboard?.writeText(value);
+        }}
+      >
+        Copy
+      </Button>
+    </span>
+  );
+}
 
 // @lat: [[web-client#Web client#Components#Run Evidence Card]]
 export const GATE_STATES = [
@@ -234,12 +253,16 @@ export function CatalogProvenanceSection({
       </p>
       <dl className="grid gap-x-4 gap-y-1 md:grid-cols-2">
         <dt className="text-muted-foreground">Current register hash</dt>
-        <dd className="select-all break-all font-mono text-xs">
-          {register.provenanceHash}
+        <dd>
+          <HashValue value={register.provenanceHash} label="register hash" />
         </dd>
         <dt className="text-muted-foreground">Run catalog hash</dt>
-        <dd className="select-all break-all font-mono text-xs">
-          {catalogHash ?? 'unavailable - this run has no manifest'}
+        <dd>
+          {catalogHash === undefined ? (
+            <span className="text-xs">unavailable - this run has no manifest</span>
+          ) : (
+            <HashValue value={catalogHash} label="catalog hash" />
+          )}
         </dd>
         <dt className="text-muted-foreground">Register standing</dt>
         <dd className="text-xs">
@@ -371,9 +394,14 @@ export function CatalogProvenanceSection({
                   <tr key={constant.id} className="border-t border-border/60">
                     <th
                       scope="row"
-                      className="py-1 pr-2 text-left font-mono font-normal"
+                      className="py-1 pr-2 text-left font-normal"
                     >
-                      {constant.id}
+                      <span className="block">
+                        {titleCase(constant.id.replaceAll('_', ' '))}
+                      </span>
+                      <span className="block font-mono text-[10px] text-muted-foreground">
+                        {constant.id}
+                      </span>
                     </th>
                     <td className="py-1 pr-2">
                       <Badge variant={tagVariant(constant.tag)}>
@@ -517,8 +545,8 @@ export function BaselineSection({
               </div>
               <dl className="mt-1 grid gap-x-4 gap-y-1 text-xs md:grid-cols-2">
                 <dt className="text-muted-foreground">Seed commitment</dt>
-                <dd className="select-all break-all font-mono text-[11px]">
-                  {row.seedDigest}
+                <dd>
+                  <HashValue value={row.seedDigest} label="seed digest" />
                 </dd>
               </dl>
               <table className="mt-1 w-full text-xs">

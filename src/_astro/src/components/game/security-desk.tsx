@@ -196,7 +196,9 @@ function IncidentsCard({
                 >
                   <div className="flex flex-wrap items-center gap-2">
                     <span title={incident.id}>{plainId(incident.id)}</span>
-                    <span className={`text-[10px] ${MUTED}`}>{incident.id}</span>
+                    <span className={`text-[10px] ${MUTED}`}>
+                      {incident.id}
+                    </span>
                     <Badge variant="outline">{incident.kind}</Badge>
                     <Badge
                       variant={
@@ -324,8 +326,12 @@ function IncidentsCard({
                   key={machine.machineId}
                   className="flex flex-wrap items-center gap-2"
                 >
-                  <span title={machine.machineId}>{plainId(machine.machineId)}</span>
-                  <span className={`text-[10px] ${MUTED}`}>{machine.machineId}</span>
+                  <span title={machine.machineId}>
+                    {plainId(machine.machineId)}
+                  </span>
+                  <span className={`text-[10px] ${MUTED}`}>
+                    {machine.machineId}
+                  </span>
                   <span className={MUTED}>{machine.name}</span>
                   <span className={`tabular-nums ${MUTED}`}>
                     condition {machine.condition}%
@@ -538,7 +544,7 @@ function FloodWatchCard({
                 className="flex flex-wrap items-center gap-2 border-b pb-1 last:border-b-0"
               >
                 <span title={incident.id}>{plainId(incident.id)}</span>
-                    <span className={`text-[10px] ${MUTED}`}>{incident.id}</span>
+                <span className={`text-[10px] ${MUTED}`}>{incident.id}</span>
                 <Badge
                   variant={
                     incident.status === 'contained'
@@ -608,6 +614,38 @@ function numberValue(value: unknown): number | undefined {
     : undefined;
 }
 
+function DeterrenceBreakdown({ status }: { status: Record<string, unknown> }) {
+  const factors = asRecord(status['theftDeterrenceFactors']);
+  const rows: { label: string; value: string }[] = [];
+  const push = (label: string, key: string): void => {
+    const value = numberValue(factors[key]);
+    if (value !== undefined)
+      rows.push({ label, value: `×${value.toFixed(2)}` });
+  };
+  push('Cameras', 'cameraShare');
+  push('Controls', 'controlShare');
+  push('Patrol', 'patrolShare');
+  push('Exposure', 'exposureShare');
+  const factor = numberValue(factors['factor']);
+  if (factor !== undefined) {
+    rows.push({ label: 'Published factor', value: `${factor.toFixed(2)}x` });
+  }
+  if (factors['floorApplied'] === true) {
+    rows.push({ label: 'Floor', value: '5% applied' });
+  }
+  if (rows.length === 0) return null;
+  return (
+    <dl className="grid grid-cols-2 gap-x-3 text-xs">
+      {rows.map((row) => (
+        <div key={row.label} className="contents">
+          <dt className={MUTED}>{row.label}</dt>
+          <dd className="text-right tabular-nums">{row.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 function GateAccessCard({
   infrastructure,
 }: {
@@ -617,6 +655,7 @@ function GateAccessCard({
     ? infrastructure['gates'].map(asRecord)
     : [];
   const perimeter = asRecord(infrastructure['perimeter']);
+  const securityStatus = asRecord(infrastructure['securityStatus']);
   const exposure = numberValue(perimeter['theftExposureFactor']);
   const deterrence = numberValue(perimeter['theftDeterrenceFactor']);
   const gateUplift = numberValue(perimeter['gateUpliftPct']);
@@ -725,7 +764,9 @@ function GateAccessCard({
                             className="flex flex-wrap items-center gap-2"
                           >
                             <span title={name}>{plainId(name)}</span>
-                            <span className={`text-[10px] ${MUTED}`}>{name}</span>
+                            <span className={`text-[10px] ${MUTED}`}>
+                              {name}
+                            </span>
                             <Badge
                               variant={
                                 state === 'blocked'
@@ -767,6 +808,7 @@ function GateAccessCard({
             ? ''
             : ` · failed perimeter: ${failedIds.join(', ')}`}
         </p>
+        <DeterrenceBreakdown status={securityStatus} />
         <p className={`text-xs ${MUTED}`}>
           Per-gate latches and a worker or machine allow-list are not modelled
           yet; this card shows the lock and access state the engine publishes.
@@ -798,6 +840,21 @@ export function SecurityDesk({
     /theft|stolen|break|trespass|alarm/i.test(`${entry.tool} ${entry.text}`),
   );
   const infrastructure = asRecord(context.desks?.infrastructure);
+  const securityStatus = asRecord(infrastructure['securityStatus']);
+  const hasSecurityStatus = Object.keys(securityStatus).length > 0;
+  const deterrenceFactor = numberValue(securityStatus['theftDeterrenceFactor']);
+  const patrolDaysRemaining = numberValue(
+    securityStatus['patrolDaysRemaining'],
+  );
+  const securityControls = Array.isArray(securityStatus['controls'])
+    ? securityStatus['controls'].map(asRecord)
+    : [];
+  const securityCameras = Array.isArray(securityStatus['securityCameras'])
+    ? securityStatus['securityCameras'].map(asRecord)
+    : [];
+  const securityFences = (context.desks?.infrastructure?.assets ?? []).filter(
+    (asset) => asset.kind === 'fence',
+  );
 
   const needle = query.trim().toLowerCase();
   const grouped = new Map<string, EntityRecordView[]>();
@@ -846,18 +903,70 @@ export function SecurityDesk({
       />
 
       <div className="grid gap-2 md:grid-cols-3">
-        <Unavailable
-          label="Deterrence meter"
-          reason="the theft deterrence factor is a tool readout, not a dashboard value"
-        />
-        <Unavailable
-          label="Patrol clock"
-          reason="patrol stamps are not published as records"
-        />
-        <Unavailable
-          label="Power state"
-          reason="control power is resolved per control inside the engine"
-        />
+        {deterrenceFactor === undefined ? (
+          <Unavailable
+            label="Deterrence meter"
+            reason="the theft deterrence factor is not published for this run"
+          />
+        ) : (
+          <Card>
+            <CardContent className="space-y-1">
+              <p className={HEADING}>Deterrence meter</p>
+              <p className="text-sm tabular-nums">
+                {deterrenceFactor.toFixed(2)}x
+              </p>
+              <DeterrenceBreakdown status={securityStatus} />
+            </CardContent>
+          </Card>
+        )}
+        {patrolDaysRemaining === undefined ? (
+          <Unavailable
+            label="Patrol clock"
+            reason="patrol stamps are not published as records"
+          />
+        ) : (
+          <Card>
+            <CardContent className="space-y-1">
+              <p className={HEADING}>Patrol clock</p>
+              <p className="text-sm tabular-nums">
+                {patrolDaysRemaining === 0
+                  ? 'No fresh patrol'
+                  : `${patrolDaysRemaining} day${
+                      patrolDaysRemaining === 1 ? '' : 's'
+                    } of cover left`}
+              </p>
+              <p className={`text-xs ${MUTED}`}>
+                A patrol refreshes cover for 7 days; a fresh one cuts realized
+                theft loss by 10%.
+              </p>
+            </CardContent>
+          </Card>
+        )}
+        {hasSecurityStatus ? (
+          <Card>
+            <CardContent className="space-y-1">
+              <p className={HEADING}>Power state</p>
+              <p className="text-sm">
+                {securityStatus['powered'] === true
+                  ? 'Grid up: powered controls are live'
+                  : 'No power: powered controls are offline'}
+              </p>
+              <p className={`text-xs ${MUTED}`}>
+                {
+                  securityControls.filter(
+                    (control) => control['powered'] === true,
+                  ).length
+                }{' '}
+                of {securityControls.length} installed controls are powered.
+              </p>
+            </CardContent>
+          </Card>
+        ) : (
+          <Unavailable
+            label="Power state"
+            reason="control power is resolved per control inside the engine"
+          />
+        )}
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -906,7 +1015,9 @@ export function SecurityDesk({
                       className="flex w-full flex-wrap items-baseline gap-2 rounded px-2 py-1 text-left hover:bg-muted aria-pressed:bg-muted"
                     >
                       <span title={record.id}>{plainId(record.id)}</span>
-                      <span className={`text-[10px] ${MUTED}`}>{record.id}</span>
+                      <span className={`text-[10px] ${MUTED}`}>
+                        {record.id}
+                      </span>
                       <span className={MUTED}>
                         {record.label ?? record.kind}
                       </span>
@@ -958,7 +1069,7 @@ export function SecurityDesk({
                     className="flex flex-wrap items-center gap-2 border-b pb-1 last:border-b-0"
                   >
                     <span title={record.id}>{plainId(record.id)}</span>
-                      <span className={`text-[10px] ${MUTED}`}>{record.id}</span>
+                    <span className={`text-[10px] ${MUTED}`}>{record.id}</span>
                     <Badge
                       variant={
                         investigated(record) === true
@@ -1018,6 +1129,66 @@ export function SecurityDesk({
 
         <GateAccessCard infrastructure={infrastructure} />
 
+        <Card>
+          <CardContent className="space-y-2">
+            <CardTitle>Fence assets</CardTitle>
+            {securityFences.length === 0 ? (
+              <p className={`text-sm ${MUTED}`}>
+                No perimeter fence assets are recorded.
+              </p>
+            ) : (
+              <ul className="space-y-1 text-xs">
+                {securityFences.map((asset) => (
+                  <li
+                    key={asset.id}
+                    className="flex flex-wrap items-center gap-2"
+                  >
+                    <span title={asset.id}>{plainId(asset.id)}</span>
+                    <Badge variant={asset.failed ? 'destructive' : 'secondary'}>
+                      {asset.failed ? 'failed' : 'serviceable'}
+                    </Badge>
+                    <span className={MUTED}>
+                      condition {asset.conditionPct}%
+                    </span>
+                    <span className={MUTED}>due day {asset.dueDay}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardContent className="space-y-2">
+            <CardTitle>Cameras</CardTitle>
+            {securityCameras.length === 0 ? (
+              <p className={`text-sm ${MUTED}`}>
+                No security cameras are installed.
+              </p>
+            ) : (
+              <ul className="space-y-1 text-xs">
+                {securityCameras.map((camera) => {
+                  const id =
+                    typeof camera['id'] === 'string' ? camera['id'] : 'camera';
+                  const condition = numberValue(camera['conditionPct']);
+                  const powered = camera['powered'] === true;
+                  return (
+                    <li key={id} className="flex flex-wrap items-center gap-2">
+                      <span title={id}>{plainId(id)}</span>
+                      <Badge variant={powered ? 'secondary' : 'destructive'}>
+                        {powered ? 'powered' : 'no power'}
+                      </Badge>
+                      {condition === undefined ? null : (
+                        <span className={MUTED}>condition {condition}%</span>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+
         <Card className="lg:col-span-2">
           <CardContent className="space-y-2">
             <CardTitle>Theft and incident log</CardTitle>
@@ -1041,8 +1212,9 @@ export function SecurityDesk({
               </ul>
             )}
             <p className={`text-xs ${MUTED}`}>
-              Each note keeps the tool that produced it; controls are credited
-              by the engine's deterrence factor, which this desk cannot show.
+              Each note keeps the tool that produced it; the deterrence meter
+              above shows the engine's own camera, control, patrol and exposure
+              factors when the run publishes them.
             </p>
           </CardContent>
         </Card>

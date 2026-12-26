@@ -312,8 +312,7 @@ function MachineRow({
   const hours = typeof engineHours === 'number' ? engineHours : undefined;
   const serviceDue = fields['serviceDue'] === true;
   const fuelReading = fields['fuelPct'];
-  const fuelPct =
-    typeof fuelReading === 'number' ? fuelReading : undefined;
+  const fuelPct = typeof fuelReading === 'number' ? fuelReading : undefined;
   const fuelCapacity = fields['fuelCapacityL'];
   const hasFuelTank = typeof fuelCapacity === 'number' && fuelCapacity > 0;
   const availableReading = fields['availableDay'];
@@ -365,9 +364,7 @@ function MachineRow({
           </Badge>
         )}
         {hours === undefined ? null : (
-          <Badge variant="outline">
-            {Math.round(hours * 10) / 10} h
-          </Badge>
+          <Badge variant="outline">{Math.round(hours * 10) / 10} h</Badge>
         )}
         {typeof grainBu !== 'number' ? null : (
           <Badge variant="outline">
@@ -442,7 +439,10 @@ export function EquipmentDesk({
   for (const order of context.workOrders.map(asRecord)) {
     const status =
       typeof order['status'] === 'string' ? order['status'] : undefined;
-    if (status !== undefined && /^(complete|completed|cancelled|canceled|failed)$/i.test(status)) {
+    if (
+      status !== undefined &&
+      /^(complete|completed|cancelled|canceled|failed)$/i.test(status)
+    ) {
       continue;
     }
     const machineId =
@@ -549,9 +549,7 @@ export function EquipmentDesk({
             ? entry['riskIndex']
             : undefined;
         if (lotId === undefined || riskIndex === undefined) return [];
-        return [
-          { lotId, riskIndex, advisory: entry['advisory'] === true },
-        ];
+        return [{ lotId, riskIndex, advisory: entry['advisory'] === true }];
       })
     : [];
   const winterDieselMachineIds = new Set(
@@ -902,11 +900,13 @@ export function EquipmentDesk({
   const capacity = capacityDays(bookings, currentDay);
   const bookedFieldAcres = bookings.flatMap((booking) => {
     if (booking.fieldId === undefined) return [];
-    const field = context.fields.map(asRecord).find(
-      (entry) =>
-        entry['id'] === booking.fieldId ||
-        entry['fieldId'] === booking.fieldId,
-    );
+    const field = context.fields
+      .map(asRecord)
+      .find(
+        (entry) =>
+          entry['id'] === booking.fieldId ||
+          entry['fieldId'] === booking.fieldId,
+      );
     const acres = field?.['acres'];
     return typeof acres === 'number' ? [acres] : [];
   });
@@ -1464,9 +1464,9 @@ export function EquipmentDesk({
                 />
                 {reserveTotalL === undefined || reserveTotalL <= 0 ? null : (
                   <p className={`text-[10px] ${MUTED}`}>
-                    Machine reserve floor: {reserveTotalL} L across the fleet
-                    is kept unreachable in machine tanks; field work pauses
-                    when a tank is down to its reserve.
+                    Machine reserve floor: {reserveTotalL} L across the fleet is
+                    kept unreachable in machine tanks; field work pauses when a
+                    tank is down to its reserve.
                   </p>
                 )}
               </>
@@ -1578,7 +1578,9 @@ export function EquipmentDesk({
                       {fuelDiscountCents === undefined ? null : (
                         <li>
                           Tier discount (
-                          {Math.round((activeFuelTier?.discountRate ?? 0) * 100)}
+                          {Math.round(
+                            (activeFuelTier?.discountRate ?? 0) * 100,
+                          )}
                           %): −{money(fuelDiscountCents)}
                         </li>
                       )}
@@ -1613,8 +1615,8 @@ export function EquipmentDesk({
                           ? 'Not published'
                           : money(deliveryEstimateCents)}
                       </span>{' '}
-                      ({fuel.elevatorPumpPremiumCentsPerL}¢/L pump premium,
-                      tier applied to both).
+                      ({fuel.elevatorPumpPremiumCentsPerL}¢/L pump premium, tier
+                      applied to both).
                     </p>
                   )}
                 </>
@@ -1696,11 +1698,9 @@ export function EquipmentDesk({
             {machinesWithoutTank.length === 0 ? null : (
               <p className={`text-[11px] ${MUTED}`}>
                 No fuel tank fitted or published:{' '}
-                {machinesWithoutTank
-                  .map((machine) => machine.name)
-                  .join(', ')}
-                . These units draw no diesel and are left off the tank
-                readings above.
+                {machinesWithoutTank.map((machine) => machine.name).join(', ')}.
+                These units draw no diesel and are left off the tank readings
+                above.
               </p>
             )}
             {fuelPausedOrders.length === 0 ? null : (
@@ -2053,9 +2053,14 @@ export function EquipmentDesk({
                         ? 'Not published'
                         : `${Math.round(machine.riskPct)}%`}
                       {' · '}shelter{' '}
-                      {machine.laidUp ? 'stored for the season' : 'not published'}
+                      {machine.laidUp
+                        ? 'stored for the season'
+                        : 'not published'}
                       {machine.bay === undefined ? null : (
-                        <> {' · '}bay {machine.bay}</>
+                        <>
+                          {' '}
+                          {' · '}bay {machine.bay}
+                        </>
                       )}
                     </p>
                   </div>
@@ -2362,772 +2367,783 @@ export function EquipmentDesk({
                   </summary>
 
                   <section aria-label="Power check">
-                  <h4 className={HEADING}>Power check</h4>
-                  {powerMatch.engineKw === undefined &&
-                  powerMatch.requiredKw === undefined ? null : (
-                    <FieldList
-                      entries={[
-                        ...(powerMatch.engineKw === undefined
-                          ? []
-                          : [
-                              {
-                                label: 'Engine',
-                                value: `${powerMatch.engineKw} kW`,
-                              },
-                            ]),
-                        ...(powerMatch.requiredKw === undefined
-                          ? []
-                          : [
-                              {
-                                label: 'Implement',
-                                value: `${powerMatch.requiredKw} kW`,
-                              },
-                            ]),
-                      ]}
-                    />
-                  )}
-                  {powerMatch.ok === undefined ||
-                  powerMatch.engineKw === undefined ||
-                  powerMatch.requiredKw === undefined ? null : (
-                    <MetricGauge
-                      label="Power match"
-                      value={Math.round(powerMatch.engineKw)}
-                      max={Math.max(1, Math.round(powerMatch.requiredKw))}
-                      unit=" kW"
-                      tone={powerMatch.ok ? 'success' : 'danger'}
-                    />
-                  )}
-                  {powerMatch.note === undefined ? null : (
-                    <p className={`text-xs ${MUTED}`}>{powerMatch.note}</p>
-                  )}
-                  {machinePowerHp === undefined ? null : (
-                    <p className={`text-[10px] ${MUTED}`}>
-                      Ceiling: {machinePowerHp} hp. {compatibleImplements.length}{' '}
-                      catalog implement
-                      {compatibleImplements.length === 1 ? '' : 's'} fit;{' '}
-                      {oversizedImplements.length} need more power
-                      {oversizedImplements.length === 0
-                        ? ''
-                        : ` (${oversizedImplements
-                            .slice(0, 4)
-                            .map(
-                              (machine) =>
-                                `${machine.name} ${machine.requiredPowerHp ?? 0} hp`,
-                            )
-                            .join(', ')}${oversizedImplements.length > 4 ? ', …' : ''})`}
-                      .
-                    </p>
-                  )}
-                </section>
-
-                <section aria-label="Header and loss">
-                  <h4 className={HEADING}>Header & loss</h4>
-                  {headerRows.length === 0 ? (
-                    <p className={`text-xs ${MUTED}`}>
-                      No header width, loss or combine settings reported.
-                    </p>
-                  ) : (
-                    <FieldList
-                      entries={headerRows.map((row) => ({
-                        label: row.label,
-                        value: row.value,
-                      }))}
-                    />
-                  )}
-                </section>
-
-                <section aria-label="Field conditions">
-                  <h4 className={HEADING}>
-                    Field conditions
-                    {linkedFieldId === undefined ? '' : ` · ${linkedFieldId}`}
-                  </h4>
-                  {linkedFieldId === undefined ? (
-                    <p className={`text-xs ${MUTED}`}>
-                      No field linked to this machine.
-                    </p>
-                  ) : conditionWarnings.length === 0 ? (
-                    <p className={`text-xs ${MUTED}`}>
-                      No field-condition warnings from reported values.
-                    </p>
-                  ) : (
-                    <ul className="space-y-0.5">
-                      {conditionWarnings.map((warning) => (
-                        <li
-                          key={warning.topic}
-                          className="flex items-start gap-1.5 text-xs"
-                        >
-                          <RiskBadge
-                            level={
-                              warning.topic === 'wind' ||
-                              warning.topic === 'frost'
-                                ? 'high'
-                                : 'medium'
-                            }
-                          />
-                          <span>{warning.message}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </section>
-
-                <section aria-label="Delivery window">
-                  <h4 className={HEADING}>Delivery</h4>
-                  {rolling.availableDay === undefined ? (
-                    deliveryEntries.length === 0 ? (
-                      <p className={`text-xs ${MUTED}`}>
-                        No delivery date reported.
-                      </p>
-                    ) : (
-                      <FieldList entries={deliveryEntries} />
-                    )
-                  ) : deliveryStart === undefined ? (
-                    <FieldList entries={deliveryEntries} />
-                  ) : (
-                    <DateWindow
-                      label="Delivery"
-                      startDay={Math.min(deliveryStart, rolling.availableDay)}
-                      endDay={rolling.availableDay}
-                      currentDay={currentDay}
-                      closedLabel={
-                        rolling.daysLeft !== undefined && rolling.daysLeft < 0
-                          ? 'overdue'
-                          : 'arrived'
-                      }
-                      hint={
-                        rolling.onOrder === true
-                          ? 'Machine is on order; the window runs to its available day.'
-                          : undefined
-                      }
-                    />
-                  )}
-                </section>
-
-                <section aria-label="Service marker">
-                  <h4 className={HEADING}>Service</h4>
-                  {service.hours === undefined ? (
-                    <p className={`text-xs ${MUTED}`}>
-                      No service hours reported.
-                    </p>
-                  ) : (
-                    <div className="space-y-1">
+                    <h4 className={HEADING}>Power check</h4>
+                    {powerMatch.engineKw === undefined &&
+                    powerMatch.requiredKw === undefined ? null : (
                       <FieldList
                         entries={[
-                          {
-                            label: 'Engine hours',
-                            value: `${service.hours} h`,
-                          },
-                          ...(service.nextServiceHours === undefined
+                          ...(powerMatch.engineKw === undefined
                             ? []
                             : [
                                 {
-                                  label: 'Next service',
-                                  value: `${service.nextServiceHours} h`,
+                                  label: 'Engine',
+                                  value: `${powerMatch.engineKw} kW`,
+                                },
+                              ]),
+                          ...(powerMatch.requiredKw === undefined
+                            ? []
+                            : [
+                                {
+                                  label: 'Implement',
+                                  value: `${powerMatch.requiredKw} kW`,
                                 },
                               ]),
                         ]}
                       />
-                      {service.servicePct === undefined ? (
+                    )}
+                    {powerMatch.ok === undefined ||
+                    powerMatch.engineKw === undefined ||
+                    powerMatch.requiredKw === undefined ? null : (
+                      <MetricGauge
+                        label="Power match"
+                        value={Math.round(powerMatch.engineKw)}
+                        max={Math.max(1, Math.round(powerMatch.requiredKw))}
+                        unit=" kW"
+                        tone={powerMatch.ok ? 'success' : 'danger'}
+                      />
+                    )}
+                    {powerMatch.note === undefined ? null : (
+                      <p className={`text-xs ${MUTED}`}>{powerMatch.note}</p>
+                    )}
+                    {machinePowerHp === undefined ? null : (
+                      <p className={`text-[10px] ${MUTED}`}>
+                        Ceiling: {machinePowerHp} hp.{' '}
+                        {compatibleImplements.length} catalog implement
+                        {compatibleImplements.length === 1 ? '' : 's'} fit;{' '}
+                        {oversizedImplements.length} need more power
+                        {oversizedImplements.length === 0
+                          ? ''
+                          : ` (${oversizedImplements
+                              .slice(0, 4)
+                              .map(
+                                (machine) =>
+                                  `${machine.name} ${machine.requiredPowerHp ?? 0} hp`,
+                              )
+                              .join(
+                                ', ',
+                              )}${oversizedImplements.length > 4 ? ', …' : ''})`}
+                        .
+                      </p>
+                    )}
+                  </section>
+
+                  <section aria-label="Header and loss">
+                    <h4 className={HEADING}>Header & loss</h4>
+                    {headerRows.length === 0 ? (
+                      <p className={`text-xs ${MUTED}`}>
+                        No header width, loss or combine settings reported.
+                      </p>
+                    ) : (
+                      <FieldList
+                        entries={headerRows.map((row) => ({
+                          label: row.label,
+                          value: row.value,
+                        }))}
+                      />
+                    )}
+                  </section>
+
+                  <section aria-label="Field conditions">
+                    <h4 className={HEADING}>
+                      Field conditions
+                      {linkedFieldId === undefined ? '' : ` · ${linkedFieldId}`}
+                    </h4>
+                    {linkedFieldId === undefined ? (
+                      <p className={`text-xs ${MUTED}`}>
+                        No field linked to this machine.
+                      </p>
+                    ) : conditionWarnings.length === 0 ? (
+                      <p className={`text-xs ${MUTED}`}>
+                        No field-condition warnings from reported values.
+                      </p>
+                    ) : (
+                      <ul className="space-y-0.5">
+                        {conditionWarnings.map((warning) => (
+                          <li
+                            key={warning.topic}
+                            className="flex items-start gap-1.5 text-xs"
+                          >
+                            <RiskBadge
+                              level={
+                                warning.topic === 'wind' ||
+                                warning.topic === 'frost'
+                                  ? 'high'
+                                  : 'medium'
+                              }
+                            />
+                            <span>{warning.message}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </section>
+
+                  <section aria-label="Delivery window">
+                    <h4 className={HEADING}>Delivery</h4>
+                    {rolling.availableDay === undefined ? (
+                      deliveryEntries.length === 0 ? (
                         <p className={`text-xs ${MUTED}`}>
-                          No service interval reported; the estimate is
-                          unavailable.
+                          No delivery date reported.
                         </p>
                       ) : (
-                        <MetricGauge
-                          label="Service life (est.)"
-                          value={Math.round(service.servicePct)}
-                          tone={
-                            service.servicePct >= 90
-                              ? 'danger'
-                              : service.servicePct >= 70
-                                ? 'warning'
-                                : 'success'
-                          }
-                        />
-                      )}
-                    </div>
-                  )}
-                </section>
-
-                <section aria-label="Service history">
-                  <h4 className={HEADING}>
-                    Service history ({serviceHistory.length})
-                  </h4>
-                  {serviceHistory.length === 0 ? (
-                    <p className={`text-xs ${MUTED}`}>
-                      No service, repair or calibration records linked to this
-                      machine yet.
-                    </p>
-                  ) : (
-                    <ol className="space-y-0.5 text-xs">
-                      {serviceHistory.map((entry) => (
-                        <li
-                          key={entry.id}
-                          className="flex flex-wrap items-baseline gap-1.5"
-                          title={entry.id}
-                        >
-                          <Badge variant="outline">
-                            {entry.day === undefined
-                              ? 'day not published'
-                              : `day ${entry.day}`}
-                          </Badge>
-                          <span>{entry.label}</span>
-                          {entry.status === undefined ? null : (
-                            <span className={MUTED}>{entry.status}</span>
-                          )}
-                          {entry.costCents === undefined ? null : (
-                            <span className="ml-auto tabular-nums">
-                              {money(entry.costCents)}
-                            </span>
-                          )}
-                        </li>
-                      ))}
-                    </ol>
-                  )}
-                </section>
-
-                <section aria-label="Calibration">
-                  <h4 className={HEADING}>
-                    Machine calibration ({calibration.length})
-                  </h4>
-                  <p className={`text-[10px] ${MUTED}`}>
-                    Machine calibration means equipment settings; the Info
-                    desk&apos;s Calibration is a search category.
-                  </p>
-                  {fleetCalibrationOverdue === 0 ? null : (
-                    <p className="text-xs text-destructive">
-                      Fleet: {fleetCalibrationOverdue} routine
-                      {fleetCalibrationOverdue === 1 ? '' : 's'} overdue on{' '}
-                      {fleetCalibrationOverdueMachines.length} machine
-                      {fleetCalibrationOverdueMachines.length === 1 ? '' : 's'} (
-                      {fleetCalibrationOverdueMachines
-                        .slice(0, 4)
-                        .map((machine) => machine.name)
-                        .join(', ')}
-                      {fleetCalibrationOverdueMachines.length > 4
-                        ? ', …'
-                        : ''}
-                      ).
-                    </p>
-                  )}
-                  {calibration.length === 0 ? (
-                    <p className={`text-xs ${MUTED}`}>
-                      No calibration stamps reported for this machine.
-                    </p>
-                  ) : (
-                    <ul className="space-y-1">
-                      {calibration.map((row) => (
-                        <li
-                          key={row.kind}
-                          className={`rounded border px-2 py-1 text-xs ${
-                            row.overdue === true
-                              ? 'border-destructive/40 bg-destructive/5'
-                              : ''
-                          }`}
-                        >
-                          <div className="flex flex-wrap items-baseline gap-2">
-                            <span className="font-medium">
-                              {titleCase(row.kind)}
-                            </span>
-                            <span className={`tabular-nums ${MUTED}`}>
-                              last{' '}
-                              {row.lastDayOrdinal === undefined
-                                ? 'not recorded'
-                                : `day ${row.lastDayOrdinal}`}
-                            </span>
-                            <span className={`tabular-nums ${MUTED}`}>
-                              {row.dueDayOrdinal === undefined
-                                ? 'due date not published'
-                                : `due day ${row.dueDayOrdinal}`}
-                            </span>
-                            {row.overdue === true ? (
-                              <Badge variant="destructive">overdue</Badge>
-                            ) : row.daysLeft === undefined ? (
-                              <Badge variant="outline">
-                                interval not published
-                              </Badge>
-                            ) : (
-                              <Badge
-                                variant={
-                                  row.tone === 'warning'
-                                    ? 'secondary'
-                                    : 'outline'
-                                }
-                              >
-                                due in {row.daysLeft} d
-                              </Badge>
-                            )}
-                            {calibrateAction === undefined ? null : (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                className="ml-auto"
-                                disabled={!calibrateAction.available}
-                                title={
-                                  calibrateAction.reason ??
-                                  calibrateAction.description
-                                }
-                                onClick={() =>
-                                  onOpenAction(calibrateAction.id, {
-                                    ...(calibrateMachineKey === undefined ||
-                                    selectedMachineId === undefined
-                                      ? {}
-                                      : {
-                                          [calibrateMachineKey]:
-                                            selectedMachineId,
-                                        }),
-                                    ...(calibrateKindKey === undefined
-                                      ? {}
-                                      : { [calibrateKindKey]: row.kind }),
-                                  })
-                                }
-                              >
-                                Calibrate
-                              </Button>
-                            )}
-                          </div>
-                          <p
-                            className={`mt-0.5 text-[10px] ${
-                              row.overdue === true ? 'text-destructive' : MUTED
-                            }`}
-                          >
-                            {row.consequence ??
-                              'The engine calibration interval is not published for this kind, so no due date or consequence is shown.'}
-                          </p>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </section>
-
-                <section aria-label="Repair and resume">
-                  <h4 className={HEADING}>Repair & resume</h4>
-                  {repairEntries.length === 0 ? (
-                    <p className={`text-xs ${MUTED}`}>
-                      No repair quote reported for this machine.
-                    </p>
-                  ) : (
-                    <FieldList entries={repairEntries} />
-                  )}
-                  {repairHistoryEntries.length === 0 ? null : (
-                    <FieldList entries={repairHistoryEntries} />
-                  )}
-                  {repairDays === undefined ||
-                  machineCatalog?.leadTimeDays === undefined ? null : (
-                    <p className="mt-1 text-xs">
-                      Repair {repairDays} d · replacement lead{' '}
-                      {machineCatalog.leadTimeDays} d
-                      {machineCatalog.leadTimeDays > repairDays
-                        ? ' - repairing is faster than replacing'
-                        : ' - a replacement could arrive as fast as the repair'}
-                      .
-                    </p>
-                  )}
-                  {strandedAcres === undefined ? null : (
-                    <p className="mt-1 text-xs">
-                      {repairDays} d repair strands ~
-                      {Math.round(strandedAcres * 10) / 10} acres across{' '}
-                      {bookedFieldAcres.length} booked field
-                      {bookedFieldAcres.length === 1 ? '' : 's'}
-                      {unmeasuredBookings === 0
-                        ? '.'
-                        : `; ${unmeasuredBookings} booking${unmeasuredBookings === 1 ? '' : 's'} has no published acres.`}
-                    </p>
-                  )}
-                  {contractorAction === undefined ? null : (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="mt-1"
-                      disabled={!contractorAction.available}
-                      title={
-                        contractorAction.reason ?? contractorAction.description
-                      }
-                      onClick={() => onOpenAction(contractorAction.id)}
-                    >
-                      Hire contractor cover
-                    </Button>
-                  )}
-                  {parts.length === 0 ? null : (
-                    <p className={`mt-1 text-[10px] ${MUTED}`}>
-                      Parts:{' '}
-                      {parts
-                        .map(
-                          (part) =>
-                            `${part.label ?? part.kind}: ${
-                              part.onHand === undefined
-                                ? 'on hand Not published'
-                                : `${part.onHand} on hand`
-                            }${
-                              part.incoming === undefined
-                                ? ''
-                                : `, ${part.incoming} incoming${
-                                    part.etaDay === undefined
-                                      ? ''
-                                      : ` (day ${part.etaDay})`
-                                  }`
-                            }`,
-                        )
-                        .join(' · ')}
-                    </p>
-                  )}
-                  {shopParts.length === 0 ? null : (
-                    <p className={`mt-1 text-[10px] ${MUTED}`}>
-                      Shop parts:{' '}
-                      {shopParts
-                        .map(
-                          (part) =>
-                            `${part.label}: ${part.onHand} on hand${
-                              part.inbound === 0
-                                ? ''
-                                : `, ${part.inbound} inbound${
-                                    part.arrivesDay === undefined
-                                      ? ''
-                                      : ` (day ${part.arrivesDay})`
-                                  }`
-                            }`,
-                        )
-                        .join(' · ')}
-                    </p>
-                  )}
-                  {shopJobs.length === 0 ? (
-                    <p className={`mt-1 text-[10px] ${MUTED}`}>
-                      Condition after and book value after: not published.
-                    </p>
-                  ) : (
-                    <ul className="mt-1 space-y-0.5 text-[10px]">
-                      {shopJobs.slice(0, 4).map((job) => {
-                        const conditionAfter =
-                          selectedCondition === undefined
-                            ? job.conditionGain
-                            : Math.min(
-                                100,
-                                selectedCondition + job.conditionGain,
-                              );
-                        return (
-                          <li
-                            key={job.jobId}
-                            className="flex flex-wrap items-baseline gap-1.5"
-                            title={job.jobId}
-                          >
-                            <Badge variant={job.complete ? 'outline' : 'secondary'}>
-                              {job.kind}
-                              {job.complete ? ' done' : ' open'}
-                            </Badge>
-                            <span className="tabular-nums">
-                              {money(job.quoteCents)} · {job.labourHours} h ·{' '}
-                              +{job.conditionGain}% condition →{' '}
-                              {conditionAfter}% · ready day {job.readyDay}
-                            </span>
-                            {job.partId === undefined ? null : (
-                              <span className={MUTED}>{job.partId}</span>
-                            )}
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  )}
-                  {pausedOrderIds.length === 0 ? null : (
-                    <p className={`mt-1 text-[10px] ${MUTED}`}>
-                      Paused work orders waiting on this machine:{' '}
-                      {pausedOrderIds.join(', ')}.
-                    </p>
-                  )}
-                  {onOpenDesk === undefined ? null : (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="mt-1"
-                      onClick={() => onOpenDesk('storage')}
-                    >
-                      Structure repairs are on the Storage desk
-                    </Button>
-                  )}
-                  {resumeRows.length === 0 ? (
-                    <p className={`mt-1 text-xs ${MUTED}`}>
-                      No work orders reference this machine.
-                    </p>
-                  ) : (
-                    <ul className="mt-1 space-y-0.5 text-xs">
-                      {resumeRows.map((row) => (
-                        <li
-                          key={row.orderId}
-                          className="flex flex-wrap items-baseline gap-1.5"
-                        >
-                          <span title={row.orderId}>{row.operation}</span>
-                          <Badge variant="outline">{row.status}</Badge>
-                          {row.fieldId === undefined ? null : (
-                            <span className={MUTED}>{row.fieldId}</span>
-                          )}
-                          <span className="ml-auto tabular-nums">
-                            {row.nextStep}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </section>
-
-                <section aria-label="Parts and attachments">
-                  <h4 className={HEADING}>
-                    Parts & attachments ({parts.length})
-                  </h4>
-                  {parts.length === 0 ? (
-                    <p className={`text-xs ${MUTED}`}>
-                      No parts or attachments linked to this machine.
-                    </p>
-                  ) : (
-                    <div className="overflow-auto">
-                      <table className="w-full text-xs tabular-nums">
-                        <thead>
-                          <tr className="border-b text-left text-muted-foreground">
-                            <th scope="col" className="py-1 font-medium">
-                              Asset
-                            </th>
-                            <th scope="col" className="py-1 font-medium">
-                              Kind
-                            </th>
-                            <th
-                              scope="col"
-                              className="py-1 text-right font-medium"
-                            >
-                              Condition
-                            </th>
-                            <th
-                              scope="col"
-                              className="py-1 text-right font-medium"
-                            >
-                              Value
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {parts.map((part) => (
-                            <tr
-                              key={part.id}
-                              className="border-b border-border/50"
-                            >
-                              <th
-                                scope="row"
-                                className="py-1 text-left font-mono font-normal"
-                              >
-                                {part.id}
-                                {part.label === undefined ? null : (
-                                  <span className={`ml-1 font-sans ${MUTED}`}>
-                                    {part.label}
-                                  </span>
-                                )}
-                              </th>
-                              <td className="py-1">{part.kind}</td>
-                              <td className="py-1 text-right">
-                                {part.condition === undefined
-                                  ? '—'
-                                  : `${Math.round(part.condition)}%`}
-                              </td>
-                              <td className="py-1 text-right">
-                                {part.valueCents === undefined
-                                  ? '—'
-                                  : money(part.valueCents)}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </section>
-
-                <section aria-label="Booking board">
-                  <h4 className={HEADING}>Booking board ({bookings.length})</h4>
-                  {bookings.length === 0 ? (
-                    <p className={`text-xs ${MUTED}`}>
-                      No work orders bound to this machine.
-                    </p>
-                  ) : (
-                    <div className="space-y-1">
-                      <CalendarStrip
-                        label={`Booking calendar for ${selected?.label ?? 'selected machine'}`}
-                        days={capacity}
+                        <FieldList entries={deliveryEntries} />
+                      )
+                    ) : deliveryStart === undefined ? (
+                      <FieldList entries={deliveryEntries} />
+                    ) : (
+                      <DateWindow
+                        label="Delivery"
+                        startDay={Math.min(deliveryStart, rolling.availableDay)}
+                        endDay={rolling.availableDay}
+                        currentDay={currentDay}
+                        closedLabel={
+                          rolling.daysLeft !== undefined && rolling.daysLeft < 0
+                            ? 'overdue'
+                            : 'arrived'
+                        }
+                        hint={
+                          rolling.onOrder === true
+                            ? 'Machine is on order; the window runs to its available day.'
+                            : undefined
+                        }
                       />
-                      <ul className="space-y-0.5 text-xs">
-                        {bookings.map((booking) => (
+                    )}
+                  </section>
+
+                  <section aria-label="Service marker">
+                    <h4 className={HEADING}>Service</h4>
+                    {service.hours === undefined ? (
+                      <p className={`text-xs ${MUTED}`}>
+                        No service hours reported.
+                      </p>
+                    ) : (
+                      <div className="space-y-1">
+                        <FieldList
+                          entries={[
+                            {
+                              label: 'Engine hours',
+                              value: `${service.hours} h`,
+                            },
+                            ...(service.nextServiceHours === undefined
+                              ? []
+                              : [
+                                  {
+                                    label: 'Next service',
+                                    value: `${service.nextServiceHours} h`,
+                                  },
+                                ]),
+                          ]}
+                        />
+                        {service.servicePct === undefined ? (
+                          <p className={`text-xs ${MUTED}`}>
+                            No service interval reported; the estimate is
+                            unavailable.
+                          </p>
+                        ) : (
+                          <MetricGauge
+                            label="Service life (est.)"
+                            value={Math.round(service.servicePct)}
+                            tone={
+                              service.servicePct >= 90
+                                ? 'danger'
+                                : service.servicePct >= 70
+                                  ? 'warning'
+                                  : 'success'
+                            }
+                          />
+                        )}
+                      </div>
+                    )}
+                  </section>
+
+                  <section aria-label="Service history">
+                    <h4 className={HEADING}>
+                      Service history ({serviceHistory.length})
+                    </h4>
+                    {serviceHistory.length === 0 ? (
+                      <p className={`text-xs ${MUTED}`}>
+                        No service, repair or calibration records linked to this
+                        machine yet.
+                      </p>
+                    ) : (
+                      <ol className="space-y-0.5 text-xs">
+                        {serviceHistory.map((entry) => (
                           <li
-                            key={booking.id}
-                            className="flex flex-wrap items-baseline gap-2"
+                            key={entry.id}
+                            className="flex flex-wrap items-baseline gap-1.5"
+                            title={entry.id}
                           >
-                            <span title={booking.id}>Booking</span>
-                            {booking.fieldId === undefined ? null : (
-                              <span
-                                className={MUTED}
-                                title={booking.fieldId}
-                              >
-                                {entityNames.get(booking.fieldId) ?? 'field'}
-                              </span>
+                            <Badge variant="outline">
+                              {entry.day === undefined
+                                ? 'day not published'
+                                : `day ${entry.day}`}
+                            </Badge>
+                            <span>{entry.label}</span>
+                            {entry.status === undefined ? null : (
+                              <span className={MUTED}>{entry.status}</span>
                             )}
-                            <Badge variant="outline">{booking.status}</Badge>
-                            {booking.dueDay === undefined ? null : (
-                              <span className={`tabular-nums ${MUTED}`}>
-                                due day {booking.dueDay}
-                              </span>
-                            )}
-                            {booking.daysLeft === undefined ? null : (
-                              <span
-                                className={`ml-auto tabular-nums ${
-                                  booking.daysLeft < 0
-                                    ? 'text-destructive'
-                                    : MUTED
-                                }`}
-                              >
-                                {booking.daysLeft < 0
-                                  ? `${Math.abs(booking.daysLeft)} d late`
-                                  : `${booking.daysLeft} d left`}
+                            {entry.costCents === undefined ? null : (
+                              <span className="ml-auto tabular-nums">
+                                {money(entry.costCents)}
                               </span>
                             )}
                           </li>
                         ))}
-                      </ul>
-                    </div>
-                  )}
-                </section>
+                      </ol>
+                    )}
+                  </section>
 
-                <section aria-label="Shop compare">
-                  <h4 className={HEADING}>Shop compare ({shopRows.length})</h4>
-                  {shopRows.length === 0 ? (
-                    <p className={`text-xs ${MUTED}`}>
-                      No comparable repair quotes for this machine.
+                  <section aria-label="Calibration">
+                    <h4 className={HEADING}>
+                      Machine calibration ({calibration.length})
+                    </h4>
+                    <p className={`text-[10px] ${MUTED}`}>
+                      Machine calibration means equipment settings; the Info
+                      desk&apos;s Calibration is a search category.
                     </p>
-                  ) : shopRows.length === 1 ? (
-                    <div>
-                      <FieldList
-                        entries={shopRows.map((quote) => ({
-                          label: quote.vendor ?? 'Quote',
-                          value: `${money(quote.totalCents)}${
-                            quote.days === undefined
-                              ? ''
-                              : ` · ${quote.days} days`
-                          }${
-                            quote.conditionAfter === undefined
-                              ? ''
-                              : ` · condition ${Math.round(quote.conditionAfter)}%`
-                          }${
-                            quote.netNavCents === undefined
-                              ? ''
-                              : ` · net NAV ${money(quote.netNavCents)}`
-                          }`,
-                        }))}
-                      />
-                      <p className={`mt-0.5 text-xs ${MUTED}`}>
-                        Only one quote; add another to compare.
+                    {fleetCalibrationOverdue === 0 ? null : (
+                      <p className="text-xs text-destructive">
+                        Fleet: {fleetCalibrationOverdue} routine
+                        {fleetCalibrationOverdue === 1 ? '' : 's'} overdue on{' '}
+                        {fleetCalibrationOverdueMachines.length} machine
+                        {fleetCalibrationOverdueMachines.length === 1
+                          ? ''
+                          : 's'}{' '}
+                        (
+                        {fleetCalibrationOverdueMachines
+                          .slice(0, 4)
+                          .map((machine) => machine.name)
+                          .join(', ')}
+                        {fleetCalibrationOverdueMachines.length > 4
+                          ? ', …'
+                          : ''}
+                        ).
                       </p>
-                    </div>
-                  ) : (
-                    <div className="overflow-auto">
-                      <table className="w-full text-xs tabular-nums">
-                        <thead>
-                          <tr className="border-b text-left text-muted-foreground">
-                            <th scope="col" className="py-1 font-medium">
-                              Vendor
-                            </th>
-                            <th
-                              scope="col"
-                              className="py-1 text-right font-medium"
+                    )}
+                    {calibration.length === 0 ? (
+                      <p className={`text-xs ${MUTED}`}>
+                        No calibration stamps reported for this machine.
+                      </p>
+                    ) : (
+                      <ul className="space-y-1">
+                        {calibration.map((row) => (
+                          <li
+                            key={row.kind}
+                            className={`rounded border px-2 py-1 text-xs ${
+                              row.overdue === true
+                                ? 'border-destructive/40 bg-destructive/5'
+                                : ''
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-baseline gap-2">
+                              <span className="font-medium">
+                                {titleCase(row.kind)}
+                              </span>
+                              <span className={`tabular-nums ${MUTED}`}>
+                                last{' '}
+                                {row.lastDayOrdinal === undefined
+                                  ? 'not recorded'
+                                  : `day ${row.lastDayOrdinal}`}
+                              </span>
+                              <span className={`tabular-nums ${MUTED}`}>
+                                {row.dueDayOrdinal === undefined
+                                  ? 'due date not published'
+                                  : `due day ${row.dueDayOrdinal}`}
+                              </span>
+                              {row.overdue === true ? (
+                                <Badge variant="destructive">overdue</Badge>
+                              ) : row.daysLeft === undefined ? (
+                                <Badge variant="outline">
+                                  interval not published
+                                </Badge>
+                              ) : (
+                                <Badge
+                                  variant={
+                                    row.tone === 'warning'
+                                      ? 'secondary'
+                                      : 'outline'
+                                  }
+                                >
+                                  due in {row.daysLeft} d
+                                </Badge>
+                              )}
+                              {calibrateAction === undefined ? null : (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="ml-auto"
+                                  disabled={!calibrateAction.available}
+                                  title={
+                                    calibrateAction.reason ??
+                                    calibrateAction.description
+                                  }
+                                  onClick={() =>
+                                    onOpenAction(calibrateAction.id, {
+                                      ...(calibrateMachineKey === undefined ||
+                                      selectedMachineId === undefined
+                                        ? {}
+                                        : {
+                                            [calibrateMachineKey]:
+                                              selectedMachineId,
+                                          }),
+                                      ...(calibrateKindKey === undefined
+                                        ? {}
+                                        : { [calibrateKindKey]: row.kind }),
+                                    })
+                                  }
+                                >
+                                  Calibrate
+                                </Button>
+                              )}
+                            </div>
+                            <p
+                              className={`mt-0.5 text-[10px] ${
+                                row.overdue === true
+                                  ? 'text-destructive'
+                                  : MUTED
+                              }`}
                             >
-                              Total
-                            </th>
-                            <th
-                              scope="col"
-                              className="py-1 text-right font-medium"
+                              {row.consequence ??
+                                'The engine calibration interval is not published for this kind, so no due date or consequence is shown.'}
+                            </p>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </section>
+
+                  <section aria-label="Repair and resume">
+                    <h4 className={HEADING}>Repair & resume</h4>
+                    {repairEntries.length === 0 ? (
+                      <p className={`text-xs ${MUTED}`}>
+                        No repair quote reported for this machine.
+                      </p>
+                    ) : (
+                      <FieldList entries={repairEntries} />
+                    )}
+                    {repairHistoryEntries.length === 0 ? null : (
+                      <FieldList entries={repairHistoryEntries} />
+                    )}
+                    {repairDays === undefined ||
+                    machineCatalog?.leadTimeDays === undefined ? null : (
+                      <p className="mt-1 text-xs">
+                        Repair {repairDays} d · replacement lead{' '}
+                        {machineCatalog.leadTimeDays} d
+                        {machineCatalog.leadTimeDays > repairDays
+                          ? ' - repairing is faster than replacing'
+                          : ' - a replacement could arrive as fast as the repair'}
+                        .
+                      </p>
+                    )}
+                    {strandedAcres === undefined ? null : (
+                      <p className="mt-1 text-xs">
+                        {repairDays} d repair strands ~
+                        {Math.round(strandedAcres * 10) / 10} acres across{' '}
+                        {bookedFieldAcres.length} booked field
+                        {bookedFieldAcres.length === 1 ? '' : 's'}
+                        {unmeasuredBookings === 0
+                          ? '.'
+                          : `; ${unmeasuredBookings} booking${unmeasuredBookings === 1 ? '' : 's'} has no published acres.`}
+                      </p>
+                    )}
+                    {contractorAction === undefined ? null : (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="mt-1"
+                        disabled={!contractorAction.available}
+                        title={
+                          contractorAction.reason ??
+                          contractorAction.description
+                        }
+                        onClick={() => onOpenAction(contractorAction.id)}
+                      >
+                        Hire contractor cover
+                      </Button>
+                    )}
+                    {parts.length === 0 ? null : (
+                      <p className={`mt-1 text-[10px] ${MUTED}`}>
+                        Parts:{' '}
+                        {parts
+                          .map(
+                            (part) =>
+                              `${part.label ?? part.kind}: ${
+                                part.onHand === undefined
+                                  ? 'on hand Not published'
+                                  : `${part.onHand} on hand`
+                              }${
+                                part.incoming === undefined
+                                  ? ''
+                                  : `, ${part.incoming} incoming${
+                                      part.etaDay === undefined
+                                        ? ''
+                                        : ` (day ${part.etaDay})`
+                                    }`
+                              }`,
+                          )
+                          .join(' · ')}
+                      </p>
+                    )}
+                    {shopParts.length === 0 ? null : (
+                      <p className={`mt-1 text-[10px] ${MUTED}`}>
+                        Shop parts:{' '}
+                        {shopParts
+                          .map(
+                            (part) =>
+                              `${part.label}: ${part.onHand} on hand${
+                                part.inbound === 0
+                                  ? ''
+                                  : `, ${part.inbound} inbound${
+                                      part.arrivesDay === undefined
+                                        ? ''
+                                        : ` (day ${part.arrivesDay})`
+                                    }`
+                              }`,
+                          )
+                          .join(' · ')}
+                      </p>
+                    )}
+                    {shopJobs.length === 0 ? (
+                      <p className={`mt-1 text-[10px] ${MUTED}`}>
+                        Condition after and book value after: not published.
+                      </p>
+                    ) : (
+                      <ul className="mt-1 space-y-0.5 text-[10px]">
+                        {shopJobs.slice(0, 4).map((job) => {
+                          const conditionAfter =
+                            selectedCondition === undefined
+                              ? job.conditionGain
+                              : Math.min(
+                                  100,
+                                  selectedCondition + job.conditionGain,
+                                );
+                          return (
+                            <li
+                              key={job.jobId}
+                              className="flex flex-wrap items-baseline gap-1.5"
+                              title={job.jobId}
                             >
-                              Days
-                            </th>
-                            {shopRowsHaveCondition ? (
+                              <Badge
+                                variant={job.complete ? 'outline' : 'secondary'}
+                              >
+                                {job.kind}
+                                {job.complete ? ' done' : ' open'}
+                              </Badge>
+                              <span className="tabular-nums">
+                                {money(job.quoteCents)} · {job.labourHours} h ·{' '}
+                                +{job.conditionGain}% condition →{' '}
+                                {conditionAfter}% · ready day {job.readyDay}
+                              </span>
+                              {job.partId === undefined ? null : (
+                                <span className={MUTED}>{job.partId}</span>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                    {pausedOrderIds.length === 0 ? null : (
+                      <p className={`mt-1 text-[10px] ${MUTED}`}>
+                        Paused work orders waiting on this machine:{' '}
+                        {pausedOrderIds.join(', ')}.
+                      </p>
+                    )}
+                    {onOpenDesk === undefined ? null : (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="mt-1"
+                        onClick={() => onOpenDesk('storage')}
+                      >
+                        Structure repairs are on the Storage desk
+                      </Button>
+                    )}
+                    {resumeRows.length === 0 ? (
+                      <p className={`mt-1 text-xs ${MUTED}`}>
+                        No work orders reference this machine.
+                      </p>
+                    ) : (
+                      <ul className="mt-1 space-y-0.5 text-xs">
+                        {resumeRows.map((row) => (
+                          <li
+                            key={row.orderId}
+                            className="flex flex-wrap items-baseline gap-1.5"
+                          >
+                            <span title={row.orderId}>{row.operation}</span>
+                            <Badge variant="outline">{row.status}</Badge>
+                            {row.fieldId === undefined ? null : (
+                              <span className={MUTED}>{row.fieldId}</span>
+                            )}
+                            <span className="ml-auto tabular-nums">
+                              {row.nextStep}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </section>
+
+                  <section aria-label="Parts and attachments">
+                    <h4 className={HEADING}>
+                      Parts & attachments ({parts.length})
+                    </h4>
+                    {parts.length === 0 ? (
+                      <p className={`text-xs ${MUTED}`}>
+                        No parts or attachments linked to this machine.
+                      </p>
+                    ) : (
+                      <div className="overflow-auto">
+                        <table className="w-full text-xs tabular-nums">
+                          <thead>
+                            <tr className="border-b text-left text-muted-foreground">
+                              <th scope="col" className="py-1 font-medium">
+                                Asset
+                              </th>
+                              <th scope="col" className="py-1 font-medium">
+                                Kind
+                              </th>
                               <th
                                 scope="col"
                                 className="py-1 text-right font-medium"
                               >
-                                Condition after
+                                Condition
                               </th>
-                            ) : null}
-                            {shopRowsHaveResale ? (
                               <th
                                 scope="col"
                                 className="py-1 text-right font-medium"
                               >
-                                Resale after
+                                Value
                               </th>
-                            ) : null}
-                            {shopRowsHaveValueGain ? (
-                              <th
-                                scope="col"
-                                className="py-1 text-right font-medium"
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {parts.map((part) => (
+                              <tr
+                                key={part.id}
+                                className="border-b border-border/50"
                               >
-                                NAV uplift
-                              </th>
-                            ) : null}
-                            {shopRowsHaveNetNav ? (
-                              <th
-                                scope="col"
-                                className="py-1 text-right font-medium"
-                              >
-                                Net NAV
-                              </th>
-                            ) : null}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {shopRows.map((quote, index) => (
-                            <tr
-                              key={`${quote.vendor ?? 'quote'}-${index}`}
-                              className="border-b border-border/50"
-                            >
-                              <th
-                                scope="row"
-                                className="py-1 text-left font-normal"
-                              >
-                                {quote.vendor ?? '—'}
-                                {quote.express === true ? ' (express)' : ''}
-                              </th>
-                              <td className="py-1 text-right">
-                                {money(quote.totalCents)}
-                              </td>
-                              <td className="py-1 text-right">
-                                {quote.days ?? '—'}
-                              </td>
-                              {shopRowsHaveCondition ? (
+                                <th
+                                  scope="row"
+                                  className="py-1 text-left font-mono font-normal"
+                                >
+                                  {part.id}
+                                  {part.label === undefined ? null : (
+                                    <span className={`ml-1 font-sans ${MUTED}`}>
+                                      {part.label}
+                                    </span>
+                                  )}
+                                </th>
+                                <td className="py-1">{part.kind}</td>
                                 <td className="py-1 text-right">
-                                  {quote.conditionAfter === undefined
+                                  {part.condition === undefined
                                     ? '—'
-                                    : `${Math.round(quote.conditionAfter)}%`}
+                                    : `${Math.round(part.condition)}%`}
                                 </td>
+                                <td className="py-1 text-right">
+                                  {part.valueCents === undefined
+                                    ? '—'
+                                    : money(part.valueCents)}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </section>
+
+                  <section aria-label="Booking board">
+                    <h4 className={HEADING}>
+                      Booking board ({bookings.length})
+                    </h4>
+                    {bookings.length === 0 ? (
+                      <p className={`text-xs ${MUTED}`}>
+                        No work orders bound to this machine.
+                      </p>
+                    ) : (
+                      <div className="space-y-1">
+                        <CalendarStrip
+                          label={`Booking calendar for ${selected?.label ?? 'selected machine'}`}
+                          days={capacity}
+                        />
+                        <ul className="space-y-0.5 text-xs">
+                          {bookings.map((booking) => (
+                            <li
+                              key={booking.id}
+                              className="flex flex-wrap items-baseline gap-2"
+                            >
+                              <span title={booking.id}>Booking</span>
+                              {booking.fieldId === undefined ? null : (
+                                <span className={MUTED} title={booking.fieldId}>
+                                  {entityNames.get(booking.fieldId) ?? 'field'}
+                                </span>
+                              )}
+                              <Badge variant="outline">{booking.status}</Badge>
+                              {booking.dueDay === undefined ? null : (
+                                <span className={`tabular-nums ${MUTED}`}>
+                                  due day {booking.dueDay}
+                                </span>
+                              )}
+                              {booking.daysLeft === undefined ? null : (
+                                <span
+                                  className={`ml-auto tabular-nums ${
+                                    booking.daysLeft < 0
+                                      ? 'text-destructive'
+                                      : MUTED
+                                  }`}
+                                >
+                                  {booking.daysLeft < 0
+                                    ? `${Math.abs(booking.daysLeft)} d late`
+                                    : `${booking.daysLeft} d left`}
+                                </span>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </section>
+
+                  <section aria-label="Shop compare">
+                    <h4 className={HEADING}>
+                      Shop compare ({shopRows.length})
+                    </h4>
+                    {shopRows.length === 0 ? (
+                      <p className={`text-xs ${MUTED}`}>
+                        No comparable repair quotes for this machine.
+                      </p>
+                    ) : shopRows.length === 1 ? (
+                      <div>
+                        <FieldList
+                          entries={shopRows.map((quote) => ({
+                            label: quote.vendor ?? 'Quote',
+                            value: `${money(quote.totalCents)}${
+                              quote.days === undefined
+                                ? ''
+                                : ` · ${quote.days} days`
+                            }${
+                              quote.conditionAfter === undefined
+                                ? ''
+                                : ` · condition ${Math.round(quote.conditionAfter)}%`
+                            }${
+                              quote.netNavCents === undefined
+                                ? ''
+                                : ` · net NAV ${money(quote.netNavCents)}`
+                            }`,
+                          }))}
+                        />
+                        <p className={`mt-0.5 text-xs ${MUTED}`}>
+                          Only one quote; add another to compare.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="overflow-auto">
+                        <table className="w-full text-xs tabular-nums">
+                          <thead>
+                            <tr className="border-b text-left text-muted-foreground">
+                              <th scope="col" className="py-1 font-medium">
+                                Vendor
+                              </th>
+                              <th
+                                scope="col"
+                                className="py-1 text-right font-medium"
+                              >
+                                Total
+                              </th>
+                              <th
+                                scope="col"
+                                className="py-1 text-right font-medium"
+                              >
+                                Days
+                              </th>
+                              {shopRowsHaveCondition ? (
+                                <th
+                                  scope="col"
+                                  className="py-1 text-right font-medium"
+                                >
+                                  Condition after
+                                </th>
                               ) : null}
                               {shopRowsHaveResale ? (
-                                <td className="py-1 text-right">
-                                  {quote.resaleAfterCents === undefined
-                                    ? '—'
-                                    : money(quote.resaleAfterCents)}
-                                </td>
+                                <th
+                                  scope="col"
+                                  className="py-1 text-right font-medium"
+                                >
+                                  Resale after
+                                </th>
                               ) : null}
                               {shopRowsHaveValueGain ? (
-                                <td className="py-1 text-right">
-                                  {quote.valueGainCents === undefined
-                                    ? '—'
-                                    : money(quote.valueGainCents)}
-                                </td>
+                                <th
+                                  scope="col"
+                                  className="py-1 text-right font-medium"
+                                >
+                                  NAV uplift
+                                </th>
                               ) : null}
                               {shopRowsHaveNetNav ? (
-                                <td className="py-1 text-right">
-                                  {quote.netNavCents === undefined
-                                    ? '—'
-                                    : money(quote.netNavCents)}
-                                </td>
+                                <th
+                                  scope="col"
+                                  className="py-1 text-right font-medium"
+                                >
+                                  Net NAV
+                                </th>
                               ) : null}
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </section>
+                          </thead>
+                          <tbody>
+                            {shopRows.map((quote, index) => (
+                              <tr
+                                key={`${quote.vendor ?? 'quote'}-${index}`}
+                                className="border-b border-border/50"
+                              >
+                                <th
+                                  scope="row"
+                                  className="py-1 text-left font-normal"
+                                >
+                                  {quote.vendor ?? '—'}
+                                  {quote.express === true ? ' (express)' : ''}
+                                </th>
+                                <td className="py-1 text-right">
+                                  {money(quote.totalCents)}
+                                </td>
+                                <td className="py-1 text-right">
+                                  {quote.days ?? '—'}
+                                </td>
+                                {shopRowsHaveCondition ? (
+                                  <td className="py-1 text-right">
+                                    {quote.conditionAfter === undefined
+                                      ? '—'
+                                      : `${Math.round(quote.conditionAfter)}%`}
+                                  </td>
+                                ) : null}
+                                {shopRowsHaveResale ? (
+                                  <td className="py-1 text-right">
+                                    {quote.resaleAfterCents === undefined
+                                      ? '—'
+                                      : money(quote.resaleAfterCents)}
+                                  </td>
+                                ) : null}
+                                {shopRowsHaveValueGain ? (
+                                  <td className="py-1 text-right">
+                                    {quote.valueGainCents === undefined
+                                      ? '—'
+                                      : money(quote.valueGainCents)}
+                                  </td>
+                                ) : null}
+                                {shopRowsHaveNetNav ? (
+                                  <td className="py-1 text-right">
+                                    {quote.netNavCents === undefined
+                                      ? '—'
+                                      : money(quote.netNavCents)}
+                                  </td>
+                                ) : null}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </section>
                 </details>
               </CardContent>
             </Card>
@@ -3235,9 +3251,8 @@ export function EquipmentDesk({
                     {dossier?.resaleCents === undefined ||
                     repair?.totalCents === undefined ? null : (
                       <p className={`text-xs ${MUTED}`}>
-                        Recovery value: repair outlay{' '}
-                        {money(repair.totalCents)} against resale{' '}
-                        {money(dossier.resaleCents)} — net{' '}
+                        Recovery value: repair outlay {money(repair.totalCents)}{' '}
+                        against resale {money(dossier.resaleCents)} — net{' '}
                         {money(repair.totalCents - dossier.resaleCents)} to
                         recover by repairing.
                       </p>
@@ -3292,10 +3307,7 @@ export function EquipmentDesk({
               const loaderMachine = context.machines.find(
                 (entry) => entry.machineId === loader.id,
               );
-              const attachmentGroups = new Map<
-                string,
-                EntityRecordView[]
-              >();
+              const attachmentGroups = new Map<string, EntityRecordView[]>();
               for (const record of attachmentRecords) {
                 const recordFields = asRecord(record.fields);
                 const equipmentId =
@@ -3398,7 +3410,8 @@ export function EquipmentDesk({
                       .
                     </p>
                   )}
-                  {loaderMachine?.suitableConstructTasks === undefined ? null : (
+                  {loaderMachine?.suitableConstructTasks ===
+                  undefined ? null : (
                     <p className={`text-[10px] ${MUTED}`}>
                       Construct tasks:{' '}
                       {loaderMachine.suitableConstructTasks.join(', ')}.
@@ -3489,8 +3502,8 @@ export function EquipmentDesk({
                                 {catalog === undefined &&
                                 attachmentMachine === undefined ? null : (
                                   <p className={`text-[10px] ${MUTED}`}>
-                                    {attachmentMachine?.ratedLoadT ??
-                                    catalog?.payloadTons === undefined
+                                    {(attachmentMachine?.ratedLoadT ??
+                                    catalog?.payloadTons === undefined)
                                       ? ''
                                       : `Rated load ${
                                           attachmentMachine?.ratedLoadT ??
@@ -3585,7 +3598,10 @@ export function EquipmentDesk({
               </h4>
               <ul className="space-y-0.5">
                 {automations.map((choice) => {
-                  const plan = automationPlan(choice, sliceRuleBound(choice.id));
+                  const plan = automationPlan(
+                    choice,
+                    sliceRuleBound(choice.id),
+                  );
                   const status = planValue(plan, 'Status');
                   const rule = planValue(plan, 'Rule');
                   const powerLine = planValue(plan, 'Power kW');
@@ -4031,10 +4047,7 @@ export function EquipmentDesk({
                       <div className="flex flex-wrap items-center gap-1.5">
                         <Badge variant="outline">day {entry.day}</Badge>
                         {entry.assetId === undefined ? null : (
-                          <Badge
-                            variant="outline"
-                            title={entry.assetId}
-                          >
+                          <Badge variant="outline" title={entry.assetId}>
                             {entityNames.get(entry.assetId) ?? 'asset'}
                           </Badge>
                         )}
@@ -4134,6 +4147,19 @@ export function EquipmentDesk({
                 <dd className="text-right tabular-nums">
                   {context.desks.equipment.dryer.fuelLitresPerBu} L/bu
                 </dd>
+                {context.desks.equipment.dryer.airTemperatureC ===
+                undefined ? null : (
+                  <>
+                    <dt className={MUTED}>Drying air</dt>
+                    <dd className="text-right tabular-nums">
+                      {context.desks.equipment.dryer.airTemperatureC} °C
+                      {context.desks.equipment.dryer.maxAirTemperatureC ===
+                      undefined
+                        ? ' · ceiling not published'
+                        : ` · ceiling ${context.desks.equipment.dryer.maxAirTemperatureC} °C`}
+                    </dd>
+                  </>
+                )}
                 {context.desks.equipment.dryer.conditionPct ===
                 undefined ? null : (
                   <>
@@ -4190,9 +4216,30 @@ export function EquipmentDesk({
                   ))}
                 </ul>
               )}
-              <p className={`text-[10px] ${MUTED}`}>
-                Batch queue is not persisted yet, so only the asset is shown.
-              </p>
+              <h3 className={HEADING}>Drying batches</h3>
+              {context.desks.equipment.dryingBatches === undefined ||
+              context.desks.equipment.dryingBatches.length === 0 ? (
+                <p className={`text-[10px] ${MUTED}`}>
+                  No drying batches have been recorded.
+                </p>
+              ) : (
+                <ul className="space-y-0.5 text-xs">
+                  {context.desks.equipment.dryingBatches.map((batch) => (
+                    <li
+                      key={`${batch.position}:${batch.batchId}`}
+                      className="flex flex-wrap items-baseline gap-1.5"
+                    >
+                      <span className="font-medium">{batch.batchId}</span>
+                      <Badge variant="outline">{batch.status}</Badge>
+                      <span className={MUTED}>
+                        lot {batch.lotId} · {batch.startMoisturePct}% →{' '}
+                        {batch.targetMoisturePct}% · {batch.hours} h ·{' '}
+                        {batch.fuelUsedL} L
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </section>
           )}
 
@@ -4253,9 +4300,7 @@ export function EquipmentDesk({
             )}
             {context.weather.days.length === 0 ? null : (
               <div className="mt-1 text-[10px] text-muted-foreground">
-                <span className="uppercase tracking-wide">
-                  Cure outlook{' '}
-                </span>
+                <span className="uppercase tracking-wide">Cure outlook </span>
                 {context.weather.days
                   .slice(0, 5)
                   .map(
@@ -4277,7 +4322,9 @@ export function EquipmentDesk({
                     className="rounded border p-2 text-xs"
                   >
                     <div className="flex flex-wrap items-baseline gap-2">
-                      <Badge variant="outline">{titleCase(windrow.cropId)}</Badge>
+                      <Badge variant="outline">
+                        {titleCase(windrow.cropId)}
+                      </Badge>
                       <Badge
                         variant={
                           windrow.status === 'ready' ? 'secondary' : 'outline'
@@ -4423,9 +4470,9 @@ export function EquipmentDesk({
             )}
             {forageLots.length === 0 ? (
               <p className={`text-xs ${MUTED}`}>
-                No baled forage on hand. Mow a forage crop, let the windrow
-                cure into its bale band, then Bale it; the lot appears here
-                with its moisture, quality and value, and can be sold or fed.
+                No baled forage on hand. Mow a forage crop, let the windrow cure
+                into its bale band, then Bale it; the lot appears here with its
+                moisture, quality and value, and can be sold or fed.
               </p>
             ) : (
               <ul className="space-y-1 text-xs">
@@ -4628,7 +4675,8 @@ export function EquipmentDesk({
                           className="py-1 text-left font-normal"
                           title={row.id}
                         >
-                          {row.label ?? titleCase(row.id.replace(/[_-]+/g, ' '))}
+                          {row.label ??
+                            titleCase(row.id.replace(/[_-]+/g, ' '))}
                         </th>
                         <td className="py-1 text-right">
                           {row.serviceDueDay ?? '—'}

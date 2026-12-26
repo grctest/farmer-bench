@@ -21,6 +21,7 @@ import type {
   ElevatorView,
   MarketingView,
   MarketPositionsView,
+  OptionContractOfferView,
   OutletQuoteView,
   SaleableLotView,
   SettlementReceiptBoardView,
@@ -86,6 +87,13 @@ function pct(value: number | null | undefined): string {
   return value === undefined || value === null
     ? 'not tested'
     : `${Math.round(value * 100) / 100}%`;
+}
+
+/** Wet-holding hours left on a lot's published shelf window, when it has one. */
+function wetShelfHoursLeft(lot: SaleableLotView): number | undefined {
+  if (lot.wetHoldingLimitHours === null) return undefined;
+  if (lot.wetHoldingLimitHours === undefined) return undefined;
+  return Math.max(0, lot.wetHoldingLimitHours - lot.wetHoldingHours);
 }
 
 const TONE_CLASS: Record<QualityTone, string> = {
@@ -180,6 +188,12 @@ function OutletMatrixPanel({
                 outlet.remainingCapacity === null
                   ? '—'
                   : `${outlet.remainingCapacity} ${outlet.unit}`}
+                {outlet.soldToday === undefined ||
+                outlet.soldToday === 0 ? null : (
+                  <span className={`block text-[10px] ${MUTED}`}>
+                    {outlet.soldToday} sold today
+                  </span>
+                )}
               </td>
               <td>
                 {outlet.gateSatisfied
@@ -221,9 +235,9 @@ function LotDetail({
       )}
       {lot.dockagePct === undefined ? null : (
         <p className="mb-1 text-[11px] text-muted-foreground">
-          Dockage {lot.dockagePct}% · about{' '}
-          {Math.round(lot.quantity * lot.dockagePct) / 100} {lot.unit} of this
-          lot is docked
+          Dockage {Math.round(lot.dockagePct * 10_000) / 100}% · about{' '}
+          {Math.round(lot.quantity * lot.dockagePct)} {lot.unit} of this lot is
+          docked
           {lot.unit === 'bu'
             ? ''
             : ' (the elevator measures dockage in bushels, so this is the lot-unit equivalent)'}
@@ -289,6 +303,18 @@ function LotGrade({
       {lot.inspectionRecommended === true ? <RiskBadge level="medium" /> : null}
       {lot.phiViolated ? (
         <span className="ml-1 text-destructive">PHI</span>
+      ) : null}
+      {lot.pledged === true ? (
+        <span
+          className="ml-1 text-warning"
+          title={
+            lot.payoffReady === true
+              ? 'Pledged collateral with a payoff posted - release the lien to sell.'
+              : 'Pledged collateral - pay off the lien to sell this lot.'
+          }
+        >
+          pledged
+        </span>
       ) : null}
       {lot.wetHoldingHours > 0 ? (
         <span className="ml-1 text-warning">{lot.wetHoldingHours}h wet</span>
@@ -359,6 +385,9 @@ function SaleableLotRow({
   const quality = lotQualityLines(lot, currentDay, daysHeld, storageLots);
   const mixing = mixingWarning(lot);
   const outlets = outletMatrix?.filter((row) => row.lotId === lot.lotId);
+  const saleBlocked = lot.pledged === true && lot.lienReleased !== true;
+  const heldDays = daysHeld?.get(lot.lotId);
+  const wetShelfHours = wetShelfHoursLeft(lot);
   return (
     <li
       {...ariaAttributes}
@@ -382,11 +411,23 @@ function SaleableLotRow({
           <Haircut lot={lot} />
         </span>
         <span className="tabular-nums">{pct(lot.moisturePct)}</span>
+        <span className="tabular-nums">
+          {heldDays === undefined ? 'held —' : `held ${heldDays}d`}
+        </span>
+        {wetShelfHours === undefined ? null : (
+          <span className="tabular-nums">{wetShelfHours}h wet shelf</span>
+        )}
         {onSell === undefined ? null : (
           <Button
             size="xs"
             className="ml-auto"
             aria-label={`Sell lot ${lot.lotId}`}
+            disabled={saleBlocked}
+            title={
+              saleBlocked
+                ? 'Pledged collateral - pay off the lien to sell this lot.'
+                : undefined
+            }
             onClick={() => onSell(lot)}
           >
             Sell
@@ -475,6 +516,16 @@ export function SaleableLots({
                 <th scope="col" className="text-right">
                   Moisture
                 </th>
+                <th scope="col" className="text-right">
+                  Held
+                </th>
+                <th
+                  scope="col"
+                  className="text-right"
+                  title="Wet holding hours left before spoilage risk"
+                >
+                  Wet shelf
+                </th>
                 <th scope="col" />
               </tr>
             </thead>
@@ -487,6 +538,10 @@ export function SaleableLots({
                   storageLots,
                 );
                 const mixing = mixingWarning(lot);
+                const rowSaleBlocked =
+                  lot.pledged === true && lot.lienReleased !== true;
+                const heldDays = daysHeld?.get(lot.lotId);
+                const wetShelfHours = wetShelfHoursLeft(lot);
                 return (
                   <Fragment key={lot.lotId}>
                     <tr className={TABLE_ROW}>
@@ -507,10 +562,24 @@ export function SaleableLots({
                       </td>
                       <td className="text-right">{pct(lot.moisturePct)}</td>
                       <td className="text-right">
+                        {heldDays === undefined ? '—' : `${heldDays}d`}
+                      </td>
+                      <td className="text-right">
+                        {wetShelfHours === undefined
+                          ? '—'
+                          : `${wetShelfHours}h`}
+                      </td>
+                      <td className="text-right">
                         {onSell === undefined ? null : (
                           <Button
                             size="xs"
                             aria-label={`Sell lot ${lot.lotId}`}
+                            disabled={rowSaleBlocked}
+                            title={
+                              rowSaleBlocked
+                                ? 'Pledged collateral - pay off the lien to sell this lot.'
+                                : undefined
+                            }
                             onClick={() => onSell(lot)}
                           >
                             Sell
@@ -519,7 +588,7 @@ export function SaleableLots({
                       </td>
                     </tr>
                     <tr>
-                      <td colSpan={8} className="pb-2">
+                      <td colSpan={10} className="pb-2">
                         <LotDetail
                           lot={lot}
                           quality={quality}
@@ -585,6 +654,11 @@ function InspectionPanel({ lot }: { lot: SaleableLotView }) {
                 tone={gauge.tone}
               />
               <p className="text-[10px] text-muted-foreground">{gauge.scale}</p>
+              {gauge.safeBand === undefined ? null : (
+                <p className="text-[10px] text-muted-foreground">
+                  crop safe band {gauge.safeBand}
+                </p>
+              )}
             </div>
           ))}
         </div>
@@ -822,6 +896,19 @@ export function BuyerBoard({
       {comparison.length === 0 ? null : (
         <div>
           <h4 className={HEADING}>Net by buyer · estimate</h4>
+          {lot === undefined ? null : (
+            <p className={`text-[10px] ${MUTED}`}>
+              Price stamp: {titleCase(lot.cropId)} base{' '}
+              {money(lot.basePriceCentsPerUnit)}/{lot.unit}
+              {lot.netQuoteCentsPerUnit === lot.basePriceCentsPerUnit
+                ? ''
+                : ` · lot quote ${money(lot.netQuoteCentsPerUnit)}/${lot.unit}`}
+              {lot.quoteDay === undefined
+                ? ''
+                : ` · day ${lot.quoteDay} close`}
+              .
+            </p>
+          )}
           {comparison.length > VIRTUALIZE_AT ? (
             <div className="text-xs">
               <div
@@ -958,22 +1045,44 @@ export function BuyerBoard({
           <h4 className={HEADING}>Elevator queue</h4>
           <div className={ROW}>
             <span>Queue</span>
-            <span className="tabular-nums">{elevator.queueDays} days</span>
+            <span className="tabular-nums">
+              {elevator.queueDays === undefined
+                ? 'Not published'
+                : `${elevator.queueDays} days`}
+            </span>
+            {elevator.queueWaitDays === undefined ||
+            elevator.queueWaitDays === null ? null : (
+              <span className="tabular-nums">
+                next slot in {elevator.queueWaitDays}d
+                {elevator.queueWaitHours === undefined ||
+                elevator.queueWaitHours === null
+                  ? ''
+                  : ` (${elevator.queueWaitHours}h)`}
+              </span>
+            )}
             <span className={`ml-auto tabular-nums ${MUTED}`}>
-              {elevator.bookedUnits}/{elevator.capacityUnits} units booked
+              {elevator.bookedUnits === undefined ||
+              elevator.capacityUnits === undefined
+                ? 'bookings not published'
+                : `${elevator.bookedUnits}/${elevator.capacityUnits} units booked`}
             </span>
           </div>
           <ul className="mt-0.5 space-y-0.5 text-xs">
             {elevator.slots.slice(0, 6).map((slot) => (
               <li key={slot.slotId} className={ROW}>
-                <span className="font-mono">{slot.elevatorId}</span>
+                <span title={slot.elevatorId}>
+                  {counterpartyName(slot.elevatorId)}
+                </span>
                 <span>day {slot.day}</span>
                 {slot.farmBookedUnits === undefined ? null : (
                   <span className={MUTED}>{slot.farmBookedUnits} yours</span>
                 )}
                 {slot.ownerId === undefined || slot.ownerId === null ? null : (
-                  <span className={`text-[10px] ${MUTED}`}>
-                    owner {slot.ownerId}
+                  <span
+                    className={`text-[10px] ${MUTED}`}
+                    title={slot.ownerId}
+                  >
+                    owner {counterpartyName(slot.ownerId)}
                   </span>
                 )}
                 <span className={`ml-auto tabular-nums ${MUTED}`}>
@@ -983,6 +1092,38 @@ export function BuyerBoard({
               </li>
             ))}
           </ul>
+          {elevator.bookedUnitsByOwner === undefined ||
+          elevator.bookedUnitsByOwner.length === 0 ? null : (
+            <div className="mt-1">
+              <h5 className={HEADING}>Elevator owner shares</h5>
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className={`text-left ${MUTED}`}>
+                    <th scope="col">Owner</th>
+                    <th scope="col" className="text-right">
+                      Units
+                    </th>
+                    <th scope="col" className="text-right">
+                      Share
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="tabular-nums">
+                  {elevator.bookedUnitsByOwner.map((owner) => (
+                    <tr key={owner.ownerId} className={TABLE_ROW}>
+                      <td title={owner.ownerId}>
+                        {counterpartyName(owner.ownerId)}
+                      </td>
+                      <td className="text-right">{owner.bookedUnits}</td>
+                      <td className="text-right">
+                        {Math.round(owner.sharePct * 10) / 10}%
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
           <dl className="mt-1 grid grid-cols-2 gap-x-3 text-xs">
             <dt className={MUTED}>Handling</dt>
             <dd className="text-right tabular-nums">
@@ -992,11 +1133,15 @@ export function BuyerBoard({
             </dd>
             <dt className={MUTED}>Freight</dt>
             <dd className="text-right tabular-nums">
-              {money(elevator.freightCentsPerKm)}/km
+              {elevator.freightCentsPerKm === undefined
+                ? 'Not published'
+                : `${money(elevator.freightCentsPerKm)}/km`}
             </dd>
             <dt className={MUTED}>Queue cost</dt>
             <dd className="text-right tabular-nums">
-              {money(elevator.queueCostCentsPerHour)}/h
+              {elevator.queueCostCentsPerHour === undefined
+                ? 'Not published'
+                : `${money(elevator.queueCostCentsPerHour)}/h`}
             </dd>
             <dt className={MUTED}>Operating hours</dt>
             <dd className="text-right tabular-nums">
@@ -1111,7 +1256,56 @@ export function settlementReceiptText(receipt: SettlementReceiptView): string {
     ...(receipt.workOrderId === undefined
       ? []
       : [`work order ${receipt.workOrderId}`]),
+    ...(receipt.lines ?? []).map(
+      (line) =>
+        `${titleCase(line.label.replaceAll('_', ' '))} ${money(line.amountCents)}`,
+    ),
   ].join(' · ');
+}
+
+/** Readable label for a persisted ticket line (`grade_discount` -> `Grade discount`). */
+function receiptLineLabel(label: string): string {
+  return titleCase(label.replaceAll('_', ' '));
+}
+
+/** Itemized ticket lines on one persisted receipt, when the receipt carries them. */
+function ReceiptLines({
+  receipt,
+}: {
+  receipt: SettlementReceiptView;
+}) {
+  if (receipt.lines === undefined || receipt.lines.length === 0) return null;
+  return (
+    <dl className="mt-1 space-y-0.5 border-t border-border/40 pt-1 text-[11px]">
+      {receipt.lines.map((line, index) => (
+        <div
+          key={`${line.label}-${index}`}
+          className="flex items-baseline justify-between gap-2"
+        >
+          <dt className={MUTED}>{receiptLineLabel(line.label)}</dt>
+          <dd className="shrink-0 text-right tabular-nums">
+            {money(line.amountCents)}
+          </dd>
+        </div>
+      ))}
+      {receipt.grossCents === undefined ? null : (
+        <div className="flex items-baseline justify-between gap-2">
+          <dt className={MUTED}>Gross</dt>
+          <dd className="shrink-0 text-right tabular-nums">
+            {money(receipt.grossCents)}
+          </dd>
+        </div>
+      )}
+      {receipt.deductionsCents === undefined ? null : (
+        <div className="flex items-baseline justify-between gap-2">
+          <dt className={MUTED}>Deductions</dt>
+          <dd className="shrink-0 text-right tabular-nums">
+            {money(receipt.deductionsCents)}
+          </dd>
+        </div>
+      )}
+    </dl>
+  );
 }
 
 /**
@@ -1165,6 +1359,7 @@ export function SettlementReceiptBoard({
                   ? ''
                   : ` · ${receipt.workOrderId}`}
               </p>
+              <ReceiptLines receipt={receipt} />
               <div className="mt-0.5 flex flex-wrap gap-1">
                 <button
                   type="button"
@@ -2182,6 +2377,20 @@ export function PositionBook({
           ))}
         </ul>
       )}
+      {positions.futuresTotal !== undefined ||
+      positions.optionsTotal !== undefined ? (
+        <p className={`text-[10px] ${MUTED}`}>
+          Showing {futures.length}
+          {positions.futuresTotal === undefined
+            ? ''
+            : ` of ${positions.futuresTotal}`}{' '}
+          futures and {options.length}
+          {positions.optionsTotal === undefined
+            ? ''
+            : ` of ${positions.optionsTotal}`}{' '}
+          options.
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -2191,9 +2400,143 @@ export interface MarketEventRow {
   readonly eventId: string;
   readonly name: string;
   readonly severity: 'low' | 'medium' | 'high';
+  readonly startDay?: number;
   readonly expiresDay?: number;
   readonly phasesRemaining?: number;
   readonly affectedSystems: readonly string[];
+}
+
+/**
+ * Listed option series with the terms `open_option` actually prices: strike
+ * band, catalog premium floor, short margin and expiry. Long worst case is the
+ * premium; a short option risks the posted margin.
+ */
+export function OptionChainBoard({
+  contracts,
+  spotByCrop,
+  positions,
+  onOpenAction,
+}: {
+  contracts: readonly OptionContractOfferView[] | undefined;
+  spotByCrop?: ReadonlyMap<string, number>;
+  positions?: MarketPositionsView;
+  onOpenAction?: (id: string, prefill?: Record<string, unknown>) => void;
+}) {
+  if (contracts === undefined || contracts.length === 0) return null;
+  const openByCrop = new Map<string, number>();
+  for (const option of positions?.options ?? []) {
+    openByCrop.set(option.cropId, (openByCrop.get(option.cropId) ?? 0) + 1);
+  }
+  return (
+    <div className="space-y-1">
+      <h3 className={HEADING}>Option chain</h3>
+      <table className="w-full text-xs">
+        <thead>
+          <tr className={`text-left ${MUTED}`}>
+            <th scope="col">Contract</th>
+            <th scope="col">Type</th>
+            <th scope="col" className="text-right">
+              Strikes
+            </th>
+            <th scope="col" className="text-right">
+              Expiry
+            </th>
+            <th scope="col" className="text-right">
+              Premium from
+            </th>
+            <th scope="col" className="text-right">
+              Short margin
+            </th>
+            <th scope="col" className="text-right">
+              Long worst case
+            </th>
+            <th scope="col" />
+          </tr>
+        </thead>
+        <tbody className="tabular-nums">
+          {contracts.map((contract) => {
+            const spot = spotByCrop?.get(contract.underlyingCropId);
+            const premiumPerUnit = Math.round(
+              (contract.minStrikeCents * contract.premiumPct) / 100,
+            );
+            const worstCaseCents = premiumPerUnit * contract.contractSize;
+            const marginCents =
+              Math.round(
+                (contract.minStrikeCents *
+                  contract.contractSize *
+                  contract.marginPct) /
+                  100,
+              ) || 0;
+            const openCount = openByCrop.get(contract.underlyingCropId) ?? 0;
+            return (
+              <tr key={contract.id} className={TABLE_ROW}>
+                <td className="pr-2" title={contract.id}>
+                  {contract.name}
+                </td>
+                <td>{contract.kind}</td>
+                <td className="text-right">
+                  {money(contract.minStrikeCents)}–{money(contract.maxStrikeCents)}
+                  <span className={MUTED}> /{contract.unit}</span>
+                </td>
+                <td className="text-right">
+                  {contract.expiryMonth}/{contract.expiryDay}
+                </td>
+                <td className="text-right">
+                  {contract.premiumPct}%
+                  {spot === undefined ? null : (
+                    <span className={MUTED}>
+                      {' '}
+                      · spot {money(spot)}
+                    </span>
+                  )}
+                </td>
+                <td className="text-right">
+                  {contract.marginPct}%
+                  <span className={MUTED}>
+                    {' '}
+                    · {money(marginCents)}
+                  </span>
+                </td>
+                <td className="text-right">
+                  {money(worstCaseCents)}
+                  <span className={MUTED}>
+                    {' '}
+                    /{contract.contractSize} {contract.unit}
+                  </span>
+                </td>
+                <td className="text-right">
+                  {openCount === 0 ? null : (
+                    <span className={`mr-1 ${MUTED}`}>{openCount} open</span>
+                  )}
+                  {onOpenAction === undefined ? null : (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        onOpenAction('open-option', {
+                          contractId: contract.id,
+                          side: 'long',
+                          quantity: 1,
+                          strikeCentsPerUnit: contract.minStrikeCents,
+                        })
+                      }
+                    >
+                      Open
+                    </Button>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <p className={`text-[10px] ${MUTED}`}>
+        Strikes are quoted in the contract unit; long worst case is the catalog
+        premium floor at the lowest listed strike, and a short option posts the
+        margin above.
+      </p>
+    </div>
+  );
 }
 
 /** Active market-moving events with their remaining window, or an empty state. */
@@ -2232,6 +2575,9 @@ export function MarketEventBoard({
                 {event.severity}
               </Badge>
               <span className="font-medium">{event.name}</span>
+              {event.startDay === undefined ? null : (
+                <span className={MUTED}>started day {event.startDay}</span>
+              )}
               {event.expiresDay === undefined ? null : (
                 <span className={`ml-auto tabular-nums ${MUTED}`}>
                   {event.expiresDay === 0

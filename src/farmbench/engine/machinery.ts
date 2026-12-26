@@ -642,6 +642,12 @@ export const GROUNDED_CONDITION = 40;
 /** Condition a used-market machine arrives in. */
 export const USED_MACHINE_CONDITION = 58;
 
+/** Engine hours a used-market machine arrives with. */
+export const USED_MACHINE_ENGINE_HOURS = 2000;
+
+/** Months billed on the standard equipment lease. */
+export const MACHINE_LEASE_MONTHS = 12;
+
 /** Service interval for road distance. */
 export const MACHINE_SERVICE_DISTANCE_KM = 500;
 

@@ -23,6 +23,7 @@ export type {
   CatalogProvenanceView,
   CatalogToolView,
   CatalogView,
+  ClimateDeskView,
   CompareView,
   ConfigView,
   DomainCoverageView,

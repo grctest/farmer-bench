@@ -93,6 +93,7 @@ export function FloristBench({
         FLOWER_PRODUCT.test(`${lot.productId} ${lot.unit}`)),
   );
   const structures = context.desks?.storage?.structures ?? [];
+  const coolerReadout = context.desks?.flowerCooler?.[0];
   const coolerStructure = structures.find((structure) =>
     /cooler/i.test(`${structure.id} ${structure.name}`),
   );
@@ -128,7 +129,9 @@ export function FloristBench({
   );
   // Cooler readings the storage slice already publishes per held lot.
   const coolerTemps = lots.map((lot) => lot.holdingTempC).filter(isDefined);
-  const holdingDays = lots.map((lot) => lot.elapsedHoldingDays).filter(isDefined);
+  const holdingDays = lots
+    .map((lot) => lot.elapsedHoldingDays)
+    .filter(isDefined);
   const coolerTemperatures =
     coolerTemps.length === 0
       ? undefined
@@ -194,9 +197,8 @@ export function FloristBench({
   // product and bunch count the tray actually shows.
   const cullRowsSorted = [...cullRows].sort(
     (left, right) =>
-      productWord(left.productId).localeCompare(
-        productWord(right.productId),
-      ) || right.bunches - left.bunches,
+      productWord(left.productId).localeCompare(productWord(right.productId)) ||
+      right.bunches - left.bunches,
   );
   const disposalCostMissing = cullRows.some(
     (row) => row.disposalCostCents === undefined,
@@ -344,7 +346,9 @@ export function FloristBench({
           {enterprise.enablingTools === undefined ? null : (
             <p className={`text-[11px] ${MUTED}`}>
               Next:{' '}
-              {enterprise.enablingTools.map((tool) => toolLabel(tool)).join(' · ')}
+              {enterprise.enablingTools
+                .map((tool) => toolLabel(tool))
+                .join(' · ')}
             </p>
           )}
         </div>
@@ -386,7 +390,14 @@ export function FloristBench({
                     {lot.quantity} {lot.unit}
                   </span>
                   {lot.vaseLifeDaysRemaining === undefined ||
-                  lot.vaseLifeDaysRemaining === null ? null : (
+                  lot.vaseLifeDaysRemaining === null ? (
+                    lot.flowerGrade === undefined ||
+                    lot.flowerGrade === null ? null : (
+                      <span className={`tabular-nums ${MUTED}`}>
+                        vase life not published
+                      </span>
+                    )
+                  ) : (
                     <span
                       className={`tabular-nums ${
                         lot.vaseLifeDaysRemaining <= 2
@@ -401,6 +412,23 @@ export function FloristBench({
                       lot.initialVaseLifeDays === null
                         ? ' d left'
                         : ` of ${lot.initialVaseLifeDays} d left`}
+                    </span>
+                  )}
+                  {lot.flowerWarmHold === true ? (
+                    <Badge variant="destructive">warm-held</Badge>
+                  ) : null}
+                  {lot.spoilageFactor === undefined ? null : (
+                    <Badge
+                      variant={
+                        lot.spoilageFactor > 1 ? 'destructive' : 'outline'
+                      }
+                    >
+                      spoilage ×{lot.spoilageFactor}
+                    </Badge>
+                  )}
+                  {lot.flowerDecayPerDay === undefined ? null : (
+                    <span className={`tabular-nums ${MUTED}`}>
+                      decay {lot.flowerDecayPerDay}/day
                     </span>
                   )}
                   {lot.holdingTempC === undefined ? null : (
@@ -495,6 +523,38 @@ export function FloristBench({
                                 ? `${lot.vaseLifeDaysRemaining} day(s) left (initial not published)`
                                 : `${lot.vaseLifeDaysRemaining} of ${lot.initialVaseLifeDays} day(s)`,
                         },
+                        {
+                          label: 'Decay rate',
+                          value:
+                            lot.flowerDecayPerDay === undefined
+                              ? undefined
+                              : `${lot.flowerDecayPerDay} vase-day(s)/day${
+                                  lot.flowerTemperaturePenalty === undefined &&
+                                  lot.flowerHumidityPenalty === undefined
+                                    ? ''
+                                    : ` (heat +${lot.flowerTemperaturePenalty ?? 0}, humidity +${lot.flowerHumidityPenalty ?? 0})`
+                                }`,
+                        },
+                        {
+                          label: 'Holding',
+                          value:
+                            lot.flowerWarmHold === undefined
+                              ? undefined
+                              : lot.flowerWarmHold
+                                ? 'held without serviceable cooling (ambient)'
+                                : 'serviceable cooler',
+                        },
+                        {
+                          label: 'Next night',
+                          value:
+                            lot.flowerNextGrade === undefined
+                              ? undefined
+                              : `${gradeWord(lot.flowerNextGrade)}${
+                                  lot.flowerNextGradeReason === undefined
+                                    ? ''
+                                    : ` - ${lot.flowerNextGradeReason}`
+                                }`,
+                        },
                       ].map((metric) => (
                         <tr key={metric.label}>
                           <th
@@ -510,6 +570,18 @@ export function FloristBench({
                       ))}
                     </tbody>
                   </table>
+                  {lot.flowerVaseLifeCurve === undefined ||
+                  lot.flowerVaseLifeCurve.length === 0 ? null : (
+                    <p className={`mt-1 text-[11px] tabular-nums ${MUTED}`}>
+                      Vase-life curve:{' '}
+                      {lot.flowerVaseLifeCurve
+                        .map(
+                          (point) =>
+                            `${point.inDays}d ${gradeWord(point.grade)} (${point.remainingVaseLifeDays} d)`,
+                        )
+                        .join(' · ')}
+                    </p>
+                  )}
                   <p className={`mt-0.5 text-[10px] ${MUTED}`}>
                     The engine&apos;s exact grade cut-offs are not published;
                     the ladder above is the rung order and each rung&apos;s
@@ -564,80 +636,81 @@ export function FloristBench({
             {cullRowsSorted.map((row) => {
               const sourceLot = lotById.get(row.lotId);
               return (
-              <li key={row.lotId} className="rounded border p-1.5">
-                <div className="flex flex-wrap items-baseline gap-2">
-                  <span title={row.lotId}>{productWord(row.productId)}</span>
-                  <Badge variant="destructive">cull</Badge>
-                  {sourceLot?.vaseLifeDaysRemaining === undefined ||
-                  sourceLot?.vaseLifeDaysRemaining === null ? null : (
-                    <Badge variant="secondary">
-                      vase life {sourceLot.vaseLifeDaysRemaining} d left
-                    </Badge>
-                  )}
-                  {sourceLot?.damagePct === undefined ||
-                  sourceLot?.damagePct === null ? null : (
-                    <Badge variant="secondary">
-                      damage {sourceLot.damagePct}%
-                    </Badge>
-                  )}
-                  {sourceLot?.zoneId === undefined ? null : (
-                    <span className={MUTED}>
-                      Zone {sourceLot.zoneId}
-                      {sourceLot.cutNumber === undefined
-                        ? ''
-                        : ` · cut ${sourceLot.cutNumber}`}
-                    </span>
-                  )}
-                  <span className="tabular-nums">
-                    {row.bunches} {row.unit}
-                  </span>
-                  {row.valueCents === undefined ? null : (
+                <li key={row.lotId} className="rounded border p-1.5">
+                  <div className="flex flex-wrap items-baseline gap-2">
+                    <span title={row.lotId}>{productWord(row.productId)}</span>
+                    <Badge variant="destructive">cull</Badge>
+                    {sourceLot?.vaseLifeDaysRemaining === undefined ||
+                    sourceLot?.vaseLifeDaysRemaining === null ? null : (
+                      <Badge variant="secondary">
+                        vase life {sourceLot.vaseLifeDaysRemaining} d left
+                      </Badge>
+                    )}
+                    {sourceLot?.damagePct === undefined ||
+                    sourceLot?.damagePct === null ? null : (
+                      <Badge variant="secondary">
+                        damage {sourceLot.damagePct}%
+                      </Badge>
+                    )}
+                    {sourceLot?.zoneId === undefined ? null : (
+                      <span className={MUTED}>
+                        Zone {sourceLot.zoneId}
+                        {sourceLot.cutNumber === undefined
+                          ? ''
+                          : ` · cut ${sourceLot.cutNumber}`}
+                      </span>
+                    )}
                     <span className="tabular-nums">
-                      market value {money(row.valueCents)} - not the cull price
+                      {row.bunches} {row.unit}
                     </span>
-                  )}
-                  {row.disposalCostCents === undefined ? null : (
-                    <span className="tabular-nums text-warning">
-                      last disposal {money(row.disposalCostCents)}
-                    </span>
-                  )}
-                </div>
-                {cullActions.length === 0 ? (
-                  <p className={`text-[11px] ${MUTED}`}>
-                    No cull, disposal or sale action is open. Next:{' '}
-                    {toolLabel('sell_direct')} (cull buyer) or{' '}
-                    {toolLabel('collect_waste')}.
-                  </p>
-                ) : (
-                  <div className="mt-1 flex flex-wrap gap-1">
-                    {cullActions.map((action) => (
-                      <div key={action.id} className="flex flex-col gap-0.5">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={!action.available}
-                          title={action.reason ?? action.description}
-                          onClick={() =>
-                            onOpenAction?.(
-                              action.id,
-                              flowerCullActionPrefill(action, row),
-                            )
-                          }
-                        >
-                          {action.label}
-                        </Button>
-                        {action.available ? null : (
-                          <span className="max-w-48 text-[10px] text-muted-foreground">
-                            {action.reason ??
-                              action.description ??
-                              'Not available now.'}
-                          </span>
-                        )}
-                      </div>
-                    ))}
+                    {row.valueCents === undefined ? null : (
+                      <span className="tabular-nums">
+                        market value {money(row.valueCents)} - not the cull
+                        price
+                      </span>
+                    )}
+                    {row.disposalCostCents === undefined ? null : (
+                      <span className="tabular-nums text-warning">
+                        last disposal {money(row.disposalCostCents)}
+                      </span>
+                    )}
                   </div>
-                )}
-              </li>
+                  {cullActions.length === 0 ? (
+                    <p className={`text-[11px] ${MUTED}`}>
+                      No cull, disposal or sale action is open. Next:{' '}
+                      {toolLabel('sell_direct')} (cull buyer) or{' '}
+                      {toolLabel('collect_waste')}.
+                    </p>
+                  ) : (
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      {cullActions.map((action) => (
+                        <div key={action.id} className="flex flex-col gap-0.5">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={!action.available}
+                            title={action.reason ?? action.description}
+                            onClick={() =>
+                              onOpenAction?.(
+                                action.id,
+                                flowerCullActionPrefill(action, row),
+                              )
+                            }
+                          >
+                            {action.label}
+                          </Button>
+                          {action.available ? null : (
+                            <span className="max-w-48 text-[10px] text-muted-foreground">
+                              {action.reason ??
+                                action.description ??
+                                'Not available now.'}
+                            </span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </li>
               );
             })}
           </ul>
@@ -658,6 +731,31 @@ export function FloristBench({
       <div className="rounded border p-1.5">
         <h4 className={LABEL}>Cooler</h4>
         <p>Cooling preserves grade - it does not upgrade it.</p>
+        {lots.some((lot) => lot.flowerWarmHold === true) ? (
+          <p className="text-warning">
+            {lots.filter((lot) => lot.flowerWarmHold === true).length} lot
+            {lots.filter((lot) => lot.flowerWarmHold === true).length === 1
+              ? ''
+              : 's'}{' '}
+            held without serviceable cooling - the engine applies the ambient
+            decay rate.
+          </p>
+        ) : null}
+        {(() => {
+          const decays = lots
+            .map((lot) => lot.flowerDecayPerDay)
+            .filter((value): value is number => value !== undefined);
+          if (decays.length === 0) return null;
+          return (
+            <p className="tabular-nums">
+              Decay rate {Math.min(...decays)}
+              {Math.min(...decays) === Math.max(...decays)
+                ? ''
+                : `-${Math.max(...decays)}`}{' '}
+              vase-day(s)/day
+            </p>
+          );
+        })()}
         {wilting.length === 0 ? null : (
           <p className="text-warning">
             Bunches are wilting - cool them now ({wilting.length} lot
@@ -725,11 +823,21 @@ export function FloristBench({
             </div>
           </div>
         )}
-        {coolerStructure === undefined ? null : (
+        {coolerReadout === undefined ? (
+          coolerStructure === undefined ? null : (
+            <p className="tabular-nums">
+              Capacity {coolerStructure.used}/{coolerStructure.capacity}{' '}
+              {coolerStructure.capacityUnit} · {coolerStructure.free} free ·
+              condition {coolerStructure.condition}%
+            </p>
+          )
+        ) : (
           <p className="tabular-nums">
-            Capacity {coolerStructure.used}/{coolerStructure.capacity}{' '}
-            {coolerStructure.capacityUnit} · {coolerStructure.free} free ·
-            condition {coolerStructure.condition}%
+            Bunch capacity {coolerReadout.heldBunches}/
+            {coolerReadout.capacityBunches} · {coolerReadout.remainingBunches}{' '}
+            free · condition {coolerReadout.conditionPct}%
+            {coolerReadout.failed ? ' · FAILED' : ''} · spoilage ×
+            {coolerReadout.spoilageFactor}
           </p>
         )}
         {holdingDays.length === 0 ? null : (

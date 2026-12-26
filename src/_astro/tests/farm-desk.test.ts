@@ -272,8 +272,18 @@ describe('opportunity board', () => {
       context({
         opportunities: [
           card(),
-          card({ id: 'sell_spot', tool: 'sell_grain', rank: 2 }),
-          card({ id: 'herd_health', tool: 'get_herd_status', rank: 3 }),
+          card({
+            id: 'sell_spot',
+            tool: 'sell_grain',
+            enablingTool: 'sell_grain',
+            rank: 2,
+          }),
+          card({
+            id: 'herd_health',
+            tool: 'get_herd_status',
+            enablingTool: 'get_herd_status',
+            rank: 3,
+          }),
         ],
         tools: [
           { name: 'plant_field', domain: 'field_work' },
@@ -290,7 +300,10 @@ describe('opportunity board', () => {
     expect(state.groups.every((group) => group.cards.length === 1)).toBe(true);
     const merged = opportunityBoardState(
       context({
-        opportunities: [card(), card({ id: 'spray', tool: 'spray_field' })],
+        opportunities: [
+          card(),
+          card({ id: 'spray', tool: 'spray_field', enablingTool: 'spray_field' }),
+        ],
         tools: [
           { name: 'plant_field', domain: 'field_work' },
           { name: 'spray_field', domain: 'field_work' },
@@ -303,7 +316,7 @@ describe('opportunity board', () => {
       'spray',
     ]);
     const unknown = opportunityBoardState(
-      context({ opportunities: [card({ tool: 'not_listed' })] }),
+      context({ opportunities: [card({ tool: 'not_listed', enablingTool: 'not_listed' })] }),
     );
     expect(unknown.groups[0]?.domain).toBe('other');
   });
@@ -314,8 +327,18 @@ describe('opportunity board', () => {
         context: context({
           opportunities: [
             card(),
-            card({ id: 'spray', tool: 'spray_field', rank: 2 }),
-            card({ id: 'sell_spot', tool: 'sell_grain', rank: 3 }),
+            card({
+              id: 'spray',
+              tool: 'spray_field',
+              enablingTool: 'spray_field',
+              rank: 2,
+            }),
+            card({
+              id: 'sell_spot',
+              tool: 'sell_grain',
+              enablingTool: 'sell_grain',
+              rank: 3,
+            }),
           ],
           tools: [
             { name: 'plant_field', domain: 'field_work' },
@@ -327,8 +350,8 @@ describe('opportunity board', () => {
         actions: [],
       }),
     );
-    expect(html).toContain('field_work');
-    expect(html).toContain('markets');
+    expect(html).toContain('Field work');
+    expect(html).toContain('Markets');
     expect(html).toContain('2 domain group(s)');
   });
 

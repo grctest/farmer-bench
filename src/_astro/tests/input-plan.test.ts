@@ -376,6 +376,21 @@ describe('nitrogen planner', () => {
     expect(row).toEqual({ id: 'F-3', leachingKgHa: 1.5 });
     expect(nitrogenPlannerViews([{ id: 'F-4' }])).toEqual([]);
   });
+
+  test('publishes the barley protein read and malting band', () => {
+    const [row] = nitrogenPlannerViews([
+      {
+        id: 'F-5',
+        projectedGrainProteinPct: 11.4,
+        maltingProteinBandPct: [9, 12.5],
+      },
+    ]);
+    expect(row).toMatchObject({
+      id: 'F-5',
+      projectedGrainProteinPct: 11.4,
+      maltingProteinBandPct: [9, 12.5],
+    });
+  });
 });
 
 describe('amendment profile drawer', () => {

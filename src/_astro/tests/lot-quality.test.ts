@@ -31,6 +31,7 @@ const lot: SaleableLotView = {
   mycotoxinRiskIndex: 60,
   dockagePct: 0.03,
   crackedGrainPct: 0.01,
+  stoneLoad: 2,
   binMixingDockagePct: 0.02,
   wetHoldingHours: 6,
   wetHoldingLimitHours: 4,
@@ -52,6 +53,8 @@ describe('lot quality', () => {
     expect(byLabel.get('Moisture')?.value).toContain('projected 15.2%');
     expect(byLabel.get('Wet holding')?.tone).toBe('danger');
     expect(byLabel.get('PHI')?.tone).toBe('danger');
+    expect(byLabel.get('Stones')?.value).toBe('2 of 3');
+    expect(byLabel.get('Stones')?.tone).toBe('warning');
     expect(byLabel.get('Mycotoxin risk')?.tone).toBe('danger');
     expect(byLabel.get('Traceability')?.tone).toBe('warning');
     expect(byLabel.get('Days held')?.tone).toBe('warning');
@@ -620,5 +623,56 @@ describe('lotQualityToneClass', () => {
     expect(lotQualityToneClass('danger')).toBe('text-destructive');
     expect(lotQualityToneClass('warning')).toContain('amber');
     expect(lotQualityToneClass(undefined)).toBe('');
+  });
+});
+
+describe('crop quality outlook', () => {
+  test('renders germination decay and projected germination for barley', () => {
+    const lines = lotQuality({
+      ...lot,
+      cropId: 'barley',
+      cropQualityOutlook: {
+        germinationDecayPctPer30Days: 4,
+        projectedGerminationPct: 91.5,
+      },
+    });
+    const germination = lines.find((line) => line.label === 'Germination');
+    expect(germination?.value).toContain('91.5%');
+    expect(germination?.value).toContain('4%/30d');
+    expect(germination?.tone).toBe('warning');
+  });
+
+  test('renders a bare germination test even without an outlook', () => {
+    const lines = lotQuality({
+      ...lot,
+      cropId: 'barley',
+      germinationPct: 92,
+      maltingProteinBandPct: [9, 12.5],
+    });
+    const germination = lines.find((line) => line.label === 'Germination');
+    expect(germination?.value).toBe('92%');
+    expect(germination?.tone).toBe('warning');
+    expect(lines.find((line) => line.label === 'Malting band')?.value).toBe(
+      '9–12.5%',
+    );
+  });
+
+  test('renders potato cellar rot and sugar beet storability', () => {
+    const potatoLines = lotQuality({
+      ...lot,
+      cropId: 'potato',
+      cropQualityOutlook: { potatoCellarRotSharePct: 12.5 },
+    });
+    expect(
+      potatoLines.find((line) => line.label === 'Cellar rot')?.value,
+    ).toBe('12.5%');
+    const beetLines = lotQuality({
+      ...lot,
+      cropId: 'sugar_beet',
+      cropQualityOutlook: { sugarBeetStorability: 0.86 },
+    });
+    expect(
+      beetLines.find((line) => line.label === 'Storability')?.value,
+    ).toBe('86%');
   });
 });

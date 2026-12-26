@@ -241,6 +241,7 @@ export function PerennialDesk({ context, actions, onOpenAction }: DeskProps) {
   const vintages = vintageTimeline(context.records);
   const lots = fruitLots(context.records);
   const careWindows = windowAlerts(context.records, currentDay);
+  const offerings = context.desks?.catalogues?.agritourismOfferings ?? [];
   const quick = actions
     .filter((a) => TOOL.test(`${a.toolName} ${a.description}`))
     .sort(
@@ -701,6 +702,43 @@ export function PerennialDesk({ context, actions, onOpenAction }: DeskProps) {
               </li>
             ))}
           </ol>
+        )}
+      </Panel>
+
+      <Panel title="Agritourism offerings">
+        {offerings.length === 0 ? (
+          <p className={`text-sm ${MUTED}`}>
+            No agritourism offerings are published for this run.
+          </p>
+        ) : (
+          <ul className="space-y-0.5 text-xs">
+            {offerings.map((offering) => (
+              <li
+                key={offering.id}
+                className="flex flex-wrap items-baseline gap-2"
+              >
+                <span className="font-medium">{offering.label}</span>
+                <span className="tabular-nums">
+                  {money(offering.pricePerHeadCents)}/head
+                </span>
+                <span className={`tabular-nums ${MUTED}`}>
+                  max {offering.maxHeadsPerDay} heads/day
+                </span>
+                <span className={`tabular-nums ${MUTED}`}>
+                  day {offering.seasonStartDay}–{offering.seasonEndDay}
+                </span>
+                <span className={`tabular-nums ${MUTED}`}>
+                  {offering.labourMinutesPerHead} min/head
+                </span>
+                {offering.standingDelta === 0 ? null : (
+                  <span className="tabular-nums">
+                    {offering.standingDelta > 0 ? '+' : ''}
+                    {offering.standingDelta} standing
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
         )}
       </Panel>
 

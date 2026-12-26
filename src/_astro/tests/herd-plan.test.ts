@@ -27,6 +27,7 @@ import {
   reproTimeline,
   saleBlock,
   saleGate,
+  speciesHeaderFacts,
   speciesModule,
   speciesSellable,
   standstillReadout,
@@ -624,6 +625,32 @@ describe('herd detail readers', () => {
     ]);
   });
 
+  test('keeps the treated animal ids on a withdrawal clock', () => {
+    expect(
+      treatmentClocks(
+        herd({
+          withdrawalClocks: [
+            {
+              treatmentId: 'T-3',
+              product: 'Penicillin',
+              daysRemaining: 3,
+              ticksRemaining: 12,
+              animalIds: ['A-1', 'A-2'],
+            },
+          ],
+        }),
+      ),
+    ).toEqual([
+      {
+        label: 'Penicillin',
+        days: 3,
+        treatmentId: 'T-3',
+        product: 'Penicillin',
+        animalIds: ['A-1', 'A-2'],
+      },
+    ]);
+  });
+
   test('reads egg-lay and flock only when the observation carries them', () => {
     expect(eggLayReadout(herd())).toBeUndefined();
     expect(flockReadout(herd())).toBeUndefined();
@@ -957,5 +984,26 @@ describe('wool readout', () => {
   test('is undefined without a published grade', () => {
     expect(woolReadout(herd())).toBeUndefined();
     expect(woolReadout(herd({ wool: {} }))).toBeUndefined();
+  });
+});
+
+describe('poultry flock summary header', () => {
+  test('names hen classes and condition band', () => {
+    const lines = speciesHeaderFacts(
+      herd({
+        species: 'layer',
+        healthPct: 72,
+        poultryBatches: [
+          { kind: 'layer', birdCount: 60 },
+          { kind: 'pullet', birdCount: 40 },
+        ],
+      }),
+    );
+    expect(lines.find((line) => line.label === 'Hens by class')?.value).toBe(
+      'layer 60 · pullet 40',
+    );
+    const health = lines.find((line) => line.label === 'Flock health');
+    expect(health?.value).toBe('72%');
+    expect(health?.tone).toBe('warning');
   });
 });

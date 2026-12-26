@@ -19,12 +19,9 @@ import { fuelDeliveryCostCents } from './fuel-pricing.ts';
 import { STRUCTURE_FAILED_CONDITION_PCT } from './infrastructure-service.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { bushelOnlyLotBlock } from './market-sale-paths.ts';
-import {
-  type AerationEquilibriumStamp,
-  validAerationEquilibriumPct,
-} from './storage-logistics.ts';
 import type { FarmState, InventoryLotState } from './state/types.ts';
 import {
+  type AerationEquilibriumStamp,
   BIN_PREP_MULTIPLIER_BAITED,
   BIN_PREP_MULTIPLIER_PREPPED,
   BIN_PREP_MULTIPLIER_UNPREPPED,
@@ -38,6 +35,7 @@ import {
   storageDecayBu as logisticsStorageDecayBu,
   siloHeatingRisk,
   storageAirForDay,
+  validAerationEquilibriumPct,
 } from './storage-logistics.ts';
 import { weatherForStateRead } from './weather.ts';
 
@@ -430,6 +428,60 @@ export function safeStorageMoisture(
  */
 export function grainHandlingCropIdFor(cropId: string): string {
   return cropId === 'corn_early' ? 'corn' : cropId;
+}
+
+/** The published grain-or-oilseed handling profile for one crop, if any. */
+export function grainHandlingProfileForCrop(
+  cropId: string,
+): (typeof grainHandlingCatalog.profiles)[number] | undefined {
+  const resolved = grainHandlingCropIdFor(cropId);
+  return grainHandlingCatalog.profiles.find(
+    (candidate) =>
+      candidate.crop_id === resolved &&
+      (candidate.handling_class === 'grain' ||
+        candidate.handling_class === 'oilseed'),
+  );
+}
+
+/** Crop drying gate read out of one published grain-handling profile. */
+export interface DryingGateProfile {
+  readonly safeMinPct: number;
+  readonly safeMaxPct: number;
+  readonly rateCentsPerBu: number;
+  readonly fuelGallonsPerBuPerPoint: number;
+}
+
+/**
+ * Resolves the safe-moisture band, drying fee and fuel rate for a crop.
+ * Purpose: the storage projection and drying callers share one catalog lookup
+ * instead of each reading the profile ranges independently. Owner: drying.
+ */
+export function dryingGateForCrop(
+  cropId: string,
+): DryingGateProfile | undefined {
+  const profile = grainHandlingProfileForCrop(cropId);
+  const safeMinPct = profile?.safe_storage_moisture_pct?.min;
+  const safeMaxPct = profile?.safe_storage_moisture_pct?.max;
+  if (
+    typeof safeMinPct !== 'number' ||
+    typeof safeMaxPct !== 'number' ||
+    !Number.isFinite(safeMinPct) ||
+    !Number.isFinite(safeMaxPct) ||
+    safeMaxPct <= 0
+  ) {
+    return undefined;
+  }
+  const rateRange = profile?.elevator_drying_fee_cents_per_bu_per_point;
+  const midpoint =
+    rateRange === undefined || rateRange === null
+      ? Number.NaN
+      : Math.round((rateRange.min + rateRange.max) / 2);
+  return {
+    safeMinPct,
+    safeMaxPct,
+    rateCentsPerBu: Number.isFinite(midpoint) && midpoint > 0 ? midpoint : 8,
+    fuelGallonsPerBuPerPoint: dryingFuelGalPerBuPerPoint(),
+  };
 }
 
 /**

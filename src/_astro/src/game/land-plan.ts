@@ -44,6 +44,14 @@ export interface AuctionRow {
   readonly status?: string;
   readonly openingBidCents?: number;
   readonly reserveCents?: number;
+  /** Highest competing neighbour bid per acre, when the lot publishes it. */
+  readonly topNeighbourBidCentsPerAcre?: number;
+  readonly neighbourBidCount?: number;
+  /** Auction window state: open, upcoming or closed, as the engine reports it. */
+  readonly isOpen?: boolean;
+  readonly windowCode?: string;
+  readonly daysUntilClose?: number;
+  readonly reserveCentsPerAcre?: number;
 }
 
 const PARCEL_KIND = /parcel|tract|acreage/i;
@@ -249,12 +257,30 @@ export function auctionRows(
     if (!isAuction) continue;
     const parcelId = pickString(fields, PARCEL_ID_KEY);
     const status = pickString(fields, STATUS_KEY);
+    const topNeighbourBidCentsPerAcre = pickNumber(
+      fields,
+      /top.?neighbour.?bid/i,
+    );
+    const neighbourBidCount = pickNumber(fields, /neighbour.?bid.?count/i);
+    const isOpen =
+      typeof fields['isOpen'] === 'boolean' ? fields['isOpen'] : undefined;
+    const windowCode = pickString(fields, /window.?code/i);
+    const daysUntilClose = pickNumber(fields, /days.?until.?close/i);
+    const reserveCentsPerAcre = pickNumber(fields, /reserve.?cents.?per.?acre/i);
     rows.push({
       id: record.id,
       ...(parcelId === undefined ? {} : { parcelId }),
       ...(status === undefined ? {} : { status }),
       ...(openingBidCents === undefined ? {} : { openingBidCents }),
       ...(reserveCents === undefined ? {} : { reserveCents }),
+      ...(topNeighbourBidCentsPerAcre === undefined
+        ? {}
+        : { topNeighbourBidCentsPerAcre }),
+      ...(neighbourBidCount === undefined ? {} : { neighbourBidCount }),
+      ...(isOpen === undefined ? {} : { isOpen }),
+      ...(windowCode === undefined ? {} : { windowCode }),
+      ...(daysUntilClose === undefined ? {} : { daysUntilClose }),
+      ...(reserveCentsPerAcre === undefined ? {} : { reserveCentsPerAcre }),
     });
   }
   return rows;
