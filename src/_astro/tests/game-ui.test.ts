@@ -488,6 +488,18 @@ describe('tool receipt', () => {
     expect(text).toContain('rolled back');
     expect(text).toContain('Rejected');
   });
+
+  test('names the call that stopped a batch', () => {
+    const text = textOf(
+      createElement(ToolReceipt, {
+        calls: [
+          { name: 'plant_field', fate: 'ok', failedIndex: 1 },
+          { name: 'spray_field', fate: 'rejected', failedIndex: 1 },
+        ],
+      }),
+    );
+    expect(text).toContain('stopped at call 2');
+  });
 });
 
 describe('clock', () => {

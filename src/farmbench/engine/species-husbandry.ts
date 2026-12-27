@@ -45,11 +45,11 @@ declare module './state/herd-state.ts' {
 /** Egg units credited per collected dozen. */
 const EGG_UNITS_PER_DOZEN = 12;
 /** Nightly litter condition loss on an unmanaged poultry floor. */
-const LITTER_DECAY_PER_NIGHT = 2;
+export const LITTER_DECAY_PER_NIGHT = 2;
 /** Litter below this level penalizes flock health. */
-const LOW_LITTER_PCT = 40;
+export const LOW_LITTER_PCT = 40;
 /** Health penalty applied when litter is below the low threshold. */
-const LOW_LITTER_HEALTH_PENALTY = 2;
+export const LOW_LITTER_HEALTH_PENALTY = 2;
 /** Brooder temperatures outside this band penalize chick health. */
 const BROODER_TEMP_MIN_C = 24;
 const BROODER_TEMP_MAX_C = 35;
@@ -1073,7 +1073,7 @@ export function advanceSpeciesChoresNight(
           (warm
             ? `Egg lot ${lot.id} held above ${EGG_SAFE_STORAGE_TEMP_C} C for ${ageDays}d`
             : `Egg lot ${lot.id} stored ${ageDays}d`) +
-          `: settled grade ${lot.grade ?? 'A'} to ${target} (sell_product product=eggs)`,
+          `: settled grade ${lot.grade ?? 'A'} to ${target}. Sell the eggs on the market desk before the next step down.`,
       });
     }
     inventoryChanged = true;

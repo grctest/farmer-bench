@@ -46,7 +46,14 @@ describe('yesterday outcome coverage', () => {
         },
       ],
       harvestLog: [
-        { cropId: 'corn', yearIndex: 0, day: 1, bushels: 180, acres: 40 },
+        {
+          cropId: 'corn',
+          yearIndex: 0,
+          day: 1,
+          bushels: 180,
+          acres: 40,
+          exposureLossBushels: 12,
+        },
         { cropId: 'soybean', yearIndex: 0, day: 9, bushels: 60, acres: 20 },
       ],
     };
@@ -67,7 +74,7 @@ describe('yesterday outcome coverage', () => {
       },
     ]);
     expect(observation.yesterday?.harvestsYesterday).toEqual([
-      { cropId: 'corn', bushels: 180, acres: 40 },
+      { cropId: 'corn', bushels: 180, acres: 40, exposureLossBushels: 12 },
     ]);
   });
 

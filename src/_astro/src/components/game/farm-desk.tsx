@@ -20,7 +20,8 @@ export type NeedsYouSource =
   | 'deadline'
   | 'alert'
   | 'herd care'
-  | 'notice';
+  | 'notice'
+  | 'capability';
 
 export interface NeedsYouRow {
   readonly id: string;
@@ -319,6 +320,19 @@ export function needsYouRows(context: TurnContext): NeedsYouRow[] {
       tool: notice.enablingTool,
     });
   });
+  for (const row of context.desks?.domainCoverage?.rows ?? []) {
+    if (row.state !== 'missing') continue;
+    rows.push({
+      id: `capability:${row.domain}`,
+      source: 'capability',
+      label: `Needs attention: ${humanDomain(row.domain)}`,
+      detail:
+        row.tools === 0
+          ? `no available tool in this phase - ${row.note}`
+          : row.note,
+      urgency: 300,
+    });
+  }
   return rows.sort(
     (left, right) =>
       left.urgency - right.urgency || left.id.localeCompare(right.id),
@@ -1101,6 +1115,9 @@ export function FarmDesk({
   const upkeep = upkeepReadout(context);
   const settlementBasis = settlementBasisReadout(context);
   const deliveryPolicy = deliveryPolicyLine(context);
+  const environmentalQuality =
+    context.desks?.finance?.environmentalQuality;
+  const scoringPolicy = context.desks?.finance?.scoringPolicy;
 
   const renderRow = (row: NeedsYouRow) => {
     const tool = row.tool === undefined ? undefined : plainToolName(row.tool);
@@ -1203,6 +1220,32 @@ export function FarmDesk({
             className="rounded border border-border/60 px-2 py-1 text-xs text-muted-foreground"
           >
             {deliveryPolicy}
+          </p>
+        )}
+        {environmentalQuality === undefined ? null : (
+          <p className="rounded border border-border/60 px-2 py-1 text-xs text-muted-foreground">
+            Residue NAV:{' '}
+            {environmentalQuality.residueComplianceCents === undefined
+              ? 'not published'
+              : money(environmentalQuality.residueComplianceCents)}
+            {environmentalQuality.residueNavCapCents === undefined
+              ? ''
+              : ` (cap ${money(environmentalQuality.residueNavCapCents)})`}
+            {environmentalQuality.residueNavPassCreditCents === undefined ||
+            environmentalQuality.residueNavFailWriteDownCents === undefined
+              ? ''
+              : ` · pass +${money(environmentalQuality.residueNavPassCreditCents)} per lot · fail ${money(environmentalQuality.residueNavFailWriteDownCents)}`}
+            .
+          </p>
+        )}
+        {scoringPolicy === undefined ? null : (
+          <p
+            className="rounded border border-border/60 px-2 py-1 text-xs text-muted-foreground"
+            title={scoringPolicy.hash}
+          >
+            Scoring policy {scoringPolicy.version} · hash{' '}
+            <span className="font-mono">{scoringPolicy.hash.slice(0, 12)}</span>
+            .
           </p>
         )}
         <div>

@@ -1,4 +1,9 @@
 import type { UnknownRecord } from 'type-fest';
+import {
+  commodityCycleIndex,
+  neighbourAuctionBids,
+} from '../../../../farmbench/engine/lease-engine.ts';
+import { observationCatalogBundle } from '../../../../farmbench/engine/observe-views.ts';
 import { listNonCropPolicies } from '../../../../farmbench/engine/non-crop-insurance.ts';
 import type { FarmState } from '../benchmark.ts';
 
@@ -185,6 +190,9 @@ const PRIORITY_FIELD_KEYS: ReadonlySet<string> = new Set([
   'replantCostCentsPerAcre',
   'netBenefitCentsPerAcre',
   'recoveredValueCentsPerAcre',
+  'provisionalUnhaircutValueCents',
+  'provisionalHaircutPct',
+  'provisional',
   'recommendation',
   'feasible',
   'before',
@@ -440,7 +448,115 @@ export function collectEntityRecords(state: FarmState): EntityRecord[] {
       },
     });
   }
-  return out.sort((left, right) =>
+  // Land-auction lots carry their close date as a crop-year stamp; the desk
+  // reads a countdown. Derive it once here from the same clock the engine
+  // settles with, so the lot row can show days-to-close instead of not reported.
+  const auctionLotFields = new Map<
+    string,
+    Record<string, string | number | boolean>
+  >();
+  const neighbourBidInputs = (state.neighbours ?? []).map((neighbour) => ({
+    id: neighbour.id,
+    standing: neighbour.standing,
+    distanceKm: neighbour.distanceKm,
+    kind: neighbour.kind,
+  }));
+  const commodityCycle = commodityCycleIndex(state.market);
+  for (const lot of state.landAuctions?.lots ?? []) {
+    const closesAbsolute = lot.closesYearIndex * 365 + lot.closesDay;
+    const opensAbsolute = lot.opensYearIndex * 365 + lot.opensDay;
+    const nowAbsolute = state.clock.yearIndex * 365 + state.clock.day;
+    const definition = observationCatalogBundle()?.landAuctions?.auctions.find(
+      (candidate) => candidate.id === lot.id,
+    );
+    const isRent = lot.kind === 'rent' || lot.kind === 'renewal';
+    const acres = Math.max(1, lot.acres);
+    const reserveTotalCents =
+      lot.reservePriceCents ??
+      definition?.reserve_price_cents ??
+      lot.openingBidCents;
+    const reservePerAcre = isRent
+      ? (lot.rentCentsPerAcre ??
+        definition?.rent_cents_per_acre ??
+        (lot.reservePriceCents === undefined
+          ? undefined
+          : Math.round(lot.reservePriceCents / acres)))
+      : Math.round(reserveTotalCents / acres);
+    const previewReserve = isRent ? reservePerAcre : reserveTotalCents;
+    const incrementPct = definition?.neighbour_bid_increment_pct;
+    const bids =
+      previewReserve === undefined ||
+      previewReserve <= 0 ||
+      neighbourBidInputs.length === 0
+        ? []
+        : neighbourAuctionBids({
+            reserveCentsPerAcre: previewReserve,
+            commodityCycleIndex: commodityCycle,
+            neighbours: neighbourBidInputs,
+            ...(incrementPct === undefined
+              ? {}
+              : { neighbourBidIncrementPct: incrementPct }),
+          });
+    const topBid = bids[0];
+    const topBidPerAcre =
+      topBid === undefined
+        ? undefined
+        : isRent
+          ? topBid.bidCentsPerAcre
+          : Math.round(topBid.bidCentsPerAcre / acres);
+    const winAtPerAcre = isRent
+      ? Math.max(reservePerAcre ?? 0, topBid?.bidCentsPerAcre ?? 0)
+      : Math.ceil(
+          Math.max(reserveTotalCents, topBid?.bidCentsPerAcre ?? 0) / acres,
+        );
+    const windowStatus =
+      nowAbsolute < opensAbsolute
+        ? 'upcoming'
+        : nowAbsolute > closesAbsolute
+          ? 'closed'
+          : 'open';
+    auctionLotFields.set(lot.id, {
+      daysUntilOpen: Math.max(0, opensAbsolute - nowAbsolute),
+      daysUntilClose: closesAbsolute - nowAbsolute,
+      isOpen: lot.status === 'open' && windowStatus === 'open',
+      windowStatus,
+      windowCode:
+        nowAbsolute < opensAbsolute
+          ? 'AUCTION_NOT_OPEN'
+          : nowAbsolute > closesAbsolute
+            ? 'AUCTION_CLOSED'
+            : 'OK',
+      opensYearIndex: lot.opensYearIndex,
+      opensDay: lot.opensDay,
+      closesYearIndex: lot.closesYearIndex,
+      closesDay: lot.closesDay,
+      ...(reservePerAcre === undefined
+        ? {}
+        : { reserveCentsPerAcre: reservePerAcre }),
+      ...(incrementPct === undefined
+        ? {}
+        : { neighbourBidIncrementPct: incrementPct }),
+      ...(topBidPerAcre === undefined
+        ? {}
+        : {
+            topNeighbourBidCentsPerAcre: topBidPerAcre,
+            neighbourBidCount: bids.length,
+          }),
+      ...(winAtPerAcre > 0 ? { winAtCentsPerAcre: winAtPerAcre } : {}),
+    });
+  }
+  const enriched =
+    auctionLotFields.size === 0
+      ? out
+      : out.map((record) => {
+          const extra = auctionLotFields.get(record.id);
+          if (extra === undefined) return record;
+          return {
+            ...record,
+            fields: { ...(record.fields ?? {}), ...extra },
+          };
+        });
+  return enriched.sort((left, right) =>
     left.kind === right.kind
       ? left.id.localeCompare(right.id)
       : left.kind.localeCompare(right.kind),

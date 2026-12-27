@@ -35,6 +35,7 @@ import {
 } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { buildEntityOptions } from '@/game/entity-options';
+import { toolLabel } from '@/game/tool-labels';
 import {
   canAddToPlan,
   MAX_PLAN_CALLS,
@@ -288,6 +289,32 @@ function PlayScreenInner() {
     (session.status === 'completed' ||
       session.status === 'failed' ||
       session.status === 'stopped');
+  const advanceDisabledReason =
+    busy || dispatching
+      ? 'A turn is already being dispatched.'
+      : terminal
+        ? 'The run is finished; no more phases can be advanced.'
+        : undefined;
+  const submissionBlockReason =
+    terminal
+      ? 'The run is finished; no more calls can be submitted.'
+      : dispatching
+        ? 'A turn is already being dispatched.'
+        : busy
+          ? 'Wait for the current request to finish.'
+          : context === undefined
+            ? 'Loading the farm…'
+            : undefined;
+  const submitDisabledReason =
+    submissionBlockReason ??
+    (staged.length === 0
+      ? 'Stage at least one call first.'
+      : submitBlock?.ok === false
+        ? submitBlock.reason
+        : undefined);
+  const previewDisabledReason =
+    submissionBlockReason ??
+    (staged.length === 0 ? 'Stage at least one call first.' : undefined);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
@@ -631,6 +658,7 @@ function PlayScreenInner() {
                     size="sm"
                     variant="outline"
                     disabled={busy || dispatching || terminal}
+                    title={advanceDisabledReason}
                     onClick={() => advance('phase')}
                   >
                     Advance phase
@@ -639,6 +667,7 @@ function PlayScreenInner() {
                     size="sm"
                     variant="outline"
                     disabled={busy || dispatching || terminal}
+                    title={advanceDisabledReason}
                     onClick={() => advance('day')}
                   >
                     Advance day
@@ -647,11 +676,17 @@ function PlayScreenInner() {
                     size="sm"
                     variant="outline"
                     disabled={busy || dispatching || terminal}
+                    title={advanceDisabledReason}
                     onClick={() => advance('reflection')}
                   >
                     Reflection
                   </Button>
                 </div>
+                {advanceDisabledReason === undefined ? null : (
+                  <p className="text-[11px] text-muted-foreground">
+                    {advanceDisabledReason}
+                  </p>
+                )}
               </CardContent>
             </Card>
           )}
@@ -680,7 +715,9 @@ function PlayScreenInner() {
                         {result.ok ? 'ok' : (result.code ?? 'failed')}
                       </Badge>
                       <span className="font-mono text-xs">
-                        {result.name ?? 'unknown tool'}
+                        {result.name === undefined
+                          ? 'Unknown action'
+                          : toolLabel(result.name)}
                       </span>
                       {result.message === undefined ? null : (
                         <span className="text-xs text-muted-foreground">
@@ -989,6 +1026,7 @@ function PlayScreenInner() {
                     terminal ||
                     context === undefined
                   }
+                  title={submitDisabledReason}
                 >
                   Submit {staged.length} call{staged.length === 1 ? '' : 's'}
                 </Button>
@@ -996,6 +1034,7 @@ function PlayScreenInner() {
                   size="sm"
                   variant="outline"
                   disabled={busy || staged.length === 0}
+                  title={previewDisabledReason}
                   onClick={() =>
                     void act(async () => {
                       const response = await api.previewCalls(
@@ -1012,6 +1051,11 @@ function PlayScreenInner() {
                   size="sm"
                   variant="outline"
                   disabled={staged.length === 0}
+                  title={
+                    staged.length === 0
+                      ? 'Stage at least one call first.'
+                      : undefined
+                  }
                   onClick={() => {
                     setStaged([]);
                     setPreview([]);
@@ -1020,6 +1064,12 @@ function PlayScreenInner() {
                   Clear
                 </Button>
               </div>
+              {(submitDisabledReason ?? previewDisabledReason) ===
+              undefined ? null : (
+                <p className="text-[11px] text-muted-foreground">
+                  {submitDisabledReason ?? previewDisabledReason}
+                </p>
+              )}
               <PreviewResults results={preview} />
             </CardContent>
           </Card>

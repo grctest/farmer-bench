@@ -76,7 +76,7 @@ describe('notices tab', () => {
     window.document.body.innerHTML = markup;
     const text = window.document.body.textContent ?? '';
     expect(text).toContain('143');
-    expect(text).toContain('showing 2 of 2');
+    expect(text).toContain('showing the newest 2 of 2 matching');
     expect(text).toContain('141 dropped by the engine cap');
     expect(text).toContain('5 carry an action');
   });
@@ -91,8 +91,8 @@ describe('notices tab', () => {
     const window = new Window();
     window.document.body.innerHTML = markup;
     const text = window.document.body.textContent ?? '';
-    expect(text).toContain('Showing 10 of 12 kept notices');
-    expect(text).not.toContain('Notice 11');
+    expect(text).toContain('Showing the newest 10 of 12 matching notices');
+    expect((text.match(/Copy id/g) ?? []).length).toBe(10);
   });
 
   test('renders an enabling tool as a button when a handler exists', () => {
@@ -104,7 +104,18 @@ describe('notices tab', () => {
       }),
     );
     expect(markup).toContain('<button');
-    expect(markup).toContain('get_field_status');
+    expect(markup).toContain('Check field status');
+  });
+
+  test('translates the notice code beside its message', () => {
+    const markup = renderToStaticMarkup(
+      createElement(NoticesTab, {
+        notices: [notice(1, { code: 'LIGHTNING_WINDOW' })],
+        total: 1,
+      }),
+    );
+    expect(markup).toContain('LIGHTNING_WINDOW');
+    expect(markup).not.toContain('>LIGHTNING_WINDOW<');
   });
 });
 

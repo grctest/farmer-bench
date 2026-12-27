@@ -3,6 +3,7 @@ import type { UnknownRecord } from 'type-fest';
 import type { TurnContext } from '@/api/types.ts';
 import { money } from '@/lib/format';
 import { argFamily, fieldHintFor } from './action-fields';
+import { harvestReadiness } from './crop-plan';
 import { thresholdMeaning } from './crew-plan';
 import { adviceSourceRows, subscriptionPlans } from './sensor-plan';
 import type { GameActionView, GameChoice } from './types';
@@ -438,6 +439,165 @@ function buyMachineLines(
   ];
 }
 
+function hireLines(
+  choice: GameChoice,
+  context: TurnContext,
+): ActionSummaryLine[] {
+  const role = chosen(choice, 'role');
+  const wage = chosenNumber(choice, 'hourlywagecents');
+  const crew = context.workers.filter((worker) => worker.owner !== true);
+  const wages = crew
+    .map((worker) => worker.wageCentsPerHour)
+    .filter((value): value is number => typeof value === 'number');
+  const minWage = wages.length === 0 ? undefined : Math.min(...wages);
+  const maxWage = wages.length === 0 ? undefined : Math.max(...wages);
+  const outOfBand =
+    wage !== undefined &&
+    minWage !== undefined &&
+    maxWage !== undefined &&
+    (wage < minWage || wage > maxWage);
+  return [
+    ...(typeof role === 'string' && role.length > 0
+      ? [{ label: 'Role', value: humanLabel(role) }]
+      : []),
+    {
+      label: 'Crew now',
+      value: `${crew.length} worker${crew.length === 1 ? '' : 's'}`,
+      tone: 'muted',
+    },
+    ...(minWage === undefined || maxWage === undefined
+      ? [
+          {
+            label: 'Current wage band',
+            value: 'not published',
+            tone: 'muted' as const,
+          },
+        ]
+      : [
+          {
+            label: 'Current wage band',
+            value: `${money(minWage)}-${money(maxWage)}/h`,
+            tone: 'muted' as const,
+          },
+        ]),
+    ...(wage === undefined
+      ? []
+      : [
+          {
+            label: 'Offer wage',
+            value: `${money(wage)}/h`,
+            tone: outOfBand ? ('warning' as const) : ('muted' as const),
+          },
+          {
+            label: 'Shift cost (8 h)',
+            value: `${money(wage * 8)} est.`,
+            tone: 'muted' as const,
+          },
+        ]),
+  ];
+}
+
+function harvestLines(
+  choice: GameChoice,
+  context: TurnContext,
+): ActionSummaryLine[] {
+  const fieldId = chosenTarget(choice);
+  if (fieldId === undefined) {
+    return [
+      {
+        label: 'Field',
+        value: 'Choose a field to read its harvest readiness.',
+        tone: 'muted',
+      },
+    ];
+  }
+  const field = context.fields
+    .map(asRecord)
+    .find(
+      (row) =>
+        pickString(row, ['fieldId', 'field_id', 'id']) === fieldId,
+    );
+  if (field === undefined) {
+    return [
+      { label: 'Field', value: `${fieldId} not found in view.`, tone: 'warning' },
+    ];
+  }
+  const stand = asRecord(field['crop']);
+  const cropId = pickString(stand, ['id', 'cropId']);
+  const crop =
+    cropId === undefined
+      ? undefined
+      : context.crops
+          .map(asRecord)
+          .find((row) => pickString(row, ['cropId', 'id']) === cropId);
+  const cropName =
+    crop === undefined
+      ? (cropId ?? 'crop')
+      : (pickString(crop, ['name']) ?? cropId ?? 'crop');
+  const acres = pickNumber(field, ['acres']);
+  const readiness = harvestReadiness(field, crop);
+  const ceiling = crop === undefined ? undefined : asRecord(crop['yieldCeiling']);
+  const ceilingQty = pickNumber(ceiling, ['quantity']);
+  const ceilingUnit = pickString(ceiling, ['unit']);
+  const expectedYield =
+    acres === undefined || ceilingQty === undefined
+      ? undefined
+      : Math.round(acres * ceilingQty * 10) / 10;
+  return [
+    { label: 'Crop', value: cropName },
+    ...(acres === undefined
+      ? []
+      : [
+          {
+            label: 'Field size',
+            value: `${acres} ac`,
+            tone: 'muted' as const,
+          },
+        ]),
+    {
+      label: 'Harvest ready',
+      value: readiness.ready ? 'yes' : 'not yet',
+      tone: readiness.ready ? 'success' : 'warning',
+    },
+    ...(readiness.reasons.length === 0
+      ? []
+      : [
+          {
+            label: 'Readiness',
+            value: readiness.reasons.slice(0, 2).join(' '),
+            tone: 'muted' as const,
+          },
+        ]),
+    ...(ceilingQty === undefined
+      ? [
+          {
+            label: 'Yield ceiling',
+            value: 'not published',
+            tone: 'muted' as const,
+          },
+        ]
+      : [
+          {
+            label: 'Yield ceiling',
+            value: `${ceilingQty}${ceilingUnit === undefined ? '' : ` ${ceilingUnit}`}`,
+          },
+        ]),
+    ...(expectedYield === undefined
+      ? []
+      : [
+          {
+            label: 'Est. yield',
+            value: `${expectedYield}${
+              ceilingUnit === undefined
+                ? ''
+                : ` ${ceilingUnit.replace(/\/ac$/, '')}`
+            } est.`,
+            tone: 'muted' as const,
+          },
+        ]),
+  ];
+}
+
 function sellLines(
   choice: GameChoice,
   context: TurnContext,
@@ -468,6 +628,7 @@ function sellLines(
     product === undefined
       ? humanLabel(productId)
       : (pickString(product, ['name', 'label']) ?? humanLabel(productId));
+  const terms = context.desks?.sales?.buyerTerms;
   return [
     { label: 'Product', value: productName },
     {
@@ -489,6 +650,31 @@ function sellLines(
           {
             label: 'Gross at quote',
             value: `${money(gross)} est.`,
+            tone: 'muted' as const,
+          },
+        ]),
+    ...(terms === undefined
+      ? []
+      : [
+          {
+            label: 'Buyer terms',
+            value: `${terms.standingBand ?? 'unrated'} · ×${Math.round(terms.priceMultiplier * 100) / 100}${
+              terms.blacklisted.length === 0
+                ? ''
+                : ` · blacklisted: ${terms.blacklisted.join(', ')}`
+            }`,
+            tone:
+              terms.blacklisted.length > 0 || terms.priceMultiplier < 1
+                ? ('warning' as const)
+                : ('muted' as const),
+          },
+        ]),
+    ...(terms === undefined || gross === undefined
+      ? []
+      : [
+          {
+            label: 'Net at buyer terms',
+            value: `${money(Math.round(gross * terms.priceMultiplier))} est.`,
             tone: 'muted' as const,
           },
         ]),
@@ -878,9 +1064,54 @@ function energyLines(
   const energy = context.desks?.sales?.energyExport;
   const diversified = asRecord(context.desks?.ecology?.diversified);
   const technology = chosen(choice, 'technology');
+  const fieldId = chosenTarget(choice);
+  const energyQuotes = Array.isArray(diversified['energyQuotes'])
+    ? diversified['energyQuotes'].map(asRecord)
+    : [];
+  const quote =
+    typeof technology === 'string' && fieldId !== undefined
+      ? energyQuotes.find(
+          (entry) =>
+            entry['fieldId'] === fieldId &&
+            entry['technology'] === technology,
+        )
+      : undefined;
   const lines: ActionSummaryLine[] = [];
   if (typeof technology === 'string') {
     lines.push({ label: 'Technology', value: humanLabel(technology) });
+  }
+  if (quote !== undefined) {
+    const capital = quote['capitalCents'];
+    const annual = quote['annualRevenueCents'];
+    const payback = quote['paybackYears'];
+    const capacity = quote['capacityKw'];
+    if (typeof capital === 'number') {
+      lines.push({
+        label: 'Capital cost',
+        value: `${money(capital)}${
+          quote['affordable'] === false ? ' (exceeds cash)' : ''
+        }`,
+        tone: quote['affordable'] === false ? 'warning' : 'info',
+      });
+    }
+    if (typeof capacity === 'number') {
+      lines.push({
+        label: 'Capacity after',
+        value: `${Math.round(capacity * 10) / 10} kW`,
+      });
+    }
+    if (typeof annual === 'number') {
+      lines.push({
+        label: 'Annual revenue (estimate)',
+        value: `${money(annual)}/year est.`,
+      });
+    }
+    if (typeof payback === 'number') {
+      lines.push({
+        label: 'Payback',
+        value: `${Math.round(payback * 10) / 10} years`,
+      });
+    }
   }
   const energySites = diversified['energySites'];
   if (typeof energySites === 'number') {
@@ -1032,6 +1263,21 @@ function plantLines(
       ? undefined
       : Math.round(price * seedUnits);
   const cash = context.finance?.cashCents;
+  const seedProductId = typeof productId === 'string' ? productId : undefined;
+  const onHand =
+    seedProductId === undefined
+      ? undefined
+      : context.inventory
+          .map(asRecord)
+          .filter(
+            (entry) =>
+              pickString(entry, ['productId', 'product_id', 'id']) ===
+              seedProductId,
+          )
+          .reduce(
+            (sum, entry) => sum + (pickNumber(entry, ['quantity']) ?? 0),
+            0,
+          );
   const fieldId = chosenTarget(choice);
   const field =
     fieldId === undefined
@@ -1051,6 +1297,14 @@ function plantLines(
     crop === undefined
       ? undefined
       : dateWindow(asRecord(crop['harvestWindow'])['window']);
+  const machineId = chosen(choice, 'machine');
+  const machine =
+    typeof machineId === 'string'
+      ? context.machines.find((entry) => entry.machineId === machineId)
+      : undefined;
+  const planterCalibration = machine?.calibration?.find((entry) =>
+    /planter/i.test(entry.kind),
+  );
   return [
     {
       label: 'Crop',
@@ -1070,6 +1324,25 @@ function plantLines(
             label: 'Seed',
             value: `${seedUnits}${unit === undefined ? ' units' : ` ${unit}`}`,
             tone: 'muted' as const,
+          },
+        ]),
+    ...(seedUnits === undefined
+      ? []
+      : [
+          {
+            label: 'Seed on hand',
+            value:
+              onHand === undefined
+                ? 'choose a seed product to compare stock'
+                : onHand >= seedUnits
+                  ? `${onHand}${unit === undefined ? '' : ` ${unit}`} - covers the pass`
+                  : `${onHand}${unit === undefined ? '' : ` ${unit}`} - short ${seedUnits - onHand}`,
+            tone:
+              onHand === undefined
+                ? ('muted' as const)
+                : onHand >= seedUnits
+                  ? ('success' as const)
+                  : ('warning' as const),
           },
         ]),
     {
@@ -1107,6 +1380,21 @@ function plantLines(
             label: 'Harvest window',
             value: harvestWindow,
             tone: 'muted' as const,
+          },
+        ]),
+    ...(planterCalibration === undefined
+      ? []
+      : [
+          {
+            label: 'Planter calibration',
+            value: planterCalibration.overdue
+              ? 'overdue - extra fuel and off-target seeding until recalibrated'
+              : planterCalibration.dueDayOrdinal === undefined
+                ? 'calibrated'
+                : `next due day ${planterCalibration.dueDayOrdinal}`,
+            tone: planterCalibration.overdue
+              ? ('warning' as const)
+              : ('muted' as const),
           },
         ]),
   ];
@@ -1162,6 +1450,46 @@ function autonomyLines(choice: GameChoice): ActionSummaryLine[] {
  * Read-only estimate lines shown above the Review button. Every number is
  * derived from the served context; nothing here promises a settled price.
  */
+function repairMachineLines(
+  choice: GameChoice,
+  context: TurnContext,
+): ActionSummaryLine[] {
+  const target = chosenTarget(choice);
+  if (target === undefined) return [];
+  const machine = context.machines.find((row) => row.machineId === target);
+  if (machine === undefined) return [];
+  return [
+    {
+      label: 'Condition',
+      value: `${Math.round(machine.condition)}%`,
+      tone: machine.condition < 40 ? 'warning' : 'muted',
+    },
+    {
+      label: 'Resale value',
+      value: money(machine.resaleValueCents),
+      tone: 'muted',
+    },
+    ...(machine.repairTimeDays === undefined
+      ? []
+      : [
+          {
+            label: 'Downtime',
+            value: `${machine.repairTimeDays} day${machine.repairTimeDays === 1 ? '' : 's'}`,
+            tone: 'muted' as const,
+          },
+        ]),
+    ...(machine.outOfService === true
+      ? [
+          {
+            label: 'State',
+            value: 'out of service',
+            tone: 'warning' as const,
+          },
+        ]
+      : []),
+  ];
+}
+
 export function actionSummaryLines(input: {
   readonly action: GameActionView;
   readonly choice: GameChoice;
@@ -1186,6 +1514,8 @@ export function actionSummaryLines(input: {
   const specific = (() => {
     if (action.toolName === 'set_autonomy_policy') return autonomyLines(choice);
     switch (action.id) {
+      case 'repair-machine':
+        return repairMachineLines(choice, context);
       case 'order-input':
         return orderLines(choice, context);
       case 'plant':
@@ -1202,6 +1532,10 @@ export function actionSummaryLines(input: {
         return irrigateLines(choice, context);
       case 'spray':
         return sprayLines(choice, context);
+      case 'harvest':
+        return harvestLines(choice, context);
+      case 'hire-worker':
+        return hireLines(choice, context);
       case 'request-advice':
         return adviceLines(choice, context);
       case 'energy':
@@ -1215,6 +1549,8 @@ export function actionSummaryLines(input: {
     }
     if (/attend/.test(action.toolName)) return attendLines(choice, context);
     if (/spray/.test(action.toolName)) return sprayLines(choice, context);
+    if (/harvest/.test(action.toolName)) return harvestLines(choice, context);
+    if (/hire_worker|hire-worker/.test(action.toolName)) return hireLines(choice, context);
     if (/advice|advisor/.test(action.toolName)) {
       return adviceLines(choice, context);
     }

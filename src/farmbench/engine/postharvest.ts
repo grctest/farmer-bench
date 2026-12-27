@@ -668,6 +668,7 @@ export function processHarvestLot(
     grade: flowerLot
       ? (lot.grade ?? lot.storageQuality?.flowerQuality?.grade ?? 'florist_c')
       : postharvestProduceGrade(lot, profile.grade),
+    preProcessingGrade: lot.grade ?? null,
     ...(flowerLot && lot.storageQuality !== undefined
       ? { storageQuality: lot.storageQuality }
       : {}),

@@ -431,6 +431,10 @@ export function preventedPlantingCentsForCrop(
 }
 
 // @lat: [[enterprise-economics#Enterprise economics#Upkeep, insurance, and lending]]
+/** Published APH history window: 4-10 crop years averaged into the yield. */
+export const APH_MINIMUM_YEARS = 4;
+export const APH_MAXIMUM_YEARS = 10;
+
 /** Approved actual production history from the most recent 4-10 crop years. */
 export function aphYieldFromHistory(
   yields: readonly number[],
@@ -440,8 +444,8 @@ export function aphYieldFromHistory(
     readonly replacementYield?: number;
   } = {},
 ): number {
-  const minimumYears = options.minimumYears ?? 4;
-  const maximumYears = options.maximumYears ?? 10;
+  const minimumYears = options.minimumYears ?? APH_MINIMUM_YEARS;
+  const maximumYears = options.maximumYears ?? APH_MAXIMUM_YEARS;
   if (!Number.isInteger(minimumYears) || minimumYears < 1) {
     throw new RangeError('minimum APH years must be a positive integer');
   }

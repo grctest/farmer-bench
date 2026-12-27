@@ -183,3 +183,17 @@ describe('lime card projections', () => {
     });
   });
 });
+
+describe('lime age projection', () => {
+  test('carries seasonsSinceApplication and stale reason from the published lime block', () => {
+    const [row] = limeFieldRows([
+      {
+        id: 'F-1',
+        acres: 40,
+        lime: { seasonsSinceApplication: 3, reason: 'lime_stale_within_horizon_without_retest' },
+      },
+    ]);
+    expect(row?.limeAgeSeasons).toBe(3);
+    expect(row?.staleReason).toBe('lime_stale_within_horizon_without_retest');
+  });
+});

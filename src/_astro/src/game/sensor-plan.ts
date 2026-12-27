@@ -207,6 +207,12 @@ export interface SubscriptionPlan {
   readonly durationDays: number;
   readonly coveredSourceIds: readonly string[];
   readonly enablingTool?: string;
+  /** Days the plan removes from a covered advice read's lag, when published. */
+  readonly lagReductionDays?: number;
+  /** Engine-expected combined noise multiplier if this plan is bought. */
+  readonly expectedNoiseMultiplier?: number;
+  /** Percent reduction from the current combined subscription noise. */
+  readonly expectedNoiseReductionPct?: number;
 }
 
 /**
@@ -239,6 +245,15 @@ export function subscriptionPlans(source: unknown): SubscriptionPlan[] {
         ...(typeof plan['enablingTool'] === 'string'
           ? { enablingTool: plan['enablingTool'] }
           : {}),
+        ...(typeof plan['lagReductionDays'] === 'number'
+          ? { lagReductionDays: plan['lagReductionDays'] }
+          : {}),
+        ...(typeof plan['expectedNoiseMultiplier'] === 'number'
+          ? { expectedNoiseMultiplier: plan['expectedNoiseMultiplier'] }
+          : {}),
+        ...(typeof plan['expectedNoiseReductionPct'] === 'number'
+          ? { expectedNoiseReductionPct: plan['expectedNoiseReductionPct'] }
+          : {}),
       },
     ];
   });
@@ -249,6 +264,10 @@ export interface AdviceSourceRow {
   readonly kind: string;
   readonly accuracy?: number;
   readonly bias?: number;
+  /** Published accuracy-minus-bias trust score for the source. */
+  readonly biasScore?: number;
+  /** Fidelity multiplier the source applies to its published band. */
+  readonly qualityMultiplier?: number;
   readonly costCents?: number;
   readonly lagDays?: number;
   readonly ownerHours?: number;
@@ -269,6 +288,8 @@ export function adviceSourceRows(source: unknown): AdviceSourceRow[] {
     if (typeof id !== 'string' || id.length === 0) return [];
     const accuracy = toNumber(row['accuracy']);
     const bias = toNumber(row['bias']);
+    const biasScore = toNumber(row['biasScore']);
+    const qualityMultiplier = toNumber(row['qualityMultiplier']);
     const costCents = toNumber(row['costCents']);
     const lagDays = toNumber(row['lagDays']);
     const ownerHours = toNumber(row['ownerHours']);
@@ -278,6 +299,8 @@ export function adviceSourceRows(source: unknown): AdviceSourceRow[] {
         kind: typeof row['kind'] === 'string' ? row['kind'] : 'advisor',
         ...(accuracy === undefined ? {} : { accuracy }),
         ...(bias === undefined ? {} : { bias }),
+        ...(biasScore === undefined ? {} : { biasScore }),
+        ...(qualityMultiplier === undefined ? {} : { qualityMultiplier }),
         ...(costCents === undefined ? {} : { costCents }),
         ...(lagDays === undefined ? {} : { lagDays }),
         ...(ownerHours === undefined ? {} : { ownerHours }),
@@ -291,6 +314,7 @@ export interface SubscriptionStatusRow {
   readonly id: string;
   readonly term?: number;
   readonly expiresDay?: number;
+  readonly expiresYearIndex?: number;
   readonly daysLeft?: number;
   readonly active: boolean;
   /** Days removed from a covered source's lag while this plan is active. */
@@ -309,6 +333,7 @@ export function subscriptionStatus(
   records: readonly EntityRecordView[],
   currentDay: number,
   plans: readonly SubscriptionPlan[] = [],
+  currentYearIndex?: number,
 ): SubscriptionStatusRow[] {
   return records
     .filter((record) => SUBSCRIPTION_KIND.test(record.kind))
@@ -321,8 +346,21 @@ export function subscriptionStatus(
           ? undefined
           : plan.durationDays);
       const expiresDay = firstNumber(facts, /expires?Day|expiryDay|endDay/i);
+      const expiresYearIndex = firstNumber(
+        facts,
+        /expir(?:es|y|ation).*(year|index)|(year|index).*expir/i,
+      );
+      // Compare on the full absolute day ordinal when the record carries a
+      // year index, so a year-boundary subscription does not read as active
+      // for a whole extra year.
       const daysLeft =
-        expiresDay === undefined ? undefined : expiresDay - currentDay;
+        expiresDay === undefined
+          ? undefined
+          : expiresYearIndex !== undefined && currentYearIndex !== undefined
+            ? expiresYearIndex * 365 +
+              expiresDay -
+              (currentYearIndex * 365 + currentDay)
+            : expiresDay - currentDay;
       const status = firstString(facts, /status|state/i);
       const active =
         (status === undefined ||
@@ -335,6 +373,7 @@ export function subscriptionStatus(
         id: record.id,
         ...(term === undefined ? {} : { term }),
         ...(expiresDay === undefined ? {} : { expiresDay }),
+        ...(expiresYearIndex === undefined ? {} : { expiresYearIndex }),
         ...(daysLeft === undefined ? {} : { daysLeft }),
         active,
         ...(lagReductionDays === undefined ? {} : { lagReductionDays }),

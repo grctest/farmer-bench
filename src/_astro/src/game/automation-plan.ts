@@ -462,11 +462,14 @@ export interface AutomationAssetCard {
   readonly serviceCostCents?: number;
   readonly serviceDueDay?: number;
   readonly powerKw?: number;
+  /** True when the asset's rated draw is met; absent when not published. */
+  readonly powered?: boolean;
   readonly ruleKind?: string;
   readonly ruleBound: boolean;
   readonly targetId?: string;
   readonly hoursSavedPerDay?: number;
   readonly hoursStillRequiredPerDay?: number;
+  readonly milkingEffect?: string;
   readonly lastRunApplied?: boolean;
   readonly lastRunReason?: string;
   readonly enablingTool?: string;
@@ -511,6 +514,8 @@ export interface AutomationStatusSlice {
   readonly hoursSavedPerDay?: number;
   readonly hoursStillRequiredPerDay?: number;
   readonly maxAssets?: number;
+  /** Per-kind purchase gates and running costs, before an install is refused. */
+  readonly catalog?: readonly AutomationCatalogRow[];
   readonly lastNightDay?: number;
   /** Per-rule outcomes of the last Night pass, bounded. */
   readonly lastNightExecutions?: readonly AutomationNightExecution[];
@@ -519,6 +524,22 @@ export interface AutomationStatusSlice {
   readonly ruleCount?: number;
   /** Schedulable rule kinds the Night tick can execute. */
   readonly ruleKinds?: readonly string[];
+}
+
+/** One automation asset kind's published purchase gates and costs. */
+export interface AutomationCatalogRow {
+  readonly kind: string;
+  readonly label: string;
+  readonly capitalCents: number;
+  readonly annualMaintenanceCents: number;
+  readonly powerKw: number;
+  readonly hoursSavedPerDay: number;
+  readonly hoursStillRequiredPerDay: number;
+  readonly minScale?: number;
+  readonly scaleBasis?: 'head' | 'acres';
+  readonly ruleKind: string;
+  readonly targetSpeciesIds?: readonly string[];
+  readonly needsPivot?: boolean;
 }
 
 function fieldNumber(
@@ -582,6 +603,9 @@ export function automationStatusSlice(raw: unknown): AutomationStatusSlice {
         ...(serviceCostCents === undefined ? {} : { serviceCostCents }),
         ...(serviceDueDay === undefined ? {} : { serviceDueDay }),
         ...(powerKw === undefined ? {} : { powerKw }),
+        ...(typeof asset['powered'] === 'boolean'
+          ? { powered: asset['powered'] }
+          : {}),
         ...(typeof ruleKind === 'string' && ruleKind.length > 0
           ? { ruleKind }
           : {}),
@@ -593,6 +617,10 @@ export function automationStatusSlice(raw: unknown): AutomationStatusSlice {
         ...(hoursStillRequiredPerDay === undefined
           ? {}
           : { hoursStillRequiredPerDay }),
+        ...(typeof asset['milkingEffect'] === 'string' &&
+        asset['milkingEffect'].length > 0
+          ? { milkingEffect: asset['milkingEffect'] }
+          : {}),
         ...(typeof applied === 'boolean' ? { lastRunApplied: applied } : {}),
         ...(typeof reason === 'string' && reason.length > 0
           ? { lastRunReason: reason }
@@ -612,6 +640,41 @@ export function automationStatusSlice(raw: unknown): AutomationStatusSlice {
     'hoursStillRequiredPerDay',
   );
   const maxAssets = fieldNumber(record, 'maxAssets');
+  const catalog = (Array.isArray(record['catalog']) ? record['catalog'] : [])
+    .slice(0, 40)
+    .flatMap((entry): AutomationCatalogRow[] => {
+      const row = asRecord(entry);
+      const kind = row['kind'];
+      if (typeof kind !== 'string' || kind.length === 0) return [];
+      const label = row['label'];
+      const scaleBasis = row['scaleBasis'];
+      const targetSpeciesIds = Array.isArray(row['targetSpeciesIds'])
+        ? row['targetSpeciesIds'].filter(
+            (id): id is string => typeof id === 'string' && id.length > 0,
+          )
+        : [];
+      const minScale = fieldNumber(row, 'minScale');
+      return [
+        {
+          kind,
+          label: typeof label === 'string' && label.length > 0 ? label : kind,
+          capitalCents: fieldNumber(row, 'capitalCents') ?? 0,
+          annualMaintenanceCents:
+            fieldNumber(row, 'annualMaintenanceCents') ?? 0,
+          powerKw: fieldNumber(row, 'powerKw') ?? 0,
+          hoursSavedPerDay: fieldNumber(row, 'hoursSavedPerDay') ?? 0,
+          hoursStillRequiredPerDay:
+            fieldNumber(row, 'hoursStillRequiredPerDay') ?? 0,
+          ...(minScale === undefined ? {} : { minScale }),
+          ...(scaleBasis === 'head' || scaleBasis === 'acres'
+            ? { scaleBasis }
+            : {}),
+          ruleKind: typeof row['ruleKind'] === 'string' ? row['ruleKind'] : '',
+          ...(targetSpeciesIds.length === 0 ? {} : { targetSpeciesIds }),
+          ...(row['needsPivot'] === true ? { needsPivot: true } : {}),
+        },
+      ];
+    });
   const lastNight = asRecord(record['lastNight']);
   const lastNightDay = fieldNumber(lastNight, 'day');
   const lastNightExecutions = (
@@ -688,6 +751,7 @@ export function automationStatusSlice(raw: unknown): AutomationStatusSlice {
       ? {}
       : { hoursStillRequiredPerDay }),
     ...(maxAssets === undefined ? {} : { maxAssets }),
+    ...(catalog.length === 0 ? {} : { catalog }),
     ...(lastNightDay === undefined ? {} : { lastNightDay }),
     ...(lastNightExecutions.length === 0 ? {} : { lastNightExecutions }),
     ...(rules.length === 0 ? {} : { rules }),

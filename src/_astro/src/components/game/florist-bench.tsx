@@ -112,6 +112,22 @@ export function FloristBench({
       ),
     );
   if (lots.length === 0 && !activeEnterprise && !flowerEvidence) return null;
+  if (lots.length === 0 && !activeEnterprise) {
+    // The desk was opened by a flower domain/cooler/action but holds no lots
+    // yet: say so instead of returning nothing.
+    return (
+      <section
+        aria-label="Florist bench"
+        className="space-y-1 rounded border border-dashed p-2 text-xs"
+      >
+        <h3 className="font-medium">Florist bench</h3>
+        <p className={MUTED}>
+          No flower lots yet. Plant a flower crop, hire a flower cutter or open
+          a flower enterprise to start cutting bunches.
+        </p>
+      </section>
+    );
+  }
   const priceByProduct = new Map(
     context.marketPrices.map((price) => [price.productId, price]),
   );
@@ -457,7 +473,11 @@ export function FloristBench({
                     : ''}
                 </p>
                 <p className="text-[11px]">
-                  {gradeLadder(lot.flowerGrade, FLORIST_GRADE_LADDER).rungs.map(
+                  {gradeLadder(
+                    lot.flowerGrade,
+                    FLORIST_GRADE_LADDER,
+                    lot.preProcessingGrade,
+                  ).rungs.map(
                     (rung, index) => (
                       <span
                         key={rung.label}

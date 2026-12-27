@@ -1,5 +1,8 @@
 import { describe, expect, test } from 'bun:test';
-import { previewDetails } from '../src/sessions/preview-details.ts';
+import {
+  previewDetails,
+  toolPreviewPayload,
+} from '../src/sessions/preview-details.ts';
 
 // @lat: [[unit-dashboard-server#Server dashboard tests#preview-details]]
 describe('previewDetails', () => {
@@ -133,5 +136,37 @@ describe('previewDetails', () => {
     expect(details?.['retained']).toBe(true);
     expect(details?.['namedReceipt']).toBe('partial');
     expect(String(details?.['notPublished'])).toContain('before');
+  });
+});
+
+describe('toolPreviewPayload', () => {
+  test('publishes the changed sections, digest and detail lines', () => {
+    const preview = toolPreviewPayload(
+      {
+        stateChanged: true,
+        previewChanges: ['fields', 'inventory', 7],
+        previewDigest: 'abc123',
+      },
+      { netCents: 900, 'qualityBand': 'A' },
+    );
+    expect(preview).toEqual({
+      stateChanged: true,
+      changedSections: ['fields', 'inventory'],
+      previewDigest: 'abc123',
+      details: { netCents: 900, qualityBand: 'A' },
+    });
+  });
+
+  test('keeps only what the payload carries and never invents a default', () => {
+    expect(toolPreviewPayload({}, undefined)).toBeUndefined();
+    expect(toolPreviewPayload({}, { cashAfterCents: 1200 })).toEqual({
+      details: { cashAfterCents: 1200 },
+    });
+    const unchanged = toolPreviewPayload(
+      { stateChanged: false, previewChanges: [] },
+      undefined,
+    );
+    expect(unchanged).toEqual({ stateChanged: false });
+    expect(unchanged?.changedSections).toBeUndefined();
   });
 });

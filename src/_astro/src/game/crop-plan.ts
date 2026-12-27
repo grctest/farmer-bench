@@ -327,6 +327,29 @@ function percent(value: number): string {
 export function fieldRisk(field: unknown): RiskChip[] {
   const record = asRecord(field);
   const chips: RiskChip[] = [];
+  const heatQualityPct = numberIn(record, ['heatQualityPct']);
+  if (heatQualityPct !== undefined && heatQualityPct < 100) {
+    chips.push({
+      id: 'heat-quality',
+      label: 'Heat quality',
+      value: `${Math.round(heatQualityPct * 10) / 10}%`,
+      tone: heatQualityPct < 80 ? 'danger' : 'warning',
+      authority: 'persisted',
+      detail: 'thermal quality factor from the field quality history',
+    });
+  }
+  const frostGuard = asRecord(record['frostGuard']);
+  if (typeof frostGuard['survivalFactor'] === 'number') {
+    const armed = frostGuard['armed'] === true;
+    chips.push({
+      id: 'frost-guard',
+      label: 'Frost guard',
+      value: `${Math.round(frostGuard['survivalFactor'] * 100)}% survival`,
+      tone: armed ? 'success' : 'info',
+      authority: 'persisted',
+      detail: `armed for day ${String(frostGuard['day'] ?? '?')}${armed ? '' : ' (last armed)'}`,
+    });
+  }
 
   const pest = asRecord(record['pestPressure']);
   const pestPressure = numberIn(pest, ['pressure']);
@@ -348,6 +371,7 @@ export function fieldRisk(field: unknown): RiskChip[] {
     const kind = textIn(pest, ['kind']);
     const provisional = pest['provisional'] === true;
     const degreeDayShare = numberIn(pest, ['degreeDayShare']);
+    const scoutingAgeDays = numberIn(pest, ['scoutingAgeDays']);
     chips.push({
       id: 'pest-pressure',
       label: 'Pest pressure',
@@ -365,6 +389,7 @@ export function fieldRisk(field: unknown): RiskChip[] {
       ...(profileName === undefined &&
       kind === undefined &&
       degreeDayShare === undefined &&
+      scoutingAgeDays === undefined &&
       !provisional
         ? {}
         : {
@@ -377,6 +402,11 @@ export function fieldRisk(field: unknown): RiskChip[] {
               degreeDayShare === undefined
                 ? undefined
                 : `${Math.round(degreeDayShare * 100)}% of degree days`,
+              scoutingAgeDays === undefined
+                ? undefined
+                : scoutingAgeDays === 0
+                  ? 'checked today'
+                  : `checked ${Math.round(scoutingAgeDays)} day(s) ago`,
             ]
               .filter(isDefined)
               .join(' · '),
@@ -437,6 +467,23 @@ export function fieldRisk(field: unknown): RiskChip[] {
     });
   }
 
+  const sclerotiniaPct = numberIn(record, ['sclerotiniaPressurePct']);
+  if (sclerotiniaPct !== undefined) {
+    chips.push({
+      id: 'sclerotinia',
+      label: 'Sclerotinia',
+      value: `${Math.round(sclerotiniaPct)}% pressure`,
+      tone:
+        sclerotiniaPct >= 50
+          ? 'danger'
+          : sclerotiniaPct >= 20
+            ? 'warning'
+            : 'info',
+      authority: 'advisory',
+      detail: 'wetness-shaped soilborne pressure before harvest',
+    });
+  }
+
   const weedStage = textIn(record, ['weedStage']);
   const weedPressure = numberIn(record, ['weedPressure']);
   if (weedStage !== undefined || weedPressure !== undefined) {
@@ -465,6 +512,8 @@ export function fieldRisk(field: unknown): RiskChip[] {
     const band = textIn(record, ['herbicideCarryoverBand']);
     const daysToSafe = numberIn(record, ['herbicideDaysToSafe']);
     const plantBack = numberIn(record, ['herbicidePlantBackDays']);
+    const lastSprayDay = numberIn(record, ['herbicideLastSprayDay']);
+    const daysSinceSpray = numberIn(record, ['herbicideDaysSinceSpray']);
     chips.push({
       id: 'herbicide-carryover',
       label: 'Herbicide carryover',
@@ -486,6 +535,9 @@ export function fieldRisk(field: unknown): RiskChip[] {
         plantBack === undefined
           ? undefined
           : `plant-back ${plantBack} day(s)`,
+        lastSprayDay === undefined
+          ? undefined
+          : `last spray day ${lastSprayDay}${daysSinceSpray === undefined ? '' : ` (${daysSinceSpray}d ago)`}`,
         'check the following crop before planting',
       ]
         .filter(isDefined)
@@ -614,6 +666,31 @@ export function fieldRisk(field: unknown): RiskChip[] {
     });
   }
 
+  const pendingSoilTest = asRecord(record['pendingSoilTest']);
+  if (typeof pendingSoilTest['testId'] === 'string') {
+    const daysUntil = numberIn(pendingSoilTest, ['daysUntilAvailable']);
+    const availableDay = numberIn(pendingSoilTest, ['availableDay']);
+    const zoneId = textIn(pendingSoilTest, ['zoneId']);
+    chips.push({
+      id: 'soil-test-pending',
+      label: 'Soil test',
+      value:
+        daysUntil === undefined
+          ? 'results pending'
+          : daysUntil === 0
+            ? 'results due today'
+            : `results in ${daysUntil}d`,
+      tone: 'info',
+      authority: 'persisted',
+      detail: [
+        availableDay === undefined ? undefined : `available day ${availableDay}`,
+        zoneId === undefined ? 'field-wide' : `zone ${zoneId}`,
+      ]
+        .filter(isDefined)
+        .join(' · '),
+    });
+  }
+
   return chips;
 }
 
@@ -702,6 +779,12 @@ export function rotationHint(
   const sameCrop =
     current !== undefined && normalizeCrop(current) === normalized;
   const currentGuide = guideFor(crops, current);
+  const previousGuide = guideFor(crops, previous);
+  const previousLegumeCredit = previousGuide?.legumeNCreditLbAc;
+  const creditSuffix =
+    previousLegumeCredit !== undefined && previousLegumeCredit > 0
+      ? ` (${previousLegumeCredit} lb N/ac)`
+      : '';
   const isOilseed = currentGuide?.category === 'oilseed';
   const currentName = currentGuide?.name ?? 'this crop';
   let note: string | undefined;
@@ -710,7 +793,7 @@ export function rotationHint(
   } else if (normalized === 'soybean') {
     // The soybean harvest banks legume N in the soil and the next crop reads
     // it; never imply the credit belongs to the next crop's own biology.
-    note = 'soybean banked legume N in the soil';
+    note = `soybean banked legume N in the soil${creditSuffix}`;
     if (isOilseed) note += `; ${currentName} fixes no nitrogen of its own`;
   } else if (LEGUMES.has(normalized)) {
     // The engine excludes canola from the preceding-legume rotation quality
@@ -719,7 +802,7 @@ export function rotationHint(
     note =
       current !== undefined && normalizeCrop(current) === 'canola'
         ? 'canola gets no +2% legume rotation quality credit'
-        : 'legume N credit possible';
+        : `legume N credit possible${creditSuffix}`;
   }
   return { after: previous, ...(note === undefined ? {} : { note }) };
 }
@@ -734,6 +817,13 @@ export interface CropGuide {
   readonly flags?: readonly string[];
   /** Catalog pollination effect strength: strong, light or fs25_boosted. */
   readonly pollinationEffect?: string;
+  /** Legume N credit (lb/ac) this crop leaves the following crop. */
+  readonly legumeNCreditLbAc?: number;
+  /** Catalog yield ceiling with its unit, when the crop publishes one. */
+  readonly yieldCeiling?: {
+    readonly quantity: number;
+    readonly unit: string;
+  };
 }
 
 export function cropGuide(crop: unknown): CropGuide {
@@ -759,6 +849,14 @@ export function cropGuide(crop: unknown): CropGuide {
     'pollinationEffect',
     'pollination_effect',
   ]);
+  const legumeNCreditLbAc = numberIn(record, ['legumeNCreditLbAc']);
+  const yieldCeilingRecord = asRecord(record['yieldCeiling']);
+  const yieldCeilingQuantity = numberIn(yieldCeilingRecord, ['quantity']);
+  const yieldCeilingUnit = textIn(yieldCeilingRecord, ['unit']);
+  const yieldCeiling =
+    yieldCeilingQuantity === undefined || yieldCeilingUnit === undefined
+      ? undefined
+      : { quantity: yieldCeilingQuantity, unit: yieldCeilingUnit };
   return {
     name,
     ...(category === undefined ? {} : { category }),
@@ -771,6 +869,8 @@ export function cropGuide(crop: unknown): CropGuide {
     ...(standLifeYears === undefined ? {} : { standLifeYears }),
     ...(flags === undefined || flags.length === 0 ? {} : { flags }),
     ...(pollinationEffect === undefined ? {} : { pollinationEffect }),
+    ...(legumeNCreditLbAc === undefined ? {} : { legumeNCreditLbAc }),
+    ...(yieldCeiling === undefined ? {} : { yieldCeiling }),
   };
 }
 
@@ -818,6 +918,30 @@ export function plantingWindows(crop: unknown): PlantingWindows {
   return {
     ...(window === undefined ? {} : { window }),
     ...(optimal === undefined ? {} : { optimal }),
+  };
+}
+
+const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+/** Converts a catalog month/day window into run days for a 365-day strip. */
+export function calendarWindowRunDays(
+  window: PlantingCalendarWindow | undefined,
+): { readonly startDay: number; readonly endDay: number } | undefined {
+  if (window === undefined) return undefined;
+  const dayOfYear = (month: number, day: number): number => {
+    let total = 0;
+    for (
+      let index = 0;
+      index < month - 1 && index < MONTH_DAYS.length;
+      index += 1
+    ) {
+      total += MONTH_DAYS[index] ?? 0;
+    }
+    return Math.min(365, Math.max(1, total + day));
+  };
+  return {
+    startDay: dayOfYear(window.startMonth, window.startDay),
+    endDay: dayOfYear(window.endMonth, window.endDay),
   };
 }
 
@@ -942,6 +1066,18 @@ export interface HarvestReadiness {
   readonly ready: boolean;
   readonly reasons: readonly string[];
   readonly moisture?: HarvestMoistureReadout;
+  /** Engine harvest quality haircut and the weather/moisture inputs behind it. */
+  readonly harvestHaircut?: {
+    readonly valueFactor: number;
+    readonly quantityFactor: number;
+    readonly haircutPct: number;
+    readonly grade?: string;
+    readonly moisturePct?: number | null;
+    readonly daysDelayed: number;
+    readonly rainDamagePct?: number;
+  };
+  /** Field-side Fusarium/DON risk percent for barley, when published. */
+  readonly donRiskPct?: number;
 }
 
 export function harvestReadiness(
@@ -973,8 +1109,32 @@ export function harvestReadiness(
   // The engine publishes the harvest moisture estimate inside the explain
   // block; a top-level search alone reports "no moisture" while an estimate
   // exists. Keep the source so the card can label it as an estimate.
-  const qualitySplit = asRecord(asRecord(record['explain'])['qualitySplit']);
+  const explain = asRecord(record['explain']);
+  const qualitySplit = asRecord(explain['qualitySplit']);
   const explainMoisture = numberIn(qualitySplit, ['moisturePct']);
+  const explainTestWeight = numberIn(qualitySplit, ['testWeight']);
+  const haircutRecord = asRecord(explain['harvestHaircut']);
+  const haircutValueFactor = numberIn(haircutRecord, ['valueFactor']);
+  const haircutQuantityFactor = numberIn(haircutRecord, ['quantityFactor']);
+  const haircutPct = numberIn(haircutRecord, ['haircutPct']);
+  const haircutDaysDelayed = numberIn(haircutRecord, ['daysDelayed']);
+  const haircutGrade = textIn(haircutRecord, ['grade']);
+  const haircutRain = numberIn(haircutRecord, ['rainDamagePct']);
+  const donRiskPct = numberIn(explain, ['donRiskPct']);
+  const harvestHaircut =
+    haircutValueFactor === undefined ||
+    haircutQuantityFactor === undefined ||
+    haircutPct === undefined ||
+    haircutDaysDelayed === undefined
+      ? undefined
+      : {
+          valueFactor: haircutValueFactor,
+          quantityFactor: haircutQuantityFactor,
+          haircutPct,
+          ...(haircutGrade === undefined ? {} : { grade: haircutGrade }),
+          daysDelayed: haircutDaysDelayed,
+          ...(haircutRain === undefined ? {} : { rainDamagePct: haircutRain }),
+        };
   const moisturePct = directMoisture ?? explainMoisture;
   const moistureIsEstimate =
     directMoisture === undefined && explainMoisture !== undefined;
@@ -998,6 +1158,11 @@ export function harvestReadiness(
     }
   }
 
+  if (explainTestWeight !== undefined) {
+    reasons.push(
+      `Test weight ${round(explainTestWeight)} lb/bu from the engine quality split.`,
+    );
+  }
   const handling = crop === undefined ? undefined : cropHandlingProfile(crop);
   const market = handling?.idealHarvest;
   const storage = handling?.safeStorage;
@@ -1078,6 +1243,12 @@ export function harvestReadiness(
     }
   }
 
+  if (donRiskPct !== undefined) {
+    reasons.push(
+      `Fusarium/DON risk ${round(donRiskPct)}% at harvest; a high reading rejects malting barley to sample.`,
+    );
+  }
+
   if (stage === undefined && gddFraction === undefined) {
     reasons.push('No stage or GDD reported for this field.');
   }
@@ -1085,6 +1256,8 @@ export function harvestReadiness(
   return {
     ready,
     reasons,
+    ...(harvestHaircut === undefined ? {} : { harvestHaircut }),
+    ...(donRiskPct === undefined ? {} : { donRiskPct }),
     ...(moisturePct === undefined
       ? {}
       : {
@@ -1185,6 +1358,8 @@ export interface FieldRotationRow {
   readonly consecutiveYears?: number;
   readonly reasons: readonly string[];
   readonly advice?: string;
+  readonly waitUntilYearIndex?: number;
+  readonly alternativeCropId?: string;
 }
 
 export interface FieldSeasonRow {
@@ -1261,6 +1436,12 @@ export function fieldHistoryRow(
             ...(typeof rawRotation['advice'] === 'string'
               ? { advice: rawRotation['advice'] }
               : {}),
+            ...(typeof rawRotation['waitUntilYearIndex'] === 'number'
+              ? { waitUntilYearIndex: rawRotation['waitUntilYearIndex'] }
+              : {}),
+            ...(typeof rawRotation['alternativeCropId'] === 'string'
+              ? { alternativeCropId: rawRotation['alternativeCropId'] }
+              : {}),
           };
     const rawGapYears = (
       Array.isArray(record['gapYears']) ? record['gapYears'] : []
@@ -1292,4 +1473,94 @@ export function fieldHistoryRow(
     };
   }
   return undefined;
+}
+
+export interface GddCurveStage {
+  readonly stage: string;
+  readonly fraction: number;
+  readonly gdd: number;
+}
+
+export interface GddCurve {
+  readonly targetGdd: number;
+  readonly accruedGdd: number;
+  readonly dailyDemandGdd?: number;
+  readonly currentStage?: string;
+  readonly stages: readonly GddCurveStage[];
+}
+
+/** Thermal-time demand curve published by the field observation. */
+export function gddCurveOf(field: unknown): GddCurve | undefined {
+  const record = asRecord(field);
+  const curve = asRecord(record['gddCurve']);
+  const targetGdd = numberIn(curve, ['targetGdd']);
+  if (targetGdd === undefined || targetGdd <= 0) return undefined;
+  const accruedGdd = numberIn(curve, ['accruedGdd']) ?? 0;
+  const dailyDemandGdd = numberIn(curve, ['dailyDemandGdd']);
+  const currentStage = textIn(curve, ['currentStage']);
+  const stages = Array.isArray(curve['stages'])
+    ? curve['stages'].flatMap((raw): GddCurveStage[] => {
+        const stage = asRecord(raw);
+        const name = textIn(stage, ['stage']);
+        const fraction = numberIn(stage, ['fraction']);
+        const gdd = numberIn(stage, ['gdd']);
+        if (name === undefined || fraction === undefined || gdd === undefined) {
+          return [];
+        }
+        return [{ stage: name, fraction, gdd }];
+      })
+    : [];
+  return {
+    targetGdd,
+    accruedGdd,
+    ...(dailyDemandGdd === undefined ? {} : { dailyDemandGdd }),
+    ...(currentStage === undefined ? {} : { currentStage }),
+    stages,
+  };
+}
+
+export interface DrydownPoint {
+  readonly dayOffset: number;
+  readonly moisturePct: number;
+}
+
+export interface DrydownSeries {
+  readonly todayMoisturePct: number;
+  readonly equilibriumPct: number;
+  readonly drydownPctPerDay?: number;
+  readonly safeStorageMinPct?: number;
+  readonly safeStorageMaxPct?: number;
+  readonly series: readonly DrydownPoint[];
+}
+
+/** Per-field drydown series published inside the harvest explain block. */
+export function drydownSeriesOf(field: unknown): DrydownSeries | undefined {
+  const record = asRecord(field);
+  const explain = asRecord(record['explain']);
+  const drydown = asRecord(explain['drydown']);
+  const todayMoisturePct = numberIn(drydown, ['todayMoisturePct']);
+  const equilibriumPct = numberIn(drydown, ['equilibriumPct']);
+  if (todayMoisturePct === undefined || equilibriumPct === undefined) {
+    return undefined;
+  }
+  const drydownPctPerDay = numberIn(drydown, ['drydownPctPerDay']);
+  const safeStorageMinPct = numberIn(drydown, ['safeStorageMinPct']);
+  const safeStorageMaxPct = numberIn(drydown, ['safeStorageMaxPct']);
+  const series = Array.isArray(drydown['series'])
+    ? drydown['series'].flatMap((raw): DrydownPoint[] => {
+        const point = asRecord(raw);
+        const dayOffset = numberIn(point, ['dayOffset']);
+        const moisturePct = numberIn(point, ['moisturePct']);
+        if (dayOffset === undefined || moisturePct === undefined) return [];
+        return [{ dayOffset, moisturePct }];
+      })
+    : [];
+  return {
+    todayMoisturePct,
+    equilibriumPct,
+    ...(drydownPctPerDay === undefined ? {} : { drydownPctPerDay }),
+    ...(safeStorageMinPct === undefined ? {} : { safeStorageMinPct }),
+    ...(safeStorageMaxPct === undefined ? {} : { safeStorageMaxPct }),
+    series,
+  };
 }

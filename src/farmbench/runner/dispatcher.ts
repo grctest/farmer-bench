@@ -87,6 +87,7 @@ import {
   observationModeFromArgs,
   observationWithSessionContext,
   recordTranscriptEntry,
+  transcriptDeltas,
 } from './dispatcher-transcript.ts';
 import { isTerminatedCallBlocked } from './invoke-guards.ts';
 import {
@@ -1080,6 +1081,7 @@ async function invokeToolDispatch(
   const phase = sessionPhase(session);
   const tick = session.run.state.clock.ticks;
   const round = session.roundsUsed + 1;
+  const stateBefore = session.run.state;
   const result = invokeToolCore(session, name, args, cacheKey, countRound);
   const projected = observationWithSessionContext(
     session,
@@ -1095,12 +1097,14 @@ async function invokeToolDispatch(
         ? { ...result, data }
         : { ...result, data: data as ToolFailureData };
   const final = assertSourceDerivedArgs(name, args, projectedFinal);
+  const deltas = transcriptDeltas(stateBefore, session.run.state);
   recordTranscriptEntry(session, {
     tick,
     phase,
     round,
     toolCalls: [name],
     errorCode: result.ok ? null : result.code,
+    ...(deltas.length === 0 ? {} : { deltas }),
   });
   session.idempotency.set(cacheKey, final);
   return final;

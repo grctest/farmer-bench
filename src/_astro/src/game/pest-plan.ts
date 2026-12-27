@@ -778,6 +778,8 @@ export function beneficialRelease(
 export interface WildlifeControlRow {
   readonly id: string;
   readonly control: string;
+  /** Field the control was installed on, when the engine publishes it. */
+  readonly fieldId?: string;
   readonly efficacy?: number;
   readonly daysLeft?: number;
   readonly habituated?: boolean;
@@ -786,11 +788,21 @@ export interface WildlifeControlRow {
   readonly cap?: number;
 }
 
+/** Installed-control cap counted for one field. */
+export interface WildlifeFieldCap {
+  readonly fieldId: string;
+  readonly used: number;
+  readonly cap?: number;
+  readonly text: string;
+}
+
 export interface WildlifeControlSummary {
   readonly rows: readonly WildlifeControlRow[];
   readonly used: number;
   readonly cap?: number;
   readonly text: string;
+  /** Per-field counts, so one field's controls never fill another's cap. */
+  readonly byField: readonly WildlifeFieldCap[];
 }
 
 const WILDLIFE_KIND = /wildlife|control|trap|depredat/i;
@@ -799,25 +811,26 @@ const CONTROL_KIND = /control|trap/i;
 /** Wildlife rows plus an installed-control cap summary such as `3 of 4`. */
 export function wildlifeControls(
   records: readonly EntityRecordView[],
+  fields: readonly unknown[] = [],
 ): WildlifeControlSummary {
   const rows: WildlifeControlRow[] = [];
   let cap: number | undefined;
   for (const record of records) {
     if (!WILDLIFE_KIND.test(record.kind)) continue;
-    const fields = scalarFields(record.fields);
-    const reportedCap = numberField(fields, /cap|max.?controls?|limit/i);
+    const scalars = scalarFields(record.fields);
+    const reportedCap = numberField(scalars, /cap|max.?controls?|limit/i);
     if (reportedCap !== undefined) {
       cap = cap === undefined ? reportedCap : Math.max(cap, reportedCap);
     }
     const control = stringField(
-      fields,
+      scalars,
       /^(control|controlId|control_id|controlName|control_name|name|type|kind)$/i,
     );
     if (control === undefined && !CONTROL_KIND.test(record.kind)) continue;
-    const expiresDay = numberField(fields, /expires|expiry|until.?day/i);
-    const today = numberField(fields, /current.?day|today/i);
+    const expiresDay = numberField(scalars, /expires|expiry|until.?day/i);
+    const today = numberField(scalars, /current.?day|today/i);
     const reportedDaysLeft = numberField(
-      fields,
+      scalars,
       /days.?left|days.?remaining|remaining.?days/i,
     );
     const daysLeft =
@@ -825,19 +838,21 @@ export function wildlifeControls(
       (expiresDay !== undefined && today !== undefined
         ? Math.max(0, expiresDay - today)
         : undefined);
-    const efficacy = numberField(fields, /efficacy|effectiveness/i);
-    const habituation = numberField(fields, /habituat/i);
+    const efficacy = numberField(scalars, /efficacy|effectiveness/i);
+    const habituation = numberField(scalars, /habituat/i);
     const habituated =
-      booleanField(fields, /habituat/i) ??
+      booleanField(scalars, /habituat/i) ??
       (habituation === undefined ? undefined : habituation > 0);
     const damageCents = numberField(
-      fields,
+      scalars,
       /damage.?cents|loss.?cents|damage.?cost/i,
     );
-    const damageShare = numberField(fields, /damage.?share|share|pct/i);
+    const damageShare = numberField(scalars, /damage.?share|share|pct/i);
+    const fieldId = stringField(scalars, /^field(Id|_id)$/i);
     rows.push({
       id: record.id,
       control: control ?? record.label ?? record.kind,
+      ...(fieldId === undefined ? {} : { fieldId }),
       ...(efficacy === undefined ? {} : { efficacy }),
       ...(daysLeft === undefined ? {} : { daysLeft }),
       ...(habituated === undefined ? {} : { habituated }),
@@ -846,12 +861,62 @@ export function wildlifeControls(
       ...(reportedCap === undefined ? {} : { cap: reportedCap }),
     });
   }
+  // Installed controls from each field observation, so every row names the
+  // field it was installed on and the per-field cap can be counted.
+  for (const fieldEntry of fields) {
+    const field = asRecord(fieldEntry);
+    const observation = asRecord(field['wildlifeObservation']);
+    const controls = Array.isArray(observation['controls'])
+      ? observation['controls']
+      : [];
+    if (controls.length === 0) continue;
+    const idValue = field['fieldId'] ?? field['field_id'] ?? field['id'];
+    const fieldId =
+      typeof idValue === 'string' && idValue.length > 0 ? idValue : undefined;
+    for (const entry of controls) {
+      const control = asRecord(entry);
+      const id = typeof control['id'] === 'string' ? control['id'] : undefined;
+      if (id === undefined) continue;
+      if (rows.some((row) => row.id === id)) continue;
+      const name = stringField(
+        control,
+        /^(name|controlId|control_id|control)$/i,
+      );
+      const efficacy = numberField(control, /efficacy|effectiveness/i);
+      const daysLeft = numberField(
+        control,
+        /days.?left|days.?remaining|remaining.?days/i,
+      );
+      rows.push({
+        id,
+        control: name ?? id,
+        ...(fieldId === undefined ? {} : { fieldId }),
+        ...(efficacy === undefined ? {} : { efficacy }),
+        ...(daysLeft === undefined ? {} : { daysLeft }),
+      });
+    }
+  }
   const used = rows.length;
+  const byField: WildlifeFieldCap[] = [];
+  for (const fieldId of [
+    ...new Set(
+      rows.flatMap((row) => (row.fieldId === undefined ? [] : [row.fieldId])),
+    ),
+  ]) {
+    const fieldUsed = rows.filter((row) => row.fieldId === fieldId).length;
+    byField.push({
+      fieldId,
+      used: fieldUsed,
+      ...(cap === undefined ? {} : { cap }),
+      text: cap === undefined ? String(fieldUsed) : `${fieldUsed} of ${cap}`,
+    });
+  }
   return {
     rows,
     used,
     ...(cap === undefined ? {} : { cap }),
     text: cap === undefined ? String(used) : `${used} of ${cap}`,
+    byField,
   };
 }
 
@@ -1405,6 +1470,19 @@ export interface ProtectionReadout {
   readonly bloomSprayHiveRisk?: boolean;
   /** Same-mode resistance factor 0..1 persisted on the field. */
   readonly resistance?: number;
+  /** Distinct spray modes applied to the field (mode-rotation meter). */
+  readonly distinctModes?: number;
+  /** Consecutive completed passes of the last mode. */
+  readonly sameModeStreak?: number;
+  /** Current factor for the last spray's mode. */
+  readonly lastModeResistance?: number;
+  /** The engine's next-pass preview for the same mode at full rate. */
+  readonly nextSameModeFactor?: number;
+  readonly nextSameModeBasis?: string;
+  /** Engine spray-resistance gate and whether the current/next pass blocks. */
+  readonly resistanceGate?: number;
+  readonly resistanceBlocked?: boolean;
+  readonly nextSameModeBlocked?: boolean;
   /** Last spray mode and day, when one is recorded. */
   readonly lastSprayMode?: string;
   readonly lastSprayDay?: number;
@@ -1477,6 +1555,35 @@ export function protectionReadouts(
     const bloomSprayHiveRisk = pollination['bloomSprayHiveRisk'] === true;
     const resistance = asRecord(field?.['sprayResistance']);
     const sameMode = resistance['sameModeResistance'];
+    const distinctModes =
+      typeof resistance['distinctModes'] === 'number' &&
+      Number.isFinite(resistance['distinctModes'])
+        ? resistance['distinctModes']
+        : undefined;
+    const sameModeStreak =
+      typeof resistance['sameModeStreak'] === 'number' &&
+      Number.isFinite(resistance['sameModeStreak'])
+        ? resistance['sameModeStreak']
+        : undefined;
+    const lastModeResistance =
+      typeof resistance['lastModeResistance'] === 'number' &&
+      Number.isFinite(resistance['lastModeResistance'])
+        ? resistance['lastModeResistance']
+        : undefined;
+    const nextSameModeFactor =
+      typeof resistance['nextSameModeFactor'] === 'number' &&
+      Number.isFinite(resistance['nextSameModeFactor'])
+        ? resistance['nextSameModeFactor']
+        : undefined;
+    const nextSameModeBasis =
+      typeof resistance['nextSameModeBasis'] === 'string'
+        ? resistance['nextSameModeBasis']
+        : undefined;
+    const resistanceGate =
+      typeof resistance['resistanceGate'] === 'number' &&
+      Number.isFinite(resistance['resistanceGate'])
+        ? resistance['resistanceGate']
+        : undefined;
     const lastSpray = asRecord(resistance['lastSpray']);
     const stageValue = asRecord(field?.['crop'])['stage'] ?? field?.['stage'];
     const stage = typeof stageValue === 'string' ? stageValue : undefined;
@@ -1573,6 +1680,18 @@ export function protectionReadouts(
           : {}),
         ...(bloomSprayHiveRisk ? { bloomSprayHiveRisk: true } : {}),
         ...(typeof sameMode === 'number' ? { resistance: sameMode } : {}),
+        ...(distinctModes === undefined ? {} : { distinctModes }),
+        ...(sameModeStreak === undefined ? {} : { sameModeStreak }),
+        ...(lastModeResistance === undefined ? {} : { lastModeResistance }),
+        ...(nextSameModeFactor === undefined ? {} : { nextSameModeFactor }),
+        ...(nextSameModeBasis === undefined ? {} : { nextSameModeBasis }),
+        ...(resistanceGate === undefined ? {} : { resistanceGate }),
+        ...(resistance['blocked'] === true
+          ? { resistanceBlocked: true }
+          : {}),
+        ...(resistance['nextSameModeBlocked'] === true
+          ? { nextSameModeBlocked: true }
+          : {}),
         ...(typeof lastSpray['modeOfAction'] === 'string'
           ? { lastSprayMode: lastSpray['modeOfAction'] }
           : {}),
@@ -1801,12 +1920,32 @@ export function weedScreens(
       typeof field['weedPressure'] === 'number'
         ? field['weedPressure']
         : undefined;
-    let persistedSeedbank: number | undefined;
-    let projectedSeedbank: number | undefined;
-    let forecastLabel: string | undefined;
-    let carryover: number | undefined;
-    let resistance: number | undefined;
+    const weedRisk = asRecord(field['weedRisk']);
+    const projection = Array.isArray(weedRisk['projection'])
+      ? weedRisk['projection'].filter(
+          (entry): entry is number => typeof entry === 'number',
+        )
+      : [];
+    let persistedSeedbank: number | undefined =
+      typeof weedRisk['seedbank'] === 'number' ? weedRisk['seedbank'] : undefined;
+    let projectedSeedbank: number | undefined =
+      projection.length === 0 ? undefined : projection[projection.length - 1];
+    let forecastLabel: string | undefined =
+      projection.length === 0
+        ? undefined
+        : `${projection.length}-season seedbank projection`;
+    let carryover: number | undefined =
+      typeof weedRisk['carryover'] === 'number'
+        ? weedRisk['carryover']
+        : undefined;
+    let resistance: number | undefined =
+      typeof weedRisk['resistance'] === 'number'
+        ? weedRisk['resistance']
+        : undefined;
     const notes: string[] = [];
+    if (projection.length > 0) {
+      notes.push(`${projection.length}-season projection`);
+    }
     for (const alertRaw of alerts) {
       const alert = asRecord(alertRaw);
       const data = asRecord(alert['data']);

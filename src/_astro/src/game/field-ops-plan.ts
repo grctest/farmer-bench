@@ -12,6 +12,10 @@ export interface StoneSurvey {
   readonly stoneLoad?: number;
   readonly stoneCeiling?: number;
   readonly bruiseRiskPct?: number;
+  /** Share of grain priced off as stone-bruise dockage (0..0.12). */
+  readonly bruiseDockageShare?: number;
+  /** Harvester stone-damage strike odds, percent. */
+  readonly strikeOddsPct?: number;
   readonly stoneAfterPick?: number;
   readonly bruiseRiskAfterPickPct?: number;
   readonly verdict: StoneVerdict;
@@ -45,6 +49,8 @@ export function stoneSurvey(field: unknown): StoneSurvey {
   const stoneLoad = numberOf(record, 'stoneLoad');
   const stoneCeiling = numberOf(record, 'stoneCeiling');
   const bruiseRiskPct = numberOf(record, 'stoneBruiseRiskPct');
+  const bruiseDockageShare = numberOf(record, 'stoneBruiseDockageShare');
+  const strikeOddsPct = numberOf(record, 'stoneStrikeOddsPct');
   const stoneAfterPick = numberOf(record, 'stoneAfterPick');
   const bruiseRiskAfterPickPct = numberOf(
     record,
@@ -71,6 +77,8 @@ export function stoneSurvey(field: unknown): StoneSurvey {
     ...(stoneLoad === undefined ? {} : { stoneLoad }),
     ...(stoneCeiling === undefined ? {} : { stoneCeiling }),
     ...(bruiseRiskPct === undefined ? {} : { bruiseRiskPct }),
+    ...(bruiseDockageShare === undefined ? {} : { bruiseDockageShare }),
+    ...(strikeOddsPct === undefined ? {} : { strikeOddsPct }),
     ...(stoneAfterPick === undefined ? {} : { stoneAfterPick }),
     ...(bruiseRiskAfterPickPct === undefined ? {} : { bruiseRiskAfterPickPct }),
     verdict,

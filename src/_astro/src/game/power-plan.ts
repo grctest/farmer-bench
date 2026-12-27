@@ -59,6 +59,8 @@ export interface PausedAutomation {
   readonly assetId: string;
   readonly kind: string;
   readonly loadKw: number;
+  /** Machine-readable skip reason from the Night power gate. */
+  readonly reason?: string;
 }
 
 /**
@@ -69,7 +71,18 @@ export interface PowerSeamReadout {
   readonly gridUp: boolean;
   readonly cause?: string;
   readonly outageDaysRemaining: number;
-  readonly generatorFuelL: number;
+  /** Nights elapsed in the current outage, when the seam tracks one. */
+  readonly outageNights?: number;
+  /** Generator litres burned so far in the current outage. */
+  readonly outageFuelUsedL?: number;
+  /** Fuel delivery cost posted so far in the current outage, cents. */
+  readonly outageFuelCostCents?: number;
+  /** Engine cap on one reported outage, in days; undefined when not published. */
+  readonly maxOutageDays?: number;
+  /** False when reporting again while down does not extend the outage. */
+  readonly reportAgainExtends?: boolean;
+  /** Generator fuel on hand; undefined when the seam does not publish it. */
+  readonly generatorFuelL?: number;
   /** Rated standby capacity; undefined when the seam does not carry it. */
   readonly generatorKw?: number;
   /** Automatic transfer switch state; undefined when not published. */
@@ -83,6 +96,36 @@ export interface PowerSeamReadout {
   readonly lowReserve: boolean;
   readonly pausedAutomation: readonly PausedAutomation[];
   readonly pausedAutomationIds: readonly string[];
+  /** Engine-metered kWh waiting to settle as a grid export. */
+  readonly exportMeterKwh?: number;
+  /** Published export tariff, cents per kWh. */
+  readonly exportTariffCentsPerKwh?: number;
+  /** Credit the engine quotes for the metered export, cents. */
+  readonly exportCreditCents?: number;
+  /** True while the grid is down, when the meter cannot settle. */
+  readonly exportGridDown?: boolean;
+  /** kWh already settled as grid exports. */
+  readonly exportedKwh?: number;
+  /** Cumulative export credit paid, cents. */
+  readonly exportCreditTotalCents?: number;
+  /** Receipt for the most recently restored grid outage. */
+  readonly lastOutage?: {
+    readonly cause: string;
+    readonly nights: number;
+    readonly generatorFuelUsedL: number;
+    readonly fuelCostCents: number;
+    readonly endedYearIndex: number;
+    readonly endedDay: number;
+  };
+  /** Automation assets that draw power, with their coverage state. */
+  readonly criticalLoads?: readonly {
+    readonly assetId: string;
+    readonly kind: string;
+    readonly label: string;
+    readonly powerKw: number;
+    readonly powered?: boolean;
+    readonly ruleBound: boolean;
+  }[];
 }
 
 /** Engine low-reserve tick; mirrors `GENERATOR_LOW_RESERVE_NIGHTS`. */
@@ -102,11 +145,47 @@ function pausedAutomationOf(value: unknown): PausedAutomation[] {
     if (typeof assetId !== 'string' || assetId.length === 0) return [];
     const kind = record['kind'];
     const loadKw = finiteNumber(record['loadKw']);
+    const reason = record['reason'];
     return [
       {
         assetId,
         kind: typeof kind === 'string' ? kind : 'asset',
         loadKw: loadKw ?? 0,
+        ...(typeof reason === 'string' && reason.length > 0
+          ? { reason }
+          : {}),
+      },
+    ];
+  });
+}
+
+function criticalLoadsOf(
+  value: unknown,
+): NonNullable<PowerSeamReadout['criticalLoads']> {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry) => {
+    const record = asRecord(entry);
+    const assetId = record['assetId'];
+    const powerKw = finiteNumber(record['powerKw']);
+    if (
+      typeof assetId !== 'string' ||
+      assetId.length === 0 ||
+      powerKw === undefined
+    ) {
+      return [];
+    }
+    const kind = record['kind'];
+    const label = record['label'];
+    const powered = record['powered'];
+    const ruleBound = record['ruleBound'];
+    return [
+      {
+        assetId,
+        kind: typeof kind === 'string' ? kind : 'asset',
+        label: typeof label === 'string' ? label : assetId,
+        powerKw,
+        ...(typeof powered === 'boolean' ? { powered } : {}),
+        ruleBound: typeof ruleBound === 'boolean' ? ruleBound : false,
       },
     ];
   });
@@ -121,7 +200,10 @@ export function powerSeamReadout(raw: unknown): PowerSeamReadout | undefined {
   const record = asRecord(raw);
   if (typeof record['gridUp'] !== 'boolean') return undefined;
   const outageDaysRemaining = finiteNumber(record['outageDaysRemaining']) ?? 0;
-  const generatorFuelL = finiteNumber(record['generatorFuelL']) ?? 0;
+  const outageNights = finiteNumber(record['outageNights']);
+  const outageFuelUsedL = finiteNumber(record['outageFuelUsedL']);
+  const outageFuelCostCents = finiteNumber(record['outageFuelCostCents']);
+  const generatorFuelL = finiteNumber(record['generatorFuelL']);
   const generatorKw = finiteNumber(record['generatorKw']);
   const autoTransfer =
     typeof record['autoTransfer'] === 'boolean'
@@ -137,12 +219,55 @@ export function powerSeamReadout(raw: unknown): PowerSeamReadout | undefined {
       ? undefined
       : round(generatorReserveHours / 24, 1);
   const pausedAutomation = pausedAutomationOf(record['pausedAutomation']);
+  const criticalLoads = criticalLoadsOf(record['criticalLoads']);
   const cause = record['cause'];
+  const maxOutageDays = finiteNumber(record['maxOutageDays']);
+  const reportAgainExtends =
+    typeof record['reportAgainExtends'] === 'boolean'
+      ? record['reportAgainExtends']
+      : undefined;
+  const exportMeterKwh = finiteNumber(record['exportMeterKwh']);
+  const exportTariffCentsPerKwh = finiteNumber(
+    record['exportTariffCentsPerKwh'],
+  );
+  const exportCreditCents = finiteNumber(record['exportCreditCents']);
+  const exportGridDown =
+    typeof record['exportGridDown'] === 'boolean'
+      ? record['exportGridDown']
+      : undefined;
+  const exportedKwh = finiteNumber(record['exportedKwh']);
+  const exportCreditTotalCents = finiteNumber(
+    record['exportCreditTotalCents'],
+  );
+  const lastOutageRaw = asRecord(record['lastOutage']);
+  const lastOutageCause = lastOutageRaw['cause'];
+  const lastOutageNights = finiteNumber(lastOutageRaw['nights']);
+  const lastOutage =
+    typeof lastOutageCause !== 'string' && lastOutageNights === undefined
+      ? undefined
+      : {
+          cause:
+            typeof lastOutageCause === 'string' && lastOutageCause.length > 0
+              ? lastOutageCause
+              : 'unspecified',
+          nights: lastOutageNights ?? 0,
+          generatorFuelUsedL:
+            finiteNumber(lastOutageRaw['generatorFuelUsedL']) ?? 0,
+          fuelCostCents: finiteNumber(lastOutageRaw['fuelCostCents']) ?? 0,
+          endedYearIndex: finiteNumber(lastOutageRaw['endedYearIndex']) ?? 0,
+          endedDay: finiteNumber(lastOutageRaw['endedDay']) ?? 0,
+        };
   return {
     gridUp: record['gridUp'],
     ...(typeof cause === 'string' && cause.length > 0 ? { cause } : {}),
     outageDaysRemaining,
-    generatorFuelL,
+    ...(outageNights === undefined ? {} : { outageNights }),
+    ...(outageFuelUsedL === undefined ? {} : { outageFuelUsedL }),
+    ...(outageFuelCostCents === undefined ? {} : { outageFuelCostCents }),
+    ...(lastOutage === undefined ? {} : { lastOutage }),
+    ...(maxOutageDays === undefined ? {} : { maxOutageDays }),
+    ...(reportAgainExtends === undefined ? {} : { reportAgainExtends }),
+    ...(generatorFuelL === undefined ? {} : { generatorFuelL }),
     ...(generatorKw === undefined ? {} : { generatorKw }),
     ...(autoTransfer === undefined ? {} : { autoTransfer }),
     installedAutomationLoadKw,
@@ -154,6 +279,17 @@ export function powerSeamReadout(raw: unknown): PowerSeamReadout | undefined {
       nightsLeft !== undefined && nightsLeft < GENERATOR_LOW_RESERVE_NIGHTS,
     pausedAutomation,
     pausedAutomationIds: pausedAutomation.map((asset) => asset.assetId),
+    ...(criticalLoads.length === 0 ? {} : { criticalLoads }),
+    ...(exportMeterKwh === undefined ? {} : { exportMeterKwh }),
+    ...(exportTariffCentsPerKwh === undefined
+      ? {}
+      : { exportTariffCentsPerKwh }),
+    ...(exportCreditCents === undefined ? {} : { exportCreditCents }),
+    ...(exportGridDown === undefined ? {} : { exportGridDown }),
+    ...(exportedKwh === undefined ? {} : { exportedKwh }),
+    ...(exportCreditTotalCents === undefined
+      ? {}
+      : { exportCreditTotalCents }),
   };
 }
 

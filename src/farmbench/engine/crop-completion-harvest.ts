@@ -1766,6 +1766,19 @@ export function applyHarvestCompletion(
       : oilseedLbPerBu === undefined
         ? 0
         : (harvestedYieldPerAcre * field.acres) / oilseedLbPerBu;
+  // Bushels lost to harvest exposure (moisture, delay and shatter) on the same
+  // catalog bushel basis: the gap between the biological stand and what the
+  // harvest settlement actually booked.
+  const exposureLossRaw =
+    Math.max(0, biologicalYieldPerAcre - harvestedYieldPerAcre) * field.acres;
+  const exposureLossBushels =
+    Math.round(
+      (stand.yieldUnit === 'bu'
+        ? exposureLossRaw
+        : oilseedLbPerBu === undefined
+          ? 0
+          : exposureLossRaw / oilseedLbPerBu) * 10,
+    ) / 10;
   // Grain tank: the graded lot is the authoritative settlement, and the tank
   // tracks the onboard bushels still awaiting an `unload_grain` call. Capping
   // at capacity keeps the seam valid even if a caller forces an over-pass.
@@ -1852,6 +1865,7 @@ export function applyHarvestCompletion(
           day: completedClock.day,
           bushels: harvestLogBushels,
           acres: field.acres,
+          ...(exposureLossBushels === 0 ? {} : { exposureLossBushels }),
         },
       ],
     };
@@ -1871,6 +1885,7 @@ export function applyHarvestCompletion(
         day: completedClock.day,
         bushels: harvestLogBushels,
         acres: field.acres,
+        ...(exposureLossBushels === 0 ? {} : { exposureLossBushels }),
       },
     ],
   };

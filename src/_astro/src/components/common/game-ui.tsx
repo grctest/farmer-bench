@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { isDefined } from 'remeda';
 import { useCountUp } from '@/hooks/use-count-up';
 import { toolLabel } from '@/game/tool-labels';
@@ -13,8 +13,7 @@ const MODE_CLASSES: Record<Mode, string> = {
   ai: 'border-chart-3/50 bg-chart-3/10 text-foreground',
 };
 
-export function ModeBadge({ mode, label }: { mode: Mode; label?: string }) {
-  const text =
+export function ModeBadge({ mode, label }: { mode: Mode; label?: string }) {  const text =
     label ??
     (mode === 'guided' ? 'Guided Farm' : mode === 'manual' ? 'Manual' : 'AI');
   return (
@@ -23,6 +22,42 @@ export function ModeBadge({ mode, label }: { mode: Mode; label?: string }) {
     >
       {text}
     </span>
+  );
+}
+
+export function CopyButton({
+  value,
+  label = 'Copy id',
+  ariaLabel,
+  className,
+}: {
+  readonly value: string;
+  readonly label?: string;
+  readonly ariaLabel?: string;
+  readonly className?: string;
+}) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        aria-label={ariaLabel}
+        className={
+          className ??
+          'rounded border px-1 py-0.5 text-[10px] text-muted-foreground hover:bg-muted'
+        }
+        onClick={() => {
+          void navigator.clipboard?.writeText(value);
+          setCopied(true);
+          window.setTimeout(() => setCopied(false), 1200);
+        }}
+      >
+        {copied ? 'Copied' : label}
+      </button>
+      <span className="sr-only" role="status" aria-live="polite">
+        {copied ? `${label} copied` : ''}
+      </span>
+    </>
   );
 }
 
@@ -595,6 +630,10 @@ export interface ToolReceiptCall {
   readonly replayed?: boolean;
   /** A later call failed and the batch rolled this row back. */
   readonly rolledBack?: boolean;
+  /** True when the call succeeded and its state change was kept. */
+  readonly kept?: boolean;
+  /** Zero-based call index whose failure stopped the batch. */
+  readonly failedIndex?: number;
   readonly lines?: readonly ToolReceiptLine[];
 }
 
@@ -769,6 +808,16 @@ export function ToolReceipt({
                     rolled back
                   </span>
                 ) : null}
+                {call.kept === true ? (
+                  <span className="rounded border border-success/50 px-1 text-[10px] uppercase tracking-wide text-success">
+                    kept
+                  </span>
+                ) : null}
+                {call.failedIndex === undefined ? null : (
+                  <span className="rounded border border-destructive/50 px-1 text-[10px] uppercase tracking-wide text-destructive">
+                    stopped at call {call.failedIndex + 1}
+                  </span>
+                )}
                 {call.code === undefined ? null : (
                   <details className="text-[10px] text-muted-foreground">
                     <summary className="cursor-pointer">Code</summary>

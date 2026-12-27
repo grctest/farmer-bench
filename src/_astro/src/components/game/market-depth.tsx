@@ -10,9 +10,9 @@ import {
   MoneyValue,
   RiskBadge,
 } from '@/components/common/game-ui';
+import { ReceiptSeal } from '@/components/game/receipt-celebration';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { ReceiptSeal } from '@/components/game/receipt-celebration';
 import type {
   BuyerStandingView,
   BuyerTermsView,
@@ -32,6 +32,7 @@ import {
   inspectionGauges,
   lotQuality,
   mixingWarning,
+  projectedSaleValueCents,
   type QualityTone,
 } from '@/game/lot-quality';
 import {
@@ -233,6 +234,16 @@ function LotDetail({
       {mixing === undefined ? null : (
         <p className="mb-1 text-[11px] text-warning">{mixing}</p>
       )}
+      <p className="mb-1 text-[11px] text-muted-foreground">
+        Projected sale value{' '}
+        <span className="tabular-nums">
+          {money(projectedSaleValueCents(lot))}
+        </span>{' '}
+        <span className="rounded bg-muted px-1 text-[10px] uppercase tracking-wide">
+          estimate
+        </span>{' '}
+        - the settlement ticket is the final word.
+      </p>
       {lot.dockagePct === undefined ? null : (
         <p className="mb-1 text-[11px] text-muted-foreground">
           Dockage {Math.round(lot.dockagePct * 10_000) / 100}% · about{' '}
@@ -241,8 +252,36 @@ function LotDetail({
           {lot.unit === 'bu'
             ? ''
             : ' (the elevator measures dockage in bushels, so this is the lot-unit equivalent)'}
-          . Elevator defect results are not published here; these are
-          pre-haul lot readings.
+          . Elevator defect results are not published here; these are pre-haul
+          lot readings.
+        </p>
+      )}
+      {lot.cropQualityOutlook === undefined ? null : (
+        <p className="mb-1 text-[11px] text-muted-foreground">
+          Storage outlook:{' '}
+          {[
+            lot.cropQualityOutlook.potatoGradeDecision === undefined
+              ? undefined
+              : `potato grade ${lot.cropQualityOutlook.potatoGradeDecision}`,
+            lot.cropQualityOutlook.potatoHoldingWindowDays === undefined
+              ? undefined
+              : `holding window ${lot.cropQualityOutlook.potatoHoldingWindowDays}d`,
+            lot.cropQualityOutlook.potatoCellarRotSharePct === undefined
+              ? undefined
+              : `cellar rot ${lot.cropQualityOutlook.potatoCellarRotSharePct}%`,
+            lot.cropQualityOutlook.sugarBeetStorability === undefined
+              ? undefined
+              : `storability ${lot.cropQualityOutlook.sugarBeetStorability}`,
+            lot.cropQualityOutlook.germinationDecayPctPer30Days === undefined
+              ? undefined
+              : `germination decay ${lot.cropQualityOutlook.germinationDecayPctPer30Days}%/30d`,
+            lot.cropQualityOutlook.projectedGerminationPct === undefined
+              ? undefined
+              : `projected germination ${lot.cropQualityOutlook.projectedGerminationPct}%`,
+          ]
+            .filter((part): part is string => part !== undefined)
+            .join(' · ')}
+          .
         </p>
       )}
       <details>
@@ -275,13 +314,7 @@ function LotDetail({
   );
 }
 
-function LotGrade({
-  lot,
-  cause,
-}: {
-  lot: SaleableLotView;
-  cause?: string;
-}) {
+function LotGrade({ lot, cause }: { lot: SaleableLotView; cause?: string }) {
   return (
     <>
       {lot.grade ?? 'ungraded'}
@@ -303,6 +336,14 @@ function LotGrade({
       {lot.inspectionRecommended === true ? <RiskBadge level="medium" /> : null}
       {lot.phiViolated ? (
         <span className="ml-1 text-destructive">PHI</span>
+      ) : null}
+      {lot.sellable === false ? (
+        <span
+          className="ml-1 text-warning"
+          title={lot.blockedReason ?? 'No sale path for this lot'}
+        >
+          not sellable
+        </span>
       ) : null}
       {lot.pledged === true ? (
         <span
@@ -385,7 +426,9 @@ function SaleableLotRow({
   const quality = lotQualityLines(lot, currentDay, daysHeld, storageLots);
   const mixing = mixingWarning(lot);
   const outlets = outletMatrix?.filter((row) => row.lotId === lot.lotId);
-  const saleBlocked = lot.pledged === true && lot.lienReleased !== true;
+  const saleBlocked =
+    (lot.pledged === true && lot.lienReleased !== true) ||
+    lot.sellable === false;
   const heldDays = daysHeld?.get(lot.lotId);
   const wetShelfHours = wetShelfHoursLeft(lot);
   return (
@@ -425,7 +468,8 @@ function SaleableLotRow({
             disabled={saleBlocked}
             title={
               saleBlocked
-                ? 'Pledged collateral - pay off the lien to sell this lot.'
+                ? (lot.blockedReason ??
+                  'Pledged collateral - pay off the lien to sell this lot.')
                 : undefined
             }
             onClick={() => onSell(lot)}
@@ -539,7 +583,8 @@ export function SaleableLots({
                 );
                 const mixing = mixingWarning(lot);
                 const rowSaleBlocked =
-                  lot.pledged === true && lot.lienReleased !== true;
+                  (lot.pledged === true && lot.lienReleased !== true) ||
+                  lot.sellable === false;
                 const heldDays = daysHeld?.get(lot.lotId);
                 const wetShelfHours = wetShelfHoursLeft(lot);
                 return (
@@ -577,7 +622,8 @@ export function SaleableLots({
                             disabled={rowSaleBlocked}
                             title={
                               rowSaleBlocked
-                                ? 'Pledged collateral - pay off the lien to sell this lot.'
+                                ? (lot.blockedReason ??
+                                  'Pledged collateral - pay off the lien to sell this lot.')
                                 : undefined
                             }
                             onClick={() => onSell(lot)}
@@ -613,8 +659,8 @@ export function SaleableLots({
       {lots.length === 0 ? null : (
         <p className={`mt-1 text-[10px] ${MUTED}`}>
           Net/unit is the engine quote after grade, standing and moisture
-          adjustments - an estimate, not the ticket. Final settlement comes
-          from the elevator ticket; the price advice card sits under Marketing
+          adjustments - an estimate, not the ticket. Final settlement comes from
+          the elevator ticket; the price advice card sits under Marketing
           signals.
         </p>
       )}
@@ -623,8 +669,7 @@ export function SaleableLots({
           Grade ladder:{' '}
           {gradeLadder
             .map(
-              (row) =>
-                `${row.grade} ${Math.round(row.rate * 10_000) / 100}%`,
+              (row) => `${row.grade} ${Math.round(row.rate * 10_000) / 100}%`,
             )
             .join(' · ')}
         </p>
@@ -663,6 +708,11 @@ function InspectionPanel({ lot }: { lot: SaleableLotView }) {
           ))}
         </div>
       )}
+      {lot.testWeightLbPerBu === null ? (
+        <p className="mt-1 text-[11px] text-muted-foreground">
+          Test weight: not reported on this lot.
+        </p>
+      ) : null}
       <p className="mt-1 text-[11px]">
         Grade {lot.grade ?? 'ungraded'}
         {lot.flowerGrade === undefined ||
@@ -839,9 +889,7 @@ export function BuyerBoard({
               Number(suspendedIds.has(right.counterpartyId)) ||
             right.netEstimateCents - left.netEstimateCents,
         )
-  ).filter(
-    (row) => !hideSuspended || !suspendedIds.has(row.counterpartyId),
-  );
+  ).filter((row) => !hideSuspended || !suspendedIds.has(row.counterpartyId));
   const bestOpen = comparison.find(
     (row) => !suspendedIds.has(row.counterpartyId),
   );
@@ -903,9 +951,7 @@ export function BuyerBoard({
               {lot.netQuoteCentsPerUnit === lot.basePriceCentsPerUnit
                 ? ''
                 : ` · lot quote ${money(lot.netQuoteCentsPerUnit)}/${lot.unit}`}
-              {lot.quoteDay === undefined
-                ? ''
-                : ` · day ${lot.quoteDay} close`}
+              {lot.quoteDay === undefined ? '' : ` · day ${lot.quoteDay} close`}
               .
             </p>
           )}
@@ -1011,7 +1057,8 @@ export function BuyerBoard({
               <span title={bestOpen.counterpartyId}>
                 {counterpartyName(bestOpen.counterpartyId)}
               </span>{' '}
-              at <MoneyValue cents={bestOpen.netEstimateCents} state="estimate" />{' '}
+              at{' '}
+              <MoneyValue cents={bestOpen.netEstimateCents} state="estimate" />{' '}
               per unit
               {bestSuspended === undefined
                 ? '.'
@@ -1078,10 +1125,7 @@ export function BuyerBoard({
                   <span className={MUTED}>{slot.farmBookedUnits} yours</span>
                 )}
                 {slot.ownerId === undefined || slot.ownerId === null ? null : (
-                  <span
-                    className={`text-[10px] ${MUTED}`}
-                    title={slot.ownerId}
-                  >
+                  <span className={`text-[10px] ${MUTED}`} title={slot.ownerId}>
                     owner {counterpartyName(slot.ownerId)}
                   </span>
                 )}
@@ -1269,11 +1313,7 @@ function receiptLineLabel(label: string): string {
 }
 
 /** Itemized ticket lines on one persisted receipt, when the receipt carries them. */
-function ReceiptLines({
-  receipt,
-}: {
-  receipt: SettlementReceiptView;
-}) {
+function ReceiptLines({ receipt }: { receipt: SettlementReceiptView }) {
   if (receipt.lines === undefined || receipt.lines.length === 0) return null;
   return (
     <dl className="mt-1 space-y-0.5 border-t border-border/40 pt-1 text-[11px]">
@@ -1572,8 +1612,8 @@ export function MarketingSignals({
                           Request fresh read
                         </Button>
                         <span className="text-[10px] text-warning">
-                          Stale advice cannot be attached to a new sale until
-                          it is refreshed.
+                          Stale advice cannot be attached to a new sale until it
+                          is refreshed.
                         </span>
                       </div>
                     ) : null}
@@ -1599,10 +1639,19 @@ export function MarketingSignals({
               <span className="font-mono">{forecast.id}</span>
               <span>{forecast.topic}</span>
               <span className="tabular-nums">
-                {forecast.forecastValue} over {forecast.horizonDays}d
+                {forecast.forecastValue}
+                {forecast.unit === undefined ? '' : ` ${forecast.unit}`} over{' '}
+                {forecast.horizonDays}d
                 {forecast.p10 === undefined || forecast.p90 === undefined
                   ? ''
                   : ` · p10–p90 ${forecast.p10}–${forecast.p90}`}
+                {forecast.day === undefined
+                  ? ''
+                  : ` · filed day ${forecast.day}${
+                      forecast.yearIndex === undefined
+                        ? ''
+                        : ` y${forecast.yearIndex}`
+                    }`}
               </span>
               <span className={`ml-auto ${MUTED}`}>
                 {forecast.resolved
@@ -1610,6 +1659,12 @@ export function MarketingSignals({
                     ? 'resolved'
                     : `error ${forecast.error}`
                   : 'open'}
+                {forecast.realizedValue === undefined
+                  ? ''
+                  : ` · realized ${forecast.realizedValue}`}
+                {forecast.resolvedDay === undefined
+                  ? ''
+                  : ` · scored day ${forecast.resolvedDay}`}
               </span>
             </div>
           ))}
@@ -2154,7 +2209,9 @@ export function PositionBook({
               title={`Position ${position.id}`}
             >
               <div className={ROW}>
-                <span className="font-medium">{titleCase(position.cropId)}</span>
+                <span className="font-medium">
+                  {titleCase(position.cropId)}
+                </span>
                 <Badge variant="outline">{position.side}</Badge>
                 <span className="tabular-nums">{position.quantityBu} bu</span>
                 {position.marginCallRisk ? <RiskBadge level="high" /> : null}
@@ -2167,7 +2224,10 @@ export function PositionBook({
                 </dd>
                 <dt className={MUTED}>Unrealized</dt>
                 <dd className="text-right tabular-nums">
-                  <MoneyValue cents={position.unrealizedCents} state="estimate" />
+                  <MoneyValue
+                    cents={position.unrealizedCents}
+                    state="estimate"
+                  />
                 </dd>
                 <dt className={MUTED}>Margin</dt>
                 <dd className="text-right tabular-nums">
@@ -2309,8 +2369,7 @@ export function PositionBook({
                     cents={
                       option.breakEvenCentsPerUnit ??
                       (option.kind === 'call'
-                        ? option.strikeCentsPerUnit +
-                          option.premiumCentsPerUnit
+                        ? option.strikeCentsPerUnit + option.premiumCentsPerUnit
                         : option.strikeCentsPerUnit -
                           option.premiumCentsPerUnit)
                     }
@@ -2333,6 +2392,25 @@ export function PositionBook({
                     <span className={MUTED}>Underlying</span>
                     <span className="tabular-nums">
                       {money(option.underlyingPriceCents)}
+                    </span>
+                  </>
+                )}
+                {option.intrinsicValueCents === undefined ? null : (
+                  <>
+                    <span className={MUTED}>Intrinsic value</span>
+                    <span className="tabular-nums">
+                      <MoneyValue
+                        cents={option.intrinsicValueCents}
+                        state="estimate"
+                      />
+                    </span>
+                  </>
+                )}
+                {option.timeValueCents === undefined ? null : (
+                  <>
+                    <span className={MUTED}>Time value</span>
+                    <span className="tabular-nums">
+                      {money(option.timeValueCents)}
                     </span>
                   </>
                 )}
@@ -2400,6 +2478,10 @@ export interface MarketEventRow {
   readonly eventId: string;
   readonly name: string;
   readonly severity: 'low' | 'medium' | 'high';
+  /** Engine event magnitude behind the shock, when the projection publishes it. */
+  readonly magnitude?: number;
+  /** Unshocked close per crop so the board can compare the list price. */
+  readonly preSpikeCloseCents?: Readonly<Record<string, number>>;
   readonly startDay?: number;
   readonly expiresDay?: number;
   readonly phasesRemaining?: number;
@@ -2475,7 +2557,8 @@ export function OptionChainBoard({
                 </td>
                 <td>{contract.kind}</td>
                 <td className="text-right">
-                  {money(contract.minStrikeCents)}–{money(contract.maxStrikeCents)}
+                  {money(contract.minStrikeCents)}–
+                  {money(contract.maxStrikeCents)}
                   <span className={MUTED}> /{contract.unit}</span>
                 </td>
                 <td className="text-right">
@@ -2484,18 +2567,12 @@ export function OptionChainBoard({
                 <td className="text-right">
                   {contract.premiumPct}%
                   {spot === undefined ? null : (
-                    <span className={MUTED}>
-                      {' '}
-                      · spot {money(spot)}
-                    </span>
+                    <span className={MUTED}> · spot {money(spot)}</span>
                   )}
                 </td>
                 <td className="text-right">
                   {contract.marginPct}%
-                  <span className={MUTED}>
-                    {' '}
-                    · {money(marginCents)}
-                  </span>
+                  <span className={MUTED}> · {money(marginCents)}</span>
                 </td>
                 <td className="text-right">
                   {money(worstCaseCents)}
@@ -2575,6 +2652,20 @@ export function MarketEventBoard({
                 {event.severity}
               </Badge>
               <span className="font-medium">{event.name}</span>
+              {event.magnitude === undefined ? null : (
+                <span className={`tabular-nums ${MUTED}`}>
+                  magnitude {event.magnitude}
+                </span>
+              )}
+              {event.preSpikeCloseCents === undefined ? null : (
+                <span className={MUTED}>
+                  list{' '}
+                  {Object.entries(event.preSpikeCloseCents)
+                    .slice(0, 4)
+                    .map(([crop, cents]) => `${crop} ${money(cents)}`)
+                    .join(' · ')}
+                </span>
+              )}
               {event.startDay === undefined ? null : (
                 <span className={MUTED}>started day {event.startDay}</span>
               )}
@@ -2614,6 +2705,10 @@ function CurveShape({ points }: { points: FuturesCurveRow['points'] }) {
   const quotes = sorted.map((point) => point.quoteCents);
   const min = Math.min(...quotes);
   const max = Math.max(...quotes);
+  const first = quotes[0] ?? 0;
+  const last = quotes[quotes.length - 1] ?? 0;
+  const shapeWord =
+    last > first ? 'contango' : last < first ? 'backwardation' : 'flat';
   const span = max === min ? 1 : max - min;
   const coordinates = sorted
     .map((point, index) => {
@@ -2623,20 +2718,23 @@ function CurveShape({ points }: { points: FuturesCurveRow['points'] }) {
     })
     .join(' ');
   return (
-    <svg
-      width={80}
-      height={20}
-      role="img"
-      aria-label={`Forward shape, ${money(min)} to ${money(max)}`}
-      className="inline-block"
-    >
-      <polyline
-        points={coordinates}
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-      />
-    </svg>
+    <span className="inline-flex items-center gap-1">
+      <svg
+        width={80}
+        height={20}
+        role="img"
+        aria-label={`Forward shape, ${money(min)} to ${money(max)}`}
+        className="inline-block"
+      >
+        <polyline
+          points={coordinates}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+        />
+      </svg>
+      <span className="text-[10px] text-muted-foreground">{shapeWord}</span>
+    </span>
   );
 }
 
@@ -2654,6 +2752,10 @@ export function FuturesCurveBoard({
       ) : (
         <div className="overflow-auto">
           <table className="w-full text-xs">
+            <caption className="pb-1 text-left text-[10px] uppercase tracking-wide text-muted-foreground">
+              Forward marks per delivery day; the small line under each quote is
+              the change versus spot.
+            </caption>
             <thead>
               <tr className={`text-left ${MUTED}`}>
                 <th scope="col">Crop</th>
@@ -2708,7 +2810,21 @@ export function FuturesCurveBoard({
                       );
                       return (
                         <td key={days} className="text-right">
-                          {point === undefined ? '–' : money(point.quoteCents)}
+                          {point === undefined ? (
+                            '–'
+                          ) : (
+                            <>
+                              {money(point.quoteCents)}
+                              <span className="block text-[10px] text-muted-foreground">
+                                {point.quoteCents - curve.spotCents >= 0
+                                  ? '+'
+                                  : '-'}
+                                {money(
+                                  Math.abs(point.quoteCents - curve.spotCents),
+                                )}
+                              </span>
+                            </>
+                          )}
                         </td>
                       );
                     })}

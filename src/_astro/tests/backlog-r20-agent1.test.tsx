@@ -38,3 +38,33 @@ describe('weather strip convective cell and spike uplift', () => {
     expect(html).toContain('heat spike +6.4°C');
   });
 });
+
+describe('weather strip smoke threshold', () => {
+  test('renders the smoke index against its engine restrict threshold', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(WeatherStrip, {
+        weather: {
+          today: { smokeIndex: 40, smokeRestrictIndex: 55 },
+          days: weather.days,
+        } as unknown as WeatherView,
+      }),
+    );
+    expect(html).toContain('smoke index 40 / 55 restrict');
+  });
+});
+
+describe('weather strip crop stage overlap', () => {
+  test('names the field crop stages a wet or dry run overlaps', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(WeatherStrip, {
+        weather,
+        fields: [
+          { id: 'F-1', crop: { id: 'corn', stage: 'vegetative' } },
+          { id: 'F-2', crop: { id: 'corn', stage: 'flowering' } },
+          { id: 'F-3', crop: { id: 'corn', stage: 'vegetative' } },
+        ],
+      }),
+    );
+    expect(html).toContain('crop stage vegetative, flowering');
+  });
+});

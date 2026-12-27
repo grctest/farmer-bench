@@ -56,6 +56,9 @@ function SeasonLeaderboard({ seasonId }: { seasonId: string }) {
         <h2 className="text-sm font-semibold">Season leaderboard</h2>
         <span className="text-xs text-muted-foreground">
           {view.seasonId}
+          {view.minimumRankedSamples === undefined
+            ? ''
+            : ` · V10 floor ${view.minimumRankedSamples} ranked attempts`}
           {view.basis === undefined ? '' : ` · ${view.basis}`}
         </span>
       </header>
@@ -165,8 +168,12 @@ function RunsTable({
             <th className="px-3 py-2">Run</th>
             <th className="px-3 py-2">Provider / model</th>
             <th className="px-3 py-2">Season</th>
+            <th className="px-3 py-2">Mode</th>
+            <th className="px-3 py-2">Autonomy</th>
+            <th className="px-3 py-2">Seed</th>
             <th className="px-3 py-2">Outcome</th>
             <th className="px-3 py-2">Failure class</th>
+            <th className="px-3 py-2">Board</th>
             <th className="px-3 py-2 text-right">NAV</th>
             <th className="px-3 py-2 text-right">Profit</th>
             <th className="px-3 py-2">Created</th>
@@ -177,7 +184,7 @@ function RunsTable({
           {top > 0 ? (
             <tr>
               <td
-                colSpan={9}
+                colSpan={13}
                 aria-hidden="true"
                 style={{ height: top, padding: 0, border: 0 }}
               />
@@ -215,10 +222,24 @@ function RunsTable({
                 <td className="px-3 py-2 font-mono text-xs">
                   {run.seasonId ?? '—'}
                 </td>
+                <td className="px-3 py-2 font-mono text-xs">
+                  {run.mode ?? '—'}
+                </td>
+                <td className="px-3 py-2">{run.autonomy ?? '—'}</td>
+                <td className="px-3 py-2 font-mono text-xs">
+                  {run.seed ?? '—'}
+                </td>
                 <td className="px-3 py-2">{run.outcome ?? 'running'}</td>
                 <td className="px-3 py-2">
                   {run.failureClass ??
                     (run.status === 'failed' ? 'not recorded' : '—')}
+                </td>
+                <td className="px-3 py-2">
+                  {run.boardEligible === undefined
+                    ? '—'
+                    : run.boardEligible
+                      ? 'eligible'
+                      : 'excluded'}
                 </td>
                 <td className="px-3 py-2 text-right tabular-nums">
                   {money(run.navCents)}
@@ -252,7 +273,7 @@ function RunsTable({
           {bottom > 0 ? (
             <tr>
               <td
-                colSpan={9}
+                colSpan={13}
                 aria-hidden="true"
                 style={{ height: bottom, padding: 0, border: 0 }}
               />
@@ -261,7 +282,7 @@ function RunsTable({
           {runs.length === 0 ? (
             <tr>
               <td
-                colSpan={9}
+                colSpan={13}
                 className="px-3 py-10 text-center text-sm text-muted-foreground"
               >
                 {loading ? 'Loading runs…' : 'No runs match these filters.'}

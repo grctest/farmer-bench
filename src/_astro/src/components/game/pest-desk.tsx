@@ -8,6 +8,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { asRecord } from '@/game/format.ts';
 import { fieldEntityLabel } from '@/game/entity-label';
+import { GLOSSARY } from '@/game/glossary';
 import {
   fieldIdOf,
   harvestLots,
@@ -46,6 +47,7 @@ import {
   wildlifeSpeciesCards,
 } from '@/game/pest-plan';
 import { liveMetricsFor, type RecordMetric } from '@/game/record-context';
+import { explainCode } from '@/game/language.ts';
 import { money, titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types';
 import { FieldConditionCard } from './field-stand-card';
@@ -228,7 +230,30 @@ export function PestDesk({ context, actions, onOpenAction }: DeskProps) {
     releaseFieldChoice !== '' && releaseFieldIds.includes(releaseFieldChoice)
       ? releaseFieldChoice
       : releaseFieldIds[0];
-  const wildlife = wildlifeControls(context.records);
+  const releaseFieldEligibility = (() => {
+    const map = new Map<string, { eligible: boolean; reason?: string }>();
+    if (releaseField === undefined) return map;
+    const raw = context.fields.find(
+      (field) => fieldIdOf(field) === releaseField,
+    );
+    const observation = asRecord(raw);
+    const rows = Array.isArray(observation['beneficialEligibility'])
+      ? observation['beneficialEligibility']
+      : [];
+    for (const entry of rows) {
+      const record = asRecord(entry);
+      const id = record['beneficialId'];
+      if (typeof id !== 'string') continue;
+      map.set(id, {
+        eligible: record['eligible'] === true,
+        ...(typeof record['reason'] === 'string'
+          ? { reason: record['reason'] }
+          : {}),
+      });
+    }
+    return map;
+  })();
+  const wildlife = wildlifeControls(context.records, context.fields);
   const wildlifeCat = wildlifeCatalogue(context.desks?.ecology?.wildlife);
   const wildlifeCards = wildlifeSpeciesCards(
     wildlifeCat,
@@ -367,6 +392,25 @@ export function PestDesk({ context, actions, onOpenAction }: DeskProps) {
     )
     .slice(0, 14);
 
+  const certifiedApplicators = (context.workers ?? []).filter(
+    (worker) =>
+      worker.injured !== true &&
+      worker.ill !== true &&
+      ((worker.certifications ?? []).includes('sprayer_applicator') ||
+        worker.certificationExempt === true),
+  ).map((worker) => worker.name ?? worker.workerId ?? 'worker');
+  const pestTerms = [
+    'economic-threshold',
+    'beneficial',
+    'habituation',
+    'phi',
+    'rei',
+    'mode-of-action',
+    'drift',
+  ]
+    .map((id) => GLOSSARY.find((term) => term.id === id))
+    .filter((term): term is (typeof GLOSSARY)[number] => term !== undefined);
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-1.5">
@@ -382,6 +426,13 @@ export function PestDesk({ context, actions, onOpenAction }: DeskProps) {
         <Badge variant="secondary">
           Wildlife records: {countOf(/wildlife|trap/i)}
         </Badge>
+        {certifiedApplicators.length === 0 ? (
+          <Badge variant="destructive">No certified spray applicator</Badge>
+        ) : (
+          <Badge variant="outline">
+            Spray applicator: {certifiedApplicators.join(', ')}
+          </Badge>
+        )}
         <Button
           size="sm"
           variant={triageOpen ? 'default' : 'outline'}
@@ -391,6 +442,21 @@ export function PestDesk({ context, actions, onOpenAction }: DeskProps) {
           {triageOpen ? 'Hide triage' : 'Guided triage'}
         </Button>
       </div>
+
+      {pestTerms.length === 0 ? null : (
+        <p className="flex flex-wrap items-baseline gap-1.5 text-[10px] text-muted-foreground">
+          <span className="uppercase tracking-wide">Glossary</span>
+          {pestTerms.map((term) => (
+            <span
+              key={term.id}
+              className="rounded bg-muted px-1.5 py-0.5"
+              title={term.definition}
+            >
+              {term.term}
+            </span>
+          ))}
+        </p>
+      )}
 
       {triageOpen ? (
         <PestTriageWizard
@@ -408,7 +474,10 @@ export function PestDesk({ context, actions, onOpenAction }: DeskProps) {
         plantBack={plantBack}
       />
 
-      <ProtectionLabelCatalogPanel catalog={labelCatalog} />
+      <ProtectionLabelCatalogPanel
+        catalog={labelCatalog}
+        products={context.products}
+      />
 
       <WeedScreen context={context} />
 
@@ -611,11 +680,15 @@ export function PestDesk({ context, actions, onOpenAction }: DeskProps) {
                                   >
                                     {lot.id}
                                   </th>
-                                  <td className="py-0.5 font-mono">
-                                    {lot.fieldId ?? (
+                                  <td className="py-0.5">
+                                    {lot.fieldId === undefined ? (
                                       <span className={MUTED}>
                                         not reported
                                       </span>
+                                    ) : (
+                                      fieldEntityLabel({
+                                        fieldId: lot.fieldId,
+                                      })
                                     )}
                                   </td>
                                   <td className="py-0.5">
@@ -698,10 +771,19 @@ export function PestDesk({ context, actions, onOpenAction }: DeskProps) {
               {(context.desks?.pest?.fieldPests ?? []).map((row) => (
                 <li key={row.fieldId} className="rounded border p-2">
                   <div className="flex flex-wrap items-baseline gap-2">
-                    <span className="font-mono">{row.fieldId}</span>
+                    <span>{fieldEntityLabel({ fieldId: row.fieldId })}</span>
                     {row.cropId === undefined ? null : (
                       <Badge variant="secondary">{titleCase(row.cropId)}</Badge>
                     )}
+                    <span className={`text-[10px] ${MUTED}`}>
+                      {row.lastScoutedDay === undefined
+                        ? 'not scouted'
+                        : `scouted day ${row.lastScoutedDay}${
+                            row.lastScoutedYearIndex === undefined
+                              ? ''
+                              : ` of year ${row.lastScoutedYearIndex + 1}`
+                          }`}
+                    </span>
                   </div>
                   <ul className="mt-1 flex flex-wrap gap-1">
                     {row.profiles.map((profile) => (
@@ -714,10 +796,31 @@ export function PestDesk({ context, actions, onOpenAction }: DeskProps) {
                           profile.maxYieldLossPct * 100,
                         )}% yield loss (estimate band)`}
                       >
-                        {profile.name}
+                        <span>{profile.name}</span>
                         {profile.provisional ? (
                           <span className={`ml-1 ${MUTED}`}>provisional</span>
                         ) : null}
+                        <span className={`ml-1 text-[10px] ${MUTED}`}>
+                          threshold {Math.round(profile.actionThreshold * 100)}%
+                          · up to{' '}
+                          {Math.round(profile.maxYieldLossPct * 100)}% loss
+                          {profile.treatmentCostCentsPerAcre === undefined
+                            ? ''
+                            : ` · treatment ${money(profile.treatmentCostCentsPerAcre)}/ac`}
+                          {profile.treatmentEfficacy === undefined
+                            ? ''
+                            : ` · ${Math.round(profile.treatmentEfficacy * 100)}% efficacy`}
+                          {profile.susceptibleStages === undefined ||
+                          profile.susceptibleStages.length === 0
+                            ? ''
+                            : ` · stages ${profile.susceptibleStages.join(', ')}`}
+                          {profile.degreeDayThreshold === undefined
+                            ? ''
+                            : ` · ${profile.degreeDayThreshold} °C·d`}
+                          {profile.leafWetnessThresholdHours === undefined
+                            ? ''
+                            : ` · ${profile.leafWetnessThresholdHours} h leaf wetness`}
+                        </span>
                       </li>
                     ))}
                   </ul>
@@ -801,6 +904,9 @@ export function PestDesk({ context, actions, onOpenAction }: DeskProps) {
                           <span className={`text-[10px] ${MUTED}`}>
                             {progress.daysRemaining} d remaining · suppression{' '}
                             {suppression}%
+                            {progress.consumedLotId === undefined
+                              ? ''
+                              : ` · consumed lot ${progress.consumedLotId}`}
                           </span>
                         );
                       })()}
@@ -942,17 +1048,42 @@ export function PestDesk({ context, actions, onOpenAction }: DeskProps) {
                         expired release before adding another.
                       </p>
                     ) : null}
+                    {(() => {
+                      const eligibility = releaseFieldEligibility.get(row.id);
+                      if (
+                        eligibility === undefined ||
+                        eligibility.eligible
+                      ) {
+                        return null;
+                      }
+                      return (
+                        <p className="text-destructive">
+                          Not eligible on {releaseField}:{' '}
+                          {explainCode(eligibility.reason)}
+                        </p>
+                      );
+                    })()}
                     {releaseAction === undefined || releaseField === undefined ? null : (
                       <Button
                         size="sm"
                         variant="outline"
                         className="min-h-11"
-                        disabled={!releaseAction.available || row.capReached}
+                        disabled={
+                          !releaseAction.available ||
+                          row.capReached ||
+                          releaseFieldEligibility.get(row.id)?.eligible ===
+                            false
+                        }
                         title={
                           row.capReached
                             ? 'Cap reached for this species.'
-                            : (releaseAction.reason ??
-                              releaseAction.description)
+                            : releaseFieldEligibility.get(row.id)?.eligible ===
+                                false
+                              ? explainCode(
+                                  releaseFieldEligibility.get(row.id)?.reason,
+                                )
+                              : (releaseAction.reason ??
+                                releaseAction.description)
                         }
                         onClick={() =>
                           onOpenAction(releaseAction.id, {
@@ -1052,7 +1183,16 @@ export function PestDesk({ context, actions, onOpenAction }: DeskProps) {
           <CardContent className="space-y-2">
             <div className="flex flex-wrap items-baseline gap-2">
               <h2 className="font-medium">Wildlife controls</h2>
-              <Badge variant="secondary">{wildlife.text}</Badge>
+              {wildlife.byField.length === 0 ? (
+                <Badge variant="secondary">{wildlife.text}</Badge>
+              ) : (
+                wildlife.byField.map((entry) => (
+                  <Badge key={entry.fieldId} variant="secondary">
+                    {fieldEntityLabel({ fieldId: entry.fieldId })}:{' '}
+                    {entry.text}
+                  </Badge>
+                ))
+              )}
               {wildlifeCat.maxDamageShare === undefined ? null : (
                 <Badge variant="outline">
                   Damage capped at{' '}
@@ -1113,7 +1253,7 @@ export function PestDesk({ context, actions, onOpenAction }: DeskProps) {
                     >
                       {wildlifeChips.map((chip) => (
                         <option key={chip.fieldId} value={chip.fieldId}>
-                          {chip.fieldId}
+                          {fieldEntityLabel({ fieldId: chip.fieldId })}
                           {chip.stale ? ' · stale' : ''}
                           {chip.species === undefined
                             ? ''
@@ -1359,7 +1499,7 @@ export function PestDesk({ context, actions, onOpenAction }: DeskProps) {
                   key={chip.fieldId}
                   className="flex flex-wrap items-baseline gap-2"
                 >
-                  <span className="font-mono">{chip.fieldId}</span>
+                  <span>{fieldEntityLabel({ fieldId: chip.fieldId })}</span>
                   <span>
                     Pressure{' '}
                     <span className="tabular-nums">
@@ -1406,7 +1546,7 @@ export function PestDesk({ context, actions, onOpenAction }: DeskProps) {
                   key={fieldId}
                   className="flex flex-wrap items-baseline gap-2"
                 >
-                  <span className="font-mono">{fieldId}</span>
+                  <span>{fieldEntityLabel({ fieldId })}</span>
                   <Badge variant="outline">Not scouted</Badge>
                   <span className={MUTED}>
                     No wildlife observation yet - scout to start a season log.
@@ -1599,9 +1739,9 @@ function WeedScreen({ context }: Pick<DeskProps, 'context'>) {
                     >
                       <th
                         scope="row"
-                        className="py-0.5 text-left font-mono font-normal"
+                        className="py-0.5 text-left font-normal"
                       >
-                        {row.fieldId}
+                        {fieldEntityLabel({ fieldId: row.fieldId })}
                       </th>
                       <td className="py-0.5">
                         <span className="flex gap-0.5" aria-hidden="true">
@@ -1731,6 +1871,9 @@ function OptionCard({
         {costUnsettled || option.costPerAcreCents === undefined ? null : (
           <span className={MUTED}>{money(option.costPerAcreCents)}/ac</span>
         )}
+        {option.costCents === undefined ? null : (
+          <span className={MUTED}>reference only - not charged</span>
+        )}
         {option.efficacyPct === undefined ? null : (
           <Badge variant="outline">
             {Math.round(option.efficacyPct)}% efficacy · catalog
@@ -1796,6 +1939,19 @@ function CropProtectionDrawer({
     readouts.find((row) => `${row.fieldId}:${row.profileId}` === selectedKey) ??
     readouts[0];
   if (selected === undefined) return null;
+  const fieldPest = (context.desks?.pest?.fieldPests ?? []).find(
+    (row) => row.fieldId === selected.fieldId,
+  );
+  const canopyConditions = {
+    wetnessHours: fieldPest?.leafWetnessHours,
+    thresholdHours: selected.leafWetnessThresholdHours,
+    canopySusceptibility: fieldPest?.canopySusceptibility,
+    infectionPressure: fieldPest?.infectionPressure,
+  };
+  const hasCanopyConditions =
+    canopyConditions.wetnessHours !== undefined ||
+    canopyConditions.canopySusceptibility !== undefined ||
+    canopyConditions.infectionPressure !== undefined;
   const threshold = thresholdStatus({
     pressure: selected.pressure,
     actionThreshold: selected.actionThreshold,
@@ -1892,14 +2048,16 @@ function CropProtectionDrawer({
                 }
                 onClick={() => setSelectedKey(key)}
               >
-                {row.fieldId} · {row.name}
+                {fieldEntityLabel({ fieldId: row.fieldId })} · {row.name}
               </Button>
             );
           })}
         </div>
 
         <div className="flex flex-wrap items-baseline gap-2 text-xs">
-          <span className="font-mono font-semibold">{selected.fieldId}</span>
+          <span className="font-semibold">
+            {fieldEntityLabel({ fieldId: selected.fieldId })}
+          </span>
           {selected.cropId === undefined ? null : (
             <Badge variant="secondary">{titleCase(selected.cropId)}</Badge>
           )}
@@ -1912,6 +2070,68 @@ function CropProtectionDrawer({
             <Badge variant="destructive">provisional · no settlement</Badge>
           ) : null}
         </div>
+
+        {!hasCanopyConditions ? null : (
+          <div className="space-y-1 rounded border p-2 text-xs">
+            <span className={MUTED}>Canopy conditions</span>
+            {canopyConditions.wetnessHours === undefined ? null : (
+              <div className="space-y-0.5">
+                <div className="flex items-baseline justify-between text-[11px]">
+                  <span className={MUTED}>Leaf wetness</span>
+                  <span className="tabular-nums">
+                    {Math.round(canopyConditions.wetnessHours * 10) / 10} h
+                    {canopyConditions.thresholdHours === undefined
+                      ? ''
+                      : ` / ${canopyConditions.thresholdHours} h threshold`}
+                  </span>
+                </div>
+                {canopyConditions.thresholdHours === undefined ? null : (
+                  <progress
+                    className="h-2 w-full"
+                    max={Math.max(1, canopyConditions.thresholdHours)}
+                    value={Math.min(
+                      canopyConditions.wetnessHours,
+                      canopyConditions.thresholdHours,
+                    )}
+                    aria-label="Leaf wetness hours against the profile threshold"
+                  />
+                )}
+              </div>
+            )}
+            {canopyConditions.canopySusceptibility === undefined ? null : (
+              <div className="space-y-0.5">
+                <div className="flex items-baseline justify-between text-[11px]">
+                  <span className={MUTED}>Canopy susceptibility</span>
+                  <span className="tabular-nums">
+                    {Math.round(canopyConditions.canopySusceptibility * 100)}%
+                  </span>
+                </div>
+                <progress
+                  className="h-2 w-full"
+                  max={1}
+                  value={canopyConditions.canopySusceptibility}
+                  aria-label="Stage canopy susceptibility share"
+                />
+              </div>
+            )}
+            {canopyConditions.infectionPressure === undefined ? null : (
+              <div className="space-y-0.5">
+                <div className="flex items-baseline justify-between text-[11px]">
+                  <span className={MUTED}>Infection pressure</span>
+                  <span className="tabular-nums">
+                    {Math.round(canopyConditions.infectionPressure * 100)}%
+                  </span>
+                </div>
+                <progress
+                  className="h-2 w-full"
+                  max={1}
+                  value={canopyConditions.infectionPressure}
+                  aria-label="Disease infection pressure"
+                />
+              </div>
+            )}
+          </div>
+        )}
 
         {view === 'decide' ? (
           <div className="space-y-2 rounded border p-2 text-xs">
@@ -2080,6 +2300,45 @@ function CropProtectionDrawer({
                   ? 'No spray recorded on this field.'
                   : `Last spray mode ${selected.lastSprayMode}${selected.lastSprayDay === undefined ? '' : ` on day ${selected.lastSprayDay}`}.`}
               </p>
+              {selected.nextSameModeFactor === undefined ? null : (
+                <p className={MUTED}>
+                  Next same-mode pass
+                  {selected.nextSameModeBasis === undefined
+                    ? ''
+                    : ` (${selected.nextSameModeBasis})`}
+                  :{' '}
+                  {selected.lastModeResistance === undefined
+                    ? ''
+                    : `${Math.round(selected.lastModeResistance * 100)}% → `}
+                  {Math.round(selected.nextSameModeFactor * 100)}% ·{' '}
+                  {selected.sameModeStreak === undefined
+                    ? ''
+                    : `${selected.sameModeStreak} same-mode pass${selected.sameModeStreak === 1 ? '' : 'es'} so far`}
+                </p>
+              )}
+              {selected.resistanceGate === undefined ? null : (
+                <p
+                  className={
+                    selected.resistanceBlocked === true ||
+                    selected.nextSameModeBlocked === true
+                      ? 'text-destructive'
+                      : MUTED
+                  }
+                >
+                  Spray gate {Math.round(selected.resistanceGate * 100)}%:{' '}
+                  {selected.resistanceBlocked === true
+                    ? 'this field is already blocked from another same-mode pass.'
+                    : selected.nextSameModeBlocked === true
+                      ? 'the next same-mode pass would hit the gate.'
+                      : 'the next same-mode pass stays under the gate.'}
+                </p>
+              )}
+              {selected.distinctModes === undefined ? null : (
+                <p className={MUTED}>
+                  Distinct modes applied: {selected.distinctModes} (the
+                  mode-rotation meter caps at 4).
+                </p>
+              )}
             </div>
             <div className={plantBack.open === false ? 'text-warning' : MUTED}>
               <Clock
@@ -2529,11 +2788,16 @@ function labelMetric(value: number, unit: string): string {
 
 function ProtectionLabelCatalogPanel({
   catalog,
+  products,
 }: {
   catalog: ReturnType<typeof protectionLabelCatalog>;
+  products?: readonly { readonly productId: string; readonly name: string }[];
 }) {
   const [productId, setProductId] = useState<string | undefined>();
   if (catalog.labels.length === 0) return null;
+  const productName = (id: string): string =>
+    products?.find((product) => product.productId === id)?.name ??
+    titleCase(id.replace(/-/g, ' '));
   const selected =
     catalog.labels.find((label) => label.productId === productId) ??
     catalog.labels[0];
@@ -2613,13 +2877,13 @@ function ProtectionLabelCatalogPanel({
               aria-pressed={label.productId === selected.productId}
               onClick={() => setProductId(label.productId)}
             >
-              {titleCase(label.productId.replace(/-/g, ' '))}
+              {productName(label.productId)}
             </Button>
           ))}
         </div>
         <div className="flex flex-wrap items-baseline gap-2 text-xs">
           <span className="font-semibold" title={selected.productId}>
-            {titleCase(selected.productId.replace(/-/g, ' '))}
+            {productName(selected.productId)}
           </span>
           {flags.map((flag) => (
             <Badge key={flag} variant="outline">

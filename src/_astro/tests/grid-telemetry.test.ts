@@ -6,6 +6,7 @@ import {
   GridTelemetryBoard,
   gridFieldRows,
   layerGroups,
+  layerLabel,
   layerUnit,
   worldIdentityRows,
   zoneQualityLookup,
@@ -88,6 +89,9 @@ describe('grid telemetry', () => {
       }),
     );
     expect(html).toContain('Grid telemetry');
+    expect(html).toContain('Copy checksum for F-001');
+    expect(html).toContain('Field quality · acreage-weighted');
+    expect(html).toContain('field quality quality 66%');
     expect(html).toContain('world-7');
     expect(html).toContain('Degraded');
     expect(html).toContain('LOD guard: cellM 1m -&gt; 5m');
@@ -184,6 +188,7 @@ describe('grid telemetry', () => {
     expect(html).toContain('qWater');
     expect(html).toContain('w 25%');
     expect(html).toContain('Live checksum deadbeef');
+    expect(html).toContain('title="abcdef0123456789"');
     expect(html).toContain('memory estimate counts 29 arrays');
   });
 
@@ -316,6 +321,9 @@ describe('grid telemetry', () => {
     expect(layerUnit('moistureMm')).toBe('mm');
     expect(layerUnit('qPest')).toBe('0-1');
     expect(layerUnit('mysteryLayer')).toBe('unit not named');
+    expect(layerLabel('moistureMm')).toBe('Moisture');
+    expect(layerLabel('gddAccum')).toBe('Growing degree days');
+    expect(layerLabel('customLayerThing')).toBe('Custom Layer Thing');
   });
 
   test('renders the layer registry with units, status, ranges and a display-only toggle', () => {

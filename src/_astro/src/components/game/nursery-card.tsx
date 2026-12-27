@@ -2,7 +2,9 @@ import { MetricGauge, NotPublished } from '@/components/common/game-ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardTitle } from '@/components/ui/card';
+import { batchEntityLabel } from '@/game/entity-label';
 import { asRecord } from '@/game/format.ts';
+import { toolLabel } from '@/game/tool-labels';
 import { titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types';
 
@@ -27,6 +29,15 @@ export function NurseryCard({
   const nursery = context.desks?.transplants;
   const today = context.weather?.days?.find((entry) => entry.offset === 0);
   const band = today?.band?.tMinC;
+  const fieldName = (fieldId: string): string => {
+    const match = (context.fields ?? [])
+      .map(asRecord)
+      .find(
+        (field) => field['id'] === fieldId || field['fieldId'] === fieldId,
+      );
+    const label = match?.['label'] ?? match?.['name'];
+    return typeof label === 'string' && label.length > 0 ? label : fieldId;
+  };
   const standRows = (context.fields ?? []).flatMap((raw) => {
     const field = asRecord(raw);
     const split = asRecord(field['populationBonusSplit']);
@@ -118,8 +129,8 @@ export function NurseryCard({
                 >
                   <div className="flex flex-wrap items-center gap-1.5">
                     <Badge variant="secondary">{titleCase(batch.cropId)}</Badge>
-                    <span className="font-mono text-[11px]">
-                      {batch.batchId}
+                    <span className="text-[11px]" title={batch.batchId}>
+                      {batchEntityLabel(batch.batchId)}
                     </span>
                     {ready ? (
                       <Badge>Ready</Badge>
@@ -132,8 +143,8 @@ export function NurseryCard({
                           : 'ready'}
                       </Badge>
                     )}
-                    <span className={`ml-auto ${MUTED}`}>
-                      nursery {batch.nurseryFieldId}
+                    <span className={`ml-auto ${MUTED}`} title={batch.nurseryFieldId}>
+                      nursery {fieldName(batch.nurseryFieldId)}
                     </span>
                   </div>
                   <dl className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px]">
@@ -287,7 +298,9 @@ export function NurseryCard({
                 </Badge>
                 <span>{alert.message}</span>
                 {alert.enablingTool === '' ? null : (
-                  <span className={MUTED}>next step {alert.enablingTool}</span>
+                  <span className={MUTED}>
+                    next step {toolLabel(alert.enablingTool)}
+                  </span>
                 )}
               </li>
             ))}
@@ -329,7 +342,9 @@ export function NurseryCard({
             <p className="font-medium">Stand reconciliation</p>
             {standRows.map((row) => (
               <p key={row.fieldId} className={MUTED}>
-                <span className="font-mono text-foreground">{row.fieldId}</span>{' '}
+                <span className="text-foreground" title={row.fieldId}>
+                  {fieldName(row.fieldId)}
+                </span>{' '}
                 <span className="tabular-nums">
                   credit {row.establishmentBonusPct}% · stand{' '}
                   {row.population.toLocaleString('en-US')}
@@ -339,7 +354,7 @@ export function NurseryCard({
                 </span>
                 {row.enablingTool === ''
                   ? ''
-                  : ` · next step ${row.enablingTool}`}
+                  : ` · next step ${toolLabel(row.enablingTool)}`}
               </p>
             ))}
           </div>

@@ -91,6 +91,11 @@ export function ContractorBookingWizard({
     (booking) =>
       booking.recordedOnly === true && booking.service === service?.id,
   );
+  const quoteStamp = service?.quote?.quotedOnDay;
+  const quoteAge =
+    quoteStamp === undefined
+      ? undefined
+      : Math.max(0, context.session.day - quoteStamp);
   const canNext =
     state.step === 0
       ? field !== undefined && field.trafficable !== false
@@ -152,8 +157,11 @@ export function ContractorBookingWizard({
               completion.
             </li>
             <li>
-              Quote age: not published - the engine quotes per week and does not
-              stamp an age, so re-open this form if it has been open a while.
+              {quoteAge === undefined
+                ? 'Quote age: not published - the engine does not stamp this quote, so re-open this form if it has been open a while.'
+                : quoteAge > 0
+                  ? `Quote age: ${quoteAge} day${quoteAge === 1 ? '' : 's'} - this quote was stamped on day ${quoteStamp}; re-open the form to refresh if it is stale.`
+                  : 'Quote fresh: stamped today.'}
             </li>
             <li>
               Cancelling a booked window collects the documented 25% penalty (

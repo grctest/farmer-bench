@@ -1,6 +1,7 @@
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { seedDesk } from '@/game/desk-views';
+import { fieldEntityLabel } from '@/game/entity-label';
 import { money } from '@/lib/format';
 import type { DeskProps } from './desk-types';
 
@@ -26,14 +27,12 @@ export function SeedProductionCard({
 }: Pick<DeskProps, 'context' | 'actions' | 'onOpenAction'>) {
   const seed = seedDesk(context);
   const relicense = actions.find(
-    (action) => action.toolName === 'relicense_seed' && action.available,
+    (action) => action.toolName === 'relicense_seed',
   );
   const isolation = actions.find(
-    (action) => action.toolName === 'record_isolation' && action.available,
+    (action) => action.toolName === 'record_isolation',
   );
-  const sell = actions.find(
-    (action) => action.id === 'settle-specialty' && action.available,
-  );
+  const sell = actions.find((action) => action.id === 'settle-specialty');
   if (seed === undefined) {
     return (
       <section>
@@ -44,6 +43,11 @@ export function SeedProductionCard({
       </section>
     );
   }
+  // Resolve engine seed lots to catalog product names; the raw ids stay in
+  // the row titles so support can still match the wire value.
+  const productName = (productId: string): string =>
+    context.products.find((product) => product.productId === productId)
+      ?.name ?? productId;
   return (
     <section>
       <h4 className={HEAD}>Seed production</h4>
@@ -73,8 +77,9 @@ export function SeedProductionCard({
           return (
             <div key={lot.lotId} className="space-y-1 rounded border p-2">
               <div className="flex flex-wrap items-baseline gap-1.5">
-                <span className="font-mono">{lot.lotId}</span>
-                <span>{lot.productId}</span>
+                <span className="font-medium" title={lot.lotId}>
+                  {productName(lot.productId)}
+                </span>
                 {lot.variety === undefined ? null : (
                   <span className={MUTED}>{lot.variety}</span>
                 )}
@@ -82,6 +87,7 @@ export function SeedProductionCard({
                   variant={
                     lot.skuApproved === false ? 'destructive' : 'outline'
                   }
+                  title={lot.approvedSkuId ?? lot.lotId}
                 >
                   {lot.approvedSkuId === undefined
                     ? 'No SKU recorded'
@@ -96,7 +102,9 @@ export function SeedProductionCard({
                 </span>
                 <span className="tabular-nums">{money(lot.valueCents)}</span>
                 {lot.fieldId === undefined ? null : (
-                  <span className={MUTED}>field {lot.fieldId}</span>
+                  <span className={MUTED} title={lot.fieldId}>
+                    {fieldEntityLabel({ fieldId: lot.fieldId })}
+                  </span>
                 )}
               </div>
               <div className={`flex flex-wrap gap-x-3 gap-y-0.5 ${MUTED}`}>
@@ -148,38 +156,71 @@ export function SeedProductionCard({
                       The relicense tool is not available in this phase.
                     </p>
                   ) : (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() =>
-                        onOpenAction(relicense.id, { seedLotId: lot.lotId })
-                      }
-                    >
-                      Relicense · {money(lot.fineCents)}
-                    </Button>
+                    <>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={!relicense.available}
+                        title={
+                          relicense.available
+                            ? undefined
+                            : (relicense.reason ?? relicense.description)
+                        }
+                        onClick={() =>
+                          onOpenAction(relicense.id, { seedLotId: lot.lotId })
+                        }
+                      >
+                        Relicense · {money(lot.fineCents)}
+                      </Button>
+                      {relicense.available || relicense.reason === undefined ? null : (
+                        <p className={MUTED}>{relicense.reason}</p>
+                      )}
+                    </>
                   )}
                 </div>
               ) : null}
               <div className="flex flex-wrap gap-1.5">
                 {isolation === undefined || lot.fieldId === undefined ? null : (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() =>
-                      onOpenAction(isolation.id, { fieldId: lot.fieldId })
-                    }
-                  >
-                    File isolation evidence
-                  </Button>
+                  <>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={!isolation.available}
+                      title={
+                        isolation.available
+                          ? undefined
+                          : (isolation.reason ?? isolation.description)
+                      }
+                      onClick={() =>
+                        onOpenAction(isolation.id, { fieldId: lot.fieldId })
+                      }
+                    >
+                      File isolation evidence
+                    </Button>
+                    {isolation.available || isolation.reason === undefined ? null : (
+                      <p className={MUTED}>{isolation.reason}</p>
+                    )}
+                  </>
                 )}
                 {sell === undefined ? null : (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => onOpenAction(sell.id, { lot_id: lot.lotId })}
-                  >
-                    Sell lot
-                  </Button>
+                  <>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={!sell.available}
+                      title={
+                        sell.available
+                          ? undefined
+                          : (sell.reason ?? sell.description)
+                      }
+                      onClick={() => onOpenAction(sell.id, { lot_id: lot.lotId })}
+                    >
+                      Sell lot
+                    </Button>
+                    {sell.available || sell.reason === undefined ? null : (
+                      <p className={MUTED}>{sell.reason}</p>
+                    )}
+                  </>
                 )}
               </div>
             </div>
@@ -195,8 +236,9 @@ export function SeedProductionCard({
               className="space-y-0.5 rounded border p-2 text-xs"
             >
               <div className="flex flex-wrap items-baseline gap-1.5">
-                <span className="font-mono">{ticket.contractId}</span>
-                <span>{ticket.programmeId}</span>
+                <span className="font-medium" title={ticket.contractId}>
+                  {ticket.programmeId}
+                </span>
                 <Badge variant="outline">estimate</Badge>
                 {ticket.deliveryDay === undefined ? null : (
                   <span className="tabular-nums">

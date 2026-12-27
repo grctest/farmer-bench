@@ -585,6 +585,10 @@ export interface ProcessingBatchState {
   readonly outputLotId: string;
   readonly sourceLotId?: string;
   readonly sourceProductId?: string;
+  /** Grade of the raw lot consumed by this batch, when it carried one. */
+  readonly sourceGrade?: string;
+  /** Value of the raw lot consumed, cents. */
+  readonly sourceValueCents?: number;
   /** Latest herd treatment withdrawal inherited from the consumed raw lot. */
   readonly sourceWithdrawalUntilTick?: number;
   readonly withdrawalCheckedTick?: number;
@@ -1159,6 +1163,10 @@ export function processValueAddedBatch(
     outputLotId,
     sourceLotId: source.id,
     sourceProductId: source.productId,
+    ...(typeof source.grade === 'string' && source.grade.length > 0
+      ? { sourceGrade: source.grade }
+      : {}),
+    sourceValueCents: consumedValueCents,
     ...(inheritedWithdrawalTick === undefined
       ? {}
       : { sourceWithdrawalUntilTick: inheritedWithdrawalTick }),
@@ -1214,6 +1222,7 @@ export function processValueAddedBatch(
             unit: 'kg',
             valueCents: outputValueCents,
             grade: finishedGrade,
+            preProcessingGrade: source.grade ?? null,
             ...(source.residueTestResult === undefined
               ? {}
               : { residueTestResult: source.residueTestResult }),

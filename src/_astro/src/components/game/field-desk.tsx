@@ -7,9 +7,10 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { fieldRisk } from '@/game/crop-plan';
-import { asRecord } from '@/game/format.ts';
-import { explainCode } from '@/game/language';
 import { fieldEntityLabel } from '@/game/entity-label';
+import { asRecord } from '@/game/format.ts';
+import { GLOSSARY } from '@/game/glossary';
+import { explainCode } from '@/game/language';
 import { spreadWindow } from '@/game/manure-plan';
 import { wildlifeFieldChips } from '@/game/pest-plan';
 import { liveMetricsFor, type RecordMetric } from '@/game/record-context';
@@ -482,7 +483,25 @@ export function CompanionRibbon({
   onOpenAction,
 }: Pick<DeskProps, 'context' | 'actions' | 'onOpenAction'>) {
   const rows = companionFields(context);
-  if (rows.length === 0) return null;
+  const profiles =
+    context.desks?.catalogues?.intercropProfiles ?? [];
+  if (rows.length === 0 && profiles.length === 0) return null;
+  if (rows.length === 0) {
+    return (
+      <div className="rounded-lg border border-chart-2/50 bg-chart-2/5 p-2">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="font-medium">Companion cover preview</span>
+          {profiles.map((profile) => (
+            <Badge key={profile.id} variant="outline">
+              {profile.label}: {profile.competitionFactor}× competition ·{' '}
+              {profile.nitrogenCreditKgHa} kg N/ha credit ·{' '}
+              {money(profile.seedCostCentsPerAcre)}/ac
+            </Badge>
+          ))}
+        </div>
+      </div>
+    );
+  }
   const related = actions
     .filter((action) =>
       /intercrop|graze_cover|companion/i.test(
@@ -507,8 +526,8 @@ export function CompanionRibbon({
         ))}
         <span className="text-muted-foreground">
           Nitrogen credit settles when the companion is terminated or grazed;
-          termination yields no grain or straw, and the nurse crop competes
-          with the main crop for light and water while it stands.
+          termination yields no grain or straw, and the nurse crop competes with
+          the main crop for light and water while it stands.
         </span>
         {related.map((action) => (
           <span key={action.id} className="flex flex-col items-start gap-0.5">
@@ -556,6 +575,7 @@ export interface ZoneRow {
   readonly assignedOperation?: string;
   readonly assignedWorker?: string;
   readonly assignedAcres?: number;
+  readonly assignedHours?: number;
   /** Strip rows the engine allocated to this zone, from the spatial view. */
   readonly stripRows?: number;
   /** Cells inside those strips. */
@@ -645,6 +665,7 @@ export function zoneRows(context: TurnContext): ZoneRow[] {
       readonly assignedOperation: string;
       readonly assignedWorker?: string;
       readonly assignedAcres?: number;
+      readonly assignedHours?: number;
     }
   >();
   for (const order of context.workOrders ?? []) {
@@ -657,6 +678,9 @@ export function zoneRows(context: TurnContext): ZoneRow[] {
           ? {}
           : { assignedWorker: order.operatorId }),
         assignedAcres: order.acres,
+        ...(order.lastProgressHours === undefined
+          ? {}
+          : { assignedHours: order.lastProgressHours }),
       });
     }
   }
@@ -914,7 +938,9 @@ export function ZoneBoard({
         <p className="text-[11px] text-muted-foreground">
           Totals: {rows.length} zone{rows.length === 1 ? '' : 's'} ·{' '}
           {Math.round(totalAcres * 10) / 10} ac
-          {totalStripRows === undefined ? '' : ` · ${totalStripRows} strip rows`}
+          {totalStripRows === undefined
+            ? ''
+            : ` · ${totalStripRows} strip rows`}
           {totalStripCells === undefined
             ? ''
             : ` · ${totalStripCells.toLocaleString('en-US')} cells`}
@@ -1030,6 +1056,9 @@ export function ZoneBoard({
                         {row.assignedAcres === undefined
                           ? ''
                           : ` · ${row.assignedAcres} ac`}
+                        {row.assignedHours === undefined
+                          ? ''
+                          : ` · ${row.assignedHours} h`}
                       </span>
                     )}
                   </td>
@@ -1081,7 +1110,10 @@ export function ZoneBoard({
           <p className="text-[11px]">
             <Badge variant="outline">zero rows</Badge>{' '}
             {zeroRows
-              .map((row) => `${fieldEntityLabel({ fieldId: row.fieldId })} Zone ${row.id}`)
+              .map(
+                (row) =>
+                  `${fieldEntityLabel({ fieldId: row.fieldId })} Zone ${row.id}`,
+              )
               .join(', ')}{' '}
             {zeroRows.length === 1 ? 'is' : 'are'} too small for a cell at this
             detail;{' '}
@@ -1125,7 +1157,8 @@ export function ZoneBoard({
                 headlandRows <= 0
                   ? undefined
                   : Math.round(
-                      ((overlay.fieldAcres * headlandRows) / overlay.fieldRows) *
+                      ((overlay.fieldAcres * headlandRows) /
+                        overlay.fieldRows) *
                         10,
                     ) / 10;
               return (
@@ -1290,6 +1323,7 @@ interface ForecastBand {
 /** One field's environment readout, every value mirrored from the observation. */
 export interface FieldEnvironmentRow {
   readonly fieldId: string;
+  readonly dayLengthHours?: number;
   readonly soilWaterMm?: number;
   readonly fieldCapacityMm?: number;
   readonly wiltingPointMm?: number;
@@ -1297,6 +1331,12 @@ export interface FieldEnvironmentRow {
   readonly pondedModelled?: boolean;
   readonly drainageRetainedFraction?: number;
   readonly drainageBasis?: string;
+  readonly effectiveDrainageMmPerDay?: number;
+  readonly tileCapacityMmPerDay?: number;
+  /** Persisted setback distances used by manure and irrigation gates. */
+  readonly distanceToWaterM?: number;
+  readonly distanceToWellM?: number;
+  readonly distanceToHouseM?: number;
   readonly seasonPrecipMm?: number;
   readonly seasonAnchorGapMm?: number;
   readonly soilTexture?: string;
@@ -1304,6 +1344,17 @@ export interface FieldEnvironmentRow {
   readonly deepCompaction?: number;
   readonly rootingDepthCm?: number;
   readonly residueKgHa?: number;
+  /** Published tillage policy for the field, when one is set. */
+  readonly tillageSystem?: string;
+  readonly strawFate?: string;
+  /** Reported erosion loss on this field, kg/ha. */
+  readonly soilLostKgHa?: number;
+  /** Persisted herbicide carryover 0..1 with its band word and decay horizon. */
+  readonly herbicideCarryover?: number;
+  readonly herbicideCarryoverBand?: string;
+  readonly herbicideDaysToSafe?: number;
+  readonly herbicideLastSprayDay?: number;
+  readonly herbicideDaysSinceSpray?: number;
   readonly infiltrationCapacityMmPerHour?: number;
   /** Saturated flow rate derived from the soil texture class. */
   readonly hydraulicConductivityMmPerHour?: number;
@@ -1316,10 +1367,62 @@ export interface FieldEnvironmentRow {
   };
   readonly trafficable?: boolean;
   readonly trafficabilityReason?: string;
+  /** Catalogue harvest window for the standing crop, when the engine publishes one. */
+  readonly harvestWindow?: {
+    readonly kind: string;
+    readonly startMonth: number;
+    readonly startDay: number;
+    readonly endMonth: number;
+    readonly endDay: number;
+  };
+  /** Settlement shatter-loss share (percent) from the harvest explain block. */
+  readonly shatterRiskPct?: number;
+  /** Producing helper behind the shatter risk, for the detail line. */
+  readonly shatterRiskBasis?: string;
+  /** Latest purchased imagery reading, freshness and advice. */
+  readonly imagery?: {
+    readonly orderId: string;
+    readonly productId: string;
+    readonly confidence: number;
+    readonly fresh: boolean;
+    readonly daysToExpiry: number;
+    readonly validUntilDay: number;
+    readonly nitrogenFactor: number;
+    readonly irrigationFactor: number;
+    readonly enablingTool?: string;
+  };
+  /** Live pre-harvest interval clock from the last completed spray. */
+  readonly phiClock?: {
+    readonly productId: string;
+    readonly phiDays: number;
+    readonly opensYearIndex: number;
+    readonly opensDay: number;
+    readonly opensInDays: number;
+  };
+  /** Sensor-informed irrigation advice the engine publishes for the field. */
+  readonly irrigationAdvice?: {
+    readonly advisedMm: number;
+    readonly uncappedDeficitMm: number;
+    readonly observedMoistureMm: number;
+    readonly confidencePct: number;
+    readonly sensorDerived: boolean;
+    readonly sensorCount: number;
+  };
+  /** Grid LOD downgrade the engine published for this field's live raster. */
+  readonly lodDegraded?: boolean;
+  readonly lodWarning?: string;
+  readonly lodPhase?: string;
   readonly spreadWarnings?: readonly string[];
   readonly sprayStop?: {
     readonly workWindowStatus: string;
     readonly workWindowCode: string;
+    readonly windGate?: {
+      readonly capMs: number;
+      readonly nowMs: number;
+      readonly headroomMs: number;
+      readonly exceeded: boolean;
+      readonly basis?: string;
+    };
     readonly driftCode?: string;
     readonly driftRisk?: number;
     readonly driftTolerance?: number;
@@ -1363,6 +1466,48 @@ export function fieldEnvironmentRows(
     const retention = asRecord(row['drainageRetention']);
     const micro = asRecord(row['microclimate']);
     const retained = retention['fraction'];
+    const phiRaw = asRecord(row['phiClock']);
+    const phiClock =
+      typeof phiRaw['productId'] === 'string' &&
+      typeof phiRaw['phiDays'] === 'number' &&
+      typeof phiRaw['opensInDays'] === 'number' &&
+      typeof phiRaw['opensDay'] === 'number'
+        ? {
+            productId: phiRaw['productId'],
+            phiDays: phiRaw['phiDays'],
+            opensYearIndex:
+              typeof phiRaw['opensYearIndex'] === 'number'
+                ? phiRaw['opensYearIndex']
+                : 0,
+            opensDay: phiRaw['opensDay'],
+            opensInDays: phiRaw['opensInDays'],
+          }
+        : undefined;
+    const adviceRaw = asRecord(row['irrigationAdvice']);
+    const lod = context.spatial?.fields.find(
+      (entry) => entry.fieldId === fieldId,
+    );
+    const irrigationAdvice =
+      typeof adviceRaw['advisedMm'] === 'number' &&
+      typeof adviceRaw['confidencePct'] === 'number'
+        ? {
+            advisedMm: adviceRaw['advisedMm'],
+            uncappedDeficitMm:
+              typeof adviceRaw['uncappedDeficitMm'] === 'number'
+                ? adviceRaw['uncappedDeficitMm']
+                : 0,
+            observedMoistureMm:
+              typeof adviceRaw['observedMoistureMm'] === 'number'
+                ? adviceRaw['observedMoistureMm']
+                : 0,
+            confidencePct: adviceRaw['confidencePct'],
+            sensorDerived: adviceRaw['sensorDerived'] === true,
+            sensorCount:
+              typeof adviceRaw['sensorCount'] === 'number'
+                ? adviceRaw['sensorCount']
+                : 0,
+          }
+        : undefined;
     const microNumber = (key: string): number | undefined => {
       const value = micro[key];
       return typeof value === 'number' && Number.isFinite(value)
@@ -1385,6 +1530,22 @@ export function fieldEnvironmentRows(
     const driftBand = asRecord(spray['driftBand']);
     const driftBandWord = driftBand['band'];
     const forecast = asRecord(spray['forecastBand']);
+    const windGateRecord = asRecord(spray['windGate']);
+    const windGate =
+      typeof windGateRecord['capMs'] === 'number' &&
+      typeof windGateRecord['nowMs'] === 'number' &&
+      typeof windGateRecord['headroomMs'] === 'number' &&
+      typeof windGateRecord['exceeded'] === 'boolean'
+        ? {
+            capMs: windGateRecord['capMs'],
+            nowMs: windGateRecord['nowMs'],
+            headroomMs: windGateRecord['headroomMs'],
+            exceeded: windGateRecord['exceeded'],
+            ...(typeof windGateRecord['basis'] === 'string'
+              ? { basis: windGateRecord['basis'] }
+              : {}),
+          }
+        : undefined;
     const band = (key: string): ForecastBand | undefined => {
       const raw = asRecord(forecast[key]);
       return typeof raw['p10'] === 'number' &&
@@ -1417,6 +1578,7 @@ export function fieldEnvironmentRows(
         : {
             workWindowStatus: sprayText('workWindowStatus') as string,
             workWindowCode: sprayText('workWindowCode') ?? 'not published',
+            ...(windGate === undefined ? {} : { windGate }),
             ...(typeof drift['code'] !== 'string'
               ? {}
               : { driftCode: drift['code'] }),
@@ -1442,12 +1604,61 @@ export function fieldEnvironmentRows(
             ...(sprayText('enablingTool') === undefined
               ? {}
               : { enablingTool: sprayText('enablingTool') }),
-            ...(forecastBand === undefined
-              ? {}
-              : { forecast: forecastBand }),
+            ...(forecastBand === undefined ? {} : { forecast: forecastBand }),
           };
+    const harvestRaw = asRecord(row['harvestWindow']);
+    const harvestWindow =
+      typeof harvestRaw['startMonth'] === 'number' &&
+      typeof harvestRaw['startDay'] === 'number' &&
+      typeof harvestRaw['endMonth'] === 'number' &&
+      typeof harvestRaw['endDay'] === 'number'
+        ? {
+            kind:
+              typeof harvestRaw['kind'] === 'string'
+                ? harvestRaw['kind']
+                : 'date_range',
+            startMonth: harvestRaw['startMonth'],
+            startDay: harvestRaw['startDay'],
+            endMonth: harvestRaw['endMonth'],
+            endDay: harvestRaw['endDay'],
+          }
+        : undefined;
+    const explain = asRecord(row['explain']);
+    const limiters = Array.isArray(explain['yieldLimiters'])
+      ? explain['yieldLimiters']
+      : [];
+    const shatter = limiters
+      .map(asRecord)
+      .find((entry) => entry['factor'] === 'shatter-loss');
+    const shatterRiskPct =
+      typeof shatter?.['magnitudePct'] === 'number'
+        ? shatter['magnitudePct']
+        : undefined;
+    const shatterRiskBasis =
+      typeof shatter?.['source'] === 'string' ? shatter['source'] : undefined;
     return {
       fieldId,
+      ...(number('herbicideCarryover') === undefined
+        ? {}
+        : { herbicideCarryover: number('herbicideCarryover') }),
+      ...(text('herbicideCarryoverBand') === undefined
+        ? {}
+        : { herbicideCarryoverBand: text('herbicideCarryoverBand') }),
+      ...(number('herbicideDaysToSafe') === undefined
+        ? {}
+        : { herbicideDaysToSafe: number('herbicideDaysToSafe') }),
+      ...(number('herbicideLastSprayDay') === undefined
+        ? {}
+        : { herbicideLastSprayDay: number('herbicideLastSprayDay') }),
+      ...(number('herbicideDaysSinceSpray') === undefined
+        ? {}
+        : { herbicideDaysSinceSpray: number('herbicideDaysSinceSpray') }),
+      ...(harvestWindow === undefined ? {} : { harvestWindow }),
+      ...(shatterRiskPct === undefined ? {} : { shatterRiskPct }),
+      ...(shatterRiskBasis === undefined ? {} : { shatterRiskBasis }),
+      ...(number('dayLengthHours') === undefined
+        ? {}
+        : { dayLengthHours: number('dayLengthHours') }),
       ...(number('soilWaterMm') === undefined
         ? {}
         : { soilWaterMm: number('soilWaterMm') }),
@@ -1469,6 +1680,21 @@ export function fieldEnvironmentRows(
       ...(typeof retention['basis'] !== 'string'
         ? {}
         : { drainageBasis: retention['basis'] }),
+      ...(number('effectiveDrainageMmPerDay') === undefined
+        ? {}
+        : { effectiveDrainageMmPerDay: number('effectiveDrainageMmPerDay') }),
+      ...(number('tileCapacityMmPerDay') === undefined
+        ? {}
+        : { tileCapacityMmPerDay: number('tileCapacityMmPerDay') }),
+      ...(number('distanceToWaterM') === undefined
+        ? {}
+        : { distanceToWaterM: number('distanceToWaterM') }),
+      ...(number('distanceToWellM') === undefined
+        ? {}
+        : { distanceToWellM: number('distanceToWellM') }),
+      ...(number('distanceToHouseM') === undefined
+        ? {}
+        : { distanceToHouseM: number('distanceToHouseM') }),
       ...(number('seasonPrecipMm') === undefined
         ? {}
         : { seasonPrecipMm: number('seasonPrecipMm') }),
@@ -1490,6 +1716,15 @@ export function fieldEnvironmentRows(
       ...(number('residueKgHa') === undefined
         ? {}
         : { residueKgHa: number('residueKgHa') }),
+      ...(text('tillageSystem') === undefined
+        ? {}
+        : { tillageSystem: text('tillageSystem') }),
+      ...(text('strawFate') === undefined
+        ? {}
+        : { strawFate: text('strawFate') }),
+      ...(number('soilLostKgHa') === undefined
+        ? {}
+        : { soilLostKgHa: number('soilLostKgHa') }),
       ...(number('infiltrationCapacityMmPerHour') === undefined
         ? {}
         : {
@@ -1528,6 +1763,38 @@ export function fieldEnvironmentRows(
       ...(text('trafficabilityReason') === undefined
         ? {}
         : { trafficabilityReason: text('trafficabilityReason') }),
+      ...(() => {
+        const imagery = asRecord(row['imagery']);
+        const orderId = imagery['orderId'];
+        const productId = imagery['productId'];
+        if (typeof orderId !== 'string' || typeof productId !== 'string') {
+          return {};
+        }
+        const numOr = (key: string, fallback: number): number =>
+          typeof imagery[key] === 'number' ? imagery[key] : fallback;
+        return {
+          imagery: {
+            orderId,
+            productId,
+            confidence: numOr('confidence', 0),
+            fresh: imagery['fresh'] === true,
+            daysToExpiry: numOr('daysToExpiry', 0),
+            validUntilDay: numOr('validUntilDay', 0),
+            nitrogenFactor: numOr('nitrogenFactor', 1),
+            irrigationFactor: numOr('irrigationFactor', 1),
+            ...(typeof imagery['enablingTool'] === 'string'
+              ? { enablingTool: imagery['enablingTool'] }
+              : {}),
+          },
+        };
+      })(),
+      ...(phiClock === undefined ? {} : { phiClock }),
+      ...(irrigationAdvice === undefined ? {} : { irrigationAdvice }),
+      ...(lod?.lodDegraded === undefined
+        ? {}
+        : { lodDegraded: lod.lodDegraded }),
+      ...(lod?.lodWarning === undefined ? {} : { lodWarning: lod.lodWarning }),
+      ...(lod?.lodPhase === undefined ? {} : { lodPhase: lod.lodPhase }),
       ...(sprayStop === undefined ? {} : { sprayStop }),
       ...(spreadWindow(row).length === 0
         ? {}
@@ -1550,6 +1817,15 @@ function forecastBandText(band: ForecastBand, unit: string): string {
  */
 export function FieldEnvironmentBoard({ context }: { context: TurnContext }) {
   const allRows = fieldEnvironmentRows(context);
+  const certifiedApplicators = (context.workers ?? [])
+    .filter(
+      (worker) =>
+        worker.injured !== true &&
+        worker.ill !== true &&
+        ((worker.certifications ?? []).includes('sprayer_applicator') ||
+          worker.certificationExempt === true),
+    )
+    .map((worker) => worker.name ?? worker.workerId ?? 'worker');
   const [showAllFields, setShowAllFields] = useState(false);
   const rows = showAllFields ? allRows : allRows.slice(0, 6);
   if (rows.length === 0) return null;
@@ -1582,7 +1858,9 @@ export function FieldEnvironmentBoard({ context }: { context: TurnContext }) {
                   }
                 >
                   {day.offset === 0 ? 'today' : `+${day.offset}d`}{' '}
-                  {day.tMinC === undefined ? 'not published' : `${day.tMinC} °C`}
+                  {day.tMinC === undefined
+                    ? 'not published'
+                    : `${day.tMinC} °C`}
                 </span>
               ))}
               <span>
@@ -1600,232 +1878,395 @@ export function FieldEnvironmentBoard({ context }: { context: TurnContext }) {
           {rows.map((row) => {
             const fieldLabel = fieldEntityLabel({ fieldId: row.fieldId });
             return (
-            <section
-              key={row.fieldId}
-              aria-label={`Field environment for ${fieldLabel}`}
-              className="space-y-1 rounded border p-2 text-xs"
-            >
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="font-semibold">{fieldLabel}</span>
-                {row.soilTexture === undefined ? null : (
-                  <Badge variant="outline">{row.soilTexture}</Badge>
-                )}
-                {row.trafficable === false ? (
-                  <Badge variant="destructive" className="ml-auto">
-                    not trafficable
-                  </Badge>
-                ) : row.trafficable === true ? (
-                  <Badge variant="secondary" className="ml-auto">
-                    trafficable
-                  </Badge>
-                ) : null}
-              </div>
-              {row.soilWaterMm === undefined ? (
-                <p className={ENV_ROW}>Soil water not published.</p>
-              ) : (
-                <MetricGauge
-                  label="Soil water"
-                  value={Math.round(row.soilWaterMm * 10) / 10}
-                  max={Math.max(
-                    1,
-                    Math.round(row.fieldCapacityMm ?? row.soilWaterMm),
+              <section
+                key={row.fieldId}
+                aria-label={`Field environment for ${fieldLabel}`}
+                className="space-y-1 rounded border p-2 text-xs"
+              >
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-semibold">{fieldLabel}</span>
+                  {row.soilTexture === undefined ? null : (
+                    <Badge variant="outline">{row.soilTexture}</Badge>
                   )}
-                  unit=" mm"
-                  {...(row.wiltingPointMm === undefined
-                    ? {}
-                    : { min: Math.round(row.wiltingPointMm) })}
-                  {...(row.fieldCapacityMm === undefined
-                    ? {}
-                    : { target: Math.round(row.fieldCapacityMm) })}
-                />
-              )}
-              <p className={ENV_ROW}>
-                {row.fieldCapacityMm === undefined ||
-                row.wiltingPointMm === undefined
-                  ? 'Field capacity / wilting point not published.'
-                  : `Field capacity ${Math.round(row.fieldCapacityMm)} mm · wilting point ${Math.round(row.wiltingPointMm)} mm.`}
-              </p>
-              {row.compaction === undefined &&
-              row.deepCompaction === undefined &&
-              row.rootingDepthCm === undefined &&
-              row.residueKgHa === undefined &&
-              row.infiltrationCapacityMmPerHour === undefined &&
-              row.hydraulicConductivityMmPerHour === undefined ? (
-                <p className={ENV_ROW}>Soil structure not published.</p>
-              ) : (
-                <p className={ENV_ROW}>
-                  Soil structure:{' '}
-                  {[
-                    row.compaction === undefined
-                      ? undefined
-                      : `topsoil compaction ${Math.round(row.compaction * 100)}%`,
-                    row.deepCompaction === undefined
-                      ? undefined
-                      : `deep compaction ${Math.round(row.deepCompaction * 100)}%`,
-                    row.rootingDepthCm === undefined
-                      ? undefined
-                      : `rooting depth ${row.rootingDepthCm} cm`,
-                    row.residueKgHa === undefined
-                      ? undefined
-                      : `residue ${Math.round(row.residueKgHa)} kg/ha`,
-                    row.infiltrationCapacityMmPerHour === undefined
-                      ? undefined
-                      : `infiltration ${row.infiltrationCapacityMmPerHour} mm/h`,
-                    row.hydraulicConductivityMmPerHour === undefined
-                      ? undefined
-                      : `saturated flow ${row.hydraulicConductivityMmPerHour} mm/h`,
-                  ]
-                    .filter(isDefined)
-                    .join(' · ')}
-                  . Compaction caps how deep roots and water can go; residue
-                  feeds organic matter, which speeds herbicide carryover decay.
-                </p>
-              )}
-              {row.soilTexture === undefined ? null : (
-                <p className={ENV_ROW}>
-                  {row.soilTexture} texture sets the soil&apos;s hydraulics:
-                  infiltration{' '}
-                  {row.infiltrationCapacityMmPerHour === undefined
-                    ? 'not published'
-                    : `${row.infiltrationCapacityMmPerHour} mm/h`}
-                  , saturated flow{' '}
-                  {row.hydraulicConductivityMmPerHour === undefined
-                    ? 'not published'
-                    : `${row.hydraulicConductivityMmPerHour} mm/h`}
-                  , field capacity{' '}
-                  {row.fieldCapacityMm === undefined
-                    ? 'not published'
-                    : `${Math.round(row.fieldCapacityMm)} mm`}{' '}
-                  and wilting point{' '}
-                  {row.wiltingPointMm === undefined
-                    ? 'not published'
-                    : `${Math.round(row.wiltingPointMm)} mm`}
-                  . A sandier class accepts water faster but holds less; a
-                  clayier one holds more and drains slower.
-                </p>
-              )}
-              <p className={ENV_ROW}>
-                {row.pondedMm === undefined || row.pondedMm <= 0
-                  ? 'No ponding reported.'
-                  : `${row.pondedModelled === true ? 'Modelled' : 'Recorded'} ponding ${row.pondedMm} mm.`}
-              </p>
-              <p className={ENV_ROW}>
-                {row.drainageRetainedFraction === undefined
-                  ? 'Drainage retention not reported.'
-                  : `Drainage retained ${Math.round(
-                      row.drainageRetainedFraction * 100,
-                    )}% of the day's water${row.drainageBasis === undefined ? '' : ` - ${row.drainageBasis}`}. Retention is what a controlled outlet holds back; it lowers the water table but leaves compaction already in the soil.`}
-              </p>
-              <p className={ENV_ROW}>
-                {row.seasonPrecipMm === undefined
-                  ? 'Season rain not reported.'
-                  : `Season rain ${Math.round(row.seasonPrecipMm * 10) / 10} mm${
-                      row.seasonAnchorGapMm === undefined
-                        ? ''
-                        : row.seasonAnchorGapMm >= 0
-                          ? ` · ${Math.round(row.seasonAnchorGapMm * 10) / 10} mm ahead of the regional normal`
-                          : ` · ${Math.round(-row.seasonAnchorGapMm * 10) / 10} mm behind the regional normal`
-                    }${
-                      row.seasonAnchorGapMm === undefined
-                        ? ''
-                        : ' (estimate against a regional average, not a forecast)'
-                    }.`}
-              </p>
-              {row.microclimate === undefined ? (
-                <p className={ENV_ROW}>Microclimate profile not published.</p>
-              ) : (
-                <p className={ENV_ROW}>
-                  Microclimate{row.microclimate.explicit ? ' (explicit)' : ''}:{' '}
-                  {[
-                    row.microclimate.relativeElevationM === undefined
-                      ? undefined
-                      : `elevation ${row.microclimate.relativeElevationM} m`,
-                    row.microclimate.frostPocketOffsetC === undefined
-                      ? undefined
-                      : `frost pocket ${row.microclimate.frostPocketOffsetC} °C`,
-                    row.microclimate.drydownRatePctPerDay === undefined
-                      ? undefined
-                      : `drydown ${row.microclimate.drydownRatePctPerDay}%/day`,
-                    row.microclimate.hailRiskMultiplier === undefined
-                      ? undefined
-                      : `hail ×${row.microclimate.hailRiskMultiplier}`,
-                  ]
-                    .filter(isDefined)
-                    .join(' · ') || 'no values published'}
-                  . Elevation and the frost pocket shift this field&apos;s low
-                  temperature; drydown is how fast it dries; hail multiplies
-                  storm loss.
-                </p>
-              )}
-              {row.trafficabilityReason === undefined ? null : (
-                <p className="text-[11px] text-destructive">
-                  {row.trafficabilityReason}
-                </p>
-              )}
-              {row.spreadWarnings === undefined ? null : (
-                <p className="text-[11px] text-warning">
-                  {row.spreadWarnings.join(' ')}
-                </p>
-              )}
-              {row.sprayStop === undefined ? (
-                <p className={ENV_ROW}>Spray stop not reported.</p>
-              ) : (
-                <div className={ENV_ROW}>
-                  <p>
-                    Spray window: {row.sprayStop.workWindowStatus} -{' '}
-                    {explainCode(row.sprayStop.workWindowCode)}
-                  </p>
-                  {row.sprayStop.driftCode === undefined ? null : (
-                    <p>
-                      Drift: {explainCode(row.sprayStop.driftCode)}
-                      {row.sprayStop.driftRisk === undefined
-                        ? ''
-                        : ` Risk ${Math.round(row.sprayStop.driftRisk * 100)}%`}
-                      {row.sprayStop.driftTolerance === undefined
-                        ? ''
-                        : ` against a ${Math.round(row.sprayStop.driftTolerance * 100)}% tolerance`}
-                      .
-                    </p>
-                  )}
-                  {row.sprayStop.driftBand === undefined ? null : (
-                    <p>
-                      Drift exposure: {row.sprayStop.driftBand.band}
-                      {row.sprayStop.driftBand.band === 'low'
-                        ? ' · clear to spray'
-                        : row.sprayStop.driftBand.band === 'moderate'
-                          ? ' · watch the wind'
-                          : ' · hold'}
-                      {row.sprayStop.driftBand.requiredBufferM > 0
-                        ? ` · ${row.sprayStop.driftBand.requiredBufferM} m buffer required by the label`
-                        : ''}
-                      .
-                    </p>
-                  )}
-                  {row.sprayStop.forecast === undefined ? null : (
-                    <p>
-                      Tomorrow (day {row.sprayStop.forecast.targetDay}):{' '}
-                      {[
-                        row.sprayStop.forecast.tMinC === undefined
-                          ? undefined
-                          : `low ${forecastBandText(row.sprayStop.forecast.tMinC, ' °C')}`,
-                        row.sprayStop.forecast.tMaxC === undefined
-                          ? undefined
-                          : `high ${forecastBandText(row.sprayStop.forecast.tMaxC, ' °C')}`,
-                        row.sprayStop.forecast.windMs === undefined
-                          ? undefined
-                          : `wind ${forecastBandText(row.sprayStop.forecast.windMs, ' m/s')}`,
-                        row.sprayStop.forecast.precipMm === undefined
-                          ? undefined
-                          : `rain ${forecastBandText(row.sprayStop.forecast.precipMm, ' mm')}`,
-                      ]
-                        .filter(isDefined)
-                        .join(' · ')}
-                      . Advisory forecast, not a settlement input.
-                    </p>
-                  )}
+                  {row.trafficable === false ? (
+                    <Badge variant="destructive" className="ml-auto">
+                      not trafficable
+                    </Badge>
+                  ) : row.trafficable === true ? (
+                    <Badge variant="secondary" className="ml-auto">
+                      trafficable
+                    </Badge>
+                  ) : null}
                 </div>
-              )}
-            </section>
+                {row.dayLengthHours === undefined ? null : (
+                  <p className={ENV_ROW}>
+                    Day length{' '}
+                    {Math.round(row.dayLengthHours * 10) / 10} h today.
+                  </p>
+                )}
+                {row.harvestWindow === undefined ? null : (
+                  <p className={ENV_ROW}>
+                    Harvest window{' '}
+                    {row.harvestWindow.startMonth}/{row.harvestWindow.startDay}{' '}
+                    to {row.harvestWindow.endMonth}/{row.harvestWindow.endDay}
+                    {row.harvestWindow.kind === 'date_range'
+                      ? ' (date range)'
+                      : ` (${row.harvestWindow.kind.replaceAll('_', ' ')})`}
+                    .
+                  </p>
+                )}
+                {row.shatterRiskPct === undefined ? null : (
+                  <p className={ENV_ROW}>
+                    Shatter risk {row.shatterRiskPct}% of yield
+                    {row.shatterRiskBasis === undefined
+                      ? ''
+                      : ` - ${row.shatterRiskBasis}`}
+                    .
+                  </p>
+                )}
+                {row.imagery === undefined ? null : (
+                  <p className={ENV_ROW}>
+                    Imagery ({row.imagery.productId}): confidence{' '}
+                    {Math.round(row.imagery.confidence * 100)}% ·{' '}
+                    {row.imagery.fresh
+                      ? `valid ${row.imagery.daysToExpiry} more day(s)`
+                      : 'reading expired'}{' '}
+                    · N ×{row.imagery.nitrogenFactor} · water ×
+                    {row.imagery.irrigationFactor}.
+                  </p>
+                )}
+                {row.soilWaterMm === undefined ? (
+                  <p className={ENV_ROW}>Soil water not published.</p>
+                ) : (
+                  <MetricGauge
+                    label="Soil water"
+                    value={Math.round(row.soilWaterMm * 10) / 10}
+                    max={Math.max(
+                      1,
+                      Math.round(row.fieldCapacityMm ?? row.soilWaterMm),
+                    )}
+                    unit=" mm"
+                    {...(row.wiltingPointMm === undefined
+                      ? {}
+                      : { min: Math.round(row.wiltingPointMm) })}
+                    {...(row.fieldCapacityMm === undefined
+                      ? {}
+                      : { target: Math.round(row.fieldCapacityMm) })}
+                  />
+                )}
+                <p className={ENV_ROW}>
+                  {row.fieldCapacityMm === undefined ||
+                  row.wiltingPointMm === undefined
+                    ? 'Field capacity / wilting point not published.'
+                    : `Field capacity ${Math.round(row.fieldCapacityMm)} mm · wilting point ${Math.round(row.wiltingPointMm)} mm.`}
+                </p>
+                {row.compaction === undefined &&
+                row.deepCompaction === undefined &&
+                row.rootingDepthCm === undefined &&
+                row.residueKgHa === undefined &&
+                row.infiltrationCapacityMmPerHour === undefined &&
+                row.hydraulicConductivityMmPerHour === undefined ? (
+                  <p className={ENV_ROW}>Soil structure not published.</p>
+                ) : (
+                  <p className={ENV_ROW}>
+                    Soil structure:{' '}
+                    {[
+                      row.compaction === undefined
+                        ? undefined
+                        : `topsoil compaction ${Math.round(row.compaction * 100)}%`,
+                      row.deepCompaction === undefined
+                        ? undefined
+                        : `deep compaction ${Math.round(row.deepCompaction * 100)}%`,
+                      row.rootingDepthCm === undefined
+                        ? undefined
+                        : `rooting depth ${row.rootingDepthCm} cm`,
+                      row.residueKgHa === undefined
+                        ? undefined
+                        : `residue ${Math.round(row.residueKgHa)} kg/ha`,
+                      row.infiltrationCapacityMmPerHour === undefined
+                        ? undefined
+                        : `infiltration ${row.infiltrationCapacityMmPerHour} mm/h`,
+                      row.hydraulicConductivityMmPerHour === undefined
+                        ? undefined
+                        : `saturated flow ${row.hydraulicConductivityMmPerHour} mm/h`,
+                    ]
+                      .filter(isDefined)
+                      .join(' · ')}
+                    . Compaction caps how deep roots and water can go; residue
+                    feeds organic matter, which speeds herbicide carryover
+                    decay.
+                  </p>
+                )}
+                {row.tillageSystem === undefined &&
+                row.strawFate === undefined ? null : (
+                  <p className={ENV_ROW}>
+                    Tillage policy: {row.tillageSystem ?? 'not published'}
+                    {row.strawFate === undefined
+                      ? ''
+                      : ` · straw fate ${row.strawFate.replace(/_/g, ' ')}`}
+                    .
+                  </p>
+                )}
+                {row.soilLostKgHa === undefined ? null : (
+                  <p className={ENV_ROW}>
+                    Erosion loss: {Math.round(row.soilLostKgHa)} kg/ha of
+                    topsoil reported for this field.
+                  </p>
+                )}
+                {row.herbicideCarryover === undefined ? null : (
+                  <div className="space-y-1">
+                    <MetricGauge
+                      label="Herbicide carryover"
+                      value={Math.round(row.herbicideCarryover * 100)}
+                      max={100}
+                      unit="%"
+                    />
+                    <p className={ENV_ROW}>
+                      Carryover{' '}
+                      {row.herbicideCarryoverBand ?? 'band not published'}
+                      {row.herbicideDaysToSafe === undefined
+                        ? ''
+                        : ` · safe for a following crop in ${row.herbicideDaysToSafe} day(s)`}
+                      {row.herbicideLastSprayDay === undefined
+                        ? ''
+                        : ` · last spray day ${row.herbicideLastSprayDay}${row.herbicideDaysSinceSpray === undefined ? '' : ` (${row.herbicideDaysSinceSpray} day(s) ago)`}`}
+                      .
+                    </p>
+                  </div>
+                )}
+                {row.soilTexture === undefined ? null : (
+                  <p className={ENV_ROW}>
+                    {row.soilTexture} texture sets the soil&apos;s hydraulics:
+                    infiltration{' '}
+                    {row.infiltrationCapacityMmPerHour === undefined
+                      ? 'not published'
+                      : `${row.infiltrationCapacityMmPerHour} mm/h`}
+                    , saturated flow{' '}
+                    {row.hydraulicConductivityMmPerHour === undefined
+                      ? 'not published'
+                      : `${row.hydraulicConductivityMmPerHour} mm/h`}
+                    , field capacity{' '}
+                    {row.fieldCapacityMm === undefined
+                      ? 'not published'
+                      : `${Math.round(row.fieldCapacityMm)} mm`}{' '}
+                    and wilting point{' '}
+                    {row.wiltingPointMm === undefined
+                      ? 'not published'
+                      : `${Math.round(row.wiltingPointMm)} mm`}
+                    . A sandier class accepts water faster but holds less; a
+                    clayier one holds more and drains slower.
+                  </p>
+                )}
+                <p className={ENV_ROW}>
+                  {row.pondedMm === undefined || row.pondedMm <= 0
+                    ? 'No ponding reported.'
+                    : `${row.pondedModelled === true ? 'Modelled' : 'Recorded'} ponding ${row.pondedMm} mm.`}
+                </p>
+                <p className={ENV_ROW}>
+                  {row.drainageRetainedFraction === undefined
+                    ? 'Drainage retention not reported.'
+                    : `Drainage retained ${Math.round(
+                        row.drainageRetainedFraction * 100,
+                      )}% of the day's water${row.drainageBasis === undefined ? '' : ` - ${row.drainageBasis}`}. Retention is what a controlled outlet holds back; it lowers the water table but leaves compaction already in the soil.`}
+                </p>
+                {row.effectiveDrainageMmPerDay === undefined ? null : (
+                  <p className={ENV_ROW}>
+                    Drainage rate {row.effectiveDrainageMmPerDay} mm/day
+                    {row.tileCapacityMmPerDay === undefined
+                      ? ''
+                      : ` · tile design capacity ${row.tileCapacityMmPerDay} mm/day`}
+                    .
+                  </p>
+                )}
+                {row.distanceToWaterM === undefined &&
+                row.distanceToWellM === undefined &&
+                row.distanceToHouseM === undefined ? null : (
+                  <p className={ENV_ROW}>
+                    Setbacks:{' '}
+                    {[
+                      row.distanceToWaterM === undefined
+                        ? undefined
+                        : `water ${row.distanceToWaterM} m`,
+                      row.distanceToWellM === undefined
+                        ? undefined
+                        : `well ${row.distanceToWellM} m`,
+                      row.distanceToHouseM === undefined
+                        ? undefined
+                        : `house ${row.distanceToHouseM} m`,
+                    ]
+                      .filter(isDefined)
+                      .join(' · ')}
+                    . These distances trigger the irrigation and manure water
+                    setback checks.
+                  </p>
+                )}
+                <p className={ENV_ROW}>
+                  {row.seasonPrecipMm === undefined
+                    ? 'Season rain not reported.'
+                    : `Season rain ${Math.round(row.seasonPrecipMm * 10) / 10} mm${
+                        row.seasonAnchorGapMm === undefined
+                          ? ''
+                          : row.seasonAnchorGapMm >= 0
+                            ? ` · ${Math.round(row.seasonAnchorGapMm * 10) / 10} mm ahead of the regional normal`
+                            : ` · ${Math.round(-row.seasonAnchorGapMm * 10) / 10} mm behind the regional normal`
+                      }${
+                        row.seasonAnchorGapMm === undefined
+                          ? ''
+                          : ' (estimate against a regional average, not a forecast)'
+                      }.`}
+                </p>
+                {row.microclimate === undefined ? (
+                  <p className={ENV_ROW}>Microclimate profile not published.</p>
+                ) : (
+                  <p className={ENV_ROW}>
+                    Microclimate{row.microclimate.explicit ? ' (explicit)' : ''}
+                    :{' '}
+                    {[
+                      row.microclimate.relativeElevationM === undefined
+                        ? undefined
+                        : `elevation ${row.microclimate.relativeElevationM} m`,
+                      row.microclimate.frostPocketOffsetC === undefined
+                        ? undefined
+                        : `frost pocket ${row.microclimate.frostPocketOffsetC} °C`,
+                      row.microclimate.drydownRatePctPerDay === undefined
+                        ? undefined
+                        : `drydown ${row.microclimate.drydownRatePctPerDay}%/day`,
+                      row.microclimate.hailRiskMultiplier === undefined
+                        ? undefined
+                        : `hail ×${row.microclimate.hailRiskMultiplier}`,
+                    ]
+                      .filter(isDefined)
+                      .join(' · ') || 'no values published'}
+                    . Elevation and the frost pocket shift this field&apos;s low
+                    temperature; drydown is how fast it dries; hail multiplies
+                    storm loss.
+                  </p>
+                )}
+                {row.trafficabilityReason === undefined ? null : (
+                  <p className="text-[11px] text-destructive">
+                    {row.trafficabilityReason}
+                  </p>
+                )}
+                {row.phiClock === undefined ? null : (
+                  <p className={ENV_ROW}>
+                    Pre-harvest interval: {row.phiClock.productId} (a{' '}
+                    {row.phiClock.phiDays}-day PHI) keeps harvest shut until
+                    day {row.phiClock.opensDay} — opens in{' '}
+                    {row.phiClock.opensInDays} day
+                    {row.phiClock.opensInDays === 1 ? '' : 's'}.
+                  </p>
+                )}
+                {row.irrigationAdvice === undefined ? null : (
+                  <p className={ENV_ROW}>
+                    Irrigation advice:{' '}
+                    {row.irrigationAdvice.advisedMm} mm suggested (
+                    {row.irrigationAdvice.uncappedDeficitMm} mm deficit),
+                    confidence {row.irrigationAdvice.confidencePct}% ·{' '}
+                    {row.irrigationAdvice.sensorDerived
+                      ? `sensor-derived (${row.irrigationAdvice.sensorCount} live sensor${row.irrigationAdvice.sensorCount === 1 ? '' : 's'})`
+                      : 'modelled, no live soil sensor'}.
+                  </p>
+                )}
+                {row.lodDegraded === true ? (
+                  <p className="text-[11px] text-warning">
+                    Grid telemetry downgraded
+                    {row.lodWarning === undefined
+                      ? ''
+                      : `: ${row.lodWarning}`}
+                    {row.lodPhase === undefined
+                      ? ''
+                      : ` (decided in the ${row.lodPhase} pass)`}
+                    .
+                  </p>
+                ) : null}
+                {row.spreadWarnings === undefined ? null : (
+                  <p className="text-[11px] text-warning">
+                    {row.spreadWarnings.join(' ')}
+                  </p>
+                )}
+                {row.sprayStop === undefined ? (
+                  <p className={ENV_ROW}>Spray stop not reported.</p>
+                ) : (
+                  <div className={ENV_ROW}>
+                    <p>
+                      Spray window: {row.sprayStop.workWindowStatus} -{' '}
+                      {explainCode(row.sprayStop.workWindowCode)}
+                    </p>
+                    {row.sprayStop.windGate === undefined ? null : (
+                      <p>
+                        Wind cap: {row.sprayStop.windGate.capMs} m/s · now{' '}
+                        {row.sprayStop.windGate.nowMs} m/s ·{' '}
+                        {row.sprayStop.windGate.exceeded
+                          ? 'over the cap'
+                          : `${row.sprayStop.windGate.headroomMs} m/s headroom`}
+                        {row.sprayStop.windGate.basis === undefined
+                          ? ''
+                          : ` (${row.sprayStop.windGate.basis})`}
+                        .
+                      </p>
+                    )}
+                    <p
+                      className={`text-[11px] ${
+                        certifiedApplicators.length === 0
+                          ? 'text-destructive'
+                          : 'text-muted-foreground'
+                      }`}
+                    >
+                      {certifiedApplicators.length === 0
+                        ? 'No certified spray applicator (sprayer_applicator) on the crew.'
+                        : `Certified spray applicator: ${certifiedApplicators.join(', ')}.`}
+                    </p>
+                    {row.sprayStop.driftCode === undefined ? null : (
+                      <p>
+                        Drift: {explainCode(row.sprayStop.driftCode)}
+                        {row.sprayStop.driftRisk === undefined
+                          ? ''
+                          : ` Risk ${Math.round(row.sprayStop.driftRisk * 100)}%`}
+                        {row.sprayStop.driftTolerance === undefined
+                          ? ''
+                          : ` against a ${Math.round(row.sprayStop.driftTolerance * 100)}% tolerance`}
+                        .
+                      </p>
+                    )}
+                    {row.sprayStop.driftBand === undefined ? null : (
+                      <p>
+                        Drift exposure: {row.sprayStop.driftBand.band}
+                        {row.sprayStop.driftBand.band === 'low'
+                          ? ' · clear to spray'
+                          : row.sprayStop.driftBand.band === 'moderate'
+                            ? ' · watch the wind'
+                            : ' · hold'}
+                        {row.sprayStop.driftBand.requiredBufferM > 0
+                          ? ` · ${row.sprayStop.driftBand.requiredBufferM} m buffer required by the label`
+                          : ''}
+                        .
+                      </p>
+                    )}
+                    {row.sprayStop.forecast === undefined ? null : (
+                      <p>
+                        Tomorrow (day {row.sprayStop.forecast.targetDay}):{' '}
+                        {[
+                          row.sprayStop.forecast.tMinC === undefined
+                            ? undefined
+                            : `low ${forecastBandText(row.sprayStop.forecast.tMinC, ' °C')}`,
+                          row.sprayStop.forecast.tMaxC === undefined
+                            ? undefined
+                            : `high ${forecastBandText(row.sprayStop.forecast.tMaxC, ' °C')}`,
+                          row.sprayStop.forecast.windMs === undefined
+                            ? undefined
+                            : `wind ${forecastBandText(row.sprayStop.forecast.windMs, ' m/s')}`,
+                          row.sprayStop.forecast.precipMm === undefined
+                            ? undefined
+                            : `rain ${forecastBandText(row.sprayStop.forecast.precipMm, ' mm')}`,
+                        ]
+                          .filter(isDefined)
+                          .join(' · ')}
+                        . Advisory forecast, not a settlement input.
+                      </p>
+                    )}
+                  </div>
+                )}
+              </section>
             );
           })}
         </div>
@@ -1844,6 +2285,37 @@ export function FieldEnvironmentBoard({ context }: { context: TurnContext }) {
             </Button>
           </div>
         ) : null}
+      </CardContent>
+    </Card>
+  );
+}
+
+function FieldDayCloseReceipt({ context }: { context: TurnContext }) {
+  const night = context.nightClose;
+  if (night === undefined) return null;
+  const harvests = night.harvestsYesterday ?? [];
+  return (
+    <Card size="sm">
+      <CardContent className="space-y-1 text-xs">
+        <h3 className="text-sm font-medium">
+          Day close receipt · day {night.day}
+        </h3>
+        <p className="text-muted-foreground">
+          {night.postingCount} posting(s) · net {money(night.netCents)} ·
+          revenue {money(night.revenueCents)} · expenses{' '}
+          {money(night.expensesCents)}
+        </p>
+        {harvests.length === 0 ? null : (
+          <p>
+            Harvested:{' '}
+            {harvests
+              .map(
+                (entry) =>
+                  `${titleCase(entry.cropId)} ${entry.bushels} bu on ${entry.acres} ac`,
+              )
+              .join(' · ')}
+          </p>
+        )}
       </CardContent>
     </Card>
   );
@@ -1926,6 +2398,17 @@ export function FieldDesk({ context, actions, onOpenAction }: DeskProps) {
         left.label.localeCompare(right.label),
     )
     .slice(0, 14);
+  const fieldTerms = [
+    'trafficable',
+    'stand',
+    'emergence',
+    'gdd',
+    'cover-crop',
+    'residual',
+    'harvest-window',
+  ]
+    .map((id) => GLOSSARY.find((term) => term.id === id))
+    .filter((term): term is (typeof GLOSSARY)[number] => term !== undefined);
 
   return (
     <div className="space-y-4">
@@ -1950,6 +2433,21 @@ export function FieldDesk({ context, actions, onOpenAction }: DeskProps) {
           <StatChip label="Crops" value={cropIds.size} />
         </div>
       </div>
+
+      {fieldTerms.length === 0 ? null : (
+        <p className="flex flex-wrap items-baseline gap-1.5 text-[10px] text-muted-foreground">
+          <span className="uppercase tracking-wide">Glossary</span>
+          {fieldTerms.map((term) => (
+            <span
+              key={term.id}
+              className="rounded bg-muted px-1.5 py-0.5"
+              title={term.definition}
+            >
+              {term.term}
+            </span>
+          ))}
+        </p>
+      )}
 
       <CompanionRibbon
         context={context}
@@ -1976,6 +2474,8 @@ export function FieldDesk({ context, actions, onOpenAction }: DeskProps) {
       />
 
       <FieldEnvironmentBoard context={context} />
+
+      <FieldDayCloseReceipt context={context} />
 
       <GreenhouseBoard
         context={context}

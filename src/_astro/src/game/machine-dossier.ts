@@ -80,6 +80,7 @@ export interface AuctionEstimate {
   readonly commissionCents: number;
   readonly transportCents: number;
   readonly netCents: number;
+  readonly relistFeeCents?: number;
   readonly noisePct?: number;
   readonly marketDay?: number;
   readonly marketYearIndex?: number;
@@ -833,12 +834,14 @@ function auctionEstimateOf(machine: unknown): AuctionEstimate | undefined {
   const noisePct = numberField(facts, /^noisePct$/i);
   const marketDay = numberField(facts, /^marketDay$/i);
   const marketYearIndex = numberField(facts, /^marketYearIndex$/i);
+  const relistFeeCents = numberField(facts, /^relistFeeCents$/i);
   return {
     bookCents,
     hammerCents,
     commissionCents,
     transportCents,
     netCents,
+    ...(relistFeeCents === undefined ? {} : { relistFeeCents }),
     ...(noisePct === undefined ? {} : { noisePct }),
     ...(marketDay === undefined ? {} : { marketDay }),
     ...(marketYearIndex === undefined ? {} : { marketYearIndex }),
@@ -1203,7 +1206,8 @@ export type FieldConditionTopic =
   | 'stand'
   | 'compaction'
   | 'frost'
-  | 'wind';
+  | 'wind'
+  | 'wear';
 
 export interface FieldConditionWarning {
   readonly topic: FieldConditionTopic;
@@ -1554,6 +1558,24 @@ export function fieldConditions(
 
   const weatherRecord = weatherFacts(weather);
   const wind = numberField(weatherRecord, WIND_KEY, WIND_EXCLUDE);
+  const wearMultiplier = numberField(
+    fieldFacts,
+    /workWearMultiplier|wearMultiplier/i,
+  );
+  const fuelUpliftPct = numberField(
+    fieldFacts,
+    /terrainFuelUpliftPct|fuelUpliftPct/i,
+  );
+  if (wearMultiplier !== undefined && wearMultiplier > 1) {
+    warnings.push({
+      topic: 'wear',
+      message: `Wet or frozen ground wears machines ${round1(wearMultiplier)}× faster${
+        fuelUpliftPct === undefined || fuelUpliftPct <= 0
+          ? ''
+          : ` and burns ${fuelUpliftPct}% more fuel`
+      }.`,
+    });
+  }
   const sprayStop = asRecord(record['sprayStop']);
   const limit =
     numberField(weatherRecord, WIND_LIMIT_KEY) ?? SPRAY_WIND_LIMIT_MS;
@@ -1584,6 +1606,39 @@ export function fieldConditions(
     warnings.push({
       topic: 'wind',
       message: `Tomorrow's wind band is ${round1(bandP10 ?? bandP50 ?? bandP90)}-${round1(bandP90)} m/s (median ${round1(bandP50 ?? bandP90)}); the upper band is above the ${round1(limit)} m/s spray guideline.`,
+    });
+  }
+  const driftGeometry = scalarFields(asRecord(record['driftGeometry']));
+  const geometryTarget = numberField(
+    driftGeometry,
+    /^nearestTargetDistanceM$/i,
+  );
+  const geometrySetback = numberField(driftGeometry, /^setbackM$/i);
+  const geometryDeposition = numberField(driftGeometry, /^depositionFactor$/i);
+  const geometryWind = numberField(driftGeometry, /^windMs$/i);
+  if (
+    driftGeometry['windTowardSensitive'] === true ||
+    (geometryDeposition !== undefined && geometryDeposition > 0)
+  ) {
+    warnings.push({
+      topic: 'wind',
+      message: `Spray drift geometry: ${
+        geometryTarget === undefined
+          ? 'the nearest sensitive target distance is not published'
+          : `${Math.round(geometryTarget)} m to the nearest sensitive target`
+      }${
+        geometrySetback === undefined
+          ? ''
+          : `, a ${Math.round(geometrySetback)} m setback at ${round1(geometryWind ?? 0)} m/s`
+      }${
+        driftGeometry['windTowardSensitive'] === true
+          ? '; the wind is blowing toward it'
+          : ''
+      }${
+        geometryDeposition === undefined
+          ? ''
+          : ` (deposition ×${geometryDeposition})`
+      }.`,
     });
   }
   return warnings;

@@ -111,6 +111,81 @@ function deadlineNote(value: unknown): string {
   return parts.join(' · ');
 }
 
+interface AvailableProgramRow {
+  readonly id: string;
+  readonly name: string;
+  readonly category: string;
+  readonly premiumPct?: number;
+  readonly feeCentsPerAcre?: number;
+  readonly transitionYears?: number;
+  readonly auditProbabilityPct?: number;
+  readonly annualRecordRequirement?: number;
+  readonly eligibleCrops?: readonly string[];
+  readonly eligibleProducts?: readonly string[];
+  readonly reachableThisRun?: boolean;
+  readonly premiumCarryoverOnly?: boolean;
+}
+
+/** Catalog programs from the credentials slice, enrolled or not. */
+function availableProgramRows(value: unknown): AvailableProgramRow[] {
+  const credentials = asRecord(value);
+  if (!Array.isArray(credentials['availablePrograms'])) return [];
+  return credentials['availablePrograms']
+    .map((entry) => asRecord(entry))
+    .flatMap((record) => {
+      const id = record['id'];
+      const name = record['name'];
+      if (typeof id !== 'string' || typeof name !== 'string') return [];
+      const number = (key: string): number | undefined =>
+        typeof record[key] === 'number' ? record[key] : undefined;
+      const list = (key: string): readonly string[] | undefined =>
+        Array.isArray(record[key])
+          ? record[key].filter(
+              (entry: unknown): entry is string => typeof entry === 'string',
+            )
+          : undefined;
+      return [
+        {
+          id,
+          name,
+          category:
+            typeof record['category'] === 'string'
+              ? record['category']
+              : 'certification',
+          ...(number('premiumPct') === undefined
+            ? {}
+            : { premiumPct: number('premiumPct') }),
+          ...(number('feeCentsPerAcre') === undefined
+            ? {}
+            : { feeCentsPerAcre: number('feeCentsPerAcre') }),
+          ...(number('transitionYears') === undefined
+            ? {}
+            : { transitionYears: number('transitionYears') }),
+          ...(number('auditProbabilityPct') === undefined
+            ? {}
+            : { auditProbabilityPct: number('auditProbabilityPct') }),
+          ...(number('annualRecordRequirement') === undefined
+            ? {}
+            : {
+                annualRecordRequirement: number('annualRecordRequirement'),
+              }),
+          ...(list('eligibleCrops') === undefined
+            ? {}
+            : { eligibleCrops: list('eligibleCrops') }),
+          ...(list('eligibleProducts') === undefined
+            ? {}
+            : { eligibleProducts: list('eligibleProducts') }),
+          ...(typeof record['reachableThisRun'] === 'boolean'
+            ? { reachableThisRun: record['reachableThisRun'] }
+            : {}),
+          ...(typeof record['premiumCarryoverOnly'] === 'boolean'
+            ? { premiumCarryoverOnly: record['premiumCarryoverOnly'] }
+            : {}),
+        },
+      ];
+    });
+}
+
 interface CredentialRow {
   readonly id: string;
   readonly program: string;
@@ -169,7 +244,9 @@ function credentialRows(value: unknown): CredentialRow[] {
           ...(number('transitionStartedYearIndex') === undefined
             ? {}
             : {
-                transitionStartedYearIndex: number('transitionStartedYearIndex'),
+                transitionStartedYearIndex: number(
+                  'transitionStartedYearIndex',
+                ),
               }),
           ...(number('transitionStartedDay') === undefined
             ? {}
@@ -243,6 +320,12 @@ interface WelfareProgramRow {
   readonly auditChancePct?: number;
   readonly annualRecordRequirement?: number;
   readonly transitionYears?: number;
+  /** Crop year the transition started, when a certification application exists. */
+  readonly transitionStartedYearIndex?: number;
+  /** Crop year certification was granted, when it has been. */
+  readonly transitionCertifiedYearIndex?: number;
+  /** Days remaining in the transition, from the engine clock. */
+  readonly transitionDaysRemaining?: number;
   readonly premiumCarryoverOnly: boolean;
   readonly activationNote?: string;
   readonly productIds: readonly string[];
@@ -313,6 +396,17 @@ function welfareProgram(value: unknown): WelfareProgramRow | undefined {
     ...(number('transitionYears') === undefined
       ? {}
       : { transitionYears: number('transitionYears') }),
+    ...(number('transitionStartedYearIndex') === undefined
+      ? {}
+      : { transitionStartedYearIndex: number('transitionStartedYearIndex') }),
+    ...(number('transitionCertifiedYearIndex') === undefined
+      ? {}
+      : {
+          transitionCertifiedYearIndex: number('transitionCertifiedYearIndex'),
+        }),
+    ...(number('transitionDaysRemaining') === undefined
+      ? {}
+      : { transitionDaysRemaining: number('transitionDaysRemaining') }),
     premiumCarryoverOnly: raw['premiumCarryoverOnly'] === true,
     ...(typeof raw['activationNote'] === 'string'
       ? { activationNote: raw['activationNote'] }
@@ -389,6 +483,40 @@ function WelfareCard({
             Carryover only: the transition cannot finish inside this run.
           </p>
         ) : null}
+        {program.transitionYears === undefined ||
+        program.transitionYears <= 0 ? null : (
+          <div className="text-xs">
+            <h3 className={LABEL}>Transition timeline</h3>
+            <ol className="flex flex-wrap gap-1">
+              {Array.from({ length: program.transitionYears }, (_, index) => {
+                const year =
+                  (program.transitionStartedYearIndex ?? 0) + index + 1;
+                const certified =
+                  program.transitionCertifiedYearIndex !== undefined &&
+                  year <= program.transitionCertifiedYearIndex;
+                const final = index === program.transitionYears - 1;
+                return (
+                  <li key={year}>
+                    <Badge variant={certified ? 'secondary' : 'outline'}>
+                      Year {year} ·{' '}
+                      {certified
+                        ? 'certified'
+                        : final
+                          ? 'certification'
+                          : 'transition'}
+                    </Badge>
+                  </li>
+                );
+              })}
+            </ol>
+            {program.transitionDaysRemaining === undefined ? null : (
+              <p className={MUTED}>
+                {program.transitionDaysRemaining} day(s) remaining in the
+                transition.
+              </p>
+            )}
+          </div>
+        )}
         <div className="text-xs">
           <h3 className={LABEL}>Covered livestock products</h3>
           <div className="flex flex-wrap gap-1">
@@ -478,9 +606,7 @@ function WelfareCard({
                       key={paddock.paddockId}
                       className="flex flex-wrap gap-x-2"
                     >
-                      <span className="font-medium">
-                        {paddock.paddockId}
-                      </span>
+                      <span className="font-medium">{paddock.paddockId}</span>
                       <span className="tabular-nums">
                         rest {paddock.restDays}/{paddock.restDaysRequired}d
                       </span>
@@ -880,10 +1006,7 @@ function GrassFedCard({
                         key={paddock.paddockId}
                         className="border-b border-border/50"
                       >
-                        <th
-                          scope="row"
-                          className="py-1 text-left font-normal"
-                        >
+                        <th scope="row" className="py-1 text-left font-normal">
                           {plainId(paddock.paddockId)}
                         </th>
                         <td className="py-1">
@@ -984,6 +1107,9 @@ export function CertificationDesk({
     `Records: ${certRecords.length}`,
   ];
   const credentials = credentialRows(context.desks?.sales?.credentials);
+  const availablePrograms = availableProgramRows(
+    context.desks?.sales?.credentials,
+  );
   const welfare = welfareProgram(context.observation);
   const grassFed = grassFedProgram(context.observation);
   const pasture = context.desks?.pasture;
@@ -1168,6 +1294,104 @@ export function CertificationDesk({
         </CardContent>
       </Card>
 
+      {availablePrograms.length === 0 ? null : (
+        <Card>
+          <CardContent className="space-y-2">
+            <CardTitle>Available programs</CardTitle>
+            <p className="text-[11px] text-muted-foreground">
+              Every catalog certification, enrolled or not. Eligibility and
+              audit probability are the engine&apos;s own figures.
+            </p>
+            <div className="overflow-auto">
+              <table className="w-full text-xs tabular-nums">
+                <thead>
+                  <tr className="border-b text-left text-muted-foreground">
+                    <th scope="col" className="py-1 font-medium">
+                      Program
+                    </th>
+                    <th scope="col" className="py-1 font-medium">
+                      Category
+                    </th>
+                    <th scope="col" className="py-1 text-right font-medium">
+                      Premium
+                    </th>
+                    <th scope="col" className="py-1 text-right font-medium">
+                      Fee / acre
+                    </th>
+                    <th scope="col" className="py-1 text-right font-medium">
+                      Transition
+                    </th>
+                    <th scope="col" className="py-1 text-right font-medium">
+                      Audit risk
+                    </th>
+                    <th scope="col" className="py-1 font-medium">
+                      Eligibility
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {availablePrograms.map((program) => (
+                    <tr
+                      key={program.id}
+                      className="border-b border-border/50"
+                    >
+                      <th
+                        scope="row"
+                        className="py-1 text-left font-normal"
+                        title={program.id}
+                      >
+                        {program.name}
+                      </th>
+                      <td className="py-1">{titleCase(program.category)}</td>
+                      <td className="py-1 text-right">
+                        {program.premiumPct === undefined
+                          ? 'not published'
+                          : `${program.premiumPct}%`}
+                      </td>
+                      <td className="py-1 text-right">
+                        {program.feeCentsPerAcre === undefined
+                          ? 'not published'
+                          : `${money(program.feeCentsPerAcre)}/acre`}
+                      </td>
+                      <td className="py-1 text-right">
+                        {program.transitionYears === undefined
+                          ? 'not published'
+                          : program.transitionYears === 0
+                            ? 'this season'
+                            : `${program.transitionYears} yr`}
+                      </td>
+                      <td className="py-1 text-right">
+                        {program.auditProbabilityPct === undefined
+                          ? 'not published'
+                          : `${program.auditProbabilityPct}%`}
+                      </td>
+                      <td className="py-1">
+                        <span className="flex flex-wrap gap-1">
+                          {(program.eligibleCrops ?? [])
+                            .slice(0, 3)
+                            .map((crop) => (
+                              <Badge key={crop} variant="outline">
+                                {crop}
+                              </Badge>
+                            ))}
+                          {program.reachableThisRun === false ? (
+                            <Badge variant="destructive">
+                              unreachable this run
+                            </Badge>
+                          ) : program.reachableThisRun === true ? (
+                            <Badge variant="outline">reachable</Badge>
+                          ) : null}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       {welfare === undefined ? null : (
         <WelfareCard program={welfare} pasture={pasture} />
       )}
@@ -1219,9 +1443,13 @@ export function CertificationDesk({
                               onClick={() => setSelected(record)}
                               className={`flex w-full flex-wrap items-baseline gap-2 rounded px-2 py-1 text-left text-xs hover:bg-muted ${isActive(record) ? 'bg-muted' : ''}`}
                             >
-                              <span title={record.id}>{record.label ?? plainId(record.id)}</span>
-                              <span className={`text-[10px] ${MUTED}`}>{record.id}</span>
-                              
+                              <span title={record.id}>
+                                {record.label ?? plainId(record.id)}
+                              </span>
+                              <span className={`text-[10px] ${MUTED}`}>
+                                {record.id}
+                              </span>
+
                               {rowFacts.map(([key, value]) => (
                                 <span
                                   key={key}

@@ -13,6 +13,9 @@ export interface WorkerChoice {
   readonly shiftHours?: number;
   readonly specialty?: string | null;
   readonly qualifiedOperations?: readonly string[];
+  readonly ppeEligible?: boolean;
+  readonly ppeFactor?: number;
+  readonly ppeStocked?: boolean;
   readonly owner?: boolean;
 }
 
@@ -63,6 +66,15 @@ export function workerChoices(workers: readonly unknown[]): WorkerChoice[] {
               (entry): entry is string => typeof entry === 'string',
             ),
           }
+        : {}),
+      ...(typeof record['ppeEligible'] === 'boolean'
+        ? { ppeEligible: record['ppeEligible'] }
+        : {}),
+      ...(typeof record['ppeFactor'] === 'number'
+        ? { ppeFactor: record['ppeFactor'] }
+        : {}),
+      ...(typeof record['ppeStocked'] === 'boolean'
+        ? { ppeStocked: record['ppeStocked'] }
         : {}),
       ...(record['owner'] === true ? { owner: true } : {}),
     };

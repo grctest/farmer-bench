@@ -52,8 +52,10 @@ import {
   choiceIssues,
   defaultChoice,
   describeChoice,
+  inputValueError,
   planGameAction,
 } from '@/game/action-catalog';
+import { withResolvedBounds } from '@/game/action-bounds';
 import { argFamily, argIntent, lessonFor } from '@/game/action-fields';
 import { actionSummaryLines } from '@/game/action-summary';
 import { glossaryTermsIn } from '@/game/glossary';
@@ -211,11 +213,29 @@ export function ActionDialog({
   const errorOutcome = outcomeFromError(error);
   const issues = choiceIssues(action, choice, context);
   const serverErrors = serverFieldErrors(error);
-  const issueFor = (input: GameInput): string | undefined =>
-    issues.errors[input.key] ??
-    Object.entries(serverErrors).find(
-      ([key]) => argFamily(key) === argFamily(input.key),
-    )?.[1];
+  const boundError = (input: GameInput): string | undefined => {
+    const resolved = withResolvedBounds(
+      input,
+      context,
+      choice.values,
+      choice.targetId,
+    );
+    return resolved === input
+      ? undefined
+      : inputValueError(resolved, choice.values[input.key]);
+  };
+  const issueFor = (input: GameInput): string | undefined => {
+    const known =
+      issues.errors[input.key] ??
+      Object.entries(serverErrors).find(
+        ([key]) => argFamily(key) === argFamily(input.key),
+      )?.[1];
+    if (known !== undefined) return known;
+    // A bound the observation resolves for the record the player selected
+    // (for example a spray product's label maximum) gates the form like a
+    // static bound does.
+    return boundError(input);
+  };
   const warningFor = (input: GameInput): string | undefined =>
     issues.warnings[input.key];
   const shownError = (input: GameInput): string | undefined => {
@@ -227,6 +247,7 @@ export function ActionDialog({
     action.available &&
     (action.targetEntity === undefined || choice.targetId !== undefined) &&
     Object.keys(issues.errors).length === 0 &&
+    !action.inputs.some((input) => boundError(input) !== undefined) &&
     (action.risk !== 'irreversible' || acknowledged);
   const optionalInputs = action.inputs.filter(
     (input) => input.optional === true,
@@ -303,7 +324,7 @@ export function ActionDialog({
   const renderInput = (input: GameInput) => (
     <GameInputControl
       key={input.key}
-      input={input}
+      input={withResolvedBounds(input, context, choice.values, choice.targetId)}
       value={choice.values[input.key]}
       suggested={suggestions[input.key]}
       error={shownError(input)}
@@ -589,6 +610,28 @@ export function ActionDialog({
                     </p>
                   );
                 })()}
+                {summary.length === 0 ? null : (
+                  <dl className="space-y-0.5 rounded border bg-muted/20 p-2 text-xs">
+                    {summary.map((line) => (
+                      <div
+                        key={line.label}
+                        className="flex items-baseline justify-between gap-3"
+                      >
+                        <dt className="text-muted-foreground">{line.label}</dt>
+                        <dd
+                          className={`text-right tabular-nums ${match(line.tone)
+                            .with('danger', () => 'text-destructive')
+                            .with('warning', () => 'text-warning')
+                            .with('success', () => 'text-success')
+                            .with('muted', () => 'text-muted-foreground')
+                            .otherwise(() => '')}`}
+                        >
+                          {line.value}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
                 {preview.length === 0 ? (
                   <p className="text-[11px] text-muted-foreground">
                     {action.acceptsDryRun === false
@@ -1123,10 +1166,14 @@ function receiptCall(result: CallResult): ToolReceiptCall {
     ...(result.message === undefined ? {} : { message: result.message }),
     ...(result.dedupeOutcome === 'cached' ? { replayed: true } : {}),
     ...(result.rolledBack === true ? { rolledBack: true } : {}),
+    ...(result.kept === true ? { kept: true } : {}),
+    ...(result.failedIndex === undefined
+      ? {}
+      : { failedIndex: result.failedIndex }),
     // Only a fully settled call may label its detail lines settled; a queued,
     // held or rejected call publishes a projection, not a settlement.
     lines: receiptLinesFromDetails(
-      result.details,
+      result.preview?.details ?? result.details,
       fate === 'ok' ? 'settled' : 'estimate',
     ),
   };

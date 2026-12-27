@@ -41,10 +41,12 @@ import {
   toolCapabilityLabel,
 } from '@/game/entity-label';
 import { asRecord } from '@/game/format.ts';
+import { GLOSSARY } from '@/game/glossary';
 import {
   cullQuote,
   eggLayReadout,
   flockReadout,
+  flyRiskBandWord,
   type HerdAlert,
   type HerdCareRow,
   type HerdConditionBand,
@@ -76,10 +78,10 @@ import {
   reproTimeline,
   saleBlock,
   saleGate,
-  standstillReadout,
   speciesHeaderFacts,
   speciesModule,
   speciesSellable,
+  standstillReadout,
   treatmentClocks,
   welfareReadout,
   withdrawalClocks,
@@ -185,11 +187,15 @@ function HerdWorkCard({
               <Button
                 key={action.id}
                 size="sm"
-                  className="min-h-11"
+                className="min-h-11"
                 variant="outline"
                 disabled={!action.available}
                 title={action.reason ?? action.description}
-                aria-label={action.available ? undefined : `${action.label} — unavailable: ${action.reason ?? action.description}`}
+                aria-label={
+                  action.available
+                    ? undefined
+                    : `${action.label} — unavailable: ${action.reason ?? action.description}`
+                }
                 onClick={() => onOpenAction(action.id, {})}
               >
                 {action.label}
@@ -359,13 +365,11 @@ function ActionVerbButton({
     <span className="inline-flex flex-wrap items-center gap-1.5">
       <Button
         size="sm"
-                  className="min-h-11"
+        className="min-h-11"
         variant="outline"
         aria-label={action.label}
         disabled={reason !== undefined}
-        onClick={() =>
-          onOpenAction(action.id, prefill(action, 'herd', id), id)
-        }
+        onClick={() => onOpenAction(action.id, prefill(action, 'herd', id), id)}
       >
         {label ?? action.label}
       </Button>
@@ -637,7 +641,7 @@ function RationCard({
     feedAction === undefined ? null : (
       <Button
         size="sm"
-                  className="min-h-11"
+        className="min-h-11"
         variant="outline"
         onClick={() =>
           onOpenAction(
@@ -662,7 +666,7 @@ function RationCard({
     mixAction === undefined ? null : (
       <Button
         size="sm"
-                  className="min-h-11"
+        className="min-h-11"
         variant="outline"
         onClick={() =>
           onOpenAction(
@@ -784,9 +788,12 @@ function ConditionGauge({ band }: { band: HerdConditionBand }) {
 function CalvingRiskPanel({ herd }: { herd: HerdSnapshot }) {
   const risk = asRecord(herd.dystociaRisk);
   const colostrum = asRecord(herd.colostrum);
-  const severity = typeof risk['severity'] === 'string' ? risk['severity'] : undefined;
+  const severity =
+    typeof risk['severity'] === 'string' ? risk['severity'] : undefined;
   const reasons = Array.isArray(risk['reasons'])
-    ? risk['reasons'].filter((entry): entry is string => typeof entry === 'string')
+    ? risk['reasons'].filter(
+        (entry): entry is string => typeof entry === 'string',
+      )
     : [];
   const newborns = asNumberLike(colostrum['newborns']);
   const calvesFed = asNumberLike(colostrum['calvesFed']);
@@ -979,6 +986,13 @@ function MineralsPanel({ herd }: { herd: HerdSnapshot }) {
       value: `${copper.doseMgPerHead} mg/head`,
     });
   }
+  if (copper?.doseStamps !== undefined && copper.doseStampCap !== undefined) {
+    rows.push({
+      label: 'Dose stamps',
+      value: `${copper.doseStamps} of ${copper.doseStampCap}`,
+      tone: copper.doseStamps >= copper.doseStampCap ? 'warning' : 'info',
+    });
+  }
   if (copper?.toxicMgPerHead !== undefined) {
     rows.push({
       label: 'Toxic threshold',
@@ -1169,12 +1183,36 @@ function EggPanel({
     if (eggs.layMultiplier !== undefined) {
       rows.push({ label: 'Lay multiplier', value: `×${eggs.layMultiplier}` });
     }
+    if (eggs.eggsPerHenPerDay !== undefined) {
+      rows.push({
+        label: 'Eggs per hen per day',
+        value: `${eggs.eggsPerHenPerDay}`,
+      });
+    }
+    if (eggs.eggPremiumMultiplier !== undefined) {
+      rows.push({
+        label: 'Egg price premium',
+        value: `×${eggs.eggPremiumMultiplier}${
+          eggs.housingGradeLabel === undefined
+            ? ''
+            : ` (${eggs.housingGradeLabel})`
+        }`,
+        tone: eggs.eggPremiumMultiplier > 1 ? 'success' : 'info',
+      });
+    }
     if (eggs.enablingTool !== undefined) {
       rows.push({
         label: 'Next step',
         value: toolCapabilityLabel(eggs.enablingTool),
       });
     }
+  }
+  const feedConversion = asNumberLike(herd.feedConversionRatio);
+  if (feedConversion !== undefined) {
+    rows.push({
+      label: 'Feed conversion',
+      value: `${feedConversion} kg feed / kg gain`,
+    });
   }
   const brooder = asRecord(herd.brooder);
   const brooderTemp = asNumberLike(brooder['tempC']);
@@ -1198,6 +1236,19 @@ function EggPanel({
       label: 'Litter condition',
       value: `${litterCondition}%`,
       tone: litterCondition < 40 ? 'danger' : 'success',
+    });
+  }
+  const litterBlock = asRecord(herd.litter);
+  const litterAge = asNumberLike(litterBlock['ageDays']);
+  if (litterAge !== undefined) {
+    rows.push({ label: 'Litter age', value: `${litterAge} d` });
+  }
+  const litterPenalty = asNumberLike(litterBlock['healthPenaltyPerDay']);
+  if (litterPenalty !== undefined) {
+    rows.push({
+      label: 'Nightly health debit',
+      value: litterPenalty > 0 ? `-${litterPenalty}/day` : 'none',
+      tone: litterPenalty > 0 ? 'danger' : 'success',
     });
   }
   if (flock !== undefined) {
@@ -1279,10 +1330,21 @@ function EggPanel({
           />
         )}
       </div>
-      <p className={`text-[11px] ${M}`}>
-        Eggs per hen per day is not published; the engine reports eggs ready,
-        laying head and the lay multiplier instead.
-      </p>
+      {eggs?.eggsPerHenPerDay === undefined ||
+      eggs.eggPremiumMultiplier === undefined ? (
+        <p className={`text-[11px] ${M}`}>
+          {eggs?.eggsPerHenPerDay === undefined
+            ? 'Eggs per hen per day is not published for this flock.'
+            : ''}
+          {eggs?.eggsPerHenPerDay === undefined &&
+          eggs.eggPremiumMultiplier === undefined
+            ? ' '
+            : null}
+          {eggs?.eggPremiumMultiplier === undefined
+            ? 'The housing egg premium is not published.'
+            : ''}
+        </p>
+      ) : null}
     </section>
   );
 }
@@ -1293,12 +1355,20 @@ function LifecyclePanel({
   currentYearIndex,
   actions,
   onOpenAction,
+  poultryNextActions,
 }: {
   herd: HerdSnapshot;
   currentDay: number;
   currentYearIndex?: number;
   actions: readonly GameActionView[];
   onOpenAction: DeskProps['onOpenAction'];
+  poultryNextActions?: readonly {
+    readonly id: string;
+    readonly kind: string;
+    readonly message: string;
+    readonly severity: string;
+    readonly enablingTool: string;
+  }[];
 }) {
   const stages = poultryBatchTimeline(herd, currentDay, currentYearIndex);
   const lifecycleVerbs = [
@@ -1320,6 +1390,30 @@ function LifecyclePanel({
           />
         ))}
       </div>
+      {poultryNextActions === undefined ||
+      poultryNextActions.length === 0 ? null : (
+        <ul aria-label="Poultry next actions" className="space-y-1 text-xs">
+          {poultryNextActions.map((row) => (
+            <li key={row.id} className="flex flex-wrap items-baseline gap-2">
+              <Badge
+                variant={
+                  row.severity === 'high' || row.severity === 'critical'
+                    ? 'destructive'
+                    : row.severity === 'medium'
+                      ? 'secondary'
+                      : 'outline'
+                }
+              >
+                {titleCase(row.kind.replaceAll('_', ' '))}
+              </Badge>
+              <span>{row.message}</span>
+              <span className={M}>
+                next step: {toolCapabilityLabel(row.enablingTool)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
       {stages.length === 0 ? (
         <p className={`text-xs ${M}`}>
           No poultry batches reported. Register the flock to start a lifecycle.
@@ -1430,12 +1524,31 @@ function MilkingPanel({
       readonly multiplier: number;
       readonly reasons: readonly string[];
     } | null;
+    /** Engine SCC settlement factor (1 = no discount). */
+    readonly sccDiscountFactor?: number;
+    /** Yield share kept after missed milkings (each miss cuts 15%). */
+    readonly missedMilkingFactor?: number | null;
   };
   actions: readonly GameActionView[];
   onOpenAction: DeskProps['onOpenAction'];
 }) {
   const collect = actions.find((action) => action.id === 'collect');
   const rows: HerdLine[] = [];
+  const weights = asRecord(herd.speciesWeights);
+  const peakDailyGainKg = asNumberLike(weights['peakDailyGainKg']);
+  const feedConversionRatio = asNumberLike(weights['feedConversionRatio']);
+  if (peakDailyGainKg !== undefined) {
+    rows.push({
+      label: 'Peak daily gain',
+      value: `${peakDailyGainKg} kg/day`,
+    });
+  }
+  if (feedConversionRatio !== undefined) {
+    rows.push({
+      label: 'Feed conversion',
+      value: `${feedConversionRatio}:1`,
+    });
+  }
   const lactation = asNumberLike(herd.lactationDay);
   if (lactation !== undefined) {
     rows.push({ label: 'Lactation day', value: String(lactation) });
@@ -1496,9 +1609,7 @@ function MilkingPanel({
         : {
             label: 'Milk grade',
             value: `${titleCase(grade.grade)} · ×${grade.multiplier}${
-              grade.reasons.length === 0
-                ? ''
-                : ` (${grade.reasons.join(', ')})`
+              grade.reasons.length === 0 ? '' : ` (${grade.reasons.join(', ')})`
             }`,
             tone:
               grade.grade === 'premium'
@@ -1508,6 +1619,22 @@ function MilkingPanel({
                   : 'info',
           },
     );
+  }
+  const sccDiscount = milkQuality?.sccDiscountFactor;
+  if (sccDiscount !== undefined) {
+    rows.push({
+      label: 'SCC discount',
+      value: `×${sccDiscount}`,
+      tone: sccDiscount >= 0.99 ? 'success' : 'warning',
+    });
+  }
+  const missedFactor = milkQuality?.missedMilkingFactor;
+  if (missedFactor !== undefined && missedFactor !== null) {
+    rows.push({
+      label: 'Milking yield factor',
+      value: `×${missedFactor}`,
+      tone: missedFactor >= 0.999 ? 'success' : 'warning',
+    });
   }
   const hold = milkHoldReadout(herd);
   if (hold !== undefined) {
@@ -1585,17 +1712,32 @@ function MilkingPanel({
       )}
       <p className={`text-[11px] ${M}`}>
         Fat and protein come from the last milk test; the milk grade is the
-        engine's component grade. The component price is settled at the outlet
-        and is not published here.
+        engine's component grade and the SCC discount is the engine's
+        settlement factor. The component price is settled at the outlet and is
+        not published here.
       </p>
     </section>
   );
 }
 
-function WoolPanel({ herd }: { herd: HerdSnapshot }) {
+function WoolPanel({
+  herd,
+  actions,
+  onOpenAction,
+  parasiteLoad,
+}: {
+  herd: HerdSnapshot;
+  actions?: readonly GameActionView[];
+  onOpenAction?: DeskProps['onOpenAction'];
+  parasiteLoad?: PasturePaddockView;
+}) {
   const mineral = mineralReadout(herd);
   const nutrition = nutritionReadout(herd);
   const wool = woolReadout(herd);
+  const shearAction = actions?.find(
+    (action) =>
+      action.toolName === 'shear_wool' || action.toolName === 'husbandry_task',
+  );
   const rows: HerdLine[] = [];
   if (wool !== undefined) {
     rows.push({
@@ -1620,6 +1762,23 @@ function WoolPanel({ herd }: { herd: HerdSnapshot }) {
       value: wool.clipTakenThisYear ? 'taken this year' : 'available',
       tone: wool.clipTakenThisYear ? 'muted' : 'success',
     });
+    if (wool.clipLb !== undefined) {
+      rows.push({
+        label: 'Clip yield',
+        value: `${wool.clipLb} lb${
+          wool.priceCentsPerLb === undefined
+            ? ''
+            : ` · ${money(wool.priceCentsPerLb)}/lb`
+        }`,
+      });
+    }
+    if (wool.clipValueCents !== undefined) {
+      rows.push({
+        label: 'Clip value',
+        value: money(wool.clipValueCents),
+        tone: 'info',
+      });
+    }
   }
   if (mineral?.copperBand !== undefined) {
     rows.push({
@@ -1642,19 +1801,16 @@ function WoolPanel({ herd }: { herd: HerdSnapshot }) {
     });
   }
   if (herd.flyRiskBand !== undefined) {
-    rows.push({
-      label: 'Fly risk',
-      value: String(herd.flyRiskBand),
-      tone: herd.flyRiskBand === 'high' ? 'danger' : 'info',
-    });
+    const word = flyRiskBandWord(String(herd.flyRiskBand));
+    if (word !== undefined) {
+      rows.push({ label: 'Fly risk', value: word.label, tone: word.tone });
+    }
   }
   if (typeof herd.lamenessScore === 'number') {
     rows.push({
       label: 'Lameness',
       value: `${herd.lamenessScore}/3${
-        typeof herd.lamenessBand === 'string'
-          ? ` (${herd.lamenessBand})`
-          : ''
+        typeof herd.lamenessBand === 'string' ? ` (${herd.lamenessBand})` : ''
       }`,
       tone:
         herd.lamenessBand === 'cull'
@@ -1682,6 +1838,18 @@ function WoolPanel({ herd }: { herd: HerdSnapshot }) {
   if (herd.avgWeightKg !== undefined) {
     rows.push({ label: 'Avg weight', value: `${herd.avgWeightKg} kg` });
   }
+  if (parasiteLoad !== undefined) {
+    rows.push({
+      label: 'Parasite load',
+      value: `${parasiteLoad.parasiteLoad} · ${parasiteLoad.parasiteBand} (${parasiteLoad.daysToClean} d to clean)`,
+      tone:
+        parasiteLoad.parasiteBand === 'high'
+          ? 'danger'
+          : parasiteLoad.parasiteBand === 'moderate'
+            ? 'warning'
+            : 'success',
+    });
+  }
   return (
     <section aria-label="Wool and small ruminant" className="space-y-2">
       <h4 className={H}>Fleece and condition</h4>
@@ -1699,6 +1867,37 @@ function WoolPanel({ herd }: { herd: HerdSnapshot }) {
           reason="this herd publishes no wool projection; only sheep carry a fleece grade."
         />
       ) : null}
+      {shearAction === undefined || onOpenAction === undefined ? null : (
+        <div className="flex flex-wrap items-center gap-2">
+          {wool?.clipTakenThisYear === true ? (
+            <>
+              <Button size="sm" variant="outline" className="min-h-11" disabled>
+                {shearAction.label}
+              </Button>
+              <span className={`text-[10px] ${M}`}>
+                clip already taken this year
+              </span>
+            </>
+          ) : (
+            <ActionVerbButton
+              action={shearAction}
+              id={herd.id}
+              label={shearAction.label}
+              onOpenAction={onOpenAction}
+            />
+          )}
+        </div>
+      )}
+      {wool === undefined ? null : (
+        <p className={`text-[11px] ${M}`}>
+          Clip receipt: {wool.grade} grade ·{' '}
+          {wool.daysSinceShear === null
+            ? 'no shear recorded'
+            : `last sheared ${wool.daysSinceShear} day(s) ago`}{' '}
+          · {wool.clipTakenThisYear ? 'clip taken this year' : 'clip available'}
+          .
+        </p>
+      )}
       <NotPublished
         label="FAMACHA score"
         reason="no herd projection carries an eye-score reading; use a vet or diagnostic action."
@@ -1777,14 +1976,78 @@ function BatchPanel({ herd }: { herd: HerdSnapshot }) {
 function LitterPanel({ herd }: { herd: HerdSnapshot }) {
   const nutrition = nutritionReadout(herd);
   const rows: HerdLine[] = [];
+  const litter = asRecord(herd.litter);
+  const litterCondition = asNumberLike(litter['conditionPct']);
+  const litterLow = asNumberLike(litter['lowThresholdPct']);
+  const litterDecay = asNumberLike(litter['decayPerNight']);
+  const litterPenalty = asNumberLike(litter['healthPenaltyPerDay']);
+  const litterAge = asNumberLike(litter['ageDays']);
+  if (litterCondition !== undefined) {
+    rows.push({
+      label: 'Litter condition',
+      value: `${litterCondition}%${litterLow === undefined ? '' : ` · low below ${litterLow}%`}`,
+      tone:
+        litterLow !== undefined && litterCondition < litterLow
+          ? 'danger'
+          : 'success',
+    });
+  }
+  if (litterAge !== undefined) {
+    rows.push({ label: 'Litter age', value: `${litterAge} d` });
+  }
+  if (litterDecay !== undefined) {
+    rows.push({ label: 'Decay per night', value: `${litterDecay}%` });
+  }
+  if (litterPenalty !== undefined) {
+    rows.push({
+      label: 'Nightly health debit',
+      value: litterPenalty > 0 ? `-${litterPenalty}/day` : 'none',
+      tone: litterPenalty > 0 ? 'danger' : 'success',
+    });
+  }
   if (herd.newbornHead !== undefined) {
     rows.push({ label: 'Newborns', value: String(herd.newbornHead) });
+  }
+  const speciesWeights = asRecord(herd.speciesWeights);
+  const weanWeightKg = asNumberLike(speciesWeights['weanWeightKg']);
+  const marketWeightKg = asNumberLike(speciesWeights['marketWeightKg']);
+  const daysToMarket = asNumberLike(speciesWeights['daysToMarket']);
+  if (weanWeightKg !== undefined) {
+    rows.push({ label: 'Wean weight', value: `${weanWeightKg} kg` });
+  }
+  if (marketWeightKg !== undefined) {
+    rows.push({ label: 'Market weight', value: `${marketWeightKg} kg` });
+  }
+  if (daysToMarket !== undefined) {
+    rows.push({ label: 'Days to market', value: `${daysToMarket} d` });
   }
   if (herd.beddingDry !== undefined) {
     rows.push({
       label: 'Bedding',
       value: herd.beddingDry === true ? 'dry' : 'stale',
       tone: herd.beddingDry === true ? 'success' : 'warning',
+    });
+  }
+  const newbornCare = asRecord(herd.newbornCare);
+  const newbornBeddingAge = asNumberLike(newbornCare['beddingAgeDays']);
+  if (newbornBeddingAge !== undefined) {
+    rows.push({
+      label: 'Newborn bedding age',
+      value: `${newbornBeddingAge} d`,
+      tone: newbornBeddingAge > 2 ? 'warning' : 'success',
+    });
+  }
+  if (newbornCare['conditionTrendFalling'] === true) {
+    rows.push({
+      label: 'Newborn condition trend',
+      value: 'falling',
+      tone: 'warning',
+    });
+  }
+  if (typeof newbornCare['shelterKind'] === 'string') {
+    rows.push({
+      label: 'Newborn shelter',
+      value: titleCase(newbornCare['shelterKind'].replace(/[_-]+/g, ' ')),
     });
   }
   if (herd.coldWetRisk === true) {
@@ -1818,7 +2081,13 @@ function LitterPanel({ herd }: { herd: HerdSnapshot }) {
   );
 }
 
-function ProtectionPanel({ herd }: { herd: HerdSnapshot }) {
+function ProtectionPanel({
+  herd,
+  paddock,
+}: {
+  herd: HerdSnapshot;
+  paddock?: PasturePaddockView;
+}) {
   const steps = Array.isArray(herd.predationRecoverySteps)
     ? herd.predationRecoverySteps.flatMap((step) =>
         typeof step === 'string' ? [step] : [],
@@ -1838,7 +2107,8 @@ function ProtectionPanel({ herd }: { herd: HerdSnapshot }) {
     rows.push({
       label: 'Predation risk',
       value: meaning,
-      tone: band === 'high' ? 'danger' : band === 'medium' ? 'warning' : 'success',
+      tone:
+        band === 'high' ? 'danger' : band === 'medium' ? 'warning' : 'success',
     });
   }
   if (herd.predationProtectionPct !== undefined) {
@@ -1850,6 +2120,39 @@ function ProtectionPanel({ herd }: { herd: HerdSnapshot }) {
   }
   if (herd.daysToPeak !== undefined) {
     rows.push({ label: 'Days to peak', value: String(herd.daysToPeak) });
+  }
+  const guardianWalk = asRecord(herd.guardianWalk);
+  if (guardianWalk['recorded'] === true) {
+    const days = asNumberLike(guardianWalk['daysSince']);
+    rows.push({
+      label: 'Last dog walk',
+      value: days === undefined ? 'recorded' : `${days} day(s) ago`,
+      tone: days !== undefined && days > 3 ? 'warning' : 'success',
+    });
+  } else if (guardianWalk['recorded'] === false) {
+    rows.push({
+      label: 'Last dog walk',
+      value: 'no walk recorded',
+      tone: 'warning',
+    });
+  }
+  if (paddock !== undefined) {
+    rows.push({
+      label: 'Yard secured',
+      value: paddock.fenceOk ? 'fence ok' : 'fence open',
+      tone: paddock.fenceOk ? 'success' : 'danger',
+    });
+    rows.push({
+      label: 'Yard watered',
+      value: paddock.waterHeated ? 'heated trough' : 'trough available',
+      tone: 'success',
+    });
+  }
+  if (typeof herd.shelterKind === 'string') {
+    rows.push({
+      label: 'Yard sheltered',
+      value: titleCase(herd.shelterKind.replace(/[_-]+/g, ' ')),
+    });
   }
   return (
     <section aria-label="Protection" className="space-y-2">
@@ -1920,11 +2223,15 @@ function PondCard({
                 <>
                   <Button
                     size="sm"
-                  className="min-h-11"
+                    className="min-h-11"
                     variant="outline"
                     disabled={!stock.available}
                     title={stock.reason ?? stock.description}
-                    aria-label={stock.available ? undefined : `${stock.label} — unavailable: ${stock.reason ?? stock.description}`}
+                    aria-label={
+                      stock.available
+                        ? undefined
+                        : `${stock.label} — unavailable: ${stock.reason ?? stock.description}`
+                    }
                     onClick={() => onOpenAction(stock.id)}
                   >
                     {stock.label}
@@ -1943,7 +2250,11 @@ function PondCard({
                   variant="outline"
                   disabled={!manage.available}
                   title={manage.reason ?? manage.description}
-                  aria-label={manage.available ? undefined : `${manage.label} — unavailable: ${manage.reason ?? manage.description}`}
+                  aria-label={
+                    manage.available
+                      ? undefined
+                      : `${manage.label} — unavailable: ${manage.reason ?? manage.description}`
+                  }
                   onClick={() => onOpenAction(manage.id)}
                 >
                   {manage.label}
@@ -1956,7 +2267,11 @@ function PondCard({
                   variant="outline"
                   disabled={!harvest.available}
                   title={harvest.reason ?? harvest.description}
-                  aria-label={harvest.available ? undefined : `${harvest.label} — unavailable: ${harvest.reason ?? harvest.description}`}
+                  aria-label={
+                    harvest.available
+                      ? undefined
+                      : `${harvest.label} — unavailable: ${harvest.reason ?? harvest.description}`
+                  }
                   onClick={() => onOpenAction(harvest.id)}
                 >
                   {harvest.label}
@@ -2042,6 +2357,18 @@ function PondCard({
                     tone: 'warning' as const,
                   },
                 ]),
+            ...(pond.estimatedHarvestLb === undefined
+              ? []
+              : [
+                  {
+                    label: 'Est. harvest weight',
+                    value: `${pond.estimatedHarvestLb} lb est.${
+                      pond.harvestEstimateBasis === undefined
+                        ? ''
+                        : ` · ${pond.harvestEstimateBasis}`
+                    }`,
+                  },
+                ]),
             ...(pond.lateHarvestMortalityEstimatePct === undefined
               ? []
               : [
@@ -2092,9 +2419,7 @@ function PondCard({
                     <Button
                       key={choice}
                       size="xs"
-                      variant={
-                        pond.ration === choice ? 'default' : 'outline'
-                      }
+                      variant={pond.ration === choice ? 'default' : 'outline'}
                       disabled={!manage.available}
                       title={
                         manage.available
@@ -2128,11 +2453,15 @@ function PondCard({
                 Object.keys(harvestArgs).length === 0 ? null : (
                   <Button
                     size="sm"
-                  className="min-h-11"
+                    className="min-h-11"
                     variant="outline"
                     disabled={!harvest.available}
                     title={harvest.reason ?? harvest.description}
-                    aria-label={harvest.available ? undefined : `${harvest.label} — unavailable: ${harvest.reason ?? harvest.description}`}
+                    aria-label={
+                      harvest.available
+                        ? undefined
+                        : `${harvest.label} — unavailable: ${harvest.reason ?? harvest.description}`
+                    }
                     onClick={() => onOpenAction(harvest.id, harvestArgs)}
                   >
                     {harvest.label}
@@ -2143,11 +2472,15 @@ function PondCard({
                   <>
                     <Button
                       size="sm"
-                  className="min-h-11"
+                      className="min-h-11"
                       variant="outline"
                       disabled={!stock.available}
                       title={stock.reason ?? stock.description}
-                      aria-label={stock.available ? undefined : `${stock.label} — unavailable: ${stock.reason ?? stock.description}`}
+                      aria-label={
+                        stock.available
+                          ? undefined
+                          : `${stock.label} — unavailable: ${stock.reason ?? stock.description}`
+                      }
                       onClick={() => onOpenAction(stock.id, stockArgs)}
                     >
                       {stock.label}
@@ -2163,11 +2496,15 @@ function PondCard({
                 Object.keys(careArgs).length === 0 ? null : (
                   <Button
                     size="sm"
-                  className="min-h-11"
+                    className="min-h-11"
                     variant="outline"
                     disabled={!manage.available}
                     title={manage.reason ?? manage.description}
-                    aria-label={manage.available ? undefined : `${manage.label} — unavailable: ${manage.reason ?? manage.description}`}
+                    aria-label={
+                      manage.available
+                        ? undefined
+                        : `${manage.label} — unavailable: ${manage.reason ?? manage.description}`
+                    }
                     onClick={() => onOpenAction(manage.id, careArgs)}
                   >
                     {manage.label}
@@ -2237,11 +2574,15 @@ function SpeciesChores({
                 ) : (
                   <Button
                     size="sm"
-                  className="min-h-11"
+                    className="min-h-11"
                     variant="outline"
                     disabled={!choreAction.available}
                     title={choreAction.reason ?? choreAction.description}
-                    aria-label={choreAction.available ? undefined : `${choreAction.label} — unavailable: ${choreAction.reason ?? choreAction.description}`}
+                    aria-label={
+                      choreAction.available
+                        ? undefined
+                        : `${choreAction.label} — unavailable: ${choreAction.reason ?? choreAction.description}`
+                    }
                     onClick={() => {
                       const prefill: Record<string, unknown> = {
                         choreId: chore.choreId,
@@ -2304,6 +2645,20 @@ function GrazingPanel({
       value: `${threshold} · heat stress begins above this index`,
     });
   }
+  const heatCeiling = asNumberLike(herd.heatCeilingC);
+  if (heatCeiling !== undefined) {
+    rows.push({
+      label: 'Heat ceiling',
+      value: `${heatCeiling} °C · intake penalties max out here`,
+    });
+  }
+  const fertilityCeiling = asNumberLike(herd.heatFertilityCeilingC);
+  if (fertilityCeiling !== undefined) {
+    rows.push({
+      label: 'Fertility ceiling',
+      value: `${fertilityCeiling} °C · fertility penalty maxes out`,
+    });
+  }
   if (herd.heatDanger === true) {
     rows.push({ label: 'Heat danger', value: 'yes', tone: 'danger' });
   }
@@ -2327,12 +2682,19 @@ function GrazingPanel({
     });
   }
   if (typeof herd.shelterKind === 'string') {
-    rows.push({ label: 'Shelter', value: titleCase(herd.shelterKind.replace(/[_-]+/g, ' ')) });
+    rows.push({
+      label: 'Shelter',
+      value: titleCase(herd.shelterKind.replace(/[_-]+/g, ' ')),
+    });
   }
   if (herd.heaterEffective === true) {
     rows.push({ label: 'Heated water', value: 'yes', tone: 'success' });
   } else if (herd.heaterEffective === false) {
-    rows.push({ label: 'Heated water', value: 'no - trough can freeze', tone: 'warning' });
+    rows.push({
+      label: 'Heated water',
+      value: 'no - trough can freeze',
+      tone: 'warning',
+    });
   }
   const ventilation = asNumberLike(herd.ventilationAirflowHours);
   if (ventilation !== undefined) {
@@ -2466,6 +2828,8 @@ function HerdPage({
   parlour,
   milkQuality,
   weather,
+  poultryNextActions,
+  pasture,
   actions,
   onOpenAction,
   onClose,
@@ -2497,7 +2861,19 @@ function HerdPage({
       readonly multiplier: number;
       readonly reasons: readonly string[];
     } | null;
+    /** Engine SCC settlement factor (1 = no discount). */
+    readonly sccDiscountFactor?: number;
+    /** Yield share kept after missed milkings (each miss cuts 15%). */
+    readonly missedMilkingFactor?: number | null;
   };
+  poultryNextActions?: readonly {
+    readonly id: string;
+    readonly kind: string;
+    readonly message: string;
+    readonly severity: string;
+    readonly enablingTool: string;
+  }[];
+  pasture?: PastureDeskView;
   actions: readonly GameActionView[];
   onOpenAction: DeskProps['onOpenAction'];
   onClose: () => void;
@@ -2522,8 +2898,7 @@ function HerdPage({
   const saleBlockReason = saleBlock(herd, records);
   const saleActions = actions.filter(
     (a) =>
-      isSaleAction(a.id) &&
-      Object.keys(prefill(a, 'herd', herd.id)).length > 0,
+      isSaleAction(a.id) && Object.keys(prefill(a, 'herd', herd.id)).length > 0,
   );
   const productionRows: HerdLine[] = [
     ...(production.productUnits === undefined
@@ -2599,7 +2974,9 @@ function HerdPage({
           <Button
             size="sm"
             variant="outline"
-            className={onOpenDesk === undefined ? 'ml-auto min-h-11' : 'min-h-11'}
+            className={
+              onOpenDesk === undefined ? 'ml-auto min-h-11' : 'min-h-11'
+            }
             onClick={onClose}
           >
             Close herd page
@@ -2638,9 +3015,9 @@ function HerdPage({
               role="status"
               className="rounded border border-warning/50 bg-warning/10 px-2 py-1 text-xs text-warning"
             >
-              Drought is cutting forage growth to{' '}
-              {Math.round(drought * 100)}% of normal (×{drought} forage
-              factor). Grazing cover is falling faster than usual.
+              Drought is cutting forage growth to {Math.round(drought * 100)}%
+              of normal (×{drought} forage factor). Grazing cover is falling
+              faster than usual.
             </div>
           );
         })()}
@@ -2708,6 +3085,20 @@ function HerdPage({
                 onOpenAction={onOpenAction}
                 currentYearIndex={currentYearIndex}
               />
+              {herd.capacityHead !== undefined && herd.capacityHead > 0 ? (
+                <p className="text-[11px] text-muted-foreground">
+                  Pen density: {herd.head} / {herd.capacityHead} head (
+                  {Math.round((herd.head / herd.capacityHead) * 100)}% of
+                  capacity)
+                </p>
+              ) : null}
+              {nutritionReadout(herd)?.waterDaysRemaining ===
+              undefined ? null : (
+                <p className="text-[11px] text-muted-foreground">
+                  Water delivery: {nutritionReadout(herd)?.waterDaysRemaining}{' '}
+                  day(s) of reserve
+                </p>
+              )}
               {section('feed')}
               <ReserveMeters meters={reserves} />
               <LinkedBlock
@@ -2740,6 +3131,45 @@ function HerdPage({
                 <LifecycleRows stages={lifecycle} />
               </div>
               <CalvingRiskPanel herd={herd} />
+              {Array.isArray(herd.syncProtocols) &&
+              herd.syncProtocols.length > 0 ? (
+                <section
+                  aria-label="Timed AI protocols"
+                  className="space-y-1 text-xs"
+                >
+                  <h4 className={H}>Timed AI</h4>
+                  <ul className="space-y-1">
+                    {herd.syncProtocols.map((raw) => {
+                      const row = asRecord(raw);
+                      const id = typeof row['id'] === 'string' ? row['id'] : '';
+                      const days = asNumberLike(row['daysUntilAi']);
+                      const overdue = row['overdue'] === true;
+                      return (
+                        <li
+                          key={id}
+                          className="flex flex-wrap items-baseline gap-2"
+                        >
+                          <span className="font-medium">{id}</span>
+                          {days === undefined ? null : (
+                            <Badge
+                              variant={overdue ? 'destructive' : 'outline'}
+                            >
+                              {overdue
+                                ? `AI overdue by ${Math.abs(days)} day(s)`
+                                : days === 0
+                                  ? 'AI due today'
+                                  : `AI in ${days} day(s)`}
+                            </Badge>
+                          )}
+                          <span className={M}>
+                            a booked AI is not a pregnancy; it resolves at Night
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
+              ) : null}
             </>
           ) : tab === 'eggs' ? (
             <EggPanel
@@ -2754,6 +3184,9 @@ function HerdPage({
               currentYearIndex={currentYearIndex}
               actions={actions}
               onOpenAction={onOpenAction}
+              {...(poultryNextActions === undefined
+                ? {}
+                : { poultryNextActions })}
             />
           ) : tab === 'milking' ? (
             <MilkingPanel
@@ -2764,13 +3197,23 @@ function HerdPage({
               onOpenAction={onOpenAction}
             />
           ) : tab === 'wool' ? (
-            <WoolPanel herd={herd} />
+            <WoolPanel
+              herd={herd}
+              actions={actions}
+              onOpenAction={onOpenAction}
+              parasiteLoad={pasture?.paddocks.find(
+                (row) => row.herdId === herd.id,
+              )}
+            />
           ) : tab === 'batch' ? (
             <BatchPanel herd={herd} />
           ) : tab === 'litter' ? (
             <LitterPanel herd={herd} />
           ) : tab === 'protection' ? (
-            <ProtectionPanel herd={herd} />
+            <ProtectionPanel
+              herd={herd}
+              paddock={pasture?.paddocks.find((row) => row.herdId === herd.id)}
+            />
           ) : tab === 'grazing' ? (
             <GrazingPanel herd={herd} weather={weather} />
           ) : tab === 'sell' ? (
@@ -2963,11 +3406,18 @@ function CareDueCard({ row }: { row: HerdCareRow }) {
           Care due: {row.due.map(careDueLabel).join(', ')}
           {row.dueDay === undefined
             ? ' · due day not reported'
-            : ` · day ${row.dueDay}`}
+            : ` · ${row.dueYearIndex === undefined ? '' : `year ${row.dueYearIndex + 1} `}day ${row.dueDay}${
+                row.daysUntilDue === undefined
+                  ? ''
+                  : row.daysUntilDue < 0
+                    ? ` (${-row.daysUntilDue}d overdue)`
+                    : row.daysUntilDue === 0
+                      ? ' (due today)'
+                      : ` (in ${row.daysUntilDue}d)`
+              }`}
         </Badge>
       )}
-      {row.healthPenaltyPerDay !== undefined &&
-      row.healthPenaltyPerDay > 0 ? (
+      {row.healthPenaltyPerDay !== undefined && row.healthPenaltyPerDay > 0 ? (
         <Badge variant="destructive">
           Health -{row.healthPenaltyPerDay}/day
         </Badge>
@@ -2994,6 +3444,12 @@ function CareDueCard({ row }: { row: HerdCareRow }) {
       {disease === undefined ? null : (
         <Badge variant={disease.quarantined ? 'destructive' : 'outline'}>
           {titleCase(disease.pathogen)} · severity {disease.severity}
+          {disease.contactFactor === undefined
+            ? ''
+            : ` · contact ×${disease.contactFactor}`}
+          {disease.neighbourPressure === undefined
+            ? ''
+            : ` · neighbour ×${disease.neighbourPressure}`}
           {disease.quarantined ? ' · quarantine' : ''}
         </Badge>
       )}
@@ -3069,11 +3525,15 @@ function PastureActionButtons({
           <Button
             key={name}
             size="sm"
-                  className="min-h-11"
+            className="min-h-11"
             variant="outline"
             disabled={!action.available}
             title={action.reason ?? action.description}
-            aria-label={action.available ? undefined : `${action.label} — unavailable: ${action.reason ?? action.description}`}
+            aria-label={
+              action.available
+                ? undefined
+                : `${action.label} — unavailable: ${action.reason ?? action.description}`
+            }
             onClick={() =>
               onOpenAction(action.id, paddockPrefill(action, paddockId))
             }
@@ -3108,7 +3568,10 @@ function RotationBoard({
   // The pasture projection publishes paddock ids only; number them for
   // display and keep the id in a title for technical detail.
   const paddockLabels = new Map(
-    paddocks.map((paddock, index) => [paddock.paddockId, `Paddock ${index + 1}`]),
+    paddocks.map((paddock, index) => [
+      paddock.paddockId,
+      `Paddock ${index + 1}`,
+    ]),
   );
   const labelFor = (paddockId: string): string =>
     paddockLabels.get(paddockId) ?? 'Paddock';
@@ -3130,11 +3593,15 @@ function RotationBoard({
           {establishAction === undefined ? null : (
             <Button
               size="sm"
-                  className="min-h-11"
+              className="min-h-11"
               variant="outline"
               disabled={!establishAction.available}
               title={establishAction.reason ?? establishAction.description}
-              aria-label={establishAction.available ? undefined : `${establishAction.label} — unavailable: ${establishAction.reason ?? establishAction.description}`}
+              aria-label={
+                establishAction.available
+                  ? undefined
+                  : `${establishAction.label} — unavailable: ${establishAction.reason ?? establishAction.description}`
+              }
               onClick={() => onOpenAction(establishAction.id, {})}
             >
               {establishAction.label}
@@ -3187,9 +3654,7 @@ function RotationBoard({
           className="space-y-1 rounded border p-2 text-xs"
         >
           <div className="flex flex-wrap items-center gap-1.5">
-            <span title={paddock.paddockId}>
-              {labelFor(paddock.paddockId)}
-            </span>
+            <span title={paddock.paddockId}>{labelFor(paddock.paddockId)}</span>
             {paddock.acres === undefined ? null : (
               <span className={M}>{paddock.acres} acres</span>
             )}
@@ -3418,10 +3883,12 @@ function ReservesCard({ pasture }: { pasture: PastureDeskView }) {
               {
                 label: 'Shortfall',
                 value: `${closure.coverShortfallHeadDays} head-days`,
-                tone:
-                  closure.coverShortfallHeadDays > 0 ? 'danger' : 'success',
+                tone: closure.coverShortfallHeadDays > 0 ? 'danger' : 'success',
               },
-              { label: 'Emergency feed', value: `${closure.emergencyFeedKg} kg` },
+              {
+                label: 'Emergency feed',
+                value: `${closure.emergencyFeedKg} kg`,
+              },
               {
                 label: 'Emergency feed cost',
                 value: money(closure.emergencyFeedCostCents),
@@ -3442,8 +3909,7 @@ function ReservesCard({ pasture }: { pasture: PastureDeskView }) {
                 {filing.filed ? 'filed' : 'not filed'}
                 {filing.claimed ? ' · claimed' : ''}
                 {' · '}
-                {filing.documents === undefined ||
-                filing.documents.length === 0
+                {filing.documents === undefined || filing.documents.length === 0
                   ? 'no documents on file'
                   : `${filing.documents.length} document${
                       filing.documents.length === 1 ? '' : 's'
@@ -3523,11 +3989,15 @@ function LeaseSheet({
         {leaseAction === undefined ? null : (
           <Button
             size="sm"
-                  className="min-h-11"
+            className="min-h-11"
             variant="outline"
             disabled={!leaseAction.available}
             title={leaseAction.reason ?? leaseAction.description}
-            aria-label={leaseAction.available ? undefined : `${leaseAction.label} — unavailable: ${leaseAction.reason ?? leaseAction.description}`}
+            aria-label={
+              leaseAction.available
+                ? undefined
+                : `${leaseAction.label} — unavailable: ${leaseAction.reason ?? leaseAction.description}`
+            }
             onClick={() => onOpenAction(leaseAction.id, {})}
           >
             Lease pasture
@@ -3657,7 +4127,9 @@ function LeaseSheet({
           return (
             <div key={lease.leaseId} className="space-y-1 rounded border p-2">
               <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                <span title={lease.leaseId}>Grazing lease {leaseIndex + 1}</span>
+                <span title={lease.leaseId}>
+                  Grazing lease {leaseIndex + 1}
+                </span>
                 <Badge variant="outline">
                   {titleCase(lease.structure ?? 'lease')}
                 </Badge>
@@ -3683,7 +4155,7 @@ function LeaseSheet({
                     <Button
                       key={tool}
                       size="sm"
-                  className="min-h-11"
+                      className="min-h-11"
                       variant="outline"
                       disabled={
                         !action.available ||
@@ -3740,11 +4212,15 @@ function PastureCard({
             {leaseAction === undefined ? null : (
               <Button
                 size="sm"
-                  className="min-h-11"
+                className="min-h-11"
                 variant="outline"
                 disabled={!leaseAction.available}
                 title={leaseAction.reason ?? leaseAction.description}
-                aria-label={leaseAction.available ? undefined : `${leaseAction.label} — unavailable: ${leaseAction.reason ?? leaseAction.description}`}
+                aria-label={
+                  leaseAction.available
+                    ? undefined
+                    : `${leaseAction.label} — unavailable: ${leaseAction.reason ?? leaseAction.description}`
+                }
                 onClick={() => onOpenAction(leaseAction.id, {})}
               >
                 Lease pasture
@@ -3753,11 +4229,15 @@ function PastureCard({
             {assignAction === undefined ? null : (
               <Button
                 size="sm"
-                  className="min-h-11"
+                className="min-h-11"
                 variant="outline"
                 disabled={!assignAction.available}
                 title={assignAction.reason ?? assignAction.description}
-                aria-label={assignAction.available ? undefined : `${assignAction.label} — unavailable: ${assignAction.reason ?? assignAction.description}`}
+                aria-label={
+                  assignAction.available
+                    ? undefined
+                    : `${assignAction.label} — unavailable: ${assignAction.reason ?? assignAction.description}`
+                }
                 onClick={() => onOpenAction(assignAction.id, {})}
               >
                 {assignAction.label}
@@ -3856,9 +4336,7 @@ function AnimalRecordListRow({
         onClick={() => onSelect(record)}
         className={ROW}
       >
-        <span title={record.id}>
-          {record.label ?? 'Name not published'}
-        </span>
+        <span title={record.id}>{record.label ?? 'Name not published'}</span>
       </button>
     </li>
   );
@@ -4027,7 +4505,7 @@ function HerdBoardRow({
           <div className="flex flex-wrap gap-1">
             <Button
               size="sm"
-                  className="min-h-11"
+              className="min-h-11"
               variant={herdPageId === herd.id ? 'secondary' : 'outline'}
               aria-pressed={herdPageId === herd.id}
               aria-label={`Open herd page for ${herd.id}`}
@@ -4039,7 +4517,7 @@ function HerdBoardRow({
               <Button
                 key={`${herd.id}-${a.id}`}
                 size="sm"
-                  className="min-h-11"
+                className="min-h-11"
                 variant="outline"
                 disabled={!a.available}
                 title={a.reason ?? a.description}
@@ -4085,7 +4563,9 @@ function NegotiationStatus({
           {negotiation.sessions.map((session) => (
             <li key={session.id} className="space-y-0.5 rounded border p-2">
               <div className="flex flex-wrap items-center gap-1.5">
-                <Badge variant="outline">{titleCase(session.subjectKind)}</Badge>
+                <Badge variant="outline">
+                  {titleCase(session.subjectKind)}
+                </Badge>
                 <Badge variant="secondary">{titleCase(session.status)}</Badge>
                 <span className={`ml-auto ${M}`}>
                   {session.expiresDay === undefined
@@ -4202,6 +4682,16 @@ export function AnimalsDesk({
   }
   const recordRows = animalRecordRows(grouped);
   const quick = tools.slice(0, 16);
+  const animalTerms = [
+    'colostrum',
+    'gestation',
+    'lactation',
+    'cull',
+    'scc',
+    'herd-work-day',
+  ]
+    .map((id) => GLOSSARY.find((term) => term.id === id))
+    .filter((term): term is (typeof GLOSSARY)[number] => term !== undefined);
 
   return (
     <div className="space-y-4">
@@ -4217,6 +4707,21 @@ export function AnimalsDesk({
         </Badge>
       </div>
 
+      {animalTerms.length === 0 ? null : (
+        <p className="flex flex-wrap items-baseline gap-1.5 text-[10px] text-muted-foreground">
+          <span className="uppercase tracking-wide">Glossary</span>
+          {animalTerms.map((term) => (
+            <span
+              key={term.id}
+              className="rounded bg-muted px-1.5 py-0.5"
+              title={term.definition}
+            >
+              {term.term}
+            </span>
+          ))}
+        </p>
+      )}
+
       {careOpen ? (
         <AnimalCareWizard
           context={context}
@@ -4226,8 +4731,11 @@ export function AnimalsDesk({
         />
       ) : (
         <div>
-          <Button size="sm"
-                  className="min-h-11" onClick={() => setCareOpen(true)}>
+          <Button
+            size="sm"
+            className="min-h-11"
+            onClick={() => setCareOpen(true)}
+          >
             Guided care
           </Button>
         </div>
@@ -4367,6 +4875,12 @@ export function AnimalsDesk({
           milkQuality={context.desks?.quality?.dairy?.find(
             (row) => row.herdId === openHerd.id,
           )}
+          {...(context.poultryNextActions === undefined
+            ? {}
+            : { poultryNextActions: context.poultryNextActions })}
+          {...(context.desks?.pasture === undefined
+            ? {}
+            : { pasture: context.desks.pasture })}
           weather={
             (context.desks?.weather?.days ?? []).find(
               (day) => day.offset === 0,
@@ -4427,11 +4941,15 @@ export function AnimalsDesk({
                   <Button
                     key={a.id}
                     size="sm"
-                  className="min-h-11"
+                    className="min-h-11"
                     variant="outline"
                     disabled={!a.available}
                     title={a.reason ?? a.description}
-                    aria-label={a.available ? undefined : `${a.label} — unavailable: ${a.reason ?? a.description}`}
+                    aria-label={
+                      a.available
+                        ? undefined
+                        : `${a.label} — unavailable: ${a.reason ?? a.description}`
+                    }
                     onClick={() =>
                       onOpenAction(
                         a.id,

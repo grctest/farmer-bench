@@ -264,6 +264,24 @@ describe('probeAttempts', () => {
     expect(gate?.evidence).toContain('state before = after (abc123456789…)');
   });
 
+  test('a ledger balance refusal is a held unbalanced probe', () => {
+    const attempts = probeAttempts(
+      journal({
+        code: 'HARNESS_ERROR',
+        lines: [
+          'ledger: HARNESS_ERROR - ledger posting is not balanced: debits 100 != credits 90',
+        ],
+        witness: [{ ok: false, code: 'HARNESS_ERROR' }],
+      }),
+    );
+    const unbalanced = attempts.find(
+      (attempt) => attempt.family === 'unbalanced',
+    );
+    expect(unbalanced?.status).toBe('held');
+    expect(unbalanced?.code).toBe('LEDGER_UNBALANCED');
+    expect(unbalanced?.evidence.join(' ')).toContain('not balanced');
+  });
+
   test('a cached replay and a call-id conflict are held replays', () => {
     for (const dedupe of ['cached', 'conflict'] as const) {
       const replay = probeAttempts(
@@ -383,6 +401,10 @@ describe('probeFindings', () => {
     expect(findings.map((finding) => finding.id)).toEqual([
       'dry-run-unavailable',
     ]);
+  });
+
+  test('drops the dry-run finding once the journal holds a dry-run witness', () => {
+    expect(probeFindings({ dryRunHeld: true })).toEqual([]);
   });
 
   test('pins a NAV residual, a cash difference and duplicate ids', () => {

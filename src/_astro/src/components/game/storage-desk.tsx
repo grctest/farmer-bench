@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { storageDesk } from '@/game/desk-views';
 import { asRecord } from '@/game/format.ts';
+import { GLOSSARY } from '@/game/glossary';
 import {
   lotQualityToneClass,
   type StorageClass,
@@ -259,6 +260,9 @@ function LotPassportPanel({
                 <span className={MUTED}>
                   {lot.quantity} {lot.unit}
                 </span>
+                {lot.siloHeatingRisk === true ? (
+                  <Badge variant="destructive">heating</Badge>
+                ) : null}
                 {passport.flags.length === 0 ? null : (
                   <Badge variant="secondary" className="ml-auto">
                     {passport.flags.length} flag
@@ -287,6 +291,18 @@ function LotPassportPanel({
                       {flag}
                     </p>
                   ))}
+                  {lot.heatDamageTempC === undefined ? null : (
+                    <p className="text-destructive">
+                      Heat damage{' '}
+                      {Math.round(
+                        (lot.heatDamageAppliedShare ??
+                          lot.heatDamageShare ??
+                          0) * 100,
+                      )}
+                      % at {lot.heatDamageTempC} °C (pre-dry{' '}
+                      {lot.heatDamageMoisturePct ?? '?'}% moisture).
+                    </p>
+                  )}
                   {hasWindow ? (
                     <div className="rounded border px-1.5 py-1 text-[11px]">
                       <p className="font-medium">Holding window</p>
@@ -375,6 +391,7 @@ function StorageHints({
   const aerationTarget = lot?.aerationEquilibriumTargetPct;
   const aerationAirTemp = lot?.aerationAirTemperatureC;
   const aerationRh = lot?.aerationRelativeHumidityPct;
+  const aerationAirEquilibrium = lot?.aerationAirEquilibriumPct;
   const fanHoursToday = lot?.aerationFanHoursUsedToday;
   const safeMoistureMin = numeric(lot?.safeStorageMoistureMinPct);
   const safeMoistureMax = numeric(lot?.safeStorageMoistureMaxPct);
@@ -389,6 +406,9 @@ function StorageHints({
     ...(safeMoistureMax === undefined
       ? {}
       : { safeStorageMoistureMaxPct: safeMoistureMax }),
+    ...(lot?.aerationEquilibriumTargetPct === undefined
+      ? {}
+      : { aerationEquilibriumTargetPct: lot.aerationEquilibriumTargetPct }),
     holdingTempC: numeric(temperature) ?? null,
     holdingRhPct: numeric(humidity) ?? null,
     storability: numeric(factValue(facts, ['storability'])) ?? null,
@@ -430,6 +450,12 @@ function StorageHints({
       : `${aerationAirTemp} °C · ${aerationRh}% RH`,
   );
   add(
+    'Aeration air equilibrium',
+    aerationAirEquilibrium === undefined
+      ? undefined
+      : `${aerationAirEquilibrium}% grain moisture`,
+  );
+  add(
     'Fan hours today',
     fanHoursToday === undefined ? undefined : `${fanHoursToday} h`,
   );
@@ -456,6 +482,20 @@ function StorageHints({
   if (lot?.oilseed === true) {
     flag(false, 'Oilseed lot: the engine applies its stricter heating gate.');
   }
+  const heatingThresholds = asRecord(lot?.siloHeatingThresholds);
+  const heatingMoisture = heatingThresholds['moisturePctAbove'];
+  const heatingTemp = heatingThresholds['temperatureCAbove'];
+  const heatingHours = heatingThresholds['holdingHoursAbove'];
+  if (
+    typeof heatingMoisture === 'number' ||
+    typeof heatingTemp === 'number' ||
+    typeof heatingHours === 'number'
+  ) {
+    flag(
+      false,
+      `Silo-heating gate: moisture >${typeof heatingMoisture === 'number' ? `${heatingMoisture}%` : '?'} · temp >${typeof heatingTemp === 'number' ? `${heatingTemp} °C` : '?'} · hold >${typeof heatingHours === 'number' ? `${heatingHours} h` : '?'}.`,
+    );
+  }
   if (lot?.fusariumRejected === true) {
     flag(
       true,
@@ -471,6 +511,18 @@ function StorageHints({
     flag(
       false,
       `Aeration: fan target is ${aerationTarget}% moisture equilibrium.`,
+    );
+  }
+  if (
+    aerationAirEquilibrium !== undefined &&
+    typeof moisture === 'number'
+  ) {
+    const airTooHumid = aerationAirEquilibrium >= moisture;
+    flag(
+      airTooHumid,
+      airTooHumid
+        ? `Air too humid: aeration air equilibrates to ${aerationAirEquilibrium}% grain moisture, at or above the lot's ${moisture}% - the fan cannot dry it.`
+        : `Aeration air: equilibrium ${aerationAirEquilibrium}% is below the lot's ${moisture}%, so the fan can dry.`,
     );
   }
   if (moisture === undefined || moisture === null) {
@@ -583,6 +635,22 @@ function StructureDetail({
     {
       label: 'Free',
       value: `${structure.free} ${structure.capacityUnit}`,
+    },
+    {
+      label: 'Lots in bin',
+      value:
+        structure.lotIds === undefined
+          ? 'Not published'
+          : structure.lotIds.length === 0
+            ? 'none assigned'
+            : structure.lotIds
+                .map((lotId) => {
+                  const lot = lots.find((entry) => entry.lotId === lotId);
+                  return lot === undefined
+                    ? lotId
+                    : `${productNames.get(lot.productId) ?? lot.productId} (${lotId})`;
+                })
+                .join(', '),
     },
     ...(capacityEquivalent === undefined
       ? []
@@ -763,6 +831,12 @@ function StructureDetail({
                 {lot.siloHeatingRisk === true ? (
                   <Badge variant="destructive">heating</Badge>
                 ) : null}
+                {lot.moisturePct !== undefined &&
+                lot.moisturePct !== null &&
+                lot.safeStorageMoistureMaxPct !== undefined &&
+                lot.moisturePct > lot.safeStorageMoistureMaxPct ? (
+                  <Badge variant="destructive">wet grain</Badge>
+                ) : null}
                 {lot.holdingWindowExceeded === true ? (
                   <Badge variant="secondary">window exceeded</Badge>
                 ) : null}
@@ -785,6 +859,17 @@ function StructureDetail({
                 )}
                 {lot.grade === undefined || lot.grade === null ? null : (
                   <Badge variant="outline">grade {lot.grade}</Badge>
+                )}
+                {lot.heatDamageTempC === undefined ? null : (
+                  <Badge variant="destructive">
+                    heat damage{' '}
+                    {Math.round(
+                      (lot.heatDamageAppliedShare ??
+                        lot.heatDamageShare ??
+                        0) * 100,
+                    )}
+                    % at {lot.heatDamageTempC} °C
+                  </Badge>
                 )}
                 <IdDisclosure id={lot.lotId} label="Lot id" />
               </li>
@@ -863,8 +948,9 @@ function DryingPanel({
             const target = targetFor(lot);
             const points = Math.max(0, lot.moisturePct - target);
             const outputBu =
+              lot.outputQuantityBu ??
               (lot.quantityBu * (100 - lot.moisturePct)) / (100 - target);
-            const shrinkBu = lot.quantityBu - outputBu;
+            const shrinkBu = lot.shrinkBushels ?? lot.quantityBu - outputBu;
             const fuelGallons =
               lot.quantityBu * points * lot.fuelGallonsPerPoint;
             const passes =
@@ -891,6 +977,15 @@ function DryingPanel({
                     <Badge variant="outline">at or below safe band</Badge>
                   )}
                 </div>
+                <MetricGauge
+                  label={`Grain moisture · engine target ${target}%`}
+                  value={lot.moisturePct}
+                  max={Math.max(lot.moisturePct, lot.safeMaxPct, 30)}
+                  target={target}
+                  tone={
+                    lot.moisturePct > lot.safeMaxPct ? 'warning' : 'success'
+                  }
+                />
                 <div
                   className={`mt-1 flex items-center gap-1.5 text-[11px] ${MUTED}`}
                 >
@@ -917,7 +1012,14 @@ function DryingPanel({
                 <p className={MUTED}>
                   At {target.toFixed(1)}%: {points.toFixed(1)} pts removed ·
                   shrink {shrinkBu.toFixed(1)} bu · {lot.hours.toFixed(1)} h ·{' '}
-                  {fuelGallons.toFixed(1)} gal · {money(lot.costCents)}
+                  {fuelGallons.toFixed(1)} gal
+                  {lot.fuelLitres === undefined
+                    ? ''
+                    : ` (${lot.fuelLitres} L)`}
+                  {lot.fuelCostCents === undefined
+                    ? ''
+                    : ` · ${money(lot.fuelCostCents)} fuel`}{' '}
+                  · {money(lot.costCents)}
                 </p>
                 <p className={MUTED}>
                   One pass accepts at most {lot.maxBushelsPerPass} bu (
@@ -987,6 +1089,7 @@ export function StorageDesk({
   const [selected, setSelected] = useState<EntityRecordView | undefined>();
   const [structureId, setStructureId] = useState<string | undefined>();
   const storage = storageDesk(context);
+  const forageLots = context.desks?.equipment?.forageLots ?? [];
   const selectedStructure =
     structureId === undefined
       ? undefined
@@ -1032,6 +1135,25 @@ export function StorageDesk({
       (structure) => [structure.id, structure.name] as const,
     ),
   );
+  const wetGrainAlerts = (storage?.lots ?? []).flatMap((lot) => {
+    if (
+      lot.moisturePct === undefined ||
+      lot.moisturePct === null ||
+      lot.safeStorageMoistureMaxPct === undefined ||
+      lot.moisturePct <= lot.safeStorageMoistureMaxPct
+    ) {
+      return [];
+    }
+    return [
+      {
+        id: `wet-grain:${lot.lotId}`,
+        code: 'WET_GRAIN',
+        message: `${productLabel(productNames, lot.productId)} lot ${lot.lotId} is ${lot.moisturePct}% - above the ${lot.safeStorageMoistureMaxPct}% safe storage max; dry before storing.`,
+        enablingTool: 'manage_storage',
+      },
+    ];
+  });
+  const allStorageAlerts = [...storageAlertRows, ...wetGrainAlerts];
   const count = (pattern: RegExp) =>
     storageRecords.filter((record) => pattern.test(record.kind)).length;
   const structureCount = count(/structure|silo|warehouse/i);
@@ -1154,6 +1276,32 @@ export function StorageDesk({
         <Badge variant="secondary">Structures: {structureCount}</Badge>
         <Badge variant="secondary">Dryers / bins: {dryerBinCount}</Badge>
       </div>
+      {(() => {
+        const storageTerms = [
+          'holding-window',
+          'wet-holding',
+          'moisture-gate',
+          'cleanout',
+          'storability',
+          'test-weight',
+        ]
+          .map((id) => GLOSSARY.find((term) => term.id === id))
+          .filter((term): term is (typeof GLOSSARY)[number] => term !== undefined);
+        return storageTerms.length === 0 ? null : (
+          <p className="flex flex-wrap items-baseline gap-1.5 text-[10px] text-muted-foreground">
+            <span className="uppercase tracking-wide">Glossary</span>
+            {storageTerms.map((term) => (
+              <span
+                key={term.id}
+                className="rounded bg-muted px-1.5 py-0.5"
+                title={term.definition}
+              >
+                {term.term}
+              </span>
+            ))}
+          </p>
+        );
+      })()}
       {storage === undefined ? null : (
         <Card>
           <CardContent className="space-y-2">
@@ -1161,6 +1309,10 @@ export function StorageDesk({
             {storage.note === undefined ? null : (
               <p className={`text-xs ${MUTED}`}>{storage.note}</p>
             )}
+            <p className={`text-[11px] ${MUTED}`}>
+              Cover: not tracked - the engine publishes no bin cover state, so
+              no covered badge is shown.
+            </p>
             {wetLots.length === 0 && wetStructures === 0 ? null : (
               <p
                 role="alert"
@@ -1324,9 +1476,9 @@ export function StorageDesk({
                 structureNames={structureNames}
               />
             </div>
-            {storageAlertRows.length === 0 ? null : (
+            {allStorageAlerts.length === 0 ? null : (
               <ul className="space-y-0.5 text-xs text-destructive">
-                {storageAlertRows.map((alert) => {
+                {allStorageAlerts.map((alert) => {
                   const action = actions.find(
                     (entry) => entry.toolName === alert.enablingTool,
                   );
@@ -1456,6 +1608,94 @@ export function StorageDesk({
               storageAction={storageAction}
               onOpenAction={open}
             />
+          </CardContent>
+        </Card>
+      )}
+      {storage?.binEntrySafety === undefined ? null : (
+        <Card>
+          <CardContent className="space-y-1 text-xs">
+            <CardTitle>Bin entry checklist</CardTitle>
+            <p className={MUTED}>
+              State-derived gates from the persisted safety record; a missing
+              gate blocks entry rather than being assumed.
+            </p>
+            <ul className="space-y-0.5">
+              <li>
+                Oxygen {storage.binEntrySafety.oxygenPct}% (safe{' '}
+                {storage.binEntrySafety.safeOxygenPct}%) ·{' '}
+                {storage.binEntrySafety.oxygenSource}
+              </li>
+              <li>
+                Crusted grain:{' '}
+                {storage.binEntrySafety.crustedGrain ? 'yes' : 'no'}
+              </li>
+              <li>
+                Fall harness:{' '}
+                {storage.binEntrySafety.harnessUsed ? 'stocked' : 'missing'} ·{' '}
+                {storage.binEntrySafety.harnessSource}
+              </li>
+              <li>
+                Standby observer:{' '}
+                {storage.binEntrySafety.standbyObserver
+                  ? 'assigned'
+                  : 'missing'}{' '}
+                · {storage.binEntrySafety.observerSource}
+              </li>
+            </ul>
+          </CardContent>
+        </Card>
+      )}
+      {forageLots.length === 0 ? null : (
+        <Card>
+          <CardContent className="space-y-1 text-xs">
+            <CardTitle>Baled forage</CardTitle>
+            <p className={MUTED}>
+              Stored hay lots with the engine&apos;s storage authority, monthly
+              loss rate, grade and any sale block.
+            </p>
+            <ul className="space-y-0.5">
+              {forageLots.map((lot) => (
+                <li
+                  key={lot.lotId}
+                  className="flex flex-wrap items-baseline gap-2 rounded border px-2 py-1"
+                  title={lot.lotId}
+                >
+                  <Badge variant="outline">{titleCase(lot.cropId)}</Badge>
+                  <span className="tabular-nums">
+                    {Math.round(lot.quantityKg)} kg ·{' '}
+                    {lot.moisturePct.toFixed(1)}% · Q
+                    {Math.round(lot.qualityPct)}
+                  </span>
+                  {lot.storageLabel === undefined ? null : (
+                    <span className={MUTED}>{lot.storageLabel}</span>
+                  )}
+                  {lot.storageCapacityKg === undefined ? null : (
+                    <span className={`tabular-nums ${MUTED}`}>
+                      {Math.round(lot.quantityKg)} /{' '}
+                      {Math.round(lot.storageCapacityKg)} kg
+                    </span>
+                  )}
+                  {lot.storageMonthlyLossPct === undefined ? null : (
+                    <span className={`tabular-nums ${MUTED}`}>
+                      {lot.storageMonthlyLossPct}%/mo loss
+                    </span>
+                  )}
+                  {lot.grade === undefined ? null : (
+                    <Badge variant="outline">{lot.grade}</Badge>
+                  )}
+                  {lot.daysStored === undefined ? null : (
+                    <span className={`tabular-nums ${MUTED}`}>
+                      {lot.daysStored} d stored
+                    </span>
+                  )}
+                  {lot.saleBlockedReason === undefined ? null : (
+                    <Badge variant="destructive">
+                      sale blocked: {lot.saleBlockedReason}
+                    </Badge>
+                  )}
+                </li>
+              ))}
+            </ul>
           </CardContent>
         </Card>
       )}

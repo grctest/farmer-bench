@@ -54,6 +54,7 @@ describe('block plan', () => {
       'Acres',
       'Age',
       'Bearing',
+      'Maturity timeline',
     ]);
     expect(plan.lines.find((line) => line.label === 'Bearing')?.value).toBe(
       'Not bearing (2 yr to bearing)',
@@ -210,6 +211,26 @@ describe('fruit lots', () => {
       record({ kind: 'fruitLot', id: 'F-2', fields: { productId: 'grape' } }),
     ]);
     expect(lots).toEqual([{ id: 'F-2', productId: 'grape' }]);
+  });
+
+  test('reads the provisional haircut and unhaircut fruit value', () => {
+    const lots = fruitLots([
+      record({
+        kind: 'lot',
+        id: 'FRUIT-PROV-1',
+        fields: {
+          productId: 'apple',
+          provisional: true,
+          provisionalHaircutPct: 18,
+          provisionalUnhaircutValueCents: 100_000,
+        },
+      }),
+    ]);
+    expect(lots[0]).toMatchObject({
+      provisional: true,
+      haircutPct: 18,
+      unhaircutValueCents: 100_000,
+    });
   });
 });
 

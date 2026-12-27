@@ -11,6 +11,7 @@ describe('machine auction and repair projection consumers', () => {
         commissionCents: 12_600,
         transportCents: 15_000,
         netCents: 392_400,
+        relistFeeCents: 7_500,
         noisePct: -0.04,
       },
     };
@@ -21,6 +22,7 @@ describe('machine auction and repair projection consumers', () => {
       commissionCents: 12_600,
       transportCents: 15_000,
       netCents: 392_400,
+      relistFeeCents: 7_500,
       noisePct: -0.04,
     });
   });

@@ -35,6 +35,8 @@ export interface HerdSection {
  */
 export interface HerdSnapshot extends HerdChoice {
   readonly breeding?: unknown;
+  /** Species growth-curve weights: birth, wean, market and days to market. */
+  readonly speciesWeights?: unknown;
   readonly calvingDue?: unknown;
   readonly lactationDay?: unknown;
   readonly productUnits?: unknown;
@@ -51,6 +53,14 @@ export interface HerdSnapshot extends HerdChoice {
   readonly standstill?: unknown;
   readonly mineral?: unknown;
   readonly ration?: unknown;
+  /** Feed conversion ratio (kg feed per kg gain) from the calibrated baseline. */
+  readonly feedConversionRatio?: unknown;
+  /** Active timed-AI protocols with their published AI day and countdown. */
+  readonly syncProtocols?: unknown;
+  /** Poultry floor litter readout: condition, age and nightly debit. */
+  readonly litter?: unknown;
+  /** Guardian-dog walk freshness readout. */
+  readonly guardianWalk?: unknown;
   readonly withdrawalClocks?: unknown;
   readonly poultryBatches?: unknown;
   readonly beddingDry?: unknown;
@@ -101,12 +111,20 @@ export interface HerdCareRow {
     readonly pathogen: string;
     readonly severity: number;
     readonly quarantined: boolean;
+    /** Within-herd contact factor feeding disease spread, when published. */
+    readonly contactFactor?: number;
+    /** Neighbour-pressure multiplier feeding introduction, when published. */
+    readonly neighbourPressure?: number;
   };
   readonly housingHeadroom?: number;
   readonly beddingAgeDays?: number;
   /** Daily health points charged while the herd is neglected. */
   readonly healthPenaltyPerDay?: number;
   readonly dueDay?: number;
+  readonly dueYearIndex?: number;
+  readonly overdueDays?: number;
+  /** Whole days until the earliest due day; negative once overdue. */
+  readonly daysUntilDue?: number;
   /** Earliest care reason with the stamp that set its due day. */
   readonly lastDone?: {
     readonly reason: string;
@@ -140,10 +158,15 @@ export function herdCareRows(readiness: unknown): HerdCareRow[] {
     const disease = asRecord(row['disease']);
     const pathogen = asText(disease['pathogen']);
     const severity = asNumber(disease['severity']);
+    const contactFactor = asNumber(disease['contactFactor']);
+    const neighbourPressure = asNumber(disease['neighbourPressure']);
     const housingHeadroom = asNumber(row['housingHeadroom']);
     const beddingAgeDays = asNumber(row['beddingAgeDays']);
     const healthPenaltyPerDay = asNumber(row['healthPenaltyPerDay']);
     const dueDay = asNumber(row['dueDay']);
+    const dueYearIndex = asNumber(row['dueYearIndex']);
+    const overdueDays = asNumber(row['overdueDays']);
+    const daysUntilDue = asNumber(row['daysUntilDue']);
     const rawLastDone = asRecord(row['lastDone']);
     const lastDoneReason = asText(rawLastDone['reason']);
     const lastDoneYear = asNumber(rawLastDone['yearIndex']);
@@ -192,14 +215,19 @@ export function herdCareRows(readiness: unknown): HerdCareRow[] {
                 pathogen,
                 severity: severity ?? 0,
                 quarantined: disease['quarantined'] === true,
+                ...(contactFactor === undefined ? {} : { contactFactor }),
+                ...(neighbourPressure === undefined
+                  ? {}
+                  : { neighbourPressure }),
               },
             }),
         ...(housingHeadroom === undefined ? {} : { housingHeadroom }),
         ...(beddingAgeDays === undefined ? {} : { beddingAgeDays }),
-        ...(healthPenaltyPerDay === undefined
-          ? {}
-          : { healthPenaltyPerDay }),
+        ...(healthPenaltyPerDay === undefined ? {} : { healthPenaltyPerDay }),
         ...(dueDay === undefined ? {} : { dueDay }),
+        ...(dueYearIndex === undefined ? {} : { dueYearIndex }),
+        ...(overdueDays === undefined ? {} : { overdueDays }),
+        ...(daysUntilDue === undefined ? {} : { daysUntilDue }),
         ...(lastDone === null ? {} : { lastDone }),
         ...(enablingTool === undefined ? {} : { enablingTool }),
         blockedCapabilities: asTextList(row['blockedCapabilities']),
@@ -913,6 +941,7 @@ export type SaleGateBlockId =
   | 'dump-share'
   | 'certificate'
   | 'contract'
+  | 'lien'
   | 'traceability'
   | 'phi'
   | 'moisture'
@@ -1011,9 +1040,7 @@ export function saleGate(
             label: 'Movement evasion',
             status: 'warn' as const,
             detail: `An unreported movement was logged${
-              evasionPathogen === undefined
-                ? ''
-                : ` for ${evasionPathogen}`
+              evasionPathogen === undefined ? '' : ` for ${evasionPathogen}`
             }${
               evasionMovementId === undefined
                 ? ''
@@ -1043,7 +1070,8 @@ export function saleGate(
       return {
         id: 'certificate' as const,
         label: 'Movement certificate',
-        status: certificateId === undefined ? ('warn' as const) : ('open' as const),
+        status:
+          certificateId === undefined ? ('warn' as const) : ('open' as const),
         detail:
           certificateId === undefined
             ? `Movement ${movementId} carries no certificate id; the sale gate can refuse it.`
@@ -1210,10 +1238,11 @@ export function speciesModule(speciesId: string | undefined): SpeciesModule {
       tabs: [
         'home',
         'feed',
-        'eggs',
+        // A meat bird finishes through the batch card and lays no eggs; a
+        // layer keeps the Eggs tab and gets no separate batch tab.
+        ...(meatBird ? (['batch'] as const) : (['eggs'] as const)),
         'health',
         'lifecycle',
-        ...(meatBird ? (['batch'] as const) : []),
         'sell',
         'history',
       ],
@@ -1332,11 +1361,43 @@ export function speciesSellable(speciesId: string | undefined): boolean {
 /* Herd observation detail readers                                     */
 /* ------------------------------------------------------------------ */
 
+export interface FlyRiskBandWord {
+  readonly label: string;
+  readonly tone: 'danger' | 'success' | 'info';
+}
+
+/**
+ * Named level and one-line meaning for the engine's fly-risk band. The engine
+ * publishes `off`, `managed` or `high`; anything else is passed through raw.
+ */
+export function flyRiskBandWord(
+  band: string | undefined,
+): FlyRiskBandWord | undefined {
+  if (band === undefined) return undefined;
+  if (band === 'off') {
+    return { label: 'off season - no fly activity forecast', tone: 'info' };
+  }
+  if (band === 'managed') {
+    return { label: 'managed - fresh fly control active', tone: 'success' };
+  }
+  if (band === 'high') {
+    return {
+      label: 'high - fly season with no recent control',
+      tone: 'danger',
+    };
+  }
+  return { label: band, tone: 'info' };
+}
+
 export interface EggLayReadout {
   readonly uncollectedEggs: number;
   readonly layingHead: number;
   /** Absent when the observation does not publish a lay multiplier. */
   readonly layMultiplier?: number;
+  readonly eggsPerHenPerDay?: number;
+  readonly eggPremiumMultiplier?: number;
+  readonly housingKind?: string;
+  readonly housingGradeLabel?: string;
   readonly enablingTool?: string;
 }
 
@@ -1354,10 +1415,18 @@ export function eggLayReadout(herd: HerdSnapshot): EggLayReadout | undefined {
     return undefined;
   }
   const enablingTool = asText(record['enablingTool']);
+  const eggsPerHenPerDay = asNumber(record['eggsPerHenPerDay']);
+  const eggPremiumMultiplier = asNumber(record['eggPremiumMultiplier']);
+  const housingKind = asText(record['housingKind']);
+  const housingGradeLabel = asText(record['housingGradeLabel']);
   return {
     uncollectedEggs: uncollectedEggs ?? 0,
     layingHead: layingHead ?? 0,
     ...(layMultiplier === undefined ? {} : { layMultiplier }),
+    ...(eggsPerHenPerDay === undefined ? {} : { eggsPerHenPerDay }),
+    ...(eggPremiumMultiplier === undefined ? {} : { eggPremiumMultiplier }),
+    ...(housingKind === undefined ? {} : { housingKind }),
+    ...(housingGradeLabel === undefined ? {} : { housingGradeLabel }),
     ...(enablingTool === undefined ? {} : { enablingTool }),
   };
 }
@@ -1456,6 +1525,9 @@ export interface WoolReadout {
   readonly grade: 'A' | 'B' | 'C';
   readonly daysSinceShear: number | null;
   readonly clipTakenThisYear: boolean;
+  readonly clipLb?: number;
+  readonly priceCentsPerLb?: number;
+  readonly clipValueCents?: number;
 }
 
 /** Wool clip grade and fleece age the sheep observation publishes. */
@@ -1464,10 +1536,16 @@ export function woolReadout(herd: HerdSnapshot): WoolReadout | undefined {
   const grade = record['grade'];
   if (grade !== 'A' && grade !== 'B' && grade !== 'C') return undefined;
   const daysSinceShear = asNumber(record['daysSinceShear']);
+  const clipLb = asNumber(record['clipLb']);
+  const priceCentsPerLb = asNumber(record['priceCentsPerLb']);
+  const clipValueCents = asNumber(record['clipValueCents']);
   return {
     grade,
     daysSinceShear: daysSinceShear ?? null,
     clipTakenThisYear: record['clipTakenThisYear'] === true,
+    ...(clipLb === undefined ? {} : { clipLb }),
+    ...(priceCentsPerLb === undefined ? {} : { priceCentsPerLb }),
+    ...(clipValueCents === undefined ? {} : { clipValueCents }),
   };
 }
 
@@ -1498,6 +1576,9 @@ export interface MineralCopperReadout {
   readonly severityPct?: number;
   readonly marginMgPerHead?: number | null;
   readonly recommendedProductId?: string | null;
+  /** Persisted copper dose stamps held against the dose-stamp cap. */
+  readonly doseStamps?: number;
+  readonly doseStampCap?: number;
   readonly note?: string;
   readonly withdrawal?: {
     readonly active: boolean;
@@ -1548,6 +1629,8 @@ function mineralCopperReadout(
   const doseMgPerHead = asNumber(record['doseMgPerHead']);
   const severityPct = asNumber(record['severityPct']);
   const note = asText(record['note']);
+  const doseStamps = asNumber(record['doseStamps']);
+  const doseStampCap = asNumber(record['doseStampCap']);
   const ticksRemaining = asNumber(withdrawal['ticksRemaining']);
   const daysRemaining = asNumber(withdrawal['daysRemaining']);
   const untilYearIndex = asNumber(withdrawal['untilYearIndex']);
@@ -1567,6 +1650,8 @@ function mineralCopperReadout(
     ...(severityPct === undefined ? {} : { severityPct }),
     ...(marginMgPerHead === undefined ? {} : { marginMgPerHead }),
     ...(recommendedProductId === undefined ? {} : { recommendedProductId }),
+    ...(doseStamps === undefined ? {} : { doseStamps }),
+    ...(doseStampCap === undefined ? {} : { doseStampCap }),
     ...(note === undefined ? {} : { note }),
     ...(Object.keys(withdrawal).length === 0
       ? {}
@@ -2036,7 +2121,9 @@ export function speciesHeaderFacts(herd: HerdSnapshot): readonly HerdLine[] {
     if (byKind.size > 0) {
       push(
         'Hens by class',
-        [...byKind.entries()].map(([kind, count]) => `${kind} ${count}`).join(' · '),
+        [...byKind.entries()]
+          .map(([kind, count]) => `${kind} ${count}`)
+          .join(' · '),
       );
     }
     const flockHealth = asNumber(herd.healthPct);

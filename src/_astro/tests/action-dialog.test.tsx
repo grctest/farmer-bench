@@ -702,3 +702,60 @@ describe('guided action dialog', () => {
     ).toBeUndefined();
   });
 });
+
+describe('record-resolved spray bounds', () => {
+  test('a rate above the selected product label maximum blocks the form', () => {
+    const base = orderContext();
+    const ctx = {
+      ...base,
+      fields: [{ fieldId: 'F-1', id: 'F-1', acres: 10 }],
+      tools: [
+        ...base.tools,
+        tool({
+          name: 'spray_field',
+          domain: 'crops',
+          action: 'spray',
+          inputSchema: {
+            type: 'object',
+            properties: {
+              field_id: { type: 'string' },
+              machine_id: { type: 'string' },
+              operator: { type: 'string' },
+              product_id: { type: 'string' },
+              rate_l_ac: { type: 'number' },
+            },
+          },
+        }),
+      ],
+      desks: {
+        pest: {
+          labels: [{ productId: 'glyphosate', maxRateLPerAcre: 2.5 }],
+        },
+      },
+    } as unknown as TurnContext;
+    const action = buildGameActions(ctx).find((entry) => entry.id === 'spray');
+    if (action === undefined) throw new Error('spray action missing');
+    const markup = renderToStaticMarkup(
+      createElement(ActionDialog, {
+        action,
+        choice: {
+          targetId: 'F-1',
+          values: { product_id: 'glyphosate', rate_l_ac: 4 },
+        },
+        suggestions: {},
+        preview: [],
+        busy: false,
+        devMode: false,
+        context: ctx,
+        onChange: () => undefined,
+        onTarget: () => undefined,
+        onPreview: () => undefined,
+        onConfirm: () => undefined,
+        onCancel: () => undefined,
+      }),
+    );
+    const window = new Window();
+    window.document.body.innerHTML = markup;
+    expect(window.document.body.textContent).toContain('Must be at most 2.5.');
+  });
+});

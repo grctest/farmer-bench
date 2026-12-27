@@ -9,6 +9,7 @@ type Facts = Readonly<Record<string, Scalar>>;
 /** One land parcel with the tenure, rent, owner and expiry it reports. */
 export interface ParcelRow {
   readonly id: string;
+  readonly label?: string;
   readonly acres?: number;
   readonly tenure?: string;
   readonly soilClass?: string;
@@ -20,6 +21,7 @@ export interface ParcelRow {
 /** One lease agreement with its terms and obligation lines. */
 export interface LeaseFile {
   readonly id: string;
+  readonly label?: string;
   readonly acres?: number;
   readonly rentCents?: number;
   readonly termEndDay?: number;
@@ -30,6 +32,7 @@ export interface LeaseFile {
 /** One easement or conservation enrollment with its encumbrances. */
 export interface EasementRow {
   readonly id: string;
+  readonly label?: string;
   readonly kind: string;
   readonly acres?: number;
   readonly widthM?: number;
@@ -40,6 +43,7 @@ export interface EasementRow {
 /** One land auction lot with its bid and reserve. */
 export interface AuctionRow {
   readonly id: string;
+  readonly label?: string;
   readonly parcelId?: string;
   readonly status?: string;
   readonly openingBidCents?: number;
@@ -52,6 +56,10 @@ export interface AuctionRow {
   readonly windowCode?: string;
   readonly daysUntilClose?: number;
   readonly reserveCentsPerAcre?: number;
+  /** Engine soil/cycle reserve guidance, shown instead of the exact reserve. */
+  readonly engineReserveCentsPerAcre?: number;
+  readonly neighbourBidIncrementPct?: number;
+  readonly winAtCentsPerAcre?: number;
 }
 
 const PARCEL_KIND = /parcel|tract|acreage/i;
@@ -166,6 +174,7 @@ export function parcelRows(records: readonly EntityRecordView[]): ParcelRow[] {
     const expiresDay = pickNumber(fields, EXPIRES_KEY, DAY_EXCLUDE);
     rows.push({
       id: record.id,
+      ...(record.label === undefined ? {} : { label: record.label }),
       ...(acres === undefined ? {} : { acres }),
       ...(tenure === undefined ? {} : { tenure }),
       ...(soilClass === undefined ? {} : { soilClass }),
@@ -201,6 +210,7 @@ export function leaseFiles(records: readonly EntityRecordView[]): LeaseFile[] {
     const noticeDays = pickNumber(fields, NOTICE_DAYS_KEY);
     files.push({
       id: record.id,
+      ...(record.label === undefined ? {} : { label: record.label }),
       ...(acres === undefined ? {} : { acres }),
       ...(rentCents === undefined ? {} : { rentCents }),
       ...(termEndDay === undefined ? {} : { termEndDay }),
@@ -231,6 +241,7 @@ export function easementRows(
     const expiresDay = pickNumber(fields, EXPIRES_KEY, DAY_EXCLUDE);
     rows.push({
       id: record.id,
+      ...(record.label === undefined ? {} : { label: record.label }),
       kind,
       ...(acres === undefined ? {} : { acres }),
       ...(widthM === undefined ? {} : { widthM }),
@@ -267,8 +278,14 @@ export function auctionRows(
     const windowCode = pickString(fields, /window.?code/i);
     const daysUntilClose = pickNumber(fields, /days.?until.?close/i);
     const reserveCentsPerAcre = pickNumber(fields, /reserve.?cents.?per.?acre/i);
+    const neighbourBidIncrementPct = pickNumber(
+      fields,
+      /neighbour.?bid.?increment.?pct/i,
+    );
+    const winAtCentsPerAcre = pickNumber(fields, /win.?at.?cents.?per.?acre/i);
     rows.push({
       id: record.id,
+      ...(record.label === undefined ? {} : { label: record.label }),
       ...(parcelId === undefined ? {} : { parcelId }),
       ...(status === undefined ? {} : { status }),
       ...(openingBidCents === undefined ? {} : { openingBidCents }),
@@ -281,6 +298,10 @@ export function auctionRows(
       ...(windowCode === undefined ? {} : { windowCode }),
       ...(daysUntilClose === undefined ? {} : { daysUntilClose }),
       ...(reserveCentsPerAcre === undefined ? {} : { reserveCentsPerAcre }),
+      ...(neighbourBidIncrementPct === undefined
+        ? {}
+        : { neighbourBidIncrementPct }),
+      ...(winAtCentsPerAcre === undefined ? {} : { winAtCentsPerAcre }),
     });
   }
   return rows;

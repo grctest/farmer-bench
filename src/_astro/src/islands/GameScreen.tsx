@@ -105,6 +105,7 @@ import { pickRecommendation } from '@/game/recommendation';
 import { buildSeasonRecap, seasonRecapDue } from '@/game/season-recap';
 import { buildSuggestions } from '@/game/suggestions';
 import { appendTelemetry } from '@/game/telemetry';
+import { toolCapabilityLabel } from '@/game/entity-label';
 import type { TrayTab } from '@/game/tray-tabs';
 import {
   buildObjectives,
@@ -547,7 +548,7 @@ function GameScreenInner() {
                   entry.ignoredArgs.length === 0
                     ? ''
                     : ` (the farm ignored: ${entry.ignoredArgs.join(', ')})`;
-                return `${entry.name ?? 'action'}: ${explainCode(
+                return `${entry.name === undefined ? 'action' : toolCapabilityLabel(entry.name)}: ${explainCode(
                   entry.code,
                 )}${entry.message === undefined ? '' : ` - ${entry.message}`}${ignored}`;
               }),
@@ -662,6 +663,8 @@ function GameScreenInner() {
         calls,
       });
       recordTurnResult(response.result, label, calls, category);
+      clearDraft(window.localStorage, actionId);
+      setDraftRestored(false);
       setProgress(recordProgress(sessionId, actionId));
       setPreview([]);
       await refresh(sessionId);
@@ -826,7 +829,12 @@ function GameScreenInner() {
   }
   return (
     <div className="space-y-3">
-      <ErrorState error={error} />
+      <ErrorState
+        error={error}
+        onRetry={() => {
+          if (sessionId !== undefined) void refresh(sessionId);
+        }}
+      />
       {context === undefined ? (
         <Card>
           <CardContent className="py-8 text-sm text-muted-foreground">
@@ -909,8 +917,7 @@ function GameScreenInner() {
                 toolName === undefined
                   ? undefined
                   : actions.find(
-                      (entry) =>
-                        entry.toolName === toolName && entry.available,
+                      (entry) => entry.toolName === toolName && entry.available,
                     );
               const chip = (
                 <Badge
@@ -933,7 +940,9 @@ function GameScreenInner() {
                     : pinnedDeadline.late
                       ? `${-pinnedDeadline.daysUntil}d late`
                       : `in ${pinnedDeadline.daysUntil}d`}
-                  {urgentDeadlines > 1 ? ` · +${urgentDeadlines - 1} urgent` : ''}
+                  {urgentDeadlines > 1
+                    ? ` · +${urgentDeadlines - 1} urgent`
+                    : ''}
                 </Badge>
               );
               return pinAction === undefined ? (
@@ -1028,7 +1037,10 @@ function GameScreenInner() {
 
           <div className="grid gap-3 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,0.75fr)]">
             <div className="space-y-3">
-              <div key={pulse} className={reducedMotion ? undefined : 'fb-rise'}>
+              <div
+                key={pulse}
+                className={reducedMotion ? undefined : 'fb-rise'}
+              >
                 <FarmBoard
                   fields={view?.fields ?? []}
                   herds={view?.herds ?? []}
@@ -1329,6 +1341,11 @@ function GameScreenInner() {
         onChoose={(id, prefill) => {
           setShopOpen(false);
           openActionById(id, prefill);
+        }}
+        onOpenDesk={(desk) => {
+          setShopOpen(false);
+          setOfficeFocus({ tab: desk });
+          setOfficeOpen(true);
         }}
         onClose={() => setShopOpen(false)}
       />

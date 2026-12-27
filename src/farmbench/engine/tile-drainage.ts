@@ -35,6 +35,16 @@ export interface FieldDrainage {
   readonly tileCondition?: number;
   /** Roots/rodents/collapse has blown out a tile run until repaired. */
   readonly tileBlowout?: boolean;
+  /** What the storm did when it blew the tile out, for the repair receipt. */
+  readonly tileBlowoutDetail?: {
+    readonly cause: string;
+    readonly drainageCoefficientBeforeMmPerDay: number;
+    readonly drainageCoefficientAfterMmPerDay: number;
+    readonly wetSpotFraction: number;
+    readonly repairCostCents: number;
+    readonly yearIndex: number;
+    readonly day: number;
+  };
   /** Outlet is blocked or submerged, throttling the whole system. */
   readonly outletBlocked?: boolean;
   /** Outlet height control: free drainage or water-table retention. */
@@ -726,8 +736,9 @@ export function stampTileBlowoutSeason(
 /** Clears a blowout/outlet and restores condition after a repair work order. */
 export function repairTileBlowout(field: FieldDrainage): FieldDrainage {
   assertFieldDrainage(field);
+  const { tileBlowoutDetail: _blowoutDetail, ...rest } = field;
   return {
-    ...field,
+    ...rest,
     tileBlowout: false,
     outletBlocked: false,
     tileCondition: Math.max(0.9, field.tileCondition ?? 1),

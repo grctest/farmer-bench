@@ -633,6 +633,7 @@ describe('emergencyCredit', () => {
             dueDay: 20,
             nextChargeYearIndex: 0,
             nextChargeDay: 20,
+            nextChargeCents: 8_640,
             defaulted: false,
           },
         ],
@@ -653,9 +654,25 @@ describe('emergencyCredit', () => {
         dueDay: 20,
         nextChargeYearIndex: 0,
         nextChargeDay: 20,
+        nextChargeCents: 8_640,
         defaulted: false,
       },
     ]);
+  });
+
+  test('reads the distress clock fields when published', () => {
+    const credit = emergencyCredit({
+      emergencyLoan: {
+        negativeCashDays: 2,
+        distressFeeThresholdDays: 3,
+        distressFeeCents: 10_000,
+        distressFeePosted: false,
+      },
+    });
+    expect(credit.negativeCashDays).toBe(2);
+    expect(credit.distressFeeThresholdDays).toBe(3);
+    expect(credit.distressFeeCents).toBe(10_000);
+    expect(credit.distressFeePosted).toBe(false);
   });
 
   test('is empty without a slice and never derives the annual equivalent', () => {

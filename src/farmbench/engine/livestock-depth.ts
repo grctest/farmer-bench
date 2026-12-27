@@ -426,6 +426,8 @@ export interface EnterpriseDailyOutput {
  * year. Meat enterprises (broiler, feedlot, swine, beef) realise value as
  * live sales, so their daily flow is zero by design and priced via cull.
  */
+export const LAYER_EGG_RATE_PER_HEAD_DAY = 0.85;
+
 export function enterpriseDailyOutput(
   speciesId: string,
   head: number,
@@ -435,7 +437,8 @@ export function enterpriseDailyOutput(
     return {
       speciesId,
       unit: 'eggs',
-      unitsPerDay: Math.round(safeHead * 0.85 * 100) / 100,
+      unitsPerDay:
+        Math.round(safeHead * LAYER_EGG_RATE_PER_HEAD_DAY * 100) / 100,
       note: 'catalog lay rate per head per day',
     };
   }

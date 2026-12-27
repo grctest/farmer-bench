@@ -31,18 +31,26 @@ import {
   winterRiskTone,
 } from '@/game/apiary-plan';
 import { fieldEntityLabel } from '@/game/entity-label';
+import { GLOSSARY } from '@/game/glossary';
 import { asRecord } from '@/game/format.ts';
 import type { GameActionView } from '@/game/types';
 import { money, titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types';
 
 // @lat: [[web-client#Web client#Components#Apiary desk]]
-type ApiaryTab = 'hives' | 'bloom' | 'forage' | 'pollination' | 'siting';
+type ApiaryTab =
+  | 'hives'
+  | 'bloom'
+  | 'forage'
+  | 'water'
+  | 'pollination'
+  | 'siting';
 
 const TABS: readonly { id: ApiaryTab; label: string }[] = [
   { id: 'hives', label: 'Hives' },
   { id: 'bloom', label: 'Bloom' },
   { id: 'forage', label: 'Forage' },
+  { id: 'water', label: 'Water' },
   { id: 'pollination', label: 'Pollination' },
   { id: 'siting', label: 'Siting' },
 ];
@@ -159,9 +167,17 @@ function hiveFacts(hive: ApiaryHive): { label: string; value: string }[] {
     'Stored grade',
     hive.storedGrade === undefined
       ? undefined
-      : hive.storageLossPct === undefined
-        ? hive.storedGrade
-        : `${hive.storedGrade} · ${hive.storageLossPct}% loss`,
+      : `${hive.storedGrade}${
+          hive.storageLossPct === undefined
+            ? ''
+            : ` · ${hive.storageLossPct}% loss`
+        }${
+          hive.storageHumidityPct === undefined
+            ? ''
+            : hive.storageHumidityPct > 65
+              ? ` · ${hive.storageHumidityPct}% RH is above the 65% grade line`
+              : ` · ${hive.storageHumidityPct}% RH is inside the 65% grade line`
+        }`,
   );
   add(
     'Honey store',
@@ -179,6 +195,18 @@ function hiveFacts(hive: ApiaryHive): { label: string; value: string }[] {
           .join(' · '),
   );
   add('Placement', hive.placement);
+  add(
+    'Pollination role',
+    hive.rentedForPollination === undefined
+      ? undefined
+      : hive.rentedForPollination
+        ? `rented out${
+            hive.creditedBlockId === undefined || hive.creditedBlockId === null
+              ? ''
+              : ` to ${hive.creditedBlockId}`
+          }`
+        : 'on-farm',
+  );
   add('Buyer standing', hive.buyerStanding);
   add(
     'Smoke taint',
@@ -274,6 +302,8 @@ interface ContractReadout {
   readonly feeCentsPerHive?: number;
   readonly settlementCents?: number;
   readonly requiredHives?: number;
+  readonly requiredHivesPerAcre?: number;
+  readonly contractEndDay?: number;
   readonly coverageShortfall?: number;
   readonly pollinationDelivered?: boolean;
   readonly feeFactor?: number;
@@ -322,6 +352,12 @@ function contractReadouts(
       ...(number('requiredHives') === undefined
         ? {}
         : { requiredHives: number('requiredHives') }),
+      ...(number('requiredHivesPerAcre') === undefined
+        ? {}
+        : { requiredHivesPerAcre: number('requiredHivesPerAcre') }),
+      ...(number('contractEndDay') === undefined
+        ? {}
+        : { contractEndDay: number('contractEndDay') }),
       ...(number('coverageShortfall') === undefined
         ? {}
         : { coverageShortfall: number('coverageShortfall') }),
@@ -376,6 +412,20 @@ function ContractSettlement({
         contract.requiredHives === undefined
           ? 'Not published'
           : String(contract.requiredHives),
+    },
+    {
+      label: 'Hives per acre',
+      value:
+        contract.requiredHivesPerAcre === undefined
+          ? 'Not published'
+          : String(contract.requiredHivesPerAcre),
+    },
+    {
+      label: 'Reservation ends',
+      value:
+        contract.contractEndDay === undefined
+          ? 'Not published'
+          : `day ${contract.contractEndDay}`,
     },
     {
       label: 'Coverage shortfall',
@@ -438,6 +488,9 @@ function HiveCard({
           {label}
         </span>
         {hive.inBloom ? <Chip tone="success">in bloom</Chip> : null}
+        {hive.rentedForPollination === true ? (
+          <Chip tone="info">rented out</Chip>
+        ) : null}
         {hive.winterRisk === undefined ? null : (
           <Chip tone={winterRiskTone(hive.winterRisk)}>
             winter {hive.winterRisk}
@@ -562,7 +615,9 @@ function HiveDetail({
               {hive.hold.ticksRemaining === null
                 ? 'Countdown not published.'
                 : `${ticksToDays(hive.hold.ticksRemaining)} days left.`}{' '}
-              Source treatment is not published.
+              {hive.mite?.treatmentStartedAtTick === undefined
+                ? 'Source treatment is not published.'
+                : `Mite treatment started ${ticksToDays(hive.mite.treatmentStartedAtTick)} day(s) ago.`}
             </p>
           </div>
         )}
@@ -691,20 +746,22 @@ function HivesTab({
           {hives.length >= 40 ? ' · showing the first 40 (projection cap)' : ''}
         </span>
       </div>
-      <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
-        {sorted.map((hive) => (
-          <HiveCard
-            key={hive.colonyId}
-            hive={hive}
-            label={labelFor(hive.colonyId)}
-            selected={hive.colonyId === selectedId}
-            onSelect={() =>
-              setSelectedId((current) =>
-                current === hive.colonyId ? undefined : hive.colonyId,
-              )
-            }
-          />
-        ))}
+      <div className="max-h-[28rem] overflow-y-auto pr-1">
+        <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+          {sorted.map((hive) => (
+            <HiveCard
+              key={hive.colonyId}
+              hive={hive}
+              label={labelFor(hive.colonyId)}
+              selected={hive.colonyId === selectedId}
+              onSelect={() =>
+                setSelectedId((current) =>
+                  current === hive.colonyId ? undefined : hive.colonyId,
+                )
+              }
+            />
+          ))}
+        </div>
       </div>
       {selected === undefined ? null : (
         <HiveDetail
@@ -1133,6 +1190,45 @@ function PollinationTab({
                       ? 'weather risk unavailable'
                       : `settlement risk ${row.settlementRisk}`}
                   </Chip>
+                  {row.contractId === undefined ? null : (
+                    <Chip tone="info">
+                      {row.contractId}
+                      {row.contractStatus === undefined
+                        ? ''
+                        : ` · ${row.contractStatus}`}
+                      {row.contractDirection === undefined ||
+                      row.contractDirection === null
+                        ? ''
+                        : ` · ${row.contractDirection}`}
+                      {row.feeCentsPerHive === undefined
+                        ? ''
+                        : ` · ${money(row.feeCentsPerHive)}/hive`}
+                      {row.settlementCents === undefined
+                        ? ''
+                        : ` · settled ${money(row.settlementCents)}`}
+                      {row.requiredHives === undefined
+                        ? ''
+                        : ` · ${row.requiredHives} hives`}
+                      {row.requiredHivesPerAcre === undefined
+                        ? ''
+                        : ` · ${row.requiredHivesPerAcre}/ac`}
+                      {row.contractEndDay === undefined
+                        ? ''
+                        : ` · ends day ${row.contractEndDay}`}
+                      {row.coverageShortfall !== undefined &&
+                      row.coverageShortfall > 0
+                        ? ` · short ${row.coverageShortfall}`
+                        : ''}
+                      {row.contractDaysRemaining === undefined
+                        ? ''
+                        : ` · ${row.contractDaysRemaining}d left`}
+                    </Chip>
+                  )}
+                  {row.contractSettlementNotice === undefined ? null : (
+                    <span className={MUTED}>
+                      {row.contractSettlementNotice}
+                    </span>
+                  )}
                 </li>
               ))}
             </ul>
@@ -1197,6 +1293,77 @@ function PollinationTab({
   );
 }
 
+function WaterTab({
+  hives,
+  labelFor,
+}: {
+  hives: readonly ApiaryHive[];
+  labelFor: (colonyId: string) => string;
+}) {
+  return (
+    <div className="space-y-2">
+      {hives.length === 0 ? (
+        <Card>
+          <CardContent>
+            <p className="text-sm text-muted-foreground">
+              No hives publish a water reading yet.
+            </p>
+          </CardContent>
+        </Card>
+      ) : (
+        hives.map((hive) => (
+          <Card key={hive.colonyId}>
+            <CardContent className="space-y-1">
+              <CardTitle className="flex flex-wrap items-center gap-2 text-sm">
+                <span title={hive.colonyId}>{labelFor(hive.colonyId)}</span>
+                {hive.waterStressed ? (
+                  <Chip tone="warning">water stressed</Chip>
+                ) : null}
+              </CardTitle>
+              <FactGrid
+                rows={[
+                  {
+                    label: 'Water reserve',
+                    value:
+                      hive.waterL === undefined
+                        ? 'not published'
+                        : `${hive.waterL} L${
+                            hive.waterCapacityL === undefined
+                              ? ''
+                              : ` of ${hive.waterCapacityL} L`
+                          }`,
+                  },
+                  {
+                    label: 'Cover days',
+                    value:
+                      hive.waterCoverDays === undefined
+                        ? 'not published'
+                        : `${hive.waterCoverDays} d`,
+                  },
+                  {
+                    label: 'Daily draw',
+                    value:
+                      hive.waterDrawLPerDay === undefined
+                        ? 'not published'
+                        : `${hive.waterDrawLPerDay} L/day`,
+                  },
+                  {
+                    label: 'Refill cost',
+                    value:
+                      hive.waterHaulCostCents === undefined
+                        ? 'not published'
+                        : money(hive.waterHaulCostCents),
+                  },
+                ]}
+              />
+            </CardContent>
+          </Card>
+        ))
+      )}
+    </div>
+  );
+}
+
 function SitingTab({
   hives,
   labelFor,
@@ -1246,6 +1413,17 @@ function SitingTab({
                       hive.driftExposureFactor === undefined
                         ? 'not published'
                         : `×${hive.driftExposureFactor} (estimate)`,
+                  },
+                  {
+                    label: 'Drift wind',
+                    value:
+                      hive.drift?.windMs === undefined
+                        ? 'not published'
+                        : `${hive.drift.windMs} m/s${
+                            hive.drift.windDirectionDeg === undefined
+                              ? ''
+                              : ` from ${Math.round(hive.drift.windDirectionDeg)}°`
+                          } (estimate)`,
                   },
                   {
                     label: 'Nearest target',
@@ -1370,6 +1548,19 @@ function HoneyLotCard({ context }: { context: DeskProps['context'] }) {
     gateParts.push(`buyer premium ${honeyGate.buyerPremiumPct}%`);
   }
   if (honeyGate?.saleBlocked === true) gateParts.push('sale blocked');
+  if (honeyGate?.extractionCapacityKg !== undefined)
+    gateParts.push(`extraction cap ${honeyGate.extractionCapacityKg} kg`);
+  if (honeyGate?.storageCapacityKg !== undefined)
+    gateParts.push(`storage cap ${honeyGate.storageCapacityKg} kg`);
+  if (honeyGate?.harvestableKg !== undefined)
+    gateParts.push(`harvestable ${honeyGate.harvestableKg} kg`);
+  if (honeyGate?.buyerChannelCapacityLb !== undefined)
+    gateParts.push(`buyer channel cap ${honeyGate.buyerChannelCapacityLb} lb`);
+  if (
+    honeyGate?.extractionBinding === true ||
+    honeyGate?.storageBinding === true
+  )
+    gateParts.push('capacity binds');
   const price =
     channel.price.quoteCents !== undefined
       ? `${money(channel.price.quoteCents)}/${channel.price.unit ?? 'unit'} exchange quote`
@@ -1470,6 +1661,14 @@ export function ApiaryDesk({
         left.label.localeCompare(right.label),
     )
     .slice(0, 10);
+  const apiaryTerms = [
+    'pollination-factor',
+    'bloom-window',
+    'varroa-treatment-window',
+    'drift',
+  ]
+    .map((id) => GLOSSARY.find((term) => term.id === id))
+    .filter((term): term is (typeof GLOSSARY)[number] => term !== undefined);
 
   return (
     <section aria-label="Apiary desk" className="space-y-3">
@@ -1478,6 +1677,14 @@ export function ApiaryDesk({
         <Badge variant="secondary">Hives: {summary.hives}</Badge>
         <Badge variant="secondary">In bloom: {summary.inBloom}</Badge>
         <Badge variant="secondary">Honey: {summary.honeyKg} kg</Badge>
+        {hives.some((hive) => hive.rentedForPollination !== undefined) ? (
+          <Badge variant="outline">
+            On-farm:{' '}
+            {hives.filter((hive) => hive.rentedForPollination === false).length}{' '}
+            · rented out:{' '}
+            {hives.filter((hive) => hive.rentedForPollination === true).length}
+          </Badge>
+        ) : null}
         {summary.forageMeanPct === undefined ? null : (
           <Badge variant="secondary">Forage: {summary.forageMeanPct}%</Badge>
         )}
@@ -1487,6 +1694,21 @@ export function ApiaryDesk({
           </Badge>
         )}
       </header>
+
+      {apiaryTerms.length === 0 ? null : (
+        <p className="flex flex-wrap items-baseline gap-1.5 text-[10px] text-muted-foreground">
+          <span className="uppercase tracking-wide">Glossary</span>
+          {apiaryTerms.map((term) => (
+            <span
+              key={term.id}
+              className="rounded bg-muted px-1.5 py-0.5"
+              title={term.definition}
+            >
+              {term.term}
+            </span>
+          ))}
+        </p>
+      )}
 
       <StatStrip
         items={[
@@ -1589,6 +1811,8 @@ export function ApiaryDesk({
           <BloomTab hives={hives} labelFor={labelFor} context={context} />
         ) : tab === 'forage' ? (
           <ForageTab hives={hives} labelFor={labelFor} context={context} />
+        ) : tab === 'water' ? (
+          <WaterTab hives={hives} labelFor={labelFor} />
         ) : tab === 'pollination' ? (
           <PollinationTab
             hives={hives}

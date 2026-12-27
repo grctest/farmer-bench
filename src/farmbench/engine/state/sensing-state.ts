@@ -11,6 +11,8 @@ export interface HarvestLogEntry {
   readonly day: number;
   readonly bushels: number;
   readonly acres: number;
+  /** Bushels lost to harvest exposure (moisture/delay/shatter) at completion. */
+  readonly exposureLossBushels?: number;
 }
 
 /** Purchased sensor, station, probe or monitor and its service state. */

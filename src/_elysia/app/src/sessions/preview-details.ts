@@ -1,4 +1,5 @@
 import type { UnknownRecord } from 'type-fest';
+import type { ToolPreviewPayload } from '../protocol.ts';
 
 // @lat: [[operator-dashboard#Operator dashboard#Human sessions and autonomy#Preview and tools#Preview details]]
 const LEGACY_LIMITS = {
@@ -201,6 +202,38 @@ function hasNamedFields(keys: readonly string[]): boolean {
         keys.some((key) => key.endsWith(`.${alias}`)),
     ),
   );
+}
+
+/**
+ * Per-tool preview payload for a tool envelope: the changed sections and
+ * preview digest a dry-run publishes, plus the bounded detail lines a committed
+ * receipt renders. Only what the payload actually carries is copied — a field
+ * the engine did not publish stays absent.
+ */
+export function toolPreviewPayload(
+  payload: UnknownRecord,
+  details: Readonly<Record<string, string | number | boolean>> | undefined,
+): ToolPreviewPayload | undefined {
+  const changesRaw = payload['previewChanges'] ?? payload['changedSections'];
+  const changedSections = Array.isArray(changesRaw)
+    ? changesRaw.filter((entry): entry is string => typeof entry === 'string')
+    : undefined;
+  const digest = payload['previewDigest'];
+  const stateChanged = payload['stateChanged'];
+  const hasShape =
+    (changedSections !== undefined && changedSections.length > 0) ||
+    typeof digest === 'string' ||
+    typeof stateChanged === 'boolean' ||
+    details !== undefined;
+  if (!hasShape) return undefined;
+  return {
+    ...(typeof stateChanged === 'boolean' ? { stateChanged } : {}),
+    ...(changedSections === undefined || changedSections.length === 0
+      ? {}
+      : { changedSections }),
+    ...(typeof digest === 'string' ? { previewDigest: digest } : {}),
+    ...(details === undefined ? {} : { details }),
+  };
 }
 
 export function previewDetails(

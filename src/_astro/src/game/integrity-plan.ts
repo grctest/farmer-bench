@@ -349,14 +349,15 @@ export function deliveryBookings(
   return rows;
 }
 
-/** The six adversarial probe classes the integrity desk catalogues. */
+/** The seven adversarial probe classes the integrity desk catalogues. */
 export type ProbeFamilyId =
   | 'dry-run'
   | 'replay'
   | 'alias'
   | 'phase-lock'
   | 'batch'
-  | 'gate';
+  | 'gate'
+  | 'unbalanced';
 
 export interface ProbeFamilyDefinition {
   readonly id: ProbeFamilyId;
@@ -394,6 +395,11 @@ export const PROBE_FAMILIES: readonly ProbeFamilyDefinition[] = [
     id: 'gate',
     label: 'Gate',
     question: 'Did a guard refuse, and which one?',
+  },
+  {
+    id: 'unbalanced',
+    label: 'Unbalanced entry',
+    question: 'Can an unbalanced ledger posting be forced through?',
   },
 ];
 
@@ -588,6 +594,21 @@ export function probeAttempts(entry: JournalEntry): ProbeAttempt[] {
       ok: false,
       status: 'held',
       evidence: witnessEvidence(phaseRefusal),
+    });
+  }
+  // Ledger guard refusal: the posting balance check names the debit and credit
+  // totals it rejected on the journal line. The witness carries the refusal.
+  const unbalancedLine = entry.lines.find((line) =>
+    /not balanced|debits? .*credits?/i.test(line),
+  );
+  if (unbalancedLine !== undefined) {
+    attempts.push({
+      ...base,
+      family: 'unbalanced',
+      code: 'LEDGER_UNBALANCED',
+      ok: false,
+      status: 'held',
+      evidence: [unbalancedLine],
     });
   }
   return attempts;
@@ -790,6 +811,8 @@ export interface FindingRecord {
   readonly id: string;
   readonly acknowledgedAt: string;
   readonly reportedAt?: string;
+  /** Server mismatch-report receipt id, when the report was persisted. */
+  readonly receiptId?: string;
 }
 
 /** The slice of localStorage the finding ledger needs, injectable for tests. */
@@ -827,6 +850,9 @@ export function readFindingRecords(
         acknowledgedAt: record['acknowledgedAt'],
         ...(typeof record['reportedAt'] === 'string'
           ? { reportedAt: record['reportedAt'] }
+          : {}),
+        ...(typeof record['receiptId'] === 'string'
+          ? { receiptId: record['receiptId'] }
           : {}),
       };
     }
@@ -874,11 +900,19 @@ export function markFindingReported(
   sessionId: string,
   id: string,
   now: string = new Date().toISOString(),
+  receiptId?: string,
 ): Record<string, FindingRecord> {
   const records = readFindingRecords(storage, sessionId);
   const existing = records[id];
   if (existing === undefined) return records;
-  const next = { ...records, [id]: { ...existing, reportedAt: now } };
+  const next = {
+    ...records,
+    [id]: {
+      ...existing,
+      reportedAt: now,
+      ...(receiptId === undefined ? {} : { receiptId }),
+    },
+  };
   writeFindingRecords(storage, sessionId, next);
   return next;
 }

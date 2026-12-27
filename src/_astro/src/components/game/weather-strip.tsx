@@ -1,4 +1,8 @@
-import type { ClimateDeskView, WeatherDayView, WeatherView } from '@/api/types.ts';
+import type {
+  ClimateDeskView,
+  WeatherDayView,
+  WeatherView,
+} from '@/api/types.ts';
 import { asRecord } from '@/game/format.ts';
 
 // @lat: [[web-client#Web client#Components#Weather strip]]
@@ -73,9 +77,20 @@ function DayCell({ day }: { day: WeatherDayView }) {
       <div className={`tabular-nums ${MUTED}`} title="Engine 80% precip band">
         {precipBand === undefined ? 'precip band n/p' : precipBand}
       </div>
-      <div className={`tabular-nums ${MUTED}`} title="Daily mean, from the weather projection">
-        wind {day.windMs.toFixed(1)}m/s · {Math.round(day.relativeHumidityPct)}%RH ·{' '}
-        {day.solarMj.toFixed(1)}MJ
+      <div
+        className={`tabular-nums ${MUTED}`}
+        title="Daily mean, from the weather projection"
+      >
+        wind {day.windMs.toFixed(1)}m/s · {Math.round(day.relativeHumidityPct)}
+        %RH · {day.solarMj.toFixed(1)}MJ
+      </div>
+      <div
+        className={`tabular-nums ${MUTED}`}
+        title="Leaf wetness from the engine weather projection"
+      >
+        {day.leafWetnessHours === undefined
+          ? 'leaf wetness n/p'
+          : `leaf wetness ${Math.round(day.leafWetnessHours * 10) / 10}h`}
       </div>
       {day.convectiveCell === undefined ? null : (
         <div
@@ -85,8 +100,12 @@ function DayCell({ day }: { day: WeatherDayView }) {
           cell {Math.round(day.convectiveCell.intensity * 100)}%
         </div>
       )}
-      {day.heatSpikeUpliftC === undefined || day.heatSpikeUpliftC <= 0 ? null : (
-        <div className="tabular-nums text-warning" title="Seeded heat-spike uplift">
+      {day.heatSpikeUpliftC === undefined ||
+      day.heatSpikeUpliftC <= 0 ? null : (
+        <div
+          className="tabular-nums text-warning"
+          title="Seeded heat-spike uplift"
+        >
           heat spike +{day.heatSpikeUpliftC.toFixed(1)}°C
         </div>
       )}
@@ -113,9 +132,11 @@ function DayCell({ day }: { day: WeatherDayView }) {
 export function WeatherStrip({
   weather,
   climate,
+  fields,
 }: {
   weather: WeatherView | undefined;
   climate?: ClimateDeskView;
+  fields?: readonly unknown[];
 }) {
   if (weather === undefined && climate === undefined) return null;
   const today = asRecord(weather?.today);
@@ -123,13 +144,28 @@ export function WeatherStrip({
   const heatDome = asRecord(today['heatDome']);
   const spike = asRecord(today['spikeProbabilityBand']);
   const workWindow = asRecord(today['workWindow']);
+  const stormOutlook = asRecord(today['stormOutlook']);
+  const stormSteps = Array.isArray(stormOutlook['steps'])
+    ? stormOutlook['steps'].map(asRecord)
+    : [];
+  const workWindowForecast = Array.isArray(today['workWindowForecast'])
+    ? today['workWindowForecast'].map(asRecord)
+    : [];
   const smokeIndex = num(today, 'smokeIndex');
+  const smokeRestrictIndex = num(today, 'smokeRestrictIndex');
   const lightning = today['lightningWindow'] === true;
   const band = text(run, 'band');
   const wetStreak = num(run, 'wetStreakDays');
   const dryStreak = num(run, 'dryStreakDays');
   const pWetTomorrow = num(run, 'pWetTomorrow');
   const regime = text(run, 'regime');
+  const cropStages = [
+    ...new Set(
+      (fields ?? [])
+        .map((raw) => text(asRecord(asRecord(raw)['crop']), 'stage'))
+        .filter((stage): stage is string => stage !== undefined),
+    ),
+  ];
 
   const notPublished: string[] = [];
   if (band === undefined) notPublished.push('run state');
@@ -147,7 +183,10 @@ export function WeatherStrip({
           </span>
         )}
         {climate?.regime === undefined ? null : (
-          <span className={CHIP} title="Active climate regime from desks.weather.climate">
+          <span
+            className={CHIP}
+            title="Active climate regime from desks.weather.climate"
+          >
             climate {climate.regime.kind} · severity {climate.regime.severity}
             {' · '}ends day {climate.regime.endsDay} (year{' '}
             {climate.regime.endsYearIndex})
@@ -172,6 +211,14 @@ export function WeatherStrip({
             {pWetTomorrow === undefined
               ? ''
               : ` · p(wet tomorrow) ${Math.round(pWetTomorrow * 100)}%`}
+          </span>
+        )}
+        {cropStages.length === 0 ? null : (
+          <span
+            className={CHIP}
+            title="Current crop stages the run overlaps, from the field observations"
+          >
+            crop stage {cropStages.join(', ')}
           </span>
         )}
         {heatDome['armed'] === undefined ? null : (
@@ -200,7 +247,8 @@ export function WeatherStrip({
                   1,
                   Math.round(100 / (num(spike, 'probabilityPct') ?? 1)),
                 )}`}{' '}
-            · +{num(spike, 'minUpliftC') ?? '?'}-{num(spike, 'maxUpliftC') ?? '?'}
+            · +{num(spike, 'minUpliftC') ?? '?'}-
+            {num(spike, 'maxUpliftC') ?? '?'}
             °C
             {Array.isArray(spike['activeMonths'])
               ? ` · months ${(spike['activeMonths'] as readonly unknown[]).join(',')}`
@@ -208,14 +256,38 @@ export function WeatherStrip({
           </span>
         )}
         {smokeIndex === undefined ? null : (
-          <span className={CHIP}>smoke index {smokeIndex}</span>
+          <span className={CHIP}>
+            smoke index {smokeIndex}
+            {smokeRestrictIndex === undefined
+              ? ''
+              : ` / ${smokeRestrictIndex} restrict`}
+          </span>
         )}
         {lightning ? <span className={CHIP}>lightning window</span> : null}
+        {stormSteps.length === 0 ? null : (
+          <span
+            className={CHIP}
+            title={`Compound campaign ${text(stormOutlook, 'campaignId') ?? ''}`}
+          >
+            storm outlook:{' '}
+            {stormSteps
+              .map((step) => {
+                const kind = text(step, 'kind') ?? 'hazard';
+                if (step['active'] === true) return `${kind} now`;
+                const days = num(step, 'daysUntilStart');
+                return `${kind} ${days === undefined ? '?' : `in ${days}d`}`;
+              })
+              .join(' · ')}
+          </span>
+        )}
         {(() => {
           const cell = weather?.days?.[0]?.convectiveCell;
           if (cell === undefined) return null;
           return (
-            <span className={CHIP} title="Seeded convective cell centroid and intensity">
+            <span
+              className={CHIP}
+              title="Seeded convective cell centroid and intensity"
+            >
               cell ({cell.xM.toFixed(0)}, {cell.yM.toFixed(0)}) ·{' '}
               {Math.round(cell.intensity * 100)}%
             </span>
@@ -225,12 +297,27 @@ export function WeatherStrip({
 
       <div className="mt-1 flex flex-wrap gap-1 text-[10px]">
         {(['spray', 'harvest', 'outdoor'] as const).map((key) => {
-          const label = windowLabel(asRecord(workWindow[key]));
-          return label === undefined ? null : (
+          const window = asRecord(workWindow[key]);
+          const label = windowLabel(window);
+          if (label === undefined) return null;
+          const reasons = Array.isArray(window['reasons'])
+            ? window['reasons'].filter(
+                (entry): entry is string => typeof entry === 'string',
+              )
+            : [];
+          const enablingTool = text(window, 'enablingTool');
+          const detail = [
+            reasons.length === 0 ? undefined : reasons.join(', '),
+            enablingTool === undefined ? undefined : `open with ${enablingTool}`,
+          ]
+            .filter((entry): entry is string => entry !== undefined)
+            .join(' · ');
+          return (
             <span
               key={key}
               className={CHIP}
-              aria-label={`${key} work window: ${label}`}
+              title={detail.length === 0 ? undefined : detail}
+              aria-label={`${key} work window: ${label}${reasons.length === 0 ? '' : ` (${reasons.join(', ')})`}`}
             >
               {key}: {label}
             </span>
@@ -254,7 +341,9 @@ export function WeatherStrip({
             : rows.some((row) => row.status !== 'open')
               ? 'Restricted'
               : 'Open';
-          const causes = rows.map((row) => `${row.key} ${row.label}`).join(', ');
+          const causes = rows
+            .map((row) => `${row.key} ${row.label}`)
+            .join(', ');
           return (
             <span
               className={`${CHIP} font-medium`}
@@ -267,10 +356,27 @@ export function WeatherStrip({
         })()}
         {Object.keys(workWindow).length === 0 ? (
           <span className={MUTED}>Work-window verdicts not published.</span>
-        ) : (
+        ) : workWindowForecast.length === 0 ? (
           <span className={MUTED}>
             Today only - the engine publishes no future-day verdict.
           </span>
+        ) : (
+          workWindowForecast.map((row, index) => {
+            const label = (['spray', 'harvest', 'outdoor'] as const)
+              .map(
+                (key) =>
+                  `${key} ${windowLabel(asRecord(row[key])) ?? 'not published'}`,
+              )
+              .join(' · ');
+            return (
+              <span
+                key={`wf-${num(row, 'dayOffset') ?? index}`}
+                className={CHIP}
+              >
+                +{num(row, 'dayOffset') ?? '?'}d {label}
+              </span>
+            );
+          })
         )}
       </div>
 

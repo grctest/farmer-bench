@@ -1,5 +1,9 @@
 /** Settles cooperative patronage distributions and related member obligations. */
-import { contractorForfeitureCents } from './contractor-terms.ts';
+import {
+  CONTRACTOR_BOOKING_CANCEL_STANDING,
+  CONTRACTOR_BOOKING_SETTLE_STANDING,
+  contractorForfeitureCents,
+} from './contractor-terms.ts';
 import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
 import type { CropCatalog } from '../catalog/schemas.ts';
 import type { SimClock } from './clock.ts';
@@ -866,13 +870,13 @@ export function settleBookingForfeiture(
               ? {}
               : { enablingTool: serviceEnablingTool }),
             message: affordable
-              ? `${reason}: ${penaltyCents}c forfeited (25%) and contractor standing -3`
-              : `${reason}: ${penaltyCents}c forfeited (25%) recorded as unpaid accounts payable and contractor standing -3`,
+              ? `${reason}: ${penaltyCents}c forfeited (25%) and contractor standing ${CONTRACTOR_BOOKING_CANCEL_STANDING}`
+              : `${reason}: ${penaltyCents}c forfeited (25%) recorded as unpaid accounts payable and contractor standing ${CONTRACTOR_BOOKING_CANCEL_STANDING}`,
           },
         ],
       },
       COUNTERPARTY.contractor,
-      -3,
+      CONTRACTOR_BOOKING_CANCEL_STANDING,
       reason,
       clock,
     ),
@@ -1245,7 +1249,7 @@ export function settleDueContractorBookings(
             yearIndex: clock.yearIndex,
             phase: clock.phase,
             code: 'CONTRACTOR_BOOKING_EXPIRED',
-            message: `Contractor booking ${item.id} expired unsettled after ${deferrals} deferral(s): ${forfeiture.penaltyCents}c forfeited (25%) and contractor standing -3`,
+            message: `Contractor booking ${item.id} expired unsettled after ${deferrals} deferral(s): ${forfeiture.penaltyCents}c forfeited (25%) and contractor standing ${CONTRACTOR_BOOKING_CANCEL_STANDING}`,
           },
         ],
       };
@@ -1273,7 +1277,7 @@ export function settleDueContractorBookings(
             yearIndex: clock.yearIndex,
             phase: clock.phase,
             code: 'CONTRACTOR_BOOKING_WINDOW_MISSED',
-            message: `Contractor booking ${item.id} missed its written window ending day ${specEndDay}: ${forfeiture.penaltyCents}c forfeited (25%) and contractor standing -3`,
+            message: `Contractor booking ${item.id} missed its written window ending day ${specEndDay}: ${forfeiture.penaltyCents}c forfeited (25%) and contractor standing ${CONTRACTOR_BOOKING_CANCEL_STANDING}`,
           },
         ],
       };
@@ -1576,7 +1580,7 @@ export function settleDueContractorBookings(
         ],
       },
       COUNTERPARTY.contractor,
-      2,
+      CONTRACTOR_BOOKING_SETTLE_STANDING,
       'contractor booking honoured',
       clock,
     );

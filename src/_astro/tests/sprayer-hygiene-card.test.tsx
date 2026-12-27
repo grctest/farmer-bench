@@ -103,7 +103,31 @@ describe('sprayer hygiene card', () => {
     expect(text).toContain('Rinsate drawer · 1 record');
     expect(text).toContain('Illegal dump: $250.00 fine at 25% detection');
     expect(text).toContain('Bloom spray alert:');
+    expect(text).toContain('A notice stays effective for 30 days');
     expect(text).not.toContain('undefined');
+  });
+
+  test('offers a rinsate disposal control per machine, not only the first', () => {
+    const twoMachines = {
+      ...HYGIENE,
+      machines: [
+        {
+          machineId: 'SPRAYER-1',
+          residueProductId: 'herbicide-grass',
+          residueMode: 'grass',
+        },
+        { machineId: 'SPRAYER-2' },
+      ],
+    };
+    const window = render({
+      context: context({ sprayerHygiene: twoMachines }),
+      actions: [CLEAN_ACTION],
+      onOpenAction: () => undefined,
+    });
+    const html = window.document.body.innerHTML;
+    expect((html.match(/Dispose legally/g) ?? []).length).toBe(2);
+    expect(html).toContain('title="SPRAYER-1"');
+    expect(html).toContain('title="SPRAYER-2"');
   });
 
   test('keeps the register empty state when no sprayer exists', () => {
@@ -145,6 +169,22 @@ describe('sprayer label pre-flight clocks', () => {
     expect(text).toContain('12 h');
   });
 
+  test('resolves product ids to catalog names, keeping the id in a title', () => {
+    const withCatalog = {
+      ...context({ sprayerHygiene: { ...HYGIENE, labelCheck } }),
+      products: [{ productId: 'herbicide-grass', name: 'Grass Herbicide 41' }],
+    } as unknown as TurnContext;
+    const window = render({
+      context: withCatalog,
+      actions: [CLEAN_ACTION],
+      onOpenAction: () => undefined,
+    });
+    const text = window.document.body.textContent ?? '';
+    expect(text).toContain('Grass Herbicide 41');
+    expect(text).not.toContain('Residue: herbicide-grass');
+    expect(window.document.body.innerHTML).toContain('title="herbicide-grass"');
+  });
+
   test('an absent remaining time reads Not published, never zero', () => {
     const text = render({
       context: context({
@@ -163,5 +203,47 @@ describe('sprayer label pre-flight clocks', () => {
     }).document.body.textContent;
     expect(text).toContain('Not published');
     expect(text).not.toContain('0 days left');
+  });
+});
+
+describe('sprayer label gate countdowns', () => {
+  const gate = {
+    fieldId: 'F-1',
+    cropId: 'corn',
+    stage: 'vegetative',
+    productId: 'herbicide-grass',
+    rateLbPerAcre: 1,
+    maxRateLbPerAcre: 2,
+    annualAppliedLbPerAcre: 0,
+    annualMaxRateLbPerAcre: 10,
+    bufferM: 30,
+    distanceToSensitiveM: 100,
+    windMaxMph: 10,
+    observedWindMph: 4,
+    reiHours: 12,
+    hoursSinceApplication: 2,
+    phiDays: 21,
+    harvestDay: 110,
+    plantBackDays: 10,
+    plantBackElapsedDays: 3,
+    modeOfAction: 'HRAC 1',
+    reasons: [],
+    strict: true,
+    enablingTool: 'manage_sprayer',
+    notPublished: [],
+  };
+
+  test('computes earliest re-entry and harvest countdowns from the gate row', () => {
+    const text = render({
+      context: context({
+        sprayerHygiene: { ...HYGIENE, labelCheckRows: [gate] },
+      }),
+      actions: [CLEAN_ACTION],
+      onOpenAction: () => undefined,
+    }).document.body.textContent;
+    expect(text).toContain('Earliest re-entry');
+    expect(text).toContain('in 10 h');
+    expect(text).toContain('Earliest harvest');
+    expect(text).toContain('in 100 d');
   });
 });

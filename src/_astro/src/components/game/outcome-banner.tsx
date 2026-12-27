@@ -1,6 +1,6 @@
 import type { PreviewResult } from '@/api/types.ts';
 import { toolCapabilityLabel } from '@/game/entity-label';
-import { explainCode, nextValidAction } from '@/game/language';
+import { explainCheck, explainCode, nextValidAction } from '@/game/language';
 import { money, shortHash } from '@/lib/format';
 
 // @lat: [[web-client#Web client#Components#Outcome banner]]
@@ -24,6 +24,11 @@ export interface TurnResultLike {
   readonly rolledBack?: boolean;
   readonly failedIndex?: number;
   readonly details?: Readonly<Record<string, string | number | boolean>>;
+  /** Per-check schema/argument issues the engine published for the rejection. */
+  readonly issues?: readonly {
+    readonly path: string;
+    readonly message: string;
+  }[];
   readonly results?: readonly TurnResultLike[];
 }
 
@@ -701,6 +706,13 @@ export function OutcomeBanner({
       {code === 'PHASE_NOT_ALLOWED' ? (
         <p className="mt-1">{phaseLockLine(result.details)}</p>
       ) : null}
+      {result.issues === undefined || result.issues.length === 0 ? null : (
+        <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[11px] text-muted-foreground">
+          {result.issues.map((issue, index) => (
+            <li key={`${issue.path}-${index}`}>{explainCheck(issue)}</li>
+          ))}
+        </ul>
+      )}
       {code === 'SALE_REQUIRES_LIEN_RELEASE' ? (
         (() => {
           const asset = lienAssetOf(result.details);

@@ -1989,6 +1989,12 @@ const CANOPY_SUSCEPTIBILITY_BY_STAGE: Readonly<Record<string, number>> = {
   failed: 0,
 };
 
+/** Canopy susceptibility share for a stand stage, bounded 0..1. */
+export function canopySusceptibilityForStage(stage: string | undefined): number {
+  if (stage === undefined) return 0.65;
+  return CANOPY_SUSCEPTIBILITY_BY_STAGE[stage] ?? 0.65;
+}
+
 // @lat: [[precision-agronomy#Precision agronomy#Pest pressure]]
 /** Computes crusting/replant, leaf-wetness infection and fungicide coverage. */
 export function cropWeatherStress(input: {

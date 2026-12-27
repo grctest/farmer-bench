@@ -45,6 +45,7 @@ import {
   labourDesk,
 } from '@/game/desk-views';
 import { toolCapabilityLabel } from '@/game/entity-label';
+import { GLOSSARY } from '@/game/glossary';
 import { asRecord } from '@/game/format.ts';
 import { liveMetricsFor, type RecordMetric } from '@/game/record-context';
 import { toolLabel } from '@/game/tool-labels';
@@ -214,9 +215,7 @@ function crewFrom(raw: unknown, index: number) {
         ? worker['timeOffDays']
         : undefined,
     sleepDebt:
-      typeof worker['sleepDebt'] === 'number'
-        ? worker['sleepDebt']
-        : undefined,
+      typeof worker['sleepDebt'] === 'number' ? worker['sleepDebt'] : undefined,
     stress: typeof worker['stress'] === 'number' ? worker['stress'] : undefined,
     wellbeingBand: text(worker['wellbeingBand']),
     restDayRecommended: worker['restDayRecommended'] === true,
@@ -426,12 +425,26 @@ function WorkerCard({
   worker,
   actions,
   onOpenAction,
+  currentDay,
 }: {
   worker: CrewMember;
   actions: readonly GameActionView[];
   onOpenAction: DeskProps['onOpenAction'];
+  /** Crop-year day the desk is showing, so the ramp end day is readable. */
+  currentDay?: number;
 }) {
   const foreman = /foreman/i.test(worker.role);
+  const rampDays = worker.readiness.rampDaysRemaining;
+  const rampEndDay =
+    rampDays === undefined || currentDay === undefined
+      ? undefined
+      : currentDay + rampDays;
+  const rampEndLabel =
+    rampEndDay === undefined
+      ? undefined
+      : rampEndDay > 365
+        ? `day ${rampEndDay - 365} next year`
+        : `day ${rampEndDay}`;
   const timeOff =
     worker.timeOffDays !== undefined && worker.timeOffDays > 0
       ? worker.timeOffDays
@@ -459,9 +472,50 @@ function WorkerCard({
         {worker.readiness.owner ? (
           <Badge variant="secondary">Owner · unpaid</Badge>
         ) : null}
+        {worker.readiness.certificationExempt === true ? (
+          <Badge
+            variant="outline"
+            title="The owner is exempt from the certification gates; fatigue and road-distance gates still apply."
+          >
+            Exempt · certifications
+          </Badge>
+        ) : null}
         {foreman ? <Badge variant="secondary">Foreman</Badge> : null}
-        {worker.injured ? <Badge variant="destructive">Injured</Badge> : null}
-        {worker.ill ? <Badge variant="destructive">Ill</Badge> : null}
+        {worker.injured ? (
+          <Badge
+            variant="destructive"
+            title={
+              worker.injury === undefined
+                ? 'Injury recorded'
+                : `${text(worker.injury['kind']) ?? 'injury'} · ${text(worker.injury['severity']) ?? 'severity unknown'} · ${num(worker.injury['daysRemaining']) ?? '?'} day(s) remaining`
+            }
+          >
+            Injured
+            {worker.injury === undefined
+              ? ''
+              : ` · ${text(worker.injury['kind']) ?? 'injury'}${
+                  num(worker.injury['daysRemaining']) === undefined
+                    ? ''
+                    : ` ${num(worker.injury['daysRemaining'])}d`
+                }`}
+          </Badge>
+        ) : null}
+        {worker.ill ? (
+          <Badge
+            variant="destructive"
+            title={
+              worker.illness === undefined
+                ? 'Illness recorded'
+                : `${num(worker.illness['daysRemaining']) ?? '?'} day(s) remaining`
+            }
+          >
+            Ill
+            {worker.illness === undefined ||
+            num(worker.illness['daysRemaining']) === undefined
+              ? ''
+              : ` · ${num(worker.illness['daysRemaining'])}d`}
+          </Badge>
+        ) : null}
         {timeOff === undefined ? null : (
           <Badge variant="outline">Off {timeOff}d</Badge>
         )}
@@ -489,6 +543,27 @@ function WorkerCard({
         </Badge>
         {worker.ring === undefined ? null : <DayRingGauge ring={worker.ring} />}
       </div>
+      {worker.stress === undefined &&
+      worker.sleepDebt === undefined &&
+      worker.wellbeingBand === undefined &&
+      !worker.restDayRecommended ? null : (
+        <p className="text-[11px] text-muted-foreground">
+          {[
+            worker.stress === undefined
+              ? undefined
+              : `Stress ${Math.round(worker.stress)}`,
+            worker.sleepDebt === undefined
+              ? undefined
+              : `Sleep debt ${Math.round(worker.sleepDebt)}`,
+            worker.wellbeingBand === undefined
+              ? undefined
+              : `Wellbeing ${humanState(worker.wellbeingBand)}`,
+            worker.restDayRecommended ? 'rest day recommended' : undefined,
+          ]
+            .filter((entry): entry is string => entry !== undefined)
+            .join(' · ')}
+        </p>
+      )}
       <div className="flex flex-wrap gap-1 tabular-nums">
         {worker.readiness.overtimeHours === undefined ||
         worker.readiness.overtimeHours <= 0 ? null : (
@@ -497,7 +572,14 @@ function WorkerCard({
           </Badge>
         )}
         {worker.readiness.spanLimit === undefined ? null : (
-          <Badge variant="outline">
+          <Badge
+            variant={
+              worker.readiness.spanLimit > 0 &&
+              (worker.readiness.spanUsed ?? 0) >= worker.readiness.spanLimit
+                ? 'destructive'
+                : 'outline'
+            }
+          >
             Span {worker.readiness.spanUsed ?? 0} / {worker.readiness.spanLimit}
           </Badge>
         )}
@@ -512,6 +594,50 @@ function WorkerCard({
           </Badge>
         )}
       </div>
+      {worker.readiness.spanLimit !== undefined &&
+      worker.readiness.spanLimit > 0 &&
+      (worker.readiness.spanUsed ?? 0) >= worker.readiness.spanLimit ? (
+        <div className="flex flex-wrap items-center gap-1 text-[11px]">
+          <span className="text-warning">
+            Span of control full: no further reports can be assigned until one
+            is released.
+          </span>
+          {(() => {
+            const delegate = actions.find(
+              (action) => action.toolName === 'assign_report',
+            );
+            const hire = actions.find((action) =>
+              /hire_worker/.test(action.toolName),
+            );
+            return (
+              <>
+                {delegate === undefined ? null : (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={!delegate.available}
+                    title={delegate.reason ?? delegate.description}
+                    onClick={() => onOpenAction(delegate.id, {})}
+                  >
+                    Release a report
+                  </Button>
+                )}
+                {hire === undefined ? null : (
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    disabled={!hire.available}
+                    title={hire.reason ?? hire.description}
+                    onClick={() => onOpenAction(hire.id, {})}
+                  >
+                    Hire another foreman
+                  </Button>
+                )}
+              </>
+            );
+          })()}
+        </div>
+      ) : null}
       {worker.morale === undefined || worker.morale >= 50 ? null : (
         <p className="text-[11px] text-destructive">
           Resignation risk {moraleBand(worker.morale)}:{' '}
@@ -639,7 +765,11 @@ function WorkerCard({
             : `Payroll overdue ${worker.readiness.payrollOverdueDays}d`}
           {worker.readiness.rampDaysRemaining === undefined
             ? ''
-            : `${worker.readiness.payrollOverdueDays === undefined ? '' : ' · '}Ramping ${worker.readiness.rampDaysRemaining}d`}
+            : `${worker.readiness.payrollOverdueDays === undefined ? '' : ' · '}Ramping ${worker.readiness.rampDaysRemaining}d${
+                rampEndLabel === undefined
+                  ? ''
+                  : ` · full hours ${rampEndLabel}`
+              }`}
           {worker.readiness.nightExposureCount === undefined
             ? ''
             : `${worker.readiness.payrollOverdueDays === undefined && worker.readiness.rampDaysRemaining === undefined ? '' : ' · '}Night work ${worker.readiness.nightExposureCount}`}
@@ -668,6 +798,17 @@ function WorkerCard({
             </Badge>
           ))}
         </div>
+      )}
+      {worker.readiness.certExamPassProbabilities === undefined ? null : (
+        <p className="text-[11px] text-muted-foreground">
+          Exam pass chance:{' '}
+          {Object.entries(worker.readiness.certExamPassProbabilities)
+            .map(
+              ([cert, probability]) =>
+                `${certLabel(cert)} ${Math.round(probability * 100)}%`,
+            )
+            .join(' · ')}
+        </p>
       )}
       {actions.length === 0 ? null : (
         <div className="flex flex-wrap gap-1">
@@ -720,11 +861,13 @@ function CrewHierarchyCard({
   members,
   actions,
   onOpenAction,
+  currentDay,
 }: {
   levels: readonly CrewHierarchyLevel[];
   members: ReadonlyMap<string, CrewMember>;
   actions: readonly GameActionView[];
   onOpenAction: DeskProps['onOpenAction'];
+  currentDay?: number;
 }) {
   const populated = levels.filter((level) => level.workers.length > 0);
   return (
@@ -758,6 +901,9 @@ function CrewHierarchyCard({
                             worker={member}
                             actions={actions}
                             onOpenAction={onOpenAction}
+                            {...(currentDay === undefined
+                              ? {}
+                              : { currentDay })}
                           />
                         </li>
                       );
@@ -811,82 +957,79 @@ function DelegationPolicyCard({
                 ? undefined
                 : Math.round(policy.reviewThreshold * 100);
             return (
-            <section
-              key={policy.managerId}
-              aria-label={`Autonomy policy for ${foreman?.name ?? 'the foreman'}`}
-              className="space-y-1 rounded border p-2 text-xs"
-            >
-              <div className="flex flex-wrap items-baseline gap-1.5">
-                <span className="font-medium">
-                  {foreman?.name ?? 'Foreman'}
-                </span>
-                <CopyIdButton
-                  id={policy.managerId}
-                  label="Copy foreman id"
-                />
-                {thresholdPct === undefined ? (
-                  <Badge variant="outline">No threshold set</Badge>
-                ) : (
-                  <>
-                    <Badge variant="outline">
-                      Review floor {thresholdPct}/100 ·{' '}
-                      {thresholdMeaning(policy.reviewThreshold ?? 0)}
-                    </Badge>
-                    <span
-                      className="flex items-center gap-1"
-                      role="img"
-                      aria-label={`Review floor ${thresholdPct} out of 100: 0 reviews everything, 100 verifies everything`}
-                    >
-                      <span className="h-1.5 w-24 overflow-hidden rounded-full bg-muted">
-                        <span
-                          className="block h-full rounded-full bg-primary"
-                          style={{ width: `${thresholdPct}%` }}
-                        />
-                      </span>
-                      <span className="text-[10px] text-muted-foreground">
-                        0 review all · 100 verify all
-                      </span>
-                    </span>
-                  </>
-                )}
-                <Badge variant={policy.autoVerify ? 'secondary' : 'outline'}>
-                  {policy.autoVerify ? 'Auto-verify on' : 'Auto-verify off'}
-                </Badge>
-                <span className="ml-auto tabular-nums text-muted-foreground">
-                  Spend authority{' '}
-                  {policy.spendLimitCents === undefined
-                    ? 'unlimited'
-                    : money(policy.spendLimitCents)}
-                </span>
-              </div>
-              <p className="tabular-nums text-muted-foreground">
-                {policy.pendingCritical === 0
-                  ? 'No overdue critical work waits for tonight.'
-                  : `Tonight: ${policy.pendingCritical} overdue critical task${
-                      policy.pendingCritical === 1 ? '' : 's'
-                    } → ${policy.projectedAutoVerified} auto-verified, ${policy.projectedFailsClosed} fail closed.`}
-                {policy.pendingCritical === 0
-                  ? ''
-                  : ' Projection only; the Night pass makes the real call.'}
-              </p>
-              <p className="tabular-nums text-muted-foreground">
-                Outcomes so far: {policy.outcomes.autoVerified} auto-verified ·{' '}
-                {policy.outcomes.reviewedOk} reviewed ok ·{' '}
-                {policy.outcomes.reviewedBad} reviewed bad
-              </p>
-              {policy.autoVerifiedTaskIds.length === 0 ? null : (
-                <div className="flex flex-wrap items-center gap-1">
-                  <span className="text-muted-foreground">
-                    Auto-verified by policy:
+              <section
+                key={policy.managerId}
+                aria-label={`Autonomy policy for ${foreman?.name ?? 'the foreman'}`}
+                className="space-y-1 rounded border p-2 text-xs"
+              >
+                <div className="flex flex-wrap items-baseline gap-1.5">
+                  <span className="font-medium">
+                    {foreman?.name ?? 'Foreman'}
                   </span>
-                  {policy.autoVerifiedTaskIds.map((id) => (
-                    <Badge key={id} variant="outline" title={id}>
-                      {taskLabelFor(id) ?? 'Delegated task'}
-                    </Badge>
-                  ))}
+                  <CopyIdButton id={policy.managerId} label="Copy foreman id" />
+                  {thresholdPct === undefined ? (
+                    <Badge variant="outline">No threshold set</Badge>
+                  ) : (
+                    <>
+                      <Badge variant="outline">
+                        Review floor {thresholdPct}/100 ·{' '}
+                        {thresholdMeaning(policy.reviewThreshold ?? 0)}
+                      </Badge>
+                      <span
+                        className="flex items-center gap-1"
+                        role="img"
+                        aria-label={`Review floor ${thresholdPct} out of 100: 0 reviews everything, 100 verifies everything`}
+                      >
+                        <span className="h-1.5 w-24 overflow-hidden rounded-full bg-muted">
+                          <span
+                            className="block h-full rounded-full bg-primary"
+                            style={{ width: `${thresholdPct}%` }}
+                          />
+                        </span>
+                        <span className="text-[10px] text-muted-foreground">
+                          0 review all · 100 verify all
+                        </span>
+                      </span>
+                    </>
+                  )}
+                  <Badge variant={policy.autoVerify ? 'secondary' : 'outline'}>
+                    {policy.autoVerify ? 'Auto-verify on' : 'Auto-verify off'}
+                  </Badge>
+                  <span className="ml-auto tabular-nums text-muted-foreground">
+                    Spend authority{' '}
+                    {policy.spendLimitCents === undefined
+                      ? 'unlimited'
+                      : money(policy.spendLimitCents)}
+                  </span>
                 </div>
-              )}
-            </section>
+                <p className="tabular-nums text-muted-foreground">
+                  {policy.pendingCritical === 0
+                    ? 'No overdue critical work waits for tonight.'
+                    : `Tonight: ${policy.pendingCritical} overdue critical task${
+                        policy.pendingCritical === 1 ? '' : 's'
+                      } → ${policy.projectedAutoVerified} auto-verified, ${policy.projectedFailsClosed} fail closed.`}
+                  {policy.pendingCritical === 0
+                    ? ''
+                    : ' Projection only; the Night pass makes the real call.'}
+                </p>
+                <p className="tabular-nums text-muted-foreground">
+                  Outcomes so far: {policy.outcomes.autoVerified} auto-verified
+                  · {policy.outcomes.reviewedOk} reviewed ok ·{' '}
+                  {policy.outcomes.reviewedBad} reviewed bad
+                </p>
+                {policy.autoVerifiedTaskIds.length === 0 ? null : (
+                  <div className="flex flex-wrap items-center gap-1">
+                    <span className="text-muted-foreground">
+                      Auto-verified by policy:
+                    </span>
+                    {policy.autoVerifiedTaskIds.map((id) => (
+                      <Badge key={id} variant="outline" title={id}>
+                        {taskLabelFor(id) ?? 'Delegated task'}
+                      </Badge>
+                    ))}
+                  </div>
+                )}
+              </section>
             );
           })
         )}
@@ -1011,7 +1154,9 @@ function OwnerDayCard({
             </Badge>
           )}
           {restDebt === undefined ? null : (
-            <Badge variant="outline">Rest debt {Math.round(restDebt)}/100</Badge>
+            <Badge variant="outline">
+              Rest debt {Math.round(restDebt)}/100
+            </Badge>
           )}
           {statusAction === undefined ? null : (
             <Button
@@ -1276,9 +1421,37 @@ function EmployerObligationsCard({
         </div>
         {labour.unfiledMarkers.length === 0 ? null : (
           <p className="text-[10px] text-muted-foreground">
-            The engine publishes an unfiled marker per return, but not its
-            form, year, due date, countdown or penalty.
+            The engine publishes an unfiled marker per return, but not its form,
+            year, due date, countdown or penalty.
           </p>
+        )}
+        {labour.ppe === undefined ? null : (
+          <div className="space-y-0.5">
+            <p>
+              <span className="font-medium">PPE</span>{' '}
+              <span className="tabular-nums">
+                {labour.ppe.eligibleWorkers} eligible worker
+                {labour.ppe.eligibleWorkers === 1 ? '' : 's'} · hazard factor{' '}
+                {labour.ppe.factor}
+              </span>
+            </p>
+            {labour.ppe.lines.length === 0 ? (
+              <p className={`text-[10px] ${MUTED}`}>
+                No PPE stock recorded; gates that need gear will refuse.
+              </p>
+            ) : (
+              <ul className="space-y-0.5">
+                {labour.ppe.lines.map((line) => (
+                  <li key={line.ppeId} className="tabular-nums">
+                    {titleCase(line.ppeId.replace(/[_-]+/g, ' '))}:{' '}
+                    {line.allocated} of {line.quantity} unit
+                    {line.quantity === 1 ? '' : 's'} allocable
+                    {line.allocated < line.quantity ? ' · some missing' : ''}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         )}
         <div className="flex flex-wrap items-baseline gap-2">
           <span className="font-medium">Labour reserve</span>
@@ -1495,8 +1668,8 @@ function PayrollBoardCard({
             </div>
             {hold.withheldCents > 0 ? (
               <p className="text-xs text-muted-foreground">
-                Withheld pay is escrowed, not lost. The reason each line is
-                held and the task it belongs to are not published in this view.
+                Withheld pay is escrowed, not lost. The reason each line is held
+                and the task it belongs to are not published in this view.
               </p>
             ) : null}
             <p className="text-xs text-muted-foreground">
@@ -1888,8 +2061,8 @@ function DutyWeekGrid({
       </div>
       {unplaced.length === 0 ? null : (
         <p className="text-[10px] text-muted-foreground">
-          {unplaced.length} task{unplaced.length === 1 ? '' : 's'} without a
-          due day in this week, so not placed on the grid.
+          {unplaced.length} task{unplaced.length === 1 ? '' : 's'} without a due
+          day in this week, so not placed on the grid.
         </p>
       )}
     </div>
@@ -1996,6 +2169,15 @@ export function PeopleDesk({ context, actions, onOpenAction }: DeskProps) {
   const copyId = (id: string): void => {
     void navigator.clipboard?.writeText(id);
   };
+  const peopleTerms = [
+    'crew-day',
+    'fatigue',
+    'overtime',
+    'span-of-control',
+    'herd-work-day',
+  ]
+    .map((id) => GLOSSARY.find((term) => term.id === id))
+    .filter((term): term is (typeof GLOSSARY)[number] => term !== undefined);
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2">
@@ -2007,6 +2189,21 @@ export function PeopleDesk({ context, actions, onOpenAction }: DeskProps) {
         <StatChip label="Injured / ill" value={unwell} />
         <StatChip label="Certified" value={certified} />
       </div>
+
+      {peopleTerms.length === 0 ? null : (
+        <p className="flex flex-wrap items-baseline gap-1.5 text-[10px] text-muted-foreground">
+          <span className="uppercase tracking-wide">Glossary</span>
+          {peopleTerms.map((term) => (
+            <span
+              key={term.id}
+              className="rounded bg-muted px-1.5 py-0.5"
+              title={term.definition}
+            >
+              {term.term}
+            </span>
+          ))}
+        </p>
+      )}
 
       {wizardOpen ? (
         <WorkerTaskWizard
@@ -2028,6 +2225,7 @@ export function PeopleDesk({ context, actions, onOpenAction }: DeskProps) {
         members={crewById}
         actions={perWorkerActions}
         onOpenAction={onOpenAction}
+        currentDay={context.session.day}
       />
 
       <DelegationPolicyCard

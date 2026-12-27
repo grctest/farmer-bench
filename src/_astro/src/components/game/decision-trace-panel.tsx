@@ -23,8 +23,18 @@ import {
 } from '@/game/decision-trace';
 import { asRecord } from '@/game/format';
 import { explainCode } from '@/game/language';
+import { money } from '@/lib/format';
 
 // @lat: [[web-client#Web client#Components#Decision trace panel]]
+export interface TraceDelta {
+  readonly key: string;
+  readonly label: string;
+  readonly before?: number;
+  readonly after?: number;
+  readonly delta?: number;
+  readonly unit?: string;
+}
+
 export interface TraceCall {
   readonly id: string;
   readonly tool: string;
@@ -33,6 +43,7 @@ export interface TraceCall {
   readonly rejected: boolean;
   readonly errorCode?: string;
   readonly explanation?: string;
+  readonly deltas?: readonly TraceDelta[];
 }
 
 export interface TraceRound {
@@ -81,6 +92,26 @@ interface ParsedTraceEntry {
   readonly tick?: number;
   readonly day?: number;
   readonly phase?: string;
+  readonly deltas: readonly TraceDelta[];
+}
+
+function parseDelta(value: unknown): TraceDelta | undefined {
+  const record = asRecord(value);
+  const key = stringAt(record, 'key');
+  const label = stringAt(record, 'label');
+  if (key === undefined || label === undefined) return undefined;
+  const before = numberAt(record, 'before');
+  const after = numberAt(record, 'after');
+  const delta = numberAt(record, 'delta');
+  const unit = stringAt(record, 'unit');
+  return {
+    key,
+    label,
+    ...(before === undefined ? {} : { before }),
+    ...(after === undefined ? {} : { after }),
+    ...(delta === undefined ? {} : { delta }),
+    ...(unit === undefined ? {} : { unit }),
+  };
 }
 
 function parseTraceEntry(value: unknown): ParsedTraceEntry {
@@ -92,6 +123,12 @@ function parseTraceEntry(value: unknown): ParsedTraceEntry {
           typeof call === 'string' && call.trim() !== '',
       )
     : [];
+  const rawDeltas = record['deltas'];
+  const deltas = Array.isArray(rawDeltas)
+    ? rawDeltas
+        .map(parseDelta)
+        .filter((delta): delta is TraceDelta => delta !== undefined)
+    : [];
   return {
     toolCalls,
     errorCode: stringAt(record, 'errorCode'),
@@ -99,6 +136,7 @@ function parseTraceEntry(value: unknown): ParsedTraceEntry {
     tick: numberAt(record, 'tick'),
     day: numberAt(record, 'day'),
     phase: stringAt(record, 'phase'),
+    deltas,
   };
 }
 
@@ -154,6 +192,9 @@ export function buildRoundTrace(
               errorCode: entry.errorCode,
               explanation: explainCode(entry.errorCode),
             }
+          : {}),
+        ...(toolIndex === 0 && entry.deltas.length > 0
+          ? { deltas: entry.deltas }
           : {}),
       });
       if (rejected) round.rejected += 1;
@@ -323,6 +364,30 @@ function RoundCard({ round }: { round: TraceRound }) {
   );
 }
 
+function deltaValue(
+  value: number | undefined,
+  unit: string | undefined,
+): string {
+  if (value === undefined) return '';
+  return unit === 'USD' ? money(value) : String(value);
+}
+
+function deltaChange(delta: TraceDelta): string {
+  if (delta.delta === undefined) return '';
+  if (delta.unit === 'USD') {
+    return `${delta.delta > 0 ? '+' : ''}${money(delta.delta)}`;
+  }
+  const sign = delta.delta > 0 ? '+' : '';
+  return `${sign}${delta.delta}${delta.unit === undefined ? '' : ` ${delta.unit}`}`;
+}
+
+function deltaLine(delta: TraceDelta): string {
+  const before = deltaValue(delta.before, delta.unit);
+  const after = deltaValue(delta.after, delta.unit);
+  const change = deltaChange(delta);
+  return `${delta.label} ${before} → ${after}${change === '' ? '' : ` (${change})`}`;
+}
+
 function CallRow({ call }: { call: TraceCall }) {
   return (
     <li className="flex flex-wrap items-baseline gap-x-2 gap-y-1 border-b border-border/50 py-1 text-xs last:border-b-0">
@@ -341,6 +406,19 @@ function CallRow({ call }: { call: TraceCall }) {
           </span>
         </>
       ) : null}
+      {call.deltas === undefined || call.deltas.length === 0 ? null : (
+        <span className="flex basis-full flex-wrap gap-x-2 gap-y-0.5 text-[10px] text-muted-foreground">
+          {call.deltas.map((delta) => (
+            <span
+              key={delta.key}
+              className="tabular-nums"
+              title={delta.key}
+            >
+              {deltaLine(delta)}
+            </span>
+          ))}
+        </span>
+      )}
     </li>
   );
 }

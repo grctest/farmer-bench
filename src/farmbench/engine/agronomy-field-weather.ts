@@ -42,6 +42,7 @@ import type { FarmState, NoticeState } from './state/types.ts';
 import type { TickSystemContext } from './tick.ts';
 import {
   applyTileBlowout,
+  effectiveDrainageCoefficientMmPerDay,
   pondDepthMmForField,
   stampTileBlowoutSeason,
   stormTileBlowoutProbability,
@@ -194,13 +195,30 @@ export function settleFieldWeatherAndSoil(input: {
         0,
       );
       if (probability > 0 && roll < probability) {
+        const capacityBefore = effectiveDrainageCoefficientMmPerDay(drainage);
         const blown = applyTileBlowout(drainage);
+        const capacityAfter = effectiveDrainageCoefficientMmPerDay(
+          blown.field,
+        );
         // Persist the once-per-season key with the blowout; `repairTileBlowout`
         // deliberately leaves it in place so a repair cannot re-arm the roll.
-        drainage = stampTileBlowoutSeason(
-          blown.field,
-          context.completedClock.yearIndex,
-        );
+        drainage = {
+          ...stampTileBlowoutSeason(
+            blown.field,
+            context.completedClock.yearIndex,
+          ),
+          tileBlowoutDetail: {
+            cause: 'storm',
+            drainageCoefficientBeforeMmPerDay:
+              Math.round(capacityBefore * 10) / 10,
+            drainageCoefficientAfterMmPerDay:
+              Math.round(capacityAfter * 10) / 10,
+            wetSpotFraction: Math.round(drainage.wetSpotFraction * 1000) / 1000,
+            repairCostCents: blown.repairCostCents,
+            yearIndex: context.completedClock.yearIndex,
+            day: context.completedClock.day,
+          },
+        };
         const noticeId = `NOTICE-TILE-BLOWOUT-${field.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`;
         if (
           !state.notices.some((notice) => notice.id === noticeId) &&

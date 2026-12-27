@@ -43,6 +43,11 @@ export interface BuyerComparisonRow {
   readonly estimate: true;
 }
 
+/** Net quote × quantity, the labelled pre-ticket sale estimate. */
+export function projectedSaleValueCents(lot: SaleableLotView): number {
+  return Math.round(lot.netQuoteCentsPerUnit * lot.quantity);
+}
+
 const percent = (value: number): number => Math.round(value * 10_000) / 100;
 const share = (value: number): string => `${percent(value)}%`;
 
@@ -161,7 +166,8 @@ export function lotQuality(
         ? {
             label: 'Protein',
             value: 'not published',
-            reason: 'the lot view carries no protein test; an untested lot is not zero',
+            reason:
+              'the lot view carries no protein test; an untested lot is not zero',
             tone: 'muted',
           }
         : { label: 'Protein', value: `${lot.proteinPct}%` },
@@ -220,7 +226,7 @@ export function lotQuality(
     }
   }
   if (
-    (outlook?.projectedGerminationPct === undefined) &&
+    outlook?.projectedGerminationPct === undefined &&
     lot.germinationPct !== undefined &&
     lot.germinationPct !== null
   ) {
@@ -231,9 +237,19 @@ export function lotQuality(
     });
   }
   if (lot.testWeightLbPerBu !== null) {
+    const typical = lot.typicalTestWeightLbPerBu ?? null;
     lines.push({
       label: 'Test weight',
       value: `${lot.testWeightLbPerBu} lb/bu`,
+      ...(typical === null
+        ? { reason: 'catalog typical test weight not published' }
+        : {
+            reason: `catalog typical ${typical} lb/bu`,
+            tone:
+              lot.testWeightLbPerBu < typical * 0.9
+                ? ('warning' as const)
+                : ('muted' as const),
+          }),
     });
   }
   if (lot.crackedGrainPct !== undefined && lot.crackedGrainPct !== null) {
@@ -267,10 +283,21 @@ export function lotQuality(
       tone: lot.stoneLoad >= 2 ? 'warning' : 'muted',
     });
   }
+  if (
+    lot.stoneDockagePct !== undefined &&
+    lot.stoneDockagePct !== null &&
+    lot.stoneDockagePct > 0
+  ) {
+    lines.push({
+      label: 'Stones dockage',
+      value: `${Math.round(lot.stoneDockagePct * 10) / 10}%`,
+      reason: 'stone bruise dockage priced at harvest',
+      tone: 'warning',
+    });
+  }
   if (classFromProduct(lot.cropId) === 'grain') {
     lines.push(
-      lot.mycotoxinRiskIndex === undefined ||
-        lot.mycotoxinRiskIndex === null
+      lot.mycotoxinRiskIndex === undefined || lot.mycotoxinRiskIndex === null
         ? {
             label: 'Mycotoxin risk',
             value: 'no test result',
@@ -330,9 +357,7 @@ export function lotQuality(
     lines.push({
       label: 'Wet holding',
       value: `${lot.wetHoldingHours}h${limit === null ? '' : ` / ${limit}h`}${
-        extra.currentDay === undefined
-          ? ''
-          : ` (as of day ${extra.currentDay})`
+        extra.currentDay === undefined ? '' : ` (as of day ${extra.currentDay})`
       }`,
       ...(remaining === undefined
         ? { reason: 'days-to-risk not published' }
@@ -463,8 +488,12 @@ function isFlowerLot(lot: SaleableLotView): boolean {
 }
 
 export function mixingWarning(lot: SaleableLotView): string | undefined {
-  if ((lot.binMixingDockagePct ?? 0) <= 0) return undefined;
-  return `Bin mixing dockage ${share(lot.binMixingDockagePct ?? 0)}: combining lots of different quality lowers the grade.`;
+  const sharePct = lot.binMixingDockagePct ?? 0;
+  if (sharePct <= 0) return undefined;
+  const lostCents = Math.round(
+    lot.quantity * sharePct * lot.netQuoteCentsPerUnit,
+  );
+  return `Bin mixing dockage ${share(sharePct)}: combining lots of different quality lowers the grade; about ${money(lostCents)} of this lot's quote is at risk.`;
 }
 
 const DISPLAY_SCALE = 'display scale';
@@ -645,9 +674,16 @@ export function storageLotPassport(lot: {
   readonly fieldId?: string;
   readonly zoneId?: string;
   readonly cutNumber?: number;
+  readonly pledged?: boolean;
+  readonly payoffReady?: boolean;
+  readonly lienReleased?: boolean;
 }): StorageLotPassport {
   const rows: QualityLine[] = [];
   const flags: string[] = [];
+  if (lot.pledged === true) {
+    flags.push(lot.lienReleased === true ? 'lien released' : 'pledged');
+  }
+  if (lot.payoffReady === true) flags.push('payoff ready');
   const productClass = storedProductClass(lot.productId, lot.unit);
   const add = (
     label: string,
@@ -800,7 +836,10 @@ export function storageLotPassport(lot: {
     add('Wet holding', `${lot.wetHoldingHours} h`, 'warning');
   }
   if (productClass === 'grain') {
-    if (lot.mycotoxinRiskIndex === undefined || lot.mycotoxinRiskIndex === null) {
+    if (
+      lot.mycotoxinRiskIndex === undefined ||
+      lot.mycotoxinRiskIndex === null
+    ) {
       add(
         'Mycotoxin risk',
         'no test result',
@@ -887,6 +926,7 @@ export interface StorageGuidanceLot {
   readonly holdingRhPct?: number | null;
   readonly storability?: number | null;
   readonly grade?: string | null;
+  readonly aerationEquilibriumTargetPct?: number | null;
 }
 
 export interface StorageGuidance {
@@ -1172,6 +1212,7 @@ function grainGuidance(lot: StorageGuidanceLot): StorageGuidance {
   const moisture = finite(lot.moisturePct);
   const temperature = finite(lot.holdingTempC);
   const storability = finite(lot.storability);
+  const equilibriumTarget = finite(lot.aerationEquilibriumTargetPct);
   const risks: string[] = [];
   const wet = moisture !== undefined && moisture > safe;
   const hot =
@@ -1206,6 +1247,10 @@ function grainGuidance(lot: StorageGuidanceLot): StorageGuidance {
       : moisture !== undefined
         ? `At ${moisture}% the grain is within the ${safeLabel} safe band; aerate to keep it there.`
         : `Dry grain to ${safe}% moisture or below before binning, then aerate the bin.`
+  }${
+    equilibriumTarget === undefined
+      ? ''
+      : ` Aeration air targets ${equilibriumTarget}% moisture equilibrium; air that equilibrates above the grain's moisture adds water instead of drying.`
   }${dryBean ? ' Keep drying air below 35 °C (dry-bean ceiling); hotter air heat-damages the lot.' : ''}`;
   return {
     className: 'grain',

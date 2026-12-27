@@ -75,6 +75,13 @@ type StandRow = {
   readonly standGddAccrued?: number;
   readonly gddFraction?: number;
   readonly crustLossPct?: number;
+  readonly crustIncident?: {
+    readonly lastLossDay?: number;
+    readonly lastLossYearIndex?: number;
+    readonly lossCount?: number;
+    readonly lossPct?: number;
+    readonly rain48hMm?: number;
+  };
   readonly replantRecommended?: boolean;
   readonly strawFate?: string;
   readonly outlook?: StandOutlook;
@@ -339,6 +346,30 @@ function standRow(entry: unknown, index: number): StandRow | undefined {
   const standGddAccrued = numberIn(field, ['standGddAccrued']);
   const gddFraction = numberIn(field, ['gddFraction']);
   const crustLossPct = numberIn(field, ['crustLossPct', 'crust_loss_pct']);
+  const crustIncidentRecord = asRecord(field['crustIncident']);
+  const crustIncidentLastDay = numberIn(crustIncidentRecord, ['lastLossDay']);
+  const crustIncidentCount = numberIn(crustIncidentRecord, ['lossCount']);
+  const crustIncidentLossPct = numberIn(crustIncidentRecord, ['lossPct']);
+  const crustIncidentRain = numberIn(crustIncidentRecord, ['rain48hMm']);
+  const crustIncident =
+    crustIncidentLossPct === undefined &&
+    crustIncidentCount === undefined &&
+    crustIncidentLastDay === undefined
+      ? undefined
+      : {
+          ...(crustIncidentLastDay === undefined
+            ? {}
+            : { lastLossDay: crustIncidentLastDay }),
+          ...(crustIncidentCount === undefined
+            ? {}
+            : { lossCount: crustIncidentCount }),
+          ...(crustIncidentLossPct === undefined
+            ? {}
+            : { lossPct: crustIncidentLossPct }),
+          ...(crustIncidentRain === undefined
+            ? {}
+            : { rain48hMm: crustIncidentRain }),
+        };
   const replantRecommended =
     field['replantRecommended'] === true ||
     field['replant_recommended'] === true
@@ -377,6 +408,7 @@ function standRow(entry: unknown, index: number): StandRow | undefined {
     ...(standGddAccrued === undefined ? {} : { standGddAccrued }),
     ...(gddFraction === undefined ? {} : { gddFraction }),
     ...(crustLossPct === undefined ? {} : { crustLossPct }),
+    ...(crustIncident === undefined ? {} : { crustIncident }),
     ...(replantRecommended === undefined ? {} : { replantRecommended }),
     ...(strawFate === undefined ? {} : { strawFate }),
     ...(outlook === undefined ? {} : { outlook }),
@@ -748,6 +780,21 @@ export function FieldStandCard({
                           : `${round(row.crustLossPct)}% of emergence`}
                       </dd>
                     </div>
+                    {row.crustIncident === undefined ? null : (
+                      <div className="flex gap-1">
+                        <dt className={MUTED}>Crust event</dt>
+                        <dd className="tabular-nums">
+                          {row.crustIncident.lossCount ?? 0} event
+                          {(row.crustIncident.lossCount ?? 0) === 1 ? '' : 's'}
+                          {row.crustIncident.lastLossDay === undefined
+                            ? ''
+                            : ` · last day ${row.crustIncident.lastLossDay}`}
+                          {row.crustIncident.rain48hMm === undefined
+                            ? ''
+                            : ` · ${round(row.crustIncident.rain48hMm)} mm rain/48h`}
+                        </dd>
+                      </div>
+                    )}
                     {row.strawFate === undefined ? null : (
                       <div className="flex gap-1">
                         <dt className={MUTED}>Straw fate</dt>

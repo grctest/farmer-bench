@@ -110,9 +110,13 @@ function LensCard({ entry }: { entry: LensEvidenceView['entries'][number] }) {
           <span>
             Seed <strong>{entry.seed}</strong>
           </span>
-          <span>
-            Delta <strong>{signedMoney(entry.deltaCents)}</strong>
-          </span>
+          {entry.proxy === true ? (
+            <span className={MUTED}>proxy metric - no cash delta</span>
+          ) : (
+            <span>
+              Delta <strong>{signedMoney(entry.deltaCents)}</strong>
+            </span>
+          )}
           <span className={MUTED}>pair {entry.pairId}</span>
         </p>
         <HashLine label="Careful" hash={entry.carefulHash} />

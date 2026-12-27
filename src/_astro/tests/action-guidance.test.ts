@@ -211,3 +211,359 @@ describe('guidance text', () => {
     );
   });
 });
+
+describe('plant preview seed stock', () => {
+  test('compares seed on hand with the chosen seed amount', () => {
+    const ctx = context({
+      inventory: [
+        {
+          productId: 'seed-corn',
+          unit: 'seeds',
+          quantity: 100,
+          valueCents: 200,
+          lots: 1,
+        },
+      ],
+    });
+    const action = {
+      id: 'plant',
+      toolName: 'plant_field',
+      label: 'Plant a crop',
+      description: 'Put a crop in the ground.',
+      targets: [{ id: 'F-1', label: 'Field F-1' }],
+      inputs: [],
+      available: true,
+      readOnly: false,
+      propertyKeys: [],
+      suggestedValues: {},
+    } as unknown as Parameters<typeof actionSummaryLines>[0]['action'];
+    const lines = actionSummaryLines({
+      action,
+      choice: {
+        targetId: 'F-1',
+        values: { crop: 'corn', seed_units: 150, product: 'seed-corn' },
+      } as unknown as Parameters<typeof actionSummaryLines>[0]['choice'],
+      context: ctx,
+    });
+    const line = lines.find((entry) => entry.label === 'Seed on hand');
+    expect(line?.value).toContain('short 50');
+    expect(line?.tone).toBe('warning');
+  });
+});
+
+describe('harvest preview deal', () => {
+  test('shows field acres, readiness and estimated yield from published data', () => {
+    const ctx = context({
+      fields: [
+        {
+          fieldId: 'F-1',
+          acres: 40,
+          crop: { id: 'corn', stage: 'mature' },
+          gddFraction: 1,
+        },
+      ],
+      crops: [
+        {
+          cropId: 'corn',
+          name: 'Corn',
+          yieldCeiling: { quantity: 220, unit: 'bu/ac' },
+        },
+      ],
+    });
+    const action = {
+      id: 'harvest',
+      toolName: 'harvest_field',
+      label: 'Harvest a field',
+      targets: [{ id: 'F-1', label: 'Field F-1' }],
+      inputs: [],
+      available: true,
+      readOnly: false,
+    } as unknown as Parameters<typeof actionSummaryLines>[0]['action'];
+    const lines = actionSummaryLines({
+      action,
+      choice: {
+        targetId: 'F-1',
+        values: {},
+      } as unknown as Parameters<typeof actionSummaryLines>[0]['choice'],
+      context: ctx,
+    });
+    expect(lines.find((line) => line.label === 'Field size')?.value).toBe(
+      '40 ac',
+    );
+    expect(lines.find((line) => line.label === 'Harvest ready')?.value).toBe(
+      'yes',
+    );
+    expect(lines.find((line) => line.label === 'Est. yield')?.value).toBe(
+      '8800 bu est.',
+    );
+  });
+});
+
+describe('hire preview deal', () => {
+  test('shows crew count, current wage band, offer wage and shift cost', () => {
+    const ctx = context({
+      workers: [
+        { workerId: 'W-1', wageCentsPerHour: 1500, owner: false },
+        { workerId: 'W-2', wageCentsPerHour: 2200, owner: false },
+      ],
+    });
+    const action = {
+      id: 'hire-worker',
+      toolName: 'hire_worker',
+      label: 'Hire a worker',
+      targets: [],
+      inputs: [],
+      available: true,
+      readOnly: false,
+    } as unknown as Parameters<typeof actionSummaryLines>[0]['action'];
+    const lines = actionSummaryLines({
+      action,
+      choice: {
+        targetId: undefined,
+        values: { role: 'operator', hourlyWageCents: 1000 },
+      } as unknown as Parameters<typeof actionSummaryLines>[0]['choice'],
+      context: ctx,
+    });
+    expect(lines.find((line) => line.label === 'Crew now')?.value).toBe(
+      '2 workers',
+    );
+    expect(lines.find((line) => line.label === 'Current wage band')?.value).toContain(
+      '$15.00',
+    );
+    expect(lines.find((line) => line.label === 'Offer wage')?.tone).toBe(
+      'warning',
+    );
+    expect(lines.find((line) => line.label === 'Shift cost (8 h)')?.value).toBe(
+      '$80.00 est.',
+    );
+  });
+});
+
+describe('sell preview buyer terms', () => {
+  test('shows the standing band, multiplier and net at terms', () => {
+    const ctx = context({
+      inventory: [
+        { productId: 'corn', unit: 'bu', quantity: 500, valueCents: 200_000 },
+      ],
+      marketPrices: [
+        {
+          productId: 'corn',
+          priceCents: 460,
+          unit: 'bu',
+          day: 10,
+        },
+      ],
+      desks: {
+        sales: {
+          buyerTerms: {
+            standingBand: 'good',
+            blacklisted: [],
+            priceMultiplier: 0.9,
+          },
+        },
+      } as unknown as TurnContext['desks'],
+    });
+    const action = {
+      id: 'sell',
+      toolName: 'sell_product',
+      label: 'Sell product',
+      targets: [],
+      inputs: [],
+      available: true,
+      readOnly: false,
+    } as unknown as Parameters<typeof actionSummaryLines>[0]['action'];
+    const lines = actionSummaryLines({
+      action,
+      choice: {
+        targetId: undefined,
+        values: { product: 'corn', quantity: 500 },
+      } as unknown as Parameters<typeof actionSummaryLines>[0]['choice'],
+      context: ctx,
+    });
+    expect(lines.find((line) => line.label === 'Buyer terms')?.value).toContain(
+      'good · ×0.9',
+    );
+    expect(
+      lines.find((line) => line.label === 'Net at buyer terms')?.value,
+    ).toBe('$2,070.00 est.');
+  });
+});
+
+describe('plant preview planter calibration', () => {
+  test('warns when the selected planter calibration is overdue', () => {
+    const ctx = context({
+      machines: [
+        {
+          machineId: 'M-1',
+          name: 'Planter',
+          condition: 80,
+          calibration: [
+            {
+              kind: 'planter',
+              lastCalibratedDayOrdinal: 5,
+              intervalDays: 365,
+              dueDayOrdinal: 370,
+              overdue: true,
+            },
+          ],
+        },
+      ],
+    });
+    const action = {
+      id: 'plant',
+      toolName: 'plant_field',
+      label: 'Plant a crop',
+      targets: [{ id: 'F-1', label: 'Field F-1' }],
+      inputs: [],
+      available: true,
+      readOnly: false,
+    } as unknown as Parameters<typeof actionSummaryLines>[0]['action'];
+    const lines = actionSummaryLines({
+      action,
+      choice: {
+        targetId: 'F-1',
+        values: { machine_id: 'M-1' },
+      } as unknown as Parameters<typeof actionSummaryLines>[0]['choice'],
+      context: ctx,
+    });
+    const line = lines.find((entry) => entry.label === 'Planter calibration');
+    expect(line?.value).toContain('overdue');
+    expect(line?.tone).toBe('warning');
+  });
+});
+
+describe('move herd action', () => {
+  test('surfaces the engine move_herd tool with housing and paddock inputs', () => {
+    const ctx = context({
+      tools: [
+        tool({
+          name: 'move_herd',
+          domain: 'livestock',
+          action: 'move',
+          inputSchema: {
+            type: 'object',
+            properties: {
+              herdId: { type: 'string' },
+              housingId: { type: 'string' },
+              paddockId: { type: 'string' },
+            },
+          },
+        }),
+      ],
+      herds: [
+        { id: 'H-1', speciesId: 'beef_cow_calf', head: 10 },
+      ] as unknown as TurnContext['herds'],
+    });
+    const action = buildGameActions(ctx).find((entry) => entry.id === 'move-herd');
+    expect(action).toBeDefined();
+    expect(action?.targets.map((target) => target.id)).toContain('H-1');
+    expect(action?.inputs.some((input) => input.key === 'housingId')).toBe(true);
+  });
+});
+
+describe('infrastructure action catalogue', () => {
+  test('surfaces inspect, repair and dispose actions with an asset picker', () => {
+    const tools = [
+      tool({
+        name: 'inspect_infrastructure_asset',
+        domain: 'operations',
+        action: 'inspect_infrastructure',
+        inputSchema: {
+          type: 'object',
+          properties: { assetId: { type: 'string' } },
+        },
+      }),
+      tool({
+        name: 'repair_infrastructure_asset',
+        domain: 'operations',
+        action: 'repair_infrastructure',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            assetId: { type: 'string' },
+            work_order_id: { type: 'string' },
+          },
+        },
+      }),
+      tool({
+        name: 'dispose_infrastructure_asset',
+        domain: 'operations',
+        action: 'dispose_infrastructure_asset',
+        inputSchema: {
+          type: 'object',
+          properties: { assetId: { type: 'string' } },
+        },
+      }),
+    ];
+    const actions = buildGameActions(context({ tools }));
+    for (const id of [
+      'inspect-infrastructure',
+      'repair-infrastructure',
+      'dispose-infrastructure',
+    ]) {
+      const action = actions.find((entry) => entry.id === id);
+      expect(action).toBeDefined();
+      expect(action?.inputs.some((input) => input.key === 'assetId')).toBe(
+        true,
+      );
+    }
+  });
+});
+
+describe('energy conversion preview', () => {
+  test('shows capital cost, capacity after, annual revenue and payback', () => {
+    const ctx = context({
+      desks: {
+        ecology: {
+          diversified: {
+            events: 0,
+            energySites: 0,
+            digesters: 0,
+            energyQuotes: [
+              {
+                fieldId: 'F-1',
+                technology: 'solar',
+                acres: 40,
+                capitalCents: 36_000_000,
+                annualRevenueCents: 4_800_000,
+                paybackYears: 7.5,
+                capacityKw: 480,
+                affordable: false,
+              },
+            ],
+          },
+        },
+      },
+    } as unknown as Partial<TurnContext>);
+    const action = {
+      id: 'energy',
+      toolName: 'convert_field_to_energy',
+      label: 'Convert a field to energy',
+      targets: [{ id: 'F-1', label: 'Field F-1' }],
+      inputs: [],
+      available: true,
+      readOnly: false,
+    } as unknown as Parameters<typeof actionSummaryLines>[0]['action'];
+    const lines = actionSummaryLines({
+      action,
+      choice: {
+        targetId: 'F-1',
+        values: { technology: 'solar' },
+      } as unknown as Parameters<typeof actionSummaryLines>[0]['choice'],
+      context: ctx,
+    });
+    expect(
+      lines.find((entry) => entry.label === 'Capital cost')?.value,
+    ).toContain('exceeds cash');
+    expect(
+      lines.find((entry) => entry.label === 'Capacity after')?.value,
+    ).toBe('480 kW');
+    expect(
+      lines.find((entry) => entry.label === 'Annual revenue (estimate)')
+        ?.value,
+    ).toContain('/year est.');
+    expect(lines.find((entry) => entry.label === 'Payback')?.value).toBe(
+      '7.5 years',
+    );
+  });
+});

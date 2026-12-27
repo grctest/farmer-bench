@@ -1368,6 +1368,10 @@ export interface IrrigationPlannerRow {
   readonly serviceStatus?: string;
   readonly nextRejectionCode?: string;
   readonly nextRejectionReason?: string;
+  /** Engine sensor-informed irrigation advice for this field. */
+  readonly advisedMm?: number;
+  readonly adviceConfidencePct?: number;
+  readonly adviceSensorDerived?: boolean;
 }
 
 /**
@@ -1394,6 +1398,10 @@ export function irrigationPlanner(
     const window = stageWindow(record);
     const service = services.get(fieldId);
     const zone = zones.get(fieldId);
+    const advice = asRecord(record['irrigationAdvice']);
+    const advisedMm = numeric(advice['advisedMm']);
+    const adviceConfidencePct = numeric(advice['confidencePct']);
+    const adviceSensorDerived = advice['sensorDerived'] === true;
     const soilWaterMm = numeric(record['soilWaterMm']) ?? zone?.soilWaterMm;
     const fieldCapacityMm = numeric(record['fieldCapacityMm']);
     const cropRecord = asRecord(record['crop']);
@@ -1448,6 +1456,13 @@ export function irrigationPlanner(
       ...(service?.nextRejectionReason === undefined
         ? {}
         : { nextRejectionReason: service.nextRejectionReason }),
+      ...(advisedMm === undefined ? {} : { advisedMm }),
+      ...(adviceConfidencePct === undefined
+        ? {}
+        : { adviceConfidencePct }),
+      ...(advisedMm === undefined
+        ? {}
+        : { adviceSensorDerived }),
     };
   });
   return sortBy(
@@ -1469,6 +1484,10 @@ export interface AssetWatchRow {
   readonly affects: readonly string[];
   readonly enablingTool?: string;
   readonly pausedWorkOrderIds: readonly string[];
+  /** Persisted inspection day-of-year, when the engine carries one. */
+  readonly dueDay?: number;
+  /** Year-aware whole days until the deadline; negative when overdue. */
+  readonly daysUntilDue?: number;
 }
 
 const SERVICE_STATES: ReadonlySet<string> = new Set([
@@ -1510,6 +1529,8 @@ export function assetWatchRows(raw: unknown): AssetWatchRow[] {
           (id): id is string => typeof id === 'string',
         )
       : [];
+    const dueDay = numeric(record['dueDay']);
+    const daysUntilDue = numeric(record['daysUntilDue']);
     return [
       {
         assetId,
@@ -1521,6 +1542,8 @@ export function assetWatchRows(raw: unknown): AssetWatchRow[] {
           ? { enablingTool }
           : {}),
         pausedWorkOrderIds: paused,
+        ...(dueDay === undefined ? {} : { dueDay }),
+        ...(daysUntilDue === undefined ? {} : { daysUntilDue }),
       },
     ];
   });

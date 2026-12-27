@@ -48,6 +48,28 @@ export function isAdviceTopic(value: string): value is AdviceTopic {
   return (ADVICE_TOPICS as readonly string[]).includes(value);
 }
 
+/**
+ * Unit each advice topic's value is expressed in. Purpose: a reading printed
+ * without its unit cannot be read as a number, so the observation carries the
+ * topic's own unit beside the value.
+ */
+export function adviceTopicUnit(topic: string): string {
+  switch (topic) {
+    case 'price':
+    case 'basis':
+    case 'hta':
+    case 'options':
+    case 'supply_shock':
+      return 'cents/bu';
+    case 'buyer_reputation':
+      return 'score (0-100)';
+    case 'yield':
+      return 'quality-points·acres';
+    default:
+      return 'unknown';
+  }
+}
+
 // @lat: [[marketing-channels#Marketing channels#Advice-led spot decisions]]
 /** Maximum retained pending requests and dedupe keys (bounded JSON state). */
 export const MAX_PENDING_ADVICE = 24;

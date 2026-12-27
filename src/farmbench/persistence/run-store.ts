@@ -20,6 +20,7 @@ import {
   parsePersistedScore,
   parsePersistedState,
   parsePersistedToolCalls,
+  parsePersistedTranscriptDeltas,
 } from './persisted-json.ts';
 import {
   parseSnapshotRow,
@@ -88,12 +89,23 @@ export interface InferenceRequest {
  * Structural (not imported from engine/observe.ts) so persistence stays below
  * the engine in the dependency graph; TranscriptObservation is assignable.
  */
+export interface PersistedTranscriptDelta {
+  readonly key: string;
+  readonly label: string;
+  readonly before?: number;
+  readonly after?: number;
+  readonly delta?: number;
+  readonly unit?: string;
+}
+
 export interface PersistedTranscriptEntry {
   readonly tick: number;
   readonly phase: string;
   readonly round: number;
   readonly toolCalls: readonly string[];
   readonly errorCode: string | null;
+  /** Bounded state-delta readings for the call, when any scalar moved. */
+  readonly deltas?: readonly PersistedTranscriptDelta[];
 }
 
 // @lat: [[design-decisions#Design decisions#Resource discipline]]
@@ -575,7 +587,7 @@ export function openRunStore(
     /** Lists persisted transcript entries in commit order with their row order. */
     listTranscriptEntries(runId) {
       const statement = db.prepare(
-        'SELECT id, tick, phase, round, tool_calls_json, error_code FROM transcript_entry WHERE run_id = ? ORDER BY id',
+        'SELECT id, tick, phase, round, tool_calls_json, error_code, deltas_json FROM transcript_entry WHERE run_id = ? ORDER BY id',
       );
       let rows: {
         id: number;
@@ -584,6 +596,7 @@ export function openRunStore(
         round: number;
         tool_calls_json: string;
         error_code: string | null;
+        deltas_json: string | null;
       }[];
       try {
         rows = statement.all(runId) as typeof rows;
@@ -599,6 +612,13 @@ export function openRunStore(
           decodeJsonArtifact(row.tool_calls_json, `transcript ${row.id}`),
         ),
         errorCode: row.error_code,
+        ...(row.deltas_json === null
+          ? {}
+          : {
+              deltas: parsePersistedTranscriptDeltas(
+                decodeJsonArtifact(row.deltas_json, `transcript ${row.id}`),
+              ),
+            }),
       }));
     },
     /** Captures day-log/snapshot watermarks for a later truncateRunAfter. */
@@ -1219,7 +1239,7 @@ function appendTranscriptEntriesImpl(
   entries: readonly PersistedTranscriptEntry[],
 ): number | null {
   const statement = statementsFor(db).get(
-    'INSERT INTO transcript_entry (run_id, tick, phase, round, tool_calls_json, error_code, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO transcript_entry (run_id, tick, phase, round, tool_calls_json, error_code, deltas_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
   );
   let lastId: number | null = null;
   for (const entry of entries) {
@@ -1230,6 +1250,9 @@ function appendTranscriptEntriesImpl(
       entry.round,
       canonicalStringify(entry.toolCalls),
       entry.errorCode,
+      entry.deltas === undefined
+        ? null
+        : canonicalStringify(entry.deltas),
       new Date().toISOString(),
     );
     lastId = Number(result.lastInsertRowid);

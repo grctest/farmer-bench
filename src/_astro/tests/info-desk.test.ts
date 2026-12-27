@@ -16,6 +16,7 @@ function render(
     readonly information?: Record<string, unknown>;
     readonly session?: Record<string, unknown>;
     readonly records?: readonly Record<string, unknown>[];
+    readonly catalogues?: Record<string, unknown>;
   } = {},
 ): string {
   const context = {
@@ -59,6 +60,9 @@ function render(
         ...options.information,
       },
       marketReport: {},
+      ...(options.catalogues === undefined
+        ? {}
+        : { catalogues: options.catalogues }),
       ...(memory === undefined ? {} : { memory }),
     },
   } as unknown as TurnContext;
@@ -163,12 +167,14 @@ describe('info desk workbench', () => {
             ageDays: 2,
             expiresAt: { yearIndex: 1, day: 9 },
             confidence: { label: 'medium' },
+            questionFit: 'fit',
           },
         ],
       },
     });
     expect(text).toContain('year 2, day 9');
     expect(text).toContain('days left');
+    expect(text).toContain('question fit: fit');
     expect(text).not.toContain('undefined');
   });
 
@@ -210,7 +216,7 @@ describe('info desk workbench', () => {
           },
         ],
         adviceSources: [
-          { id: 'agronomist', kind: 'advisor' },
+          { id: 'agronomist', kind: 'advisor', biasScore: 0.75 },
           { id: 'grain_buyer', kind: 'advisor' },
         ],
       },
@@ -218,6 +224,8 @@ describe('info desk workbench', () => {
     expect(text).toContain('Source calibration');
     expect(text).toContain('quiet');
     expect(text).toContain('1/1');
+    expect(text).toContain('Trust');
+    expect(text).toContain('75%');
   });
 
   test('town board ranks by the published band and names its speakers', () => {
@@ -364,5 +372,121 @@ describe('info desk workbench', () => {
     expect(text).toContain('Record details');
     expect(text).toContain('Desk settings');
     expect(text).not.toContain('undefined');
+  });
+});
+
+describe('info desk delivered lag and charged fee', () => {
+  test('shows the delivered lag and waived fee when the subscription covers the read', () => {
+    const text = render('inbox', [], undefined, {
+      information: {
+        adviceReads: [
+          {
+            id: 'READ-2',
+            sourceId: 'agronomist',
+            topic: 'spray window',
+            ageDays: 1,
+            expiresAt: { yearIndex: 0, day: 9 },
+            lagDays: 3,
+            deliveredLagDays: 0,
+            costCents: 5000,
+            chargedCostCents: 0,
+            accuracy: 0.7,
+            bias: 0.1,
+            confidence: { accuracy: 0.7, bias: 0.1, label: 'medium' },
+          },
+        ],
+      },
+    });
+    expect(text).toContain('0 days delivered (list 3)');
+    expect(text).toContain('waived (list $50.00)');
+    expect(text).not.toContain('Source price');
+  });
+});
+
+describe('info desk subscription lag', () => {
+  test('the subscription shelf names the lag each plan removes', () => {
+    const text = render('sources', [], undefined, {
+      information: {
+        availableSubscriptions: [
+          {
+            id: 'market_news',
+            costCents: 24000,
+            noiseMultiplier: 0.65,
+            durationDays: 365,
+            coveredSourceIds: ['market_analyst'],
+            enablingTool: 'subscribe',
+            lagReductionDays: 1,
+          },
+          {
+            id: 'weather_premium',
+            costCents: 18000,
+            noiseMultiplier: 0.6,
+            durationDays: 365,
+            coveredSourceIds: ['paid_weather_service'],
+            enablingTool: 'subscribe',
+            lagReductionDays: 0,
+          },
+          {
+            id: 'no_lag_published',
+            costCents: 1000,
+            noiseMultiplier: 1,
+            durationDays: 30,
+            coveredSourceIds: [],
+            enablingTool: 'subscribe',
+          },
+        ],
+      },
+    });
+    expect(text).toContain('shortens covered advice lag by 1 day');
+    expect(text).toContain('does not shorten advice lag');
+    expect(text).toContain('lag reduction not published');
+  });
+});
+
+describe('info desk subscription expiry year', () => {
+  test('the expiring banner and row name the expiry year', () => {
+    const text = render('sources', [], undefined, {
+      records: [
+        {
+          kind: 'subscription',
+          id: 'market_news',
+          fields: {
+            expiresDay: 10,
+            expiresYearIndex: 0,
+            durationDays: 365,
+          },
+        },
+      ],
+    });
+    expect(text).toContain('day 10 of year 1');
+    expect(text).toContain('expires in 7 days on day 10 of year 1');
+  });
+});
+
+describe('info desk sensor shelf', () => {
+  test('compares the published sensor models with price, coverage and noise', () => {
+    const text = render('sources', [], undefined, {
+      catalogues: {
+        sensors: [
+          {
+            id: 'soil-probe-1',
+            name: 'Soil probe',
+            kind: 'soil_probe',
+            costCents: 12000,
+            installOwnerHours: 0.5,
+            coverageAcres: 80,
+            lifetimeDays: 1200,
+            noiseMultiplier: 0.7,
+            description: 'Tracks moisture at depth.',
+          },
+        ],
+      },
+    });
+    expect(text).toContain('Sensor shelf');
+    expect(text).toContain('Soil probe');
+    expect(text).toContain('$120.00');
+    expect(text).toContain('80 ac');
+    expect(text).toContain('×0.7');
+    expect(text).toContain('1200 days');
   });
 });

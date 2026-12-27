@@ -692,3 +692,14 @@ describe('plantingWindows', () => {
     expect(plantingWindows({ name: 'Corn' })).toEqual({});
   });
 });
+
+describe('harvest readiness test weight', () => {
+  test('surfaces the engine quality-split test weight', () => {
+    const readiness = harvestReadiness({
+      id: 'F-1',
+      crop: { id: 'corn', stage: 'mature' },
+      explain: { qualitySplit: { testWeight: 58 } },
+    });
+    expect(readiness.reasons.join(' ')).toContain('Test weight 58');
+  });
+});

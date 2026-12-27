@@ -200,6 +200,14 @@ CREATE INDEX IF NOT EXISTS idx_day_log_dedup
   ON day_log (run_id, tick, phase, payload_json);
  `,
   },
+  {
+    // Decision-trace state deltas: the bounded before/after readings a call
+    // moved, so the trace panel can show what changed rather than the tool name.
+    version: 11,
+    sql: `
+ALTER TABLE transcript_entry ADD COLUMN deltas_json TEXT;
+`,
+  },
 ] as const;
 
 /** Asserts the migration list is contiguous and ordered: version === index + 1.

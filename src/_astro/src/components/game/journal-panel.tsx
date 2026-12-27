@@ -13,7 +13,7 @@ import type {
   TurnContext,
   TurnResultView,
 } from '@/api/types.ts';
-import { AlertRow, Receipt } from '@/components/common/game-ui';
+import { AlertRow, CopyButton, Receipt } from '@/components/common/game-ui';
 import { Badge } from '@/components/ui/badge';
 import {
   Card,
@@ -580,12 +580,20 @@ function InboxEntryContent({
       {entry.stateHash === undefined && links.length === 0 ? null : (
         <div className="mt-1 flex flex-wrap items-center gap-1">
           {entry.stateHash === undefined ? null : (
-            <span
-              className="rounded border px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"
-              title={entry.stateHash}
-            >
-              state {shortHash(entry.stateHash)}
-            </span>
+            <>
+              <span
+                className="rounded border px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"
+                title={entry.stateHash}
+              >
+                state {shortHash(entry.stateHash)}
+              </span>
+              <CopyButton
+                value={entry.stateHash}
+                label="Copy"
+                ariaLabel="Copy state hash"
+                className="rounded border px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-muted"
+              />
+            </>
           )}
           {journalRow === undefined || onOpenJournalRow === undefined ? null : (
             <button
@@ -805,7 +813,7 @@ function alertCauseChain(alert: unknown): readonly string[] {
     : [];
 }
 
-function AlertsTab({
+export function AlertsTab({
   alerts,
   records,
   onOpenRecord,
@@ -833,12 +841,23 @@ function AlertsTab({
       : ordered.filter((alert) => alertZone(alert) === zoneFilter);
   const shown = showAll ? matching : matching.slice(0, ALERT_LIMIT);
   const folded = alerts.length - ordered.length;
+  const severityCounts = new Map<string, number>();
+  for (const alert of alerts) {
+    const severity = asRecord(alert)['severity'];
+    if (typeof severity !== 'string') continue;
+    severityCounts.set(severity, (severityCounts.get(severity) ?? 0) + 1);
+  }
+  const severitySummary = [...severityCounts.entries()]
+    .map(([severity, count]) => `${count} ${severity}`)
+    .join(' · ');
   return (
     <>
       <p className="text-[10px] text-muted-foreground">
-        {alerts.length} alerts, ranked critical first
+        Source: engine alert feed · {alerts.length} alerts, ranked critical
+        first
         {folded === 0 ? '' : `; ${folded} duplicate rows folded`}
         {zones.length === 0 ? '' : `; ${zones.length} zones`}
+        {severitySummary === '' ? '' : ` · ${severitySummary}`}
       </p>
       {zones.length < 2 ? null : (
         <label className="flex items-center gap-1 text-[10px]">
@@ -868,6 +887,11 @@ function AlertsTab({
           const kind = record['kind'];
           const chain = alertCauseChain(alert);
           const zone = alertZone(alert);
+          const requires = record['requires'];
+          const remedy =
+            typeof requires === 'string' && requires.length > 0
+              ? requires
+              : undefined;
           const alertTool =
             typeof enablingTool === 'string' ? enablingTool : undefined;
           return (
@@ -890,7 +914,9 @@ function AlertsTab({
                   ? {}
                   : { onOpenTool: () => onOpenTool?.(alertTool ?? '') })}
               />
-              {zone === undefined && chain.length === 0 ? null : (
+              {zone === undefined &&
+              chain.length === 0 &&
+              remedy === undefined ? null : (
                 <div className="mt-0.5 flex flex-wrap items-baseline gap-1 pl-2 text-[10px] text-muted-foreground">
                   {zone === undefined ? null : (
                     <span className="rounded border px-1 py-0.5">
@@ -899,6 +925,9 @@ function AlertsTab({
                   )}
                   {chain.length === 0 ? null : (
                     <span>cause: {chain.join(' ← ')}</span>
+                  )}
+                  {remedy === undefined ? null : (
+                    <span>requires: {remedy}</span>
                   )}
                 </div>
               )}
@@ -1042,13 +1071,6 @@ function DeadlinesTab({
 
 const NOTICE_LIMIT = 10;
 
-function copyText(value: string): void {
-  if (typeof navigator === 'undefined' || navigator.clipboard === undefined) {
-    return;
-  }
-  void navigator.clipboard.writeText(value);
-}
-
 /**
  * Engine notices with the truthful total beside the visible slice. The total
  * comes from the engine, never from the rows on screen, and no severity is
@@ -1063,6 +1085,7 @@ export function NoticesTab({
 }: {
   notices: readonly {
     readonly id: string;
+    readonly code?: string;
     readonly message: string;
     readonly day: number;
     readonly phase: string;
@@ -1094,21 +1117,25 @@ export function NoticesTab({
   const shown = showAll ? matching : matching.slice(-NOTICE_LIMIT);
   return (
     <div className="space-y-1 text-xs">
-      <p className="flex flex-wrap items-baseline gap-1">
+      <p className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
         <span className="font-semibold tabular-nums">{total}</span>
         <span>notices</span>
-        <span className="text-muted-foreground">
-          - showing the newest {shown.length} of {matching.length} matching
+        <span className="tabular-nums text-muted-foreground">
+          showing the newest {shown.length} of {matching.length} matching
           {matching.length === notices.length
             ? ', by id'
             : ` (${notices.length} kept), by id`}
-          {dropped === undefined || dropped === 0
-            ? ''
-            : `; ${dropped} dropped by the engine cap`}
-          {actionable === undefined || actionable === 0
-            ? ''
-            : `; ${actionable} carry an action`}
         </span>
+        {dropped === undefined || dropped === 0 ? null : (
+          <Badge variant="destructive" className="tabular-nums">
+            {dropped} dropped by the engine cap
+          </Badge>
+        )}
+        {actionable === undefined || actionable === 0 ? null : (
+          <Badge variant="outline" className="tabular-nums">
+            {actionable} carry an action
+          </Badge>
+        )}
       </p>
       <div className="flex flex-wrap items-center gap-2 text-[10px]">
         {years.length < 2 ? null : (
@@ -1163,16 +1190,18 @@ export function NoticesTab({
                 <span className="select-text font-mono text-[10px] text-muted-foreground">
                   {notice.id}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => copyText(notice.id)}
-                  className="rounded border px-1 py-0.5 text-[10px] text-muted-foreground hover:bg-muted"
-                >
-                  Copy id
-                </button>
+                <CopyButton value={notice.id} label="Copy id" />
                 <span className="min-w-0 flex-1" title={notice.message}>
                   {notice.message}
                 </span>
+                {notice.code === undefined ? null : (
+                  <span
+                    className="rounded border px-1 py-0.5 text-[10px] text-muted-foreground"
+                    title={notice.code}
+                  >
+                    {explainCode(notice.code)}
+                  </span>
+                )}
                 <span className="tabular-nums text-[10px] text-muted-foreground">
                   {notice.yearIndex === undefined
                     ? ''

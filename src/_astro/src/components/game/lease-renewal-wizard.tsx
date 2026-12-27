@@ -5,7 +5,12 @@ import { PreviewPanel } from '@/components/common/game-flows';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { negotiationDesk } from '@/game/desk-views';
-import { leaseChoices, leaseNegotiations, leasePlan } from '@/game/lease-plan';
+import {
+  leaseChoices,
+  leaseLandlordLabel,
+  leaseNegotiations,
+  leasePlan,
+} from '@/game/lease-plan';
 import type { GameActionView } from '@/game/types';
 import { initialWizard, wizardReducer } from '@/game/wizard';
 import { money, titleCase } from '@/lib/format';
@@ -62,7 +67,17 @@ export function LeaseRenewalWizard({
   const leases = leaseChoices(context.records);
   const [leaseId, setLeaseId] = useState<string | undefined>(leases[0]?.id);
   const [term, setTerm] = useState<number>(3);
+  const [rentText, setRentText] = useState<string | undefined>(undefined);
   const lease = leases.find((entry) => entry.id === leaseId);
+  const rentEntry = Object.entries(lease?.fields ?? {}).find(
+    ([key, value]) =>
+      /rent/i.test(key) && /cents$/i.test(key) && typeof value === 'number',
+  );
+  const currentRentCents =
+    rentEntry === undefined ? undefined : (rentEntry[1] as number);
+  const rentValue =
+    rentText ??
+    (currentRentCents === undefined ? '' : String(currentRentCents / 100));
   const candidates = actions.filter((entry) =>
     ACTION.test(`${entry.toolName} ${entry.label}`),
   );
@@ -92,6 +107,11 @@ export function LeaseRenewalWizard({
     typeof lease?.fields['landlordId'] === 'string'
       ? lease.fields['landlordId']
       : undefined;
+  const landlordLabel = leaseLandlordLabel(
+    lease,
+    context.desks?.community?.neighbours ?? [],
+    context.records,
+  );
   const openPrefill: Record<string, unknown> =
     openNegotiation === undefined || lease === undefined
       ? {}
@@ -119,6 +139,15 @@ export function LeaseRenewalWizard({
     if (leaseKey !== undefined) prefill[leaseKey] = lease.id;
     const termKey = action.propertyKeys.find((key) => TERM_KEY.test(key));
     if (termKey !== undefined) prefill[termKey] = term;
+    const rentKey = action.propertyKeys.find((key) => /rent/i.test(key));
+    if (rentKey !== undefined && rentValue.length > 0) {
+      const parsed = Number(rentValue);
+      if (Number.isFinite(parsed) && parsed >= 0) {
+        prefill[rentKey] = /cents/i.test(rentKey)
+          ? Math.round(parsed * 100)
+          : parsed;
+      }
+    }
     onOpenAction(action.id, prefill);
     onClose();
   };
@@ -144,11 +173,16 @@ export function LeaseRenewalWizard({
       preview={
         <PreviewPanel
           state="estimate"
-          lines={plan.lines.map((line) => ({
-            label: line.label,
-            value: line.value,
-            ...(line.tone === undefined ? {} : { tone: line.tone }),
-          }))}
+          lines={[
+            ...plan.lines.map((line) => ({
+              label: line.label,
+              value: line.value,
+              ...(line.tone === undefined ? {} : { tone: line.tone }),
+            })),
+            ...(landlordLabel === undefined
+              ? []
+              : [{ label: 'Landlord', value: landlordLabel }]),
+          ]}
           note={
             action === undefined
               ? 'No lease action matches right now, so the renewal form cannot be opened.'
@@ -188,12 +222,15 @@ export function LeaseRenewalWizard({
                     onClick={() => setLeaseId(entry.id)}
                     className="flex w-full flex-wrap items-baseline gap-2 rounded px-2 py-1 text-left text-xs hover:bg-muted aria-pressed:bg-muted"
                   >
-                    <span className="font-mono">{entry.id}</span>
-                    {entry.label === undefined ? null : (
-                      <span className="text-muted-foreground">
-                        {entry.label}
-                      </span>
-                    )}
+                    <span className="font-medium">
+                      {entry.label ?? titleCase(entry.kind)}
+                    </span>
+                    <span
+                      className="font-mono text-[10px] text-muted-foreground"
+                      title={entry.id}
+                    >
+                      {entry.id}
+                    </span>
                     <span className="text-muted-foreground">{entry.kind}</span>
                     {entry.status === undefined ? null : (
                       <Badge variant="outline" className="ml-auto">
@@ -204,6 +241,26 @@ export function LeaseRenewalWizard({
                 </li>
               ))}
             </ul>
+          )}
+          {lease === undefined ? null : (
+            <label className="block text-[10px] uppercase tracking-wide text-muted-foreground">
+              Annual rent ($/season)
+              <input
+                type="number"
+                min={0}
+                step="any"
+                aria-label="Annual rent in dollars per season"
+                className="mt-0.5 w-full rounded border bg-background px-2 py-1 text-xs normal-case tracking-normal"
+                value={rentValue}
+                onChange={(event) => setRentText(event.target.value)}
+              />
+              {currentRentCents === undefined ? null : (
+                <span className="mt-0.5 block text-[10px] normal-case tracking-normal text-muted-foreground">
+                  Current rent {money(currentRentCents)} per season; the engine
+                  settles the final terms.
+                </span>
+              )}
+            </label>
           )}
           {lease === undefined ? null : (
             <div className="mt-3 space-y-1 border-t pt-2">

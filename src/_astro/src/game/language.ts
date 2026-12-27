@@ -283,6 +283,8 @@ const CODE_TEXT: Record<string, string> = {
     'Rebreeding is overdue; days open are costing you. Breed or check the herd.',
   REBREEDING_TOO_SOON:
     'It is too soon to rebreed this herd. Wait for the recovery window.',
+  RELEASED_TODAY:
+    'That beneficial was already released on this field today. Wait a day before releasing it again.',
   DYSTOCIA: 'A difficult birth is in progress. Assist the calving.',
   CALVING_RISK:
     'The dam-side calving risk is high. Check the sire/dam match before the due date.',
@@ -974,6 +976,8 @@ const CODE_TEXT: Record<string, string> = {
     'That tillage pass conflicts with the field tillage system. Check the system setting.',
   TOOL_NOT_AVAILABLE:
     'That tool is not available in this phase. Try it when its phase opens.',
+  TRAFFICABILITY:
+    'The ground is too wet to carry the sprayer or harvester. Wait for it to dry or improve drainage.',
   TYRES_UNCALIBRATED:
     'The tyres are uncalibrated. Calibrate them for accurate speed and load.',
   UNAUTHORIZED_BINDING:
@@ -1176,6 +1180,59 @@ export function nextValidAction(code: string | undefined): string | undefined {
   return sentences.length > 1 ? sentences.slice(1).join(' ') : text;
 }
 
+/** One engine validation check as the runtime publishes it. */
+export interface CheckIssue {
+  readonly path: string;
+  readonly message: string;
+}
+
+/** Per-check wording for the schema checks the dispatcher emits. */
+const CHECK_TEXT: readonly {
+  readonly pattern: RegExp;
+  readonly text: string;
+}[] = [
+  { pattern: /^must be >= (-?[\d.]+)$/i, text: 'must be at least $1' },
+  { pattern: /^must be <= (-?[\d.]+)$/i, text: 'must be at most $1' },
+  { pattern: /^must be > (-?[\d.]+)$/i, text: 'must be more than $1' },
+  { pattern: /^must be < (-?[\d.]+)$/i, text: 'must be less than $1' },
+  {
+    pattern: /^must be equal to one of the allowed values$/i,
+    text: 'choose one of the listed options',
+  },
+  { pattern: /^must be integer$/i, text: 'must be a whole number' },
+  { pattern: /^must be number$/i, text: 'must be a number' },
+  { pattern: /^must be string$/i, text: 'must be text' },
+  { pattern: /^must be boolean$/i, text: 'must be yes or no' },
+  { pattern: /^must be array$/i, text: 'must be a list' },
+  { pattern: /^must be object$/i, text: 'must be a record' },
+  {
+    pattern: /^must NOT have additional properties$/i,
+    text: 'this argument is not accepted',
+  },
+  { pattern: /^must match pattern/i, text: 'not in the expected format' },
+  {
+    pattern: /^must NOT be longer than (\d+) characters?$/i,
+    text: 'must be $1 characters or fewer',
+  },
+];
+
+/**
+ * Names one schema check on the field the player is looking at. A message the
+ * table does not know keeps the engine's own wording instead of a guess.
+ */
+export function explainCheck(issue: CheckIssue): string {
+  const field =
+    issue.path === '/' || issue.path === ''
+      ? 'This call'
+      : issue.path.replace(/^\//, '').replaceAll('/', '.');
+  const known = CHECK_TEXT.find((entry) => entry.pattern.test(issue.message));
+  const message =
+    known === undefined
+      ? issue.message
+      : issue.message.replace(known.pattern, known.text);
+  return `${field}: ${message}.`;
+}
+
 export function toolCategory(tool: string): JournalCategory {
   const name = tool.toLowerCase();
   if (
@@ -1193,7 +1250,7 @@ export function toolCategory(tool: string): JournalCategory {
     return 'animals';
   }
   if (
-    /(market|sell|buy|price|financ|loan|ledger|tax|contract|elevator|input|rent|lease|insurance|farm-plan|variance)/.test(
+    /(market|sell|buy|price|financ|loan|ledger|tax|contract|elevator|input|rent|lease|insurance|farm[-_]plan|variance)/.test(
       name,
     )
   ) {

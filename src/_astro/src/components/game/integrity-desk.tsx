@@ -328,9 +328,30 @@ function GuardSummary({ guards }: { guards: DeskProps['context']['guards'] }) {
 /**
  * Boundary verdicts: the engine throws on the first invariant violation and
  * publishes no per-boundary pass rows, so each mutation gate says exactly that
- * instead of borrowing a pass colour.
+ * instead of borrowing a pass colour. Domain invariant verdicts, when the turn
+ * context publishes them, are listed per domain with their own pass/fail.
  */
-function BoundaryCard() {
+function BoundaryCard({
+  verdicts,
+  uniquenessChecks,
+}: {
+  verdicts?: readonly {
+    readonly domain: string;
+    readonly ok: boolean;
+    readonly error?: string;
+  }[];
+  uniquenessChecks?: readonly {
+    readonly collection: string;
+    readonly count: number;
+    readonly unique: boolean;
+    readonly duplicates?: readonly string[];
+  }[];
+}) {
+  const [pickedDomain, setPickedDomain] = useState<string>('');
+  const failedDomains = verdicts?.filter((verdict) => !verdict.ok) ?? [];
+  const picked = verdicts?.find((verdict) => verdict.domain === pickedDomain);
+  const uniqueCount =
+    uniquenessChecks?.filter((check) => check.unique).length ?? 0;
   const rows = [
     {
       label: 'Tool commit',
@@ -347,7 +368,8 @@ function BoundaryCard() {
     {
       label: 'Reload',
       owner: 'Snapshot loader',
-      reason: 'a snapshot read validates the saved state but records no verdict',
+      reason:
+        'a snapshot read validates the saved state but records no verdict',
     },
   ] as const;
   return (
@@ -358,12 +380,21 @@ function BoundaryCard() {
           <span className={`text-[10px] uppercase tracking-wide ${MUTED}`}>
             mutation gate
           </span>
-          <Badge variant="outline">no verdict published</Badge>
+          {verdicts === undefined ? (
+            <Badge variant="outline">no verdict published</Badge>
+          ) : (
+            <Badge
+              variant={failedDomains.length === 0 ? 'secondary' : 'destructive'}
+            >
+              {verdicts.length - failedDomains.length} / {verdicts.length}{' '}
+              domains pass
+            </Badge>
+          )}
         </div>
         <table className="w-full text-xs">
           <caption className="pb-1 text-left text-[10px] uppercase tracking-wide text-muted-foreground">
-            Three mutation boundaries; each verdict is what the engine publishes,
-            never a borrowed pass
+            Three mutation boundaries; each verdict is what the engine
+            publishes, never a borrowed pass
           </caption>
           <thead>
             <tr className="border-b text-left text-muted-foreground">
@@ -383,7 +414,10 @@ function BoundaryCard() {
           </thead>
           <tbody>
             {rows.map((row) => (
-              <tr key={row.label} className="border-t border-border/50 align-top">
+              <tr
+                key={row.label}
+                className="border-t border-border/50 align-top"
+              >
                 <th scope="row" className="py-1 text-left font-normal">
                   {row.label}
                 </th>
@@ -411,6 +445,109 @@ function BoundaryCard() {
             ))}
           </tbody>
         </table>
+        {verdicts === undefined ? null : (
+          <div className="space-y-1">
+            <h4 className="text-xs font-medium">Domain invariant verdicts</h4>
+            <table className="w-full text-xs">
+              <caption className="pb-1 text-left text-[10px] uppercase tracking-wide text-muted-foreground">
+                Per-domain invariant checks evaluated against the current state
+                (stateInvariantVerdicts); a failing domain names its error.
+              </caption>
+              <thead>
+                <tr className="border-b text-left text-muted-foreground">
+                  <th scope="col" className="py-1 font-medium">
+                    Domain
+                  </th>
+                  <th scope="col" className="py-1 font-medium">
+                    Verdict
+                  </th>
+                  <th scope="col" className="py-1 font-medium">
+                    Error
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {verdicts.map((verdict) => (
+                  <tr
+                    key={verdict.domain}
+                    className="border-t border-border/50 align-top"
+                  >
+                    <th scope="row" className="py-1 text-left font-normal">
+                      {titleCase(verdict.domain)}
+                    </th>
+                    <td className="py-1">
+                      <Badge variant={verdict.ok ? 'secondary' : 'destructive'}>
+                        {verdict.ok ? 'pass' : 'fail'}
+                      </Badge>
+                    </td>
+                    <td className="py-1 text-muted-foreground">
+                      {verdict.error ?? '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {verdicts === undefined ? null : (
+          <div className="space-y-1">
+            <label className="flex flex-wrap items-center gap-1.5 text-xs">
+              <span className="font-medium">Boundary picker</span>
+              <select
+                aria-label="Pick a boundary domain"
+                value={pickedDomain}
+                onChange={(event) => setPickedDomain(event.target.value)}
+                className="rounded border bg-background px-1.5 py-0.5 text-xs"
+              >
+                <option value="">Choose a domain…</option>
+                {verdicts.map((verdict) => (
+                  <option key={verdict.domain} value={verdict.domain}>
+                    {verdict.domain}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {picked === undefined ? null : (
+              <p className="text-xs text-muted-foreground">
+                Caller chain: assertStateInvariants →{' '}
+                <span className="font-medium">{picked.domain}</span> ·{' '}
+                {picked.ok
+                  ? 'pass'
+                  : `fail${picked.error === undefined ? '' : `: ${picked.error}`}`}
+              </p>
+            )}
+          </div>
+        )}
+        {uniquenessChecks === undefined ? null : (
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <h4 className="text-xs font-medium">Collection uniqueness</h4>
+              <Badge
+                variant={
+                  uniqueCount === uniquenessChecks.length
+                    ? 'secondary'
+                    : 'destructive'
+                }
+              >
+                {uniqueCount} of {uniquenessChecks.length} collections unique
+              </Badge>
+            </div>
+            <ul className="space-y-0.5 text-[11px]">
+              {uniquenessChecks
+                .filter((check) => !check.unique)
+                .map((check) => (
+                  <li key={check.collection} className="text-destructive">
+                    {check.collection}: duplicate{' '}
+                    {(check.duplicates ?? []).join(', ')}
+                  </li>
+                ))}
+            </ul>
+            <p className="text-[11px] text-muted-foreground">
+              Every identity collection the invariant sweep checks is listed;
+              counts and duplicates come from the engine.
+            </p>
+          </div>
+        )}
         <p className={`text-xs ${MUTED}`}>
           Advisory boundaries (the link chains above) are presence only and are
           never shown as a pass. The invalid-order probe is not available: no
@@ -534,9 +671,7 @@ function DomainCoverageCard({
                   <div className="flex flex-wrap items-baseline gap-1.5">
                     <span className="font-medium">{entry.label}</span>
                     <Badge variant="outline">{plainId(entry.tool)}</Badge>
-                    <span className={`text-[10px] ${MUTED}`}>
-                      {entry.tool}
-                    </span>
+                    <span className={`text-[10px] ${MUTED}`}>{entry.tool}</span>
                     <span className={`ml-auto ${MUTED}`}>#{entry.rank}</span>
                   </div>
                   <p className={MUTED}>
@@ -586,6 +721,19 @@ function LedgerCard({
     )
     .reduce((sum, row) => sum + row.balanceCents, 0);
   const difference = debitTotal - creditTotal;
+  // Postings are the engine's own ledger rows: counting the entry lines per
+  // account shows a repeat charge without re-deriving the amount.
+  const postingsByAccount = (() => {
+    const counts = new Map<string, number>();
+    for (const posting of ledger?.postings ?? []) {
+      for (const entry of posting.entries) {
+        counts.set(entry.accountId, (counts.get(entry.accountId) ?? 0) + 1);
+      }
+    }
+    return [...counts.entries()].sort(
+      (left, right) => right[1] - left[1] || left[0].localeCompare(right[0]),
+    );
+  })();
   const trialRows = [
     ['Account', 'Type', 'Balance (USD)'],
     ...nonZero.map((row) => [
@@ -655,6 +803,15 @@ function LedgerCard({
                 A difference is shown, never adjusted: cash on hand and the cash
                 account disagree.
               </p>
+              {typeof ledger.asOfDay === 'number' ? (
+                <p className={`mt-0.5 ${MUTED}`}>
+                  Checked at day {ledger.asOfDay}
+                  {typeof ledger.asOfTick === 'number'
+                    ? `, tick ${ledger.asOfTick}`
+                    : ''}
+                  .
+                </p>
+              ) : null}
             </div>
             <table className="w-full text-xs tabular-nums">
               <caption className="pb-1 text-left text-[10px] uppercase tracking-wide text-muted-foreground">
@@ -774,11 +931,33 @@ function LedgerCard({
                           )
                           .join(' · ')}
                       </p>
+                      {posting.cashBeforeCents === undefined ||
+                      posting.cashAfterCents === undefined ||
+                      posting.cashDeltaCents === undefined ? null : (
+                        <p className="text-[10px] text-muted-foreground">
+                          Cash before {money(posting.cashBeforeCents)} · delta{' '}
+                          {posting.cashDeltaCents >= 0 ? '+' : ''}
+                          {money(posting.cashDeltaCents)} · after{' '}
+                          {money(posting.cashAfterCents)}
+                        </p>
+                      )}
                     </li>
                   );
                 })}
               </ul>
             </div>
+            {postingsByAccount.length === 0 ? null : (
+              <div>
+                <h4 className={HEADING}>Postings by account</h4>
+                <ul className="flex flex-wrap gap-1 text-xs">
+                  {postingsByAccount.map(([accountId, count]) => (
+                    <li key={accountId} className="rounded border px-1.5 py-0.5">
+                      {plainId(accountId)} ×{count}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <div className="rounded border px-2 py-1 text-xs">
               <p className="font-medium">Night settlement</p>
               <p className={MUTED}>
@@ -998,10 +1177,7 @@ function CarryoverCard({
                     key={`${id}-${index}`}
                     className="border-t border-border/50"
                   >
-                    <th
-                      scope="row"
-                      className="py-1 text-left font-normal"
-                    >
+                    <th scope="row" className="py-1 text-left font-normal">
                       {plainId(id)}
                     </th>
                     <td className="py-1">
@@ -1117,9 +1293,8 @@ export function ProbeFamilyCard({
         <p className="text-[11px] text-muted-foreground">{family.question}</p>
         {status === 'not-published' ? (
           <p className="text-xs text-muted-foreground">
-            Not published - the server has no dry-run endpoint. The action
-            dialog previews an isolated copy, but no witness of the attempt is
-            kept.
+            Not published - the preview endpoint can try an order against an
+            isolated copy, but no dry-run receipt is kept as a journal witness.
           </p>
         ) : family.id === 'phase-lock' ? (
           lock === undefined ? (
@@ -1460,6 +1635,9 @@ export function FindingsCard({
                       {record.reportedAt === undefined
                         ? ''
                         : ` · reported ${record.reportedAt.slice(0, 10)}`}
+                      {record.receiptId === undefined
+                        ? ''
+                        : ` · receipt ${record.receiptId}`}
                     </span>
                   )}
                 </div>
@@ -1551,6 +1729,7 @@ export function IntegrityDesk({
       ? {}
       : { cashDifferenceCents: cashDifference }),
     duplicates: dedupe,
+    ...(attempts.has('dry-run') ? { dryRunHeld: true } : {}),
   });
   const openFindings = findings.filter(
     (finding) => findingRecords[finding.id] === undefined,
@@ -1573,6 +1752,39 @@ export function IntegrityDesk({
     void navigator.clipboard?.writeText(
       `Integrity finding: ${finding.title}\n${finding.detail}`,
     );
+    const runRef = context.session.runRef;
+    if (typeof runRef !== 'string' || runRef.length === 0) return;
+    void fetch(`/api/runs/${encodeURIComponent(runRef)}/mismatch-report`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        findingId: finding.id,
+        title: finding.title,
+        detail: finding.detail,
+      }),
+    })
+      .then((response) =>
+        response.ok
+          ? (response.json() as Promise<{ receiptId?: string }>)
+          : undefined,
+      )
+      .then((payload) => {
+        const receiptId =
+          typeof payload?.receiptId === 'string'
+            ? payload.receiptId
+            : undefined;
+        if (receiptId === undefined) return;
+        setFindingRecords(
+          markFindingReported(
+            storage,
+            sessionId,
+            finding.id,
+            new Date().toISOString(),
+            receiptId,
+          ),
+        );
+      })
+      .catch(() => undefined);
   };
   const needle = query.trim().toLowerCase();
   const select = (record: EntityRecordView) => setPicked(tok(record));
@@ -1646,7 +1858,10 @@ export function IntegrityDesk({
             </CardContent>
           </Card>
           <GuardSummary guards={context.guards} />
-          <BoundaryCard />
+          <BoundaryCard
+            verdicts={context.boundaryVerdicts}
+            uniquenessChecks={context.uniquenessChecks}
+          />
           <DomainCoverageCard
             coverage={context.desks?.domainCoverage}
             opportunities={context.opportunities}
@@ -2205,6 +2420,14 @@ export function IntegrityDesk({
             heading: 'Probe families',
             body: (
               <div className="grid gap-2">
+                {attempts.size === 0 ? (
+                  <p className="rounded border px-2 py-1 text-xs text-muted-foreground">
+                    Your farm is checked before every change. No audit yet -
+                    start a seeded season and try one probe to see the
+                    boundaries run; untried families stay untried rather than
+                    borrowing a pass.
+                  </p>
+                ) : null}
                 {PROBE_FAMILIES.map((family) => {
                   const attempt = attempts.get(family.id);
                   if (family.id === 'phase-lock' && locks.length > 1) {
@@ -2232,7 +2455,9 @@ export function IntegrityDesk({
                         attempt,
                         family.id === 'phase-lock' ? primaryLock : undefined,
                       )}
-                      lock={family.id === 'phase-lock' ? primaryLock : undefined}
+                      lock={
+                        family.id === 'phase-lock' ? primaryLock : undefined
+                      }
                     />
                   );
                 })}

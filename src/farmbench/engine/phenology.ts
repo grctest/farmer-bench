@@ -678,6 +678,53 @@ export function stageForStandGdd(
   return candidate;
 }
 
+/** Why a stand is held back from the stage its GDD has reached. */
+export interface StageHold {
+  readonly reason: 'vernalization_chilling_short';
+  readonly wouldBeStage: 'flowering' | 'grain_fill' | 'mature';
+  readonly requiredChillingHours: number;
+  readonly chillingHours: number;
+}
+
+/**
+ * The chilling shortfall holding a winter stand at vegetative. Published so
+ * the crop card can name the hold instead of printing a stage that disagrees
+ * with accumulated GDD.
+ */
+export function stageHoldForStand(
+  stand: Pick<
+    CropStand,
+    'vernalizationIncluded' | 'vernalizationHours' | 'flowerCutting'
+  >,
+  gdd: number,
+  target: number,
+  requiredChillingHours = VERNALIZATION_REQUIRED_CHILLING_HOURS,
+): StageHold | undefined {
+  if (stand.vernalizationIncluded !== true) return undefined;
+  if (vernalizationSatisfied(stand.vernalizationHours, requiredChillingHours)) {
+    return undefined;
+  }
+  const candidate =
+    stand.flowerCutting === undefined
+      ? stageForGdd(gdd, target)
+      : gdd >= target * STAGE_GDD_FRACTIONS.flowering
+        ? 'flowering'
+        : stageForGdd(gdd, target);
+  if (
+    candidate !== 'flowering' &&
+    candidate !== 'grain_fill' &&
+    candidate !== 'mature'
+  ) {
+    return undefined;
+  }
+  return {
+    reason: 'vernalization_chilling_short',
+    wouldBeStage: candidate,
+    requiredChillingHours,
+    chillingHours: stand.vernalizationHours ?? 0,
+  };
+}
+
 /**
  * Days past maturity from the stand's own GDD history (0 when unmatured).
  * Purpose: one basis for standing-loss and harvest-delay reads; the maturity

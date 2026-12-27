@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { asRecord } from '@/game/format.ts';
 import {
   auctionRows,
+  type AuctionRow,
   easementRows,
   leaseFiles,
   parcelRows,
@@ -132,9 +133,15 @@ function deadlineIds(deadline: Record<string, unknown>): string[] {
 function deadlineLine(d: Record<string, unknown>): string {
   const days = num(d['daysUntil']);
   const amount = num(d['amountCents']);
+  const dueState =
+    days === undefined
+      ? undefined
+      : days < 0
+        ? `${-days} day${-days === 1 ? '' : 's'} late`
+        : `in ${days} day${days === 1 ? '' : 's'}`;
   return [
     titleCase(str(d['kind']) ?? 'deadline'),
-    days !== undefined && `in ${days}d`,
+    dueState,
     amount !== undefined && money(amount),
   ]
     .filter(Boolean)
@@ -180,7 +187,66 @@ export function LandDesk({ context, actions, onOpenAction }: DeskProps) {
   const parcelTable = parcelRows(context.records);
   const leases = leaseFiles(context.records);
   const easements = easementRows(context.records);
-  const auctions = auctionRows(context.records);
+  const auctions = (() => {
+    const slice = asRecord(asRecord(context.desks?.sales)['auctions']);
+    const land = Array.isArray(slice['land']) ? slice['land'] : [];
+    const rows: AuctionRow[] = land.flatMap((entry) => {
+      const lot = asRecord(entry);
+      const lotId = str(lot['lotId']);
+      if (lotId === undefined) return [];
+      const engineReserve = num(lot['engineReserveCentsPerAcre']);
+      const status = str(lot['windowStatus']);
+      return [
+        {
+          id: lotId,
+          label: `Lot ${lotId}`,
+          ...(str(lot['parcelId']) === undefined
+            ? {}
+            : { parcelId: str(lot['parcelId']) }),
+          ...(str(lot['status']) === undefined
+            ? {}
+            : { status: str(lot['status']) }),
+          ...(num(lot['openingBidCents']) === undefined
+            ? {}
+            : { openingBidCents: num(lot['openingBidCents']) }),
+          ...(engineReserve === undefined
+            ? {}
+            : { engineReserveCentsPerAcre: engineReserve }),
+          ...(num(lot['topNeighbourBidCentsPerAcre']) === undefined
+            ? {}
+            : {
+                topNeighbourBidCentsPerAcre: num(
+                  lot['topNeighbourBidCentsPerAcre'],
+                ),
+              }),
+          ...(num(lot['neighbourBidCount']) === undefined
+            ? {}
+            : { neighbourBidCount: num(lot['neighbourBidCount']) }),
+          ...(num(lot['neighbourBidIncrementPct']) === undefined
+            ? {}
+            : {
+                neighbourBidIncrementPct: num(lot['neighbourBidIncrementPct']),
+              }),
+          ...(num(lot['winAtCentsPerAcre']) === undefined
+            ? {}
+            : { winAtCentsPerAcre: num(lot['winAtCentsPerAcre']) }),
+          ...(num(lot['daysUntilClose']) === undefined
+            ? {}
+            : { daysUntilClose: num(lot['daysUntilClose']) }),
+          ...(lot['isOpen'] === true ? { isOpen: true } : { isOpen: false }),
+          ...(status === undefined ? {} : { windowCode: status }),
+        },
+      ];
+    });
+    return rows.length > 0 ? rows : auctionRows(context.records);
+  })();
+  const isSettledAuction = (row: AuctionRow): boolean =>
+    row.status === 'won' ||
+    row.status === 'lost' ||
+    row.status === 'withdrawn' ||
+    row.status === 'closed';
+  const openAuctions = auctions.filter((row) => !isSettledAuction(row));
+  const settledAuctions = auctions.filter(isSettledAuction);
   const selectRecord = (id: string, kind?: RegExp): void => {
     const matches = context.records.filter((entry) => entry.id === id);
     const record =
@@ -217,6 +283,11 @@ export function LandDesk({ context, actions, onOpenAction }: DeskProps) {
       (l, r) =>
         (num(l['daysUntil']) ?? Infinity) - (num(r['daysUntil']) ?? Infinity),
     );
+  const noticeDeadline = relatedDeadlines.find((d) =>
+    /notice/i.test(`${str(d['kind']) ?? ''} ${deadlineIds(d).join(' ')}`),
+  );
+  const noticeDaysLeft =
+    noticeDeadline === undefined ? undefined : num(noticeDeadline['daysUntil']);
   const quickActions = actions
     .filter((a) => LAND_TOOL.test(`${a.toolName} ${a.description}`))
     .sort(
@@ -225,6 +296,20 @@ export function LandDesk({ context, actions, onOpenAction }: DeskProps) {
         l.label.localeCompare(r.label),
     )
     .slice(0, 14);
+
+  const landNextAction = quickActions.find((action) => action.available);
+  const landNextButton =
+    landNextAction === undefined ? null : (
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() =>
+          onOpenAction(landNextAction.id, prefillFor(landNextAction, selected))
+        }
+      >
+        {landNextAction.label}
+      </Button>
+    );
 
   return (
     <div className="space-y-4">
@@ -274,7 +359,8 @@ export function LandDesk({ context, actions, onOpenAction }: DeskProps) {
             {grouped.size === 0 ? (
               <p className={`py-4 text-center text-sm ${MUTED}`}>
                 No land records match.
-              </p>
+              {landNextButton}
+</p>
             ) : (
               <div className="max-h-96 space-y-3 overflow-auto">
                 {[...grouped.entries()].map(([kind, entries]) => (
@@ -293,10 +379,12 @@ export function LandDesk({ context, actions, onOpenAction }: DeskProps) {
                               isActive(record) ? 'bg-muted' : ''
                             }`}
                           >
-                            <span className="font-mono">{record.id}</span>
-                            {record.label === undefined ? null : (
-                              <span className={MUTED}>{record.label}</span>
-                            )}
+                            <span className="font-medium">
+                              {record.label ?? titleCase(record.kind)}
+                            </span>
+                            <span className={`font-mono text-[10px] ${MUTED}`}>
+                              {record.id}
+                            </span>
                           </button>
                         </li>
                       ))}
@@ -369,7 +457,11 @@ export function LandDesk({ context, actions, onOpenAction }: DeskProps) {
         <CardContent className="space-y-2">
           <h3 className="font-medium">Parcels</h3>
           {parcelTable.length === 0 ? (
-            <p className={`text-sm ${MUTED}`}>No parcel records reported.</p>
+            <p className={`text-sm ${MUTED}`}>
+              No parcel records reported. Owned acres build NAV; leased acres
+              trade rent for working capital. Use the land action below to buy
+              or lease parcels.{landNextButton}
+            </p>
           ) : (
             <div className="overflow-auto">
               <table className="w-full text-xs tabular-nums">
@@ -408,10 +500,11 @@ export function LandDesk({ context, actions, onOpenAction }: DeskProps) {
                       <th scope="row" className="py-1 text-left font-normal">
                         <button
                           type="button"
+                          title={row.id}
                           onClick={() => selectRecord(row.id, /parcel|land/i)}
-                          className="font-mono underline-offset-2 hover:underline"
+                          className="underline-offset-2 hover:underline"
                         >
-                          {row.id}
+                          {row.label ?? `Parcel ${row.id}`}
                         </button>
                       </th>
                       <td className="py-1 text-right">
@@ -455,7 +548,8 @@ export function LandDesk({ context, actions, onOpenAction }: DeskProps) {
         <CardContent className="space-y-2">
           <h3 className="font-medium">Lease files</h3>
           {leases.length === 0 ? (
-            <p className={`text-sm ${MUTED}`}>No lease agreements reported.</p>
+            <p className={`text-sm ${MUTED}`}>No lease agreements reported.{landNextButton}
+</p>
           ) : (
             <ul className="max-h-80 space-y-2 overflow-auto">
               {leases.map((file) => (
@@ -463,12 +557,13 @@ export function LandDesk({ context, actions, onOpenAction }: DeskProps) {
                   <div className="flex flex-wrap items-baseline gap-2 text-xs">
                     <button
                       type="button"
+                      title={file.id}
                       onClick={() =>
                         selectRecord(file.id, /lease|agreement|tenancy|rental/i)
                       }
-                      className="font-mono underline-offset-2 hover:underline"
+                      className="underline-offset-2 hover:underline"
                     >
-                      {file.id}
+                      {file.label ?? `Lease ${file.id}`}
                     </button>
                     {file.acres === undefined ? null : (
                       <Badge variant="outline">{file.acres} ac</Badge>
@@ -501,7 +596,8 @@ export function LandDesk({ context, actions, onOpenAction }: DeskProps) {
         <CardContent className="space-y-2">
           <h3 className="font-medium">Easements</h3>
           {easements.length === 0 ? (
-            <p className={`text-sm ${MUTED}`}>No easement records reported.</p>
+            <p className={`text-sm ${MUTED}`}>No easement records reported.{landNextButton}
+</p>
           ) : (
             <div className="overflow-auto">
               <table className="w-full text-xs tabular-nums">
@@ -540,10 +636,11 @@ export function LandDesk({ context, actions, onOpenAction }: DeskProps) {
                       <th scope="row" className="py-1 text-left font-normal">
                         <button
                           type="button"
+                          title={row.id}
                           onClick={() => selectRecord(row.id)}
-                          className="font-mono underline-offset-2 hover:underline"
+                          className="underline-offset-2 hover:underline"
                         >
-                          {row.id}
+                          {row.label ?? `Easement ${row.id}`}
                         </button>
                       </th>
                       <td className="py-1">{row.kind}</td>
@@ -574,98 +671,196 @@ export function LandDesk({ context, actions, onOpenAction }: DeskProps) {
         <CardContent className="space-y-2">
           <h3 className="font-medium">Land auctions</h3>
           {auctions.length === 0 ? (
-            <p className={`text-sm ${MUTED}`}>No land auction lots reported.</p>
+            <p className={`text-sm ${MUTED}`}>No land auction lots reported.{landNextButton}
+</p>
           ) : (
-            <div className="overflow-auto">
-              <table className="w-full text-xs tabular-nums">
-                <caption className="pb-1 text-left text-[10px] uppercase tracking-wide text-muted-foreground">
-                  Open bids and reserves as reported by each lot.
-                </caption>
-                <thead>
-                  <tr className="border-b text-left text-muted-foreground">
-                    <th scope="col" className="py-1 font-medium">
-                      Lot
-                    </th>
-                    <th scope="col" className="py-1 font-medium">
-                      Parcel
-                    </th>
-                    <th scope="col" className="py-1 font-medium">
-                      Status
-                    </th>
-                    <th scope="col" className="py-1 font-medium">
-                      Window
-                    </th>
-                    <th scope="col" className="py-1 text-right font-medium">
-                      Opening bid
-                    </th>
-                    <th scope="col" className="py-1 text-right font-medium">
-                      Reserve
-                    </th>
-                    <th scope="col" className="py-1 text-right font-medium">
-                      Reserve /ac
-                    </th>
-                    <th scope="col" className="py-1 text-right font-medium">
-                      Top neighbour bid /ac
-                    </th>
-                    <th scope="col" className="py-1 text-right font-medium">
-                      Neighbour bids
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {auctions.map((row) => (
-                    <tr key={row.id} className="border-b border-border/50">
-                      <th scope="row" className="py-1 text-left font-normal">
-                        <button
-                          type="button"
-                          onClick={() => selectRecord(row.id)}
-                          className="font-mono underline-offset-2 hover:underline"
-                        >
-                          {row.id}
-                        </button>
-                      </th>
-                      <td className="py-1">{row.parcelId ?? NOT_REPORTED}</td>
-                      <td className="py-1">{row.status ?? NOT_REPORTED}</td>
-                      <td className="py-1">
-                        {row.windowCode ?? NOT_REPORTED}
-                        {row.isOpen === undefined
-                          ? ''
-                          : row.isOpen
-                            ? ' · open'
-                            : ' · closed'}
-                        {row.daysUntilClose === undefined
-                          ? ''
-                          : ` · ${row.daysUntilClose} d`}
-                      </td>
-                      <td className="py-1 text-right">
-                        {row.openingBidCents === undefined
-                          ? NOT_REPORTED
-                          : money(row.openingBidCents)}
-                      </td>
-                      <td className="py-1 text-right">
-                        {row.reserveCents === undefined
-                          ? NOT_REPORTED
-                          : money(row.reserveCents)}
-                      </td>
-                      <td className="py-1 text-right">
-                        {row.reserveCentsPerAcre === undefined
-                          ? NOT_REPORTED
-                          : money(row.reserveCentsPerAcre)}
-                      </td>
-                      <td className="py-1 text-right">
-                        {row.topNeighbourBidCentsPerAcre === undefined
-                          ? NOT_REPORTED
-                          : money(row.topNeighbourBidCentsPerAcre)}
-                      </td>
-                      <td className="py-1 text-right">
-                        {row.neighbourBidCount === undefined
-                          ? NOT_REPORTED
-                          : row.neighbourBidCount}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div className="space-y-2">
+              <h4 className={HEADING}>Open lots</h4>
+              {openAuctions.length === 0 ? (
+                <p className={`text-sm ${MUTED}`}>No open auction lots.</p>
+              ) : (
+                <div className="overflow-auto">
+                  <table className="w-full text-xs tabular-nums">
+                    <caption className="pb-1 text-left text-[10px] uppercase tracking-wide text-muted-foreground">
+                      Open bids and reserves as reported by each open lot.
+                    </caption>
+                    <thead>
+                      <tr className="border-b text-left text-muted-foreground">
+                        <th scope="col" className="py-1 font-medium">
+                          Lot
+                        </th>
+                        <th scope="col" className="py-1 font-medium">
+                          Parcel
+                        </th>
+                        <th scope="col" className="py-1 font-medium">
+                          Status
+                        </th>
+                        <th scope="col" className="py-1 font-medium">
+                          Window
+                        </th>
+                        <th scope="col" className="py-1 text-right font-medium">
+                          Opening bid
+                        </th>
+                        <th scope="col" className="py-1 text-right font-medium">
+                          Reserve guide /ac
+                        </th>
+                        <th scope="col" className="py-1 text-right font-medium">
+                          Win-at /ac
+                        </th>
+                        <th scope="col" className="py-1 text-right font-medium">
+                          Top neighbour bid /ac
+                        </th>
+                        <th scope="col" className="py-1 text-right font-medium">
+                          Neighbour bids
+                        </th>
+                        <th scope="col" className="py-1 text-right font-medium">
+                          Increment
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {openAuctions.map((row) => (
+                        <tr key={row.id} className="border-b border-border/50">
+                          <th scope="row" className="py-1 text-left font-normal">
+                            <button
+                              type="button"
+                              title={row.id}
+                              onClick={() => selectRecord(row.id)}
+                              className="underline-offset-2 hover:underline"
+                            >
+                              {row.label ?? `Lot ${row.id}`}
+                            </button>
+                          </th>
+                          <td className="py-1">
+                            {row.parcelId ?? NOT_REPORTED}
+                          </td>
+                          <td className="py-1">
+                            {row.status ?? NOT_REPORTED}
+                          </td>
+                          <td className="py-1">
+                            {row.windowCode ?? NOT_REPORTED}
+                            {row.isOpen === undefined
+                              ? ''
+                              : row.isOpen
+                                ? ' · open'
+                                : ' · closed'}
+                            {row.daysUntilClose === undefined
+                              ? ''
+                              : ` · ${row.daysUntilClose} d`}
+                          </td>
+                          <td className="py-1 text-right">
+                            {row.openingBidCents === undefined
+                              ? NOT_REPORTED
+                              : money(row.openingBidCents)}
+                          </td>
+                          <td className="py-1 text-right">
+                            {row.engineReserveCentsPerAcre === undefined
+                              ? NOT_REPORTED
+                              : money(row.engineReserveCentsPerAcre)}
+                          </td>
+                          <td className="py-1 text-right">
+                            {row.winAtCentsPerAcre === undefined
+                              ? NOT_REPORTED
+                              : money(row.winAtCentsPerAcre)}
+                          </td>
+                          <td className="py-1 text-right">
+                            {row.topNeighbourBidCentsPerAcre === undefined
+                              ? NOT_REPORTED
+                              : money(row.topNeighbourBidCentsPerAcre)}
+                          </td>
+                          <td className="py-1 text-right">
+                            {row.neighbourBidCount === undefined
+                              ? NOT_REPORTED
+                              : row.neighbourBidCount}
+                          </td>
+                          <td className="py-1 text-right">
+                            {row.neighbourBidIncrementPct === undefined
+                              ? NOT_REPORTED
+                              : `${row.neighbourBidIncrementPct}%`}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {settledAuctions.length === 0 ? null : (
+                <>
+                  <h4 className={HEADING}>
+                    Won, lost, withdrawn and closed lots
+                  </h4>
+                  <div className="overflow-auto">
+                    <table className="w-full text-xs tabular-nums">
+                      <caption className="pb-1 text-left text-[10px] uppercase tracking-wide text-muted-foreground">
+                        Settled auction lots kept for the record.
+                      </caption>
+                      <thead>
+                        <tr className="border-b text-left text-muted-foreground">
+                          <th scope="col" className="py-1 font-medium">
+                            Lot
+                          </th>
+                          <th scope="col" className="py-1 font-medium">
+                            Parcel
+                          </th>
+                          <th scope="col" className="py-1 font-medium">
+                            Status
+                          </th>
+                          <th scope="col" className="py-1 font-medium">
+                            Window
+                          </th>
+                          <th scope="col" className="py-1 text-right font-medium">
+                            Reserve guide /ac
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {settledAuctions.map((row) => (
+                          <tr
+                            key={row.id}
+                            className="border-b border-border/50"
+                          >
+                            <th
+                              scope="row"
+                              className="py-1 text-left font-normal"
+                            >
+                              <button
+                                type="button"
+                                title={row.id}
+                                onClick={() => selectRecord(row.id)}
+                                className="underline-offset-2 hover:underline"
+                              >
+                                {row.label ?? `Lot ${row.id}`}
+                              </button>
+                            </th>
+                            <td className="py-1">
+                              {row.parcelId ?? NOT_REPORTED}
+                            </td>
+                            <td className="py-1">
+                              {row.status ?? NOT_REPORTED}
+                            </td>
+                            <td className="py-1">
+                              {row.windowCode ?? NOT_REPORTED}
+                              {row.isOpen === undefined
+                                ? ''
+                                : row.isOpen
+                                  ? ' · open'
+                                  : ' · closed'}
+                              {row.daysUntilClose === undefined
+                                ? ''
+                                : ` · ${row.daysUntilClose} d`}
+                            </td>
+                            <td className="py-1 text-right">
+                              {row.engineReserveCentsPerAcre === undefined
+                                ? NOT_REPORTED
+                                : money(row.engineReserveCentsPerAcre)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
             </div>
           )}
         </CardContent>
@@ -674,8 +869,21 @@ export function LandDesk({ context, actions, onOpenAction }: DeskProps) {
       <Card>
         <CardContent className="space-y-2">
           <h3 className="font-medium">Lease obligations</h3>
+          {noticeDeadline === undefined ? null : (
+            <p className="text-xs text-warning">
+              Notice day in{' '}
+              {noticeDaysLeft === undefined
+                ? 'an unknown number of days'
+                : `${noticeDaysLeft} day${noticeDaysLeft === 1 ? '' : 's'}`}
+              {num(noticeDeadline['amountCents']) === undefined
+                ? ''
+                : ` · ${money(num(noticeDeadline['amountCents']) ?? 0)}`}
+              .
+            </p>
+          )}
           {relatedDeadlines.length === 0 ? (
-            <p className={`text-sm ${MUTED}`}>No land deadlines reported.</p>
+            <p className={`text-sm ${MUTED}`}>No land deadlines reported.{landNextButton}
+</p>
           ) : (
             <ul className="space-y-0.5 text-xs">
               {relatedDeadlines.map((deadline, index) => (
@@ -696,18 +904,27 @@ export function LandDesk({ context, actions, onOpenAction }: DeskProps) {
           <h3 className="font-medium">Quick actions</h3>
           <div className="flex flex-wrap gap-1.5">
             {quickActions.map((action) => (
-              <Button
+              <span
                 key={action.id}
-                size="sm"
-                variant="outline"
-                disabled={!action.available}
-                title={action.reason ?? action.description}
-                onClick={() =>
-                  onOpenAction(action.id, prefillFor(action, selected))
-                }
+                className="flex flex-col items-start gap-0.5"
               >
-                {action.label}
-              </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!action.available}
+                  title={action.reason ?? action.description}
+                  onClick={() =>
+                    onOpenAction(action.id, prefillFor(action, selected))
+                  }
+                >
+                  {action.label}
+                </Button>
+                {action.available || action.reason === undefined ? null : (
+                  <span className="max-w-56 text-[10px] text-muted-foreground">
+                    {action.reason}
+                  </span>
+                )}
+              </span>
             ))}
             {quickActions.length === 0 ? (
               <p className={`text-sm ${MUTED}`}>

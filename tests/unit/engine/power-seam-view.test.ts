@@ -37,6 +37,10 @@ describe('power seam view', () => {
     expect(power?.gridUp).toBe(false);
     expect(power?.cause).toBe('storm');
     expect(power?.outageDaysRemaining).toBe(3);
+    // The outage cap and the re-report rule ride with the seam so the panel
+    // can state them without hardcoding the engine bound.
+    expect(power?.maxOutageDays).toBe(30);
+    expect(power?.reportAgainExtends).toBe(false);
     expect(power?.generatorFuelL).toBe(80);
   });
 

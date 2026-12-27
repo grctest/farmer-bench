@@ -126,121 +126,156 @@ import type { FarmState } from './types.ts';
 // @lat: [[simulation#Simulation core#Farm state and invariants]]
 // @lat: [[crops#Crops and soil#Yield and harvest#Harvest summaries]]
 /** Rejects state that violates the cheap invariants checked at every phase boundary. */
+const STATE_INVARIANT_DOMAINS: readonly {
+  readonly domain: string;
+  readonly check: (state: FarmState) => void;
+}[] = [
+  {
+    domain: 'schema',
+    check: (state) => {
+      if (state.schemaVersion !== 1) {
+        throw new TypeError('state schemaVersion must be 1');
+      }
+    },
+  },
+  { domain: 'clock', check: assertClock },
+  { domain: 'unique ids', check: assertUniqueIds },
+  { domain: 'machine install seam', check: assertMachineInstallSeam },
+  { domain: 'non negative', check: assertNonNegative },
+  { domain: 'memory', check: (state) => assertMemoryState(state.memory) },
+  { domain: 'finance', check: assertFinance },
+  { domain: 'insurance', check: assertInsuranceState },
+  { domain: 'land', check: assertLand },
+  { domain: 'lease rent obligations', check: assertLeaseRentObligations },
+  { domain: 'conditions', check: assertConditions },
+  { domain: 'crop animal care', check: assertCropAnimalCareState },
+  { domain: 'power availability parity', check: assertPowerAvailabilityParity },
+  { domain: 'drainage', check: assertDrainageState },
+  { domain: 'history and graded lots', check: assertHistoryAndGradedLots },
+  { domain: 'harvest summary', check: assertHarvestSummaryState },
+  { domain: 'leverage', check: assertLeverageState },
+  { domain: 'diversified', check: assertDiversifiedState },
+  { domain: 'expansion', check: assertExpansionState },
+  { domain: 'delegation', check: assertDelegationState },
+  { domain: 'farm plan', check: assertFarmPlanState },
+  { domain: 'imagery', check: assertImageryState },
+  { domain: 'land enterprise', check: assertLandEnterpriseState },
+  { domain: 'programs', check: assertProgramsState },
+  { domain: 'incident', check: assertIncidentState },
+  { domain: 'sprayer hygiene', check: assertSprayerHygieneState },
+  { domain: 'standing duties', check: assertStandingDutiesState },
+  { domain: 'security', check: assertSecurityState },
+  { domain: 'value added', check: assertValueAddedState },
+  { domain: 'operations log', check: assertOperationsLogState },
+  { domain: 'verification', check: assertVerificationState },
+  { domain: 'tillage', check: assertTillageState },
+  { domain: 'livestock', check: assertLivestock },
+  { domain: 'poultry', check: assertPoultryState },
+  { domain: 'predation', check: assertPredationState },
+  { domain: 'apiary contracts', check: assertApiaryContracts },
+  { domain: 'food safety', check: assertFoodSafetyState },
+  { domain: 'events', check: assertEvents },
+  { domain: 'market', check: assertMarket },
+  { domain: 'futures positions', check: assertFuturesPositions },
+  { domain: 'elevator settlements', check: assertElevatorSettlements },
+  { domain: 'storage assignments', check: assertStorageAssignments },
+  { domain: 'structures', check: assertStructures },
+  { domain: 'structure references', check: assertStructureReferences },
+  { domain: 'ledger', check: assertLedger },
+  { domain: 'compliance', check: assertComplianceState },
+  { domain: 'waste', check: assertWasteState },
+  { domain: 'scheduled items', check: assertScheduledItems },
+  { domain: 'aid filings', check: assertAidFilings },
+  { domain: 'work orders', check: assertWorkOrders },
+  { domain: 'soils', check: assertSoils },
+  { domain: 'field chemical', check: assertFieldChemicalState },
+  { domain: 'crop stands', check: assertCropStands },
+  { domain: 'community', check: assertCommunity },
+  { domain: 'community equipment loans', check: assertCommunityEquipmentLoans },
+  { domain: 'food bank intake', check: assertFoodBankIntake },
+  { domain: 'reputation', check: assertReputation },
+  {
+    domain: 'standing reload round trip',
+    check: assertStandingReloadRoundTrip,
+  },
+  { domain: 'subscriptions', check: assertSubscriptions },
+  { domain: 'forage', check: assertForageState },
+  { domain: 'consultation', check: assertConsultationState },
+  { domain: 'advice', check: assertAdviceState },
+  { domain: 'manure storage', check: assertManureStorageState },
+  {
+    domain: 'manure storage mass conservation',
+    check: assertManureStorageMassConservation,
+  },
+  { domain: 'water ops', check: assertWaterOpsState },
+  { domain: 'shop', check: assertShopState },
+  { domain: 'market rhythm', check: assertMarketRhythmState },
+  { domain: 'greenhouse', check: assertGreenhouseState },
+  { domain: 'harvest logistics', check: assertHarvestLogisticsState },
+  { domain: 'herd work', check: assertHerdWorkState },
+  { domain: 'care ledgers', check: assertCareLedgers },
+  { domain: 'certifications', check: assertCertifications },
+  {
+    domain: 'sensing marketing water',
+    check: assertSensingMarketingWaterState,
+  },
+  { domain: 'foundation seams', check: assertFoundationSeams },
+  { domain: 'advanced systems', check: assertAdvancedSystemsState },
+  { domain: 'grid quality', check: assertGridQualityState },
+  { domain: 'extended sub seams', check: assertExtendedSubSeams },
+  { domain: 'infrastructure', check: assertInfrastructureState },
+  { domain: 'bin entry', check: assertBinEntryState },
+  { domain: 'drying batch', check: assertDryingBatchState },
+  { domain: 'dryer asset', check: assertDryerAssetState },
+  { domain: 'harvest log', check: assertHarvestLogState },
+  { domain: 'upkeep ledger', check: assertUpkeepLedgerState },
+  { domain: 'coop', check: assertCoopState },
+  {
+    domain: 'work order coverage',
+    check: (state) => {
+      for (const order of state.workOrders) {
+        if (order.coverage === undefined) continue;
+        try {
+          assertCoverageInvariants(order);
+        } catch (error) {
+          throw new TypeError(
+            `work order ${order.id} coverage is invalid: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      }
+    },
+  },
+];
+
+export interface StateInvariantVerdict {
+  readonly domain: string;
+  readonly ok: boolean;
+  readonly error?: string;
+}
+
 export function assertStateInvariants(state: FarmState): void {
-  if (state.schemaVersion !== 1) {
-    throw new TypeError('state schemaVersion must be 1');
-  }
-  assertClock(state);
-  assertUniqueIds(state);
-  assertMachineInstallSeam(state);
-  assertNonNegative(state);
-  assertMemoryState(state.memory);
-  assertFinance(state);
-  assertInsuranceState(state);
-  assertLand(state);
-  assertLeaseRentObligations(state);
-  assertConditions(state);
-  assertCropAnimalCareState(state);
-  assertPowerAvailabilityParity(state);
-  assertDrainageState(state);
-  assertHistoryAndGradedLots(state);
-  assertHarvestSummaryState(state);
-  assertLeverageState(state);
-  assertDiversifiedState(state);
-  assertExpansionState(state);
-  assertDelegationState(state);
-  assertFarmPlanState(state);
-  assertImageryState(state);
-  assertLandEnterpriseState(state);
-  assertProgramsState(state);
-  assertIncidentState(state);
-  assertSprayerHygieneState(state);
-  assertStandingDutiesState(state);
-  assertSecurityState(state);
-  assertValueAddedState(state);
-  assertOperationsLogState(state);
-  assertVerificationState(state);
-  assertTillageState(state);
-  assertLivestock(state);
-  assertPoultryState(state);
-  assertPredationState(state);
-  assertApiaryContracts(state);
-  assertFoodSafetyState(state);
-  assertEvents(state);
-  assertMarket(state);
-  assertFuturesPositions(state);
-  assertElevatorSettlements(state);
-  assertStorageAssignments(state);
-  assertStructures(state);
-  assertStructureReferences(state);
-  assertLedger(state);
-  assertComplianceState(state);
-  assertWasteState(state);
-  assertScheduledItems(state);
-  assertAidFilings(state);
-  assertWorkOrders(state);
-  for (const order of state.workOrders) {
-    if (order.coverage === undefined) continue;
+  for (const entry of STATE_INVARIANT_DOMAINS) entry.check(state);
+}
+
+/**
+ * Per-domain invariant verdicts: each domain check runs in isolation so a
+ * single failure reports which boundary failed without hiding the rest.
+ */
+export function stateInvariantVerdicts(
+  state: FarmState,
+): readonly StateInvariantVerdict[] {
+  return STATE_INVARIANT_DOMAINS.map((entry) => {
     try {
-      assertCoverageInvariants(order);
+      entry.check(state);
+      return { domain: entry.domain, ok: true };
     } catch (error) {
-      throw new TypeError(
-        `work order ${order.id} coverage is invalid: ${error instanceof Error ? error.message : String(error)}`,
-      );
+      return {
+        domain: entry.domain,
+        ok: false,
+        error: error instanceof Error ? error.message : String(error),
+      };
     }
-  }
-  assertSoils(state);
-  assertFieldChemicalState(state);
-  assertCropStands(state);
-  assertCommunity(state);
-  assertCommunityEquipmentLoans(state);
-  assertFoodBankIntake(state);
-  assertReputation(state);
-  assertStandingReloadRoundTrip(state);
-  assertSubscriptions(state);
-  assertForageState(state);
-  assertConsultationState(state);
-  assertAdviceState(state);
-  assertManureStorageState(state);
-  assertManureStorageMassConservation(state);
-  assertWaterOpsState(state);
-  assertShopState(state);
-  assertMarketRhythmState(state);
-  assertGreenhouseState(state);
-  assertHarvestLogisticsState(state);
-  assertHerdWorkState(state);
-  assertCareLedgers(state);
-  assertCertifications(state);
-  assertSensingMarketingWaterState(state);
-  assertFoundationSeams(state);
-  assertAdvancedSystemsState(state);
-  // Extended-systems sub-seams without a dedicated domain validator are all
-  // covered by assertExtendedSubSeams: ancillary, autoResume, calibration,
-  // customJobMarket, disposalCompoundedMovementIds, dryingBin,
-  // elevatorGrading, enableDisposalCompounding, equipmentAcquisition,
-  // flowerCutLabour, flowerDemand, fsa, inputMarket,
-  // inputMarketSeedConsumption, labourManagement, lastAutomationNight,
-  // livestockEvasionFines, manureVariances, mixingPadSpillHighWater,
-  // mixingPadSpills, nonCropInsurance, pollutionRider,
-  // processorDeliveryUsage, processorSlotLedger, resumeTelemetry,
-  // signedSpecialtyContracts, specialtyContracts, storageLogistics, tax,
-  // trailerBeds, transactionFriction, wellbeing, marketSalePaths, workWindow
-  // and supportedDeductionCeiling. Explicit exemptions are limited to length
-  // caps: append-only id lists and per-day maps (customJobMarket,
-  // flowerCutLabour, flowerDemand, livestockEvasionFines,
-  // inputMarketSeedConsumption, processorSlotLedger, processorDeliveryUsage)
-  // are validated entry-by-entry because their writers keep history instead
-  // of trimming it. The grid quality seam is the last top-level seam and is
-  // checked by assertGridQualityState.
-  assertGridQualityState(state);
-  assertExtendedSubSeams(state);
-  assertInfrastructureState(state);
-  assertBinEntryState(state);
-  assertDryingBatchState(state);
-  assertDryerAssetState(state);
-  assertHarvestLogState(state);
-  assertUpkeepLedgerState(state);
-  assertCoopState(state);
+  });
 }
 
 /** Cheap constant-time invariant tier run after every tick, in every phase. */
@@ -1407,56 +1442,80 @@ function assertClock(state: FarmState): void {
   }
 }
 
+/** One identity collection the uniqueness sweep covers. */
+interface UniqueIdCollection {
+  readonly name: string;
+  readonly ids: (state: FarmState) => readonly string[];
+}
+
+const UNIQUE_ID_COLLECTIONS: readonly UniqueIdCollection[] = [
+  { name: 'parcel', ids: (state) => state.land.parcels.map((p) => p.parcelId) },
+  {
+    name: 'machine',
+    ids: (state) => state.machinery.machines.map((m) => m.machineId),
+  },
+  {
+    name: 'term loan',
+    ids: (state) => (state.finance.termLoans ?? []).map((l) => l.id),
+  },
+  { name: 'structure', ids: (state) => state.structures.map((s) => s.id) },
+  { name: 'inventory lot', ids: (state) => state.inventory.map((l) => l.id) },
+  { name: 'herd', ids: (state) => state.livestock.map((h) => h.id) },
+  {
+    name: 'apiary colony',
+    ids: (state) => state.apiary.map((a) => a.colony.id),
+  },
+  { name: 'event', ids: (state) => state.events.map((e) => e.id) },
+  { name: 'obligation', ids: (state) => state.obligations.map((o) => o.id) },
+  { name: 'notice', ids: (state) => state.notices.map((n) => n.id) },
+  { name: 'scheduled item', ids: (state) => state.scheduled.map((s) => s.id) },
+  { name: 'work order', ids: (state) => state.workOrders.map((o) => o.id) },
+  { name: 'field', ids: (state) => state.fields.map((f) => f.id) },
+  {
+    name: 'lease',
+    ids: (state) => (state.leases?.agreements ?? []).map((l) => l.leaseId),
+  },
+  {
+    name: 'leased parcel',
+    ids: (state) =>
+      (state.leases?.agreements ?? [])
+        .filter((lease) => !lease.terminated && lease.parcelId !== undefined)
+        .map((lease) => lease.parcelId as string),
+  },
+  {
+    name: 'leased field',
+    ids: (state) =>
+      (state.leases?.agreements ?? [])
+        .filter(
+          (lease) => !lease.terminated && lease.pastureFieldId !== undefined,
+        )
+        .map((lease) => lease.pastureFieldId as string),
+  },
+  // Hired hands share the operator-id namespace with the owner node, so a
+  // duplicate worker id must fail the canonical uniqueness sweep too.
+  {
+    name: 'labour worker',
+    ids: (state) => (state.labour?.workers ?? []).map((w) => w.id),
+  },
+  {
+    name: 'bound machine',
+    ids: (state) => boundMachineIds(state.workOrders),
+  },
+  {
+    name: 'bound attachment',
+    ids: (state) => boundAttachmentIds(state.workOrders),
+  },
+  {
+    name: 'bound operator',
+    ids: (state) => boundOperatorIds(state.workOrders),
+  },
+];
+
 /** Rejects duplicate identifiers in state collections. */
 function assertUniqueIds(state: FarmState): void {
-  assertUnique(
-    state.land.parcels.map((parcel) => parcel.parcelId),
-    'parcel',
-  );
-  assertUnique(
-    state.machinery.machines.map((machine) => machine.machineId),
-    'machine',
-  );
-  assertUnique(
-    (state.finance.termLoans ?? []).map((loan) => loan.id),
-    'term loan',
-  );
-  assertUnique(
-    state.structures.map((structure) => structure.id),
-    'structure',
-  );
-  assertUnique(
-    state.inventory.map((lot) => lot.id),
-    'inventory lot',
-  );
-  assertUnique(
-    state.livestock.map((herd) => herd.id),
-    'herd',
-  );
-  assertUnique(
-    state.apiary.map((apiary) => apiary.colony.id),
-    'apiary colony',
-  );
-  assertUnique(
-    state.events.map((event) => event.id),
-    'event',
-  );
-  assertUnique(
-    state.obligations.map((obligation) => obligation.id),
-    'obligation',
-  );
-  assertUnique(
-    state.notices.map((notice) => notice.id),
-    'notice',
-  );
-  assertUnique(
-    state.scheduled.map((item) => item.id),
-    'scheduled item',
-  );
-  assertUnique(
-    state.workOrders.map((order) => order.id),
-    'work order',
-  );
+  for (const collection of UNIQUE_ID_COLLECTIONS) {
+    assertUnique(collection.ids(state), collection.name);
+  }
   if (
     state.workOrderIdSequence !== undefined &&
     (!Number.isSafeInteger(state.workOrderIdSequence) ||
@@ -1464,37 +1523,102 @@ function assertUniqueIds(state: FarmState): void {
   ) {
     throw new TypeError('work-order ID sequence is invalid or behind live IDs');
   }
-  assertUnique(
-    state.fields.map((field) => field.id),
-    'field',
-  );
-  assertUnique(
-    (state.leases?.agreements ?? []).map((lease) => lease.leaseId),
-    'lease',
-  );
-  assertUnique(
-    (state.leases?.agreements ?? [])
-      .filter((lease) => !lease.terminated && lease.parcelId !== undefined)
-      .map((lease) => lease.parcelId as string),
-    'leased parcel',
-  );
-  assertUnique(
-    (state.leases?.agreements ?? [])
-      .filter(
-        (lease) => !lease.terminated && lease.pastureFieldId !== undefined,
-      )
-      .map((lease) => lease.pastureFieldId as string),
-    'leased field',
-  );
-  // Hired hands share the operator-id namespace with the owner node, so a
-  // duplicate worker id must fail the canonical uniqueness sweep too.
-  assertUnique(
-    (state.labour?.workers ?? []).map((worker) => worker.id),
-    'labour worker',
-  );
-  assertUnique(boundMachineIds(state.workOrders), 'bound machine');
-  assertUnique(boundAttachmentIds(state.workOrders), 'bound attachment');
-  assertUnique(boundOperatorIds(state.workOrders), 'bound operator');
+}
+
+/** One per-collection uniqueness check row, published for the Integrity desk. */
+export interface UniquenessCheckRow {
+  readonly collection: string;
+  readonly count: number;
+  readonly unique: boolean;
+  readonly duplicates?: readonly string[];
+}
+
+/**
+ * Per-collection uniqueness coverage: names every identity collection the
+ * invariant sweep checks and whether its ids are distinct. Publishes the
+ * coverage count (n of N collections), never a bare pass.
+ */
+export function stateUniquenessChecks(
+  state: FarmState,
+): readonly UniquenessCheckRow[] {
+  return UNIQUE_ID_COLLECTIONS.map((collection) => {
+    const ids = collection.ids(state);
+    const seen = new Set<string>();
+    const duplicates = new Set<string>();
+    for (const id of ids) {
+      if (seen.has(id)) duplicates.add(id);
+      seen.add(id);
+    }
+    return {
+      collection: collection.name,
+      count: ids.length,
+      unique: duplicates.size === 0,
+      ...(duplicates.size === 0 ? {} : { duplicates: [...duplicates].sort() }),
+    };
+  });
+}
+
+/** One engine-evaluated probe/audit row for the Integrity desk. */
+export interface StateProbeAuditRow {
+  readonly family: 'unbalanced' | 'post-close' | 'uniqueness';
+  readonly ok: boolean;
+  readonly detail: string;
+}
+
+/**
+ * Probe/audit rows the engine can evaluate from the state itself: whether
+ * every ledger posting balances, whether a closed period holds postings past
+ * its watermark, and whether the identity collections are unique.
+ */
+export function stateProbeAudit(
+  state: FarmState,
+): readonly StateProbeAuditRow[] {
+  const postings = state.ledger.postings;
+  let unbalanced = 0;
+  for (const posting of postings) {
+    let debits = 0;
+    let credits = 0;
+    for (const entry of posting.entries) {
+      if (entry.direction === 'debit') debits += entry.amountCents;
+      else credits += entry.amountCents;
+    }
+    if (debits !== credits) unbalanced += 1;
+  }
+  const closed = state.ledger.closed === true;
+  const closedAtTick = state.ledger.closedAtTick;
+  const postClose =
+    closed && closedAtTick !== undefined
+      ? postings.filter((posting) => posting.tick > closedAtTick).length
+      : 0;
+  const uniqueness = stateUniquenessChecks(state);
+  const duplicated = uniqueness.filter((row) => !row.unique).length;
+  return [
+    {
+      family: 'unbalanced',
+      ok: unbalanced === 0,
+      detail:
+        unbalanced === 0
+          ? `${postings.length} postings balance`
+          : `${unbalanced} of ${postings.length} postings are unbalanced`,
+    },
+    {
+      family: 'post-close',
+      ok: postClose === 0,
+      detail: closed
+        ? postClose === 0
+          ? 'no posting after the closed watermark'
+          : `${postClose} postings after the closed watermark`
+        : 'ledger period is open',
+    },
+    {
+      family: 'uniqueness',
+      ok: duplicated === 0,
+      detail:
+        duplicated === 0
+          ? `${uniqueness.length} collections unique`
+          : `${duplicated} of ${uniqueness.length} collections have duplicate ids`,
+    },
+  ];
 }
 
 /**

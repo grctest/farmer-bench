@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { TurnContext } from '@/api/types.ts';
+import { CopyButton } from '@/components/common/game-ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -87,6 +88,8 @@ export interface GridFieldRow {
     TurnContext['spatial']
   >['fields'][number]['applications'];
   readonly estimateMB?: number;
+  /** Effective memory ceiling the LOD guard applied, in MB. */
+  readonly maxGridMB?: number;
   readonly layerMeans?: Readonly<Record<string, number>>;
   /** Bounded min/mean/max per layer from the field's cells. */
   readonly layerRanges?: Readonly<
@@ -174,6 +177,7 @@ export function gridFieldRows(context: TurnContext): GridFieldRow[] {
       ? {}
       : { applications: field.applications }),
     ...(field.estimateMB === undefined ? {} : { estimateMB: field.estimateMB }),
+    ...(field.maxGridMB === undefined ? {} : { maxGridMB: field.maxGridMB }),
     ...(field.layerMeans === undefined ? {} : { layerMeans: field.layerMeans }),
     ...(field.layerRanges === undefined
       ? {}
@@ -294,8 +298,37 @@ export function layerUnit(name: string): string {
   return 'unit not named';
 }
 
-/** Layer names grouped for the drawer; unknown names fall into "Other". */
-export function layerGroups(context: TurnContext): readonly {
+const LAYER_LABELS: Readonly<Record<string, string>> = {
+  nitrogenKgHa: 'Nitrogen',
+  phosphorusKgHa: 'Phosphorus',
+  potassiumKgHa: 'Potassium',
+  ph: 'pH',
+  organicMatterPct: 'Organic matter',
+  moistureMm: 'Moisture',
+  compaction01: 'Compaction',
+  emergence01: 'Emergence',
+  gddAccum: 'Growing degree days',
+  sprayDeposit: 'Spray deposit',
+  weedSeedbank01: 'Weed seedbank',
+  damage01: 'Damage',
+};
+
+/** Player-facing layer name; the raw engine id stays in the title. */
+export function layerLabel(name: string): string {
+  const known = LAYER_LABELS[name];
+  if (known !== undefined) return known;
+  const words = name
+    .replace(/KgHa$/, '')
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/01$/, '')
+    .replace(/_/g, ' ')
+    .trim();
+  return words.length === 0
+    ? name
+    : words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** Layer names grouped for the drawer; unknown names fall into "Other". */export function layerGroups(context: TurnContext): readonly {
   readonly label: string;
   readonly names: readonly string[];
 }[] {
@@ -522,9 +555,21 @@ export function GridTelemetryBoard({
                         : Math.round(row.qDay * 1000) / 10}
                     </td>
                     <td className="px-1 py-0.5 font-mono text-[10px]">
-                      {row.checksum === undefined
-                        ? 'not published'
-                        : shortHash(row.checksum)}
+                      {row.checksum === undefined ? (
+                        'not published'
+                      ) : (
+                        <>
+                          <span title={row.checksum}>
+                            {shortHash(row.checksum)}
+                          </span>{' '}
+                          <CopyButton
+                            value={row.checksum}
+                            label="Copy"
+                            ariaLabel={`Copy checksum for ${row.fieldId}`}
+                            className="rounded border px-1 text-[10px] text-muted-foreground hover:bg-muted"
+                          />
+                        </>
+                      )}
                     </td>
                     <td className="px-1 py-0.5 text-[10px] text-muted-foreground">
                       {row.lastNightClosed === undefined
@@ -573,6 +618,32 @@ export function GridTelemetryBoard({
             ))}
           </ul>
         )}
+        {rows.some((row) => row.qDay !== undefined) ? (
+          <div className="space-y-1">
+            <h4 className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+              Field quality · acreage-weighted
+            </h4>
+            {rows
+              .filter((row) => row.qDay !== undefined)
+              .map((row) => (
+                <div
+                  key={`field-quality-${row.fieldId}`}
+                  className="flex flex-wrap items-center gap-x-3 gap-y-1"
+                >
+                  <span className="font-mono text-[10px] text-muted-foreground">
+                    {row.fieldId}
+                  </span>
+                  <QualityBar
+                    label="field quality"
+                    quality={row.qDay as number}
+                  />
+                  <span className="text-[11px] text-muted-foreground">
+                    {qualityWord(row.qDay as number)}
+                  </span>
+                </div>
+              ))}
+          </div>
+        ) : null}
         {rows.some((row) => row.zones.length > 0) ? (
           <div className="space-y-1">
             <h4 className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
@@ -1122,8 +1193,8 @@ export function GridTelemetryBoard({
                         <button
                           type="button"
                           aria-pressed={shownLayer === name}
-                          title="Display only - this does not change the farm"
-                          className={`truncate font-mono text-left underline-offset-2 ${
+                          title={`${name} - display only; this does not change the farm`}
+                          className={`truncate text-left underline-offset-2 ${
                             shownLayer === name ? 'font-semibold underline' : ''
                           }`}
                           onClick={() =>
@@ -1132,7 +1203,7 @@ export function GridTelemetryBoard({
                             )
                           }
                         >
-                          {name}
+                          {layerLabel(name)}
                         </button>
                         <span className="tabular-nums text-muted-foreground">
                           {mean === undefined
@@ -1163,19 +1234,27 @@ export function GridTelemetryBoard({
               channel marked "advanced" is written by the tick.
             </p>
             <p className="text-muted-foreground">
-              {spatial?.liveChecksum === undefined
-                ? 'Live checksum: not reported.'
-                : `Live checksum ${shortHash(spatial.liveChecksum)} covers ${
+              {spatial?.liveChecksum === undefined ? (
+                'Live checksum: not reported.'
+              ) : (
+                <span title={spatial.liveChecksum}>
+                  {`Live checksum ${shortHash(spatial.liveChecksum)} covers ${
                     spatial.checksumCovers ??
                     `all ${spatial.namedLayers ?? '?'} named layers and channels`
                   }.`}
+                </span>
+              )}
               {spatial?.estimateLayers === undefined
                 ? ''
                 : ` The memory estimate counts ${spatial.estimateLayers} arrays for ${spatial.namedLayers ?? '?'} named layers and channels - the rest are the two tick weights, qDay and the two thermal fallback arrays (a deliberate divergence, not an error).`}
             </p>
             {selected?.estimateMB === undefined ? null : (
               <p className="text-muted-foreground">
-                {selected.fieldId} memory estimate: {selected.estimateMB} MB at{' '}
+                {selected.fieldId} memory estimate: {selected.estimateMB} MB
+                {selected.maxGridMB === undefined
+                  ? ''
+                  : ` of ${selected.maxGridMB} MB ceiling`}{' '}
+                at{' '}
                 {selected.cellM === undefined
                   ? 'the requested cell size'
                   : `${selected.cellM} m`}

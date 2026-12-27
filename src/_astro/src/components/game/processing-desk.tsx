@@ -258,6 +258,19 @@ function SalePanel({
           ? ' · no finished lot on hand'
           : ` · ${lot.quantity} ${lot.unit} · est. ${money(lot.estimatedRevenueCents ?? 0)}`}
       </p>
+      {batch?.sourceGrade === undefined &&
+      batch?.sourceValueCents === undefined ? null : (
+        <p className={`text-[11px] ${MUTED}`}>
+          Was
+          {batch?.sourceGrade === undefined
+            ? ''
+            : ` grade ${batch.sourceGrade}`}
+          {batch?.sourceValueCents === undefined
+            ? ''
+            : ` · ${money(batch.sourceValueCents)}`}
+          {lot?.grade === undefined ? '' : ` → now grade ${lot.grade}`}
+        </p>
+      )}
       {lot?.spoiled !== true ? null : (
         <p className="text-destructive">
           Spoiled past its shelf life - the sale keeps a salvage value of{' '}
@@ -365,9 +378,14 @@ function LineCard({
       </p>
       <p className={MUTED}>
         {batches.length} batch{batches.length === 1 ? '' : 'es'} · oldest{' '}
-        {oldest?.ageDays ?? 'n/a'} d ·{' '}
-        {oldest?.daysToExpiry === undefined
-          ? 'shelf not published'
+        {oldest === undefined
+          ? 'none on the line'
+          : oldest.ageDays === undefined
+            ? 'age not graded'
+            : `${oldest.ageDays} d`}{' '}
+        ·{' '}
+        {oldest === undefined || oldest.daysToExpiry === undefined
+          ? 'shelf date unknown'
           : `${oldest.daysToExpiry} d to expiry`}
       </p>
       {batches.filter((batch) => batch.spoiled).length === 0 ? null : (
@@ -389,12 +407,21 @@ function LineCard({
           <p className={MUTED}>
             source {oldest.sourceLotId ?? 'not published'} · made on day{' '}
             {oldest.producedDay}, year {oldest.producedYearIndex} · age{' '}
-            {oldest.ageDays ?? '?'} d · shelf {oldest.shelfLifeDays} d
+            {oldest.ageDays === undefined
+              ? 'not graded'
+              : `${oldest.ageDays} d`}{' '}
+            · shelf{' '}
+            {oldest.shelfLifeDays <= 0
+              ? 'date unknown'
+              : `${oldest.shelfLifeDays} d`}
           </p>
           <p className="tabular-nums">
             {oldest.outputQuantity ?? oldest.processedKg ?? '?'}{' '}
-            {oldest.outputUnit ?? 'kg'} · grade {oldest.outputGrade ?? 'n/a'} ·
-            booked {money(oldest.outputValueCents)}
+            {oldest.outputUnit ?? 'kg'} · grade{' '}
+            {oldest.outputGrade === undefined
+              ? 'not graded'
+              : oldest.outputGrade}{' '}
+            · booked {money(oldest.outputValueCents)}
           </p>
         </div>
       )}
@@ -610,6 +637,7 @@ function PackhouseCard({
                       /^florist_/.test(lot.grade ?? '')
                         ? FLORIST_GRADE_LADDER
                         : undefined,
+                      lot.preProcessingGrade,
                     );
                     return (
                       <p className="text-[11px]">
@@ -805,7 +833,9 @@ export function ProcessingDesk(props: DeskProps) {
           {compare.length <= 1 ? null : (
             <div className="rounded border border-border/60 p-1.5 text-xs">
               <p className="font-medium">
-                Which earns more for {compareLot === undefined ? 'this lot' : plainId(compareLot.id)}?
+                Which earns more for{' '}
+                {compareLot === undefined ? 'this lot' : plainId(compareLot.id)}
+                ?
               </p>
               <ul className="space-y-0.5">
                 {compare.map((row) => (
@@ -823,7 +853,8 @@ export function ProcessingDesk(props: DeskProps) {
               </ul>
             </div>
           )}
-          {valueAdded === undefined || valueAdded.batches.length === 0 ? null : (
+          {valueAdded === undefined ||
+          valueAdded.batches.length === 0 ? null : (
             <div className="border-t pt-2">
               <h4 className="text-xs font-medium">
                 Batch queue · {valueAdded.batchesInFlight} in flight ·{' '}
@@ -841,6 +872,13 @@ export function ProcessingDesk(props: DeskProps) {
                       {batch.outputQuantity ?? batch.processedKg ?? '?'}{' '}
                       {batch.outputUnit ?? 'kg'}
                     </span>
+                    {batch.trimLossKg === undefined ? null : (
+                      <span className={`tabular-nums ${MUTED}`}>
+                        {batch.inputKg ?? batch.processedKg ?? '?'} kg in ·{' '}
+                        {batch.outputKg ?? batch.outputQuantity ?? '?'} kg out
+                        · trim {batch.trimLossKg} kg
+                      </span>
+                    )}
                     {batch.ageDays === undefined ? null : (
                       <span className={`tabular-nums ${MUTED}`}>
                         age {batch.ageDays} d
@@ -919,9 +957,13 @@ export function ProcessingDesk(props: DeskProps) {
                             onClick={() => setSelected(record)}
                             className="flex w-full flex-wrap items-baseline gap-2 rounded px-2 py-1 text-left text-xs hover:bg-muted aria-pressed:bg-muted"
                           >
-                            <span title={record.id}>{record.label ?? plainId(record.id)}</span>
+                            <span title={record.id}>
+                              {record.label ?? plainId(record.id)}
+                            </span>
                             {record.label === undefined ? null : (
-                              <span className={MUTED}>{plainId(record.id)}</span>
+                              <span className={MUTED}>
+                                {plainId(record.id)}
+                              </span>
                             )}
                             {record.fields?.['spoiled'] === true ? (
                               <Badge variant="destructive">spoiled</Badge>

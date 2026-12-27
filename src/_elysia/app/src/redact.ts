@@ -7,6 +7,7 @@ import type {
   RunResultRecord,
 } from './benchmark.ts';
 import { PERTURBATION_PROFILES } from '../../../farmbench/runner/perturbation.ts';
+import { MIN_RANKED_ATTEMPTS } from '../../../farmbench/runner/rankability.ts';
 import type {
   CatalogView,
   ConfigView,
@@ -168,6 +169,12 @@ export function runListItem(input: {
   readonly hasManifest: boolean;
   readonly hasArchive: boolean;
   readonly createdAt?: string;
+  /** Ruleset id read from the manifest, when one exists. */
+  readonly mode?: string;
+  /** Base seed from the run metadata, when available. */
+  readonly seed?: string;
+  /** Board eligibility derived from the result record. */
+  readonly boardEligible?: boolean;
 }): RunListItem {
   const { identity, record } = input;
   return {
@@ -175,6 +182,12 @@ export function runListItem(input: {
     provider: identity.provider,
     modelKey: identity.modelKey,
     runId: identity.runId,
+    ...(input.mode === undefined ? {} : { mode: input.mode }),
+    autonomy: identity.provider === 'human' ? 'human' : 'ai',
+    ...(input.seed === undefined ? {} : { seed: input.seed }),
+    ...(input.boardEligible === undefined
+      ? {}
+      : { boardEligible: input.boardEligible }),
     ...(record === undefined
       ? {}
       : {
@@ -268,6 +281,7 @@ export function leaderboardView(
     seasonId,
     ...(leaderboard.basis === undefined ? {} : { basis: leaderboard.basis }),
     ...(sessionSpanDays === undefined ? {} : { sessionSpanDays }),
+    minimumRankedSamples: MIN_RANKED_ATTEMPTS,
     entries: leaderboard.entries.map((entry) => ({
       rank: entry.rank,
       provider: entry.provider,

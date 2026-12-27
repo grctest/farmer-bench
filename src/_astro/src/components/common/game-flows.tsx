@@ -17,6 +17,15 @@ const TONE_TEXT: Record<Tone, string> = {
   muted: 'text-muted-foreground',
 };
 
+const TONE_LABEL: Record<Tone, { readonly text: string; readonly icon: string }> =
+  {
+    info: { text: 'info', icon: 'ℹ' },
+    success: { text: 'pass', icon: '✓' },
+    warning: { text: 'warning', icon: '!' },
+    danger: { text: 'blocked', icon: '×' },
+    muted: { text: 'muted', icon: '·' },
+  };
+
 const STATE_LABEL: Record<MoneyState, string> = {
   estimate: 'estimate',
   settled: 'settled',
@@ -83,6 +92,12 @@ export function PreviewPanel({
                 }`}
               >
                 {line.value}
+                {line.tone === undefined ? null : (
+                  <span className="ml-1 inline-flex items-center gap-0.5 text-[10px] uppercase text-muted-foreground">
+                    <span aria-hidden="true">{TONE_LABEL[line.tone].icon}</span>
+                    {TONE_LABEL[line.tone].text}
+                  </span>
+                )}
                 {line.state === undefined ? null : (
                   <span className="ml-1 text-[10px] uppercase text-muted-foreground">
                     {STATE_LABEL[line.state]}

@@ -25,6 +25,8 @@ import {
   type TaxDeskView,
   taxDesk,
 } from '@/game/desk-views';
+import { GLOSSARY } from '@/game/glossary';
+import { toolCapabilityLabel } from '@/game/entity-label';
 import { farmPlanSummary } from '@/game/farm-plan-panel.ts';
 import {
   borrowingBase,
@@ -39,15 +41,15 @@ import {
   collateralRows as financeCollateralRows,
   loanRows,
   navBreakdown,
+  type ObligationSeverity,
   obligationRows,
   policyDetail,
   policyRows,
 } from '@/game/finance-plan';
 import { asRecord } from '@/game/format.ts';
 import { explainCode } from '@/game/language';
-import { toolCapabilityLabel } from '@/game/entity-label';
-import { toolLabel } from '@/game/tool-labels';
 import { liveMetricsFor } from '@/game/record-context';
+import { toolLabel } from '@/game/tool-labels';
 import type { GameActionView } from '@/game/types';
 import { money, titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types.ts';
@@ -64,6 +66,18 @@ const ESTIMATE_KEY =
   /estimat|project|forecast|accrued|accrual|preview|indicative|unsettled|pending|remaining|scheduled|expected/i;
 const HEADING =
   'mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground';
+
+/** Urgency sections for the obligations wall, in engine severity order. */
+const OBLIGATION_GROUPS: readonly {
+  readonly id: ObligationSeverity;
+  readonly label: string;
+}[] = [
+  { id: 'overdue', label: 'Overdue' },
+  { id: 'critical', label: 'Critical' },
+  { id: 'soon', label: 'Soon' },
+  { id: 'later', label: 'Later' },
+  { id: 'undated', label: 'Undated' },
+];
 const MUTED = 'text-muted-foreground';
 
 type Scalar = string | number | boolean;
@@ -411,6 +425,9 @@ function LenderShelfCard({
                 <th scope="col" className="py-1 text-right font-medium">
                   Observed
                 </th>
+                <th scope="col" className="py-1 text-right font-medium">
+                  Headroom
+                </th>
                 <th scope="col" className="py-1 font-medium">
                   Status
                 </th>
@@ -428,9 +445,16 @@ function LenderShelfCard({
                   <td className="py-1 text-right">
                     {covenantFigure(row.covenant, row.observed)}
                   </td>
+                  <td className="py-1 text-right">
+                    {row.headroom === undefined
+                      ? 'not published'
+                      : covenantFigure(row.covenant, Math.abs(row.headroom))}
+                  </td>
                   <td className="py-1">
-                    {row.breached ? (
+                    {row.status === 'breach' || row.breached ? (
                       <Badge variant="destructive">Breached</Badge>
+                    ) : row.status === 'watch' ? (
+                      <Badge variant="outline">Watch</Badge>
                     ) : (
                       'Pass'
                     )}
@@ -477,7 +501,11 @@ function LenderShelfCard({
               {lender.pledgedLots.map((lot, lotIndex) => (
                 <tr key={lot.lotId} className="border-b border-border/50">
                   <th scope="row" className="py-1 text-left font-normal">
-                    <span>{lot.productId === undefined ? `Pledged lot ${lotIndex + 1}` : titleCase(lot.productId.replace(/[_-]+/g, ' '))}</span>
+                    <span>
+                      {lot.productId === undefined
+                        ? `Pledged lot ${lotIndex + 1}`
+                        : titleCase(lot.productId.replace(/[_-]+/g, ' '))}
+                    </span>
                     {lot.quantity === undefined ? null : (
                       <span className="block text-[10px] text-muted-foreground">
                         {lot.quantity} {lot.unit ?? ''}
@@ -528,7 +556,8 @@ function LenderShelfCard({
                           Release
                         </Button>
                       )}
-                      {payoffAction === undefined && releaseAction === undefined ? (
+                      {payoffAction === undefined &&
+                      releaseAction === undefined ? (
                         <span className={MUTED}>-</span>
                       ) : null}
                     </div>
@@ -547,7 +576,8 @@ function CreditBuildCard({ build }: { build: Record<string, unknown> }) {
   if (Object.keys(build).length === 0) return null;
   const primePct = num(build['primePct']);
   const rateBps = num(build['rateBps']);
-  const rating = typeof build['rating'] === 'string' ? build['rating'] : undefined;
+  const rating =
+    typeof build['rating'] === 'string' ? build['rating'] : undefined;
   const product =
     typeof build['product'] === 'string' ? build['product'] : undefined;
   const standingScore = num(build['standingScore']);
@@ -574,9 +604,7 @@ function CreditBuildCard({ build }: { build: Record<string, unknown> }) {
     ...(rolloverDay === undefined
       ? []
       : [{ label: 'Rollover day', value: String(rolloverDay) }]),
-    ...(denialOnRecord
-      ? [{ label: 'Denial on record', value: 'yes' }]
-      : []),
+    ...(denialOnRecord ? [{ label: 'Denial on record', value: 'yes' }] : []),
   ];
   if (lines.length === 0) return null;
   return (
@@ -589,6 +617,55 @@ function CreditBuildCard({ build }: { build: Record<string, unknown> }) {
           </div>
         ))}
       </dl>
+    </Panel>
+  );
+}
+
+function AncillaryIncomeCard({
+  income,
+}: {
+  income: Record<string, unknown>;
+}) {
+  const seasonIncomeCents = num(income['seasonIncomeCents']);
+  const seasonCapCents = num(income['seasonCapCents']);
+  if (seasonIncomeCents === undefined || seasonCapCents === undefined) {
+    return null;
+  }
+  const sharePct = num(income['sharePct']) ?? 0;
+  const remainingCents = num(income['remainingCents']) ?? 0;
+  const atCap = income['atCap'] === true;
+  return (
+    <Panel title="Ancillary income">
+      <MetricGauge
+        label="Ancillary season cap used · derived"
+        value={sharePct}
+        tone={toneFor(sharePct, 60, 90)}
+      />
+      <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs sm:grid-cols-4">
+        <div className="contents">
+          <dt className={MUTED}>Booked this season</dt>
+          <dd className="text-right tabular-nums">
+            <MoneyValue cents={seasonIncomeCents} />
+          </dd>
+        </div>
+        <div className="contents">
+          <dt className={MUTED}>Season cap</dt>
+          <dd className="text-right tabular-nums">
+            <MoneyValue cents={seasonCapCents} />
+          </dd>
+        </div>
+        <div className="contents">
+          <dt className={MUTED}>Headroom</dt>
+          <dd className="text-right tabular-nums">
+            <MoneyValue cents={remainingCents} />
+          </dd>
+        </div>
+      </dl>
+      <p className={`mt-1 text-xs ${MUTED}`}>
+        {atCap
+          ? 'Season ancillary cap reached: further off-farm or custom work is not payable.'
+          : 'Off-farm wages and custom work are capped so they buffer a bad year without dominating the run.'}
+      </p>
     </Panel>
   );
 }
@@ -632,7 +709,10 @@ function InformationFeesCard({
             const entries = num(fee['entries']);
             const lastDay = num(fee['lastDay']);
             return (
-              <tr key={`${String(category)}:${String(label)}:${index}`} className="border-b border-border/50">
+              <tr
+                key={`${String(category)}:${String(label)}:${index}`}
+                className="border-b border-border/50"
+              >
                 <th scope="row" className="py-1 text-left font-normal">
                   {typeof category === 'string' ? category : 'fee'}
                 </th>
@@ -714,6 +794,109 @@ function TaxCard({
           </div>
         ))}
       </dl>
+      {tax.election === undefined ? null : (
+        <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 border-t pt-1 text-xs sm:grid-cols-3">
+          <div className="contents">
+            <dt className={MUTED}>Asset class</dt>
+            <dd className="text-right">{tax.election.assetClass}</dd>
+          </div>
+          <div className="contents">
+            <dt className={MUTED}>MACRS life</dt>
+            <dd className="text-right tabular-nums">
+              {tax.election.usefulLifeYears} yr
+            </dd>
+          </div>
+          <div className="contents">
+            <dt className={MUTED}>Bonus depreciation</dt>
+            <dd className="text-right tabular-nums">
+              {tax.election.bonusDepreciationPct}%
+            </dd>
+          </div>
+          <div className="contents">
+            <dt className={MUTED}>§179 eligible basis</dt>
+            <dd className="text-right tabular-nums">
+              {money(tax.election.eligibleSpendCents)}
+            </dd>
+          </div>
+          <div className="contents">
+            <dt className={MUTED}>§179 expensing limit</dt>
+            <dd className="text-right tabular-nums">
+              {money(tax.election.expensingLimitCents)}
+            </dd>
+          </div>
+          <div className="contents">
+            <dt className={MUTED}>Depreciation</dt>
+            <dd className="text-right tabular-nums">
+              {money(tax.election.depreciationCents)}
+            </dd>
+          </div>
+          <div className="contents">
+            <dt className={MUTED}>Prepaid input cap</dt>
+            <dd className="text-right tabular-nums">
+              {money(tax.election.prepaidInputCapCents)}
+            </dd>
+          </div>
+          <div className="contents">
+            <dt className={MUTED}>Ag assessment</dt>
+            <dd className="text-right tabular-nums">
+              {money(tax.election.agAssessmentCentsPerAcre)}/ac
+            </dd>
+          </div>
+          <div className="contents">
+            <dt className={MUTED}>Qualified farmer</dt>
+            <dd className="text-right">
+              {tax.election.qualifiedFarmer ? 'yes' : 'no'}
+            </dd>
+          </div>
+        </dl>
+      )}
+      {tax.propertyTax === undefined ? null : (
+        <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 border-t pt-1 text-xs sm:grid-cols-3">
+          <div className="contents">
+            <dt className={MUTED}>Property tax status</dt>
+            <dd className="text-right">{tax.propertyTax.status}</dd>
+          </div>
+          <div className="contents">
+            <dt className={MUTED}>Owned acres assessed</dt>
+            <dd className="text-right tabular-nums">
+              {tax.propertyTax.ownedAcres} ac
+            </dd>
+          </div>
+          <div className="contents">
+            <dt className={MUTED}>Assessment</dt>
+            <dd className="text-right tabular-nums">
+              {money(tax.propertyTax.assessmentCentsPerAcre)}/ac
+            </dd>
+          </div>
+          <div className="contents">
+            <dt className={MUTED}>Annual property tax</dt>
+            <dd className="text-right tabular-nums">
+              {money(tax.propertyTax.accruedCents)}
+            </dd>
+          </div>
+          <div className="contents">
+            <dt className={MUTED}>Installments paid</dt>
+            <dd className="text-right tabular-nums">
+              {tax.propertyTax.installmentsPaid} of{' '}
+              {tax.propertyTax.installmentCount}
+            </dd>
+          </div>
+          <div className="contents">
+            <dt className={MUTED}>Paid / unpaid</dt>
+            <dd className="text-right tabular-nums">
+              {money(tax.propertyTax.paidCents)} paid ·{' '}
+              {money(tax.propertyTax.unpaidCents)} unpaid
+            </dd>
+          </div>
+          <div className="contents">
+            <dt className={MUTED}>First / second installment</dt>
+            <dd className="text-right tabular-nums">
+              {money(tax.propertyTax.firstInstallmentCents)} ·{' '}
+              {money(tax.propertyTax.secondInstallmentCents)}
+            </dd>
+          </div>
+        </dl>
+      )}
       <p className={`text-[11px] ${MUTED}`}>
         Engine figures for the year to date. The balance is what remains after
         prepaid tax; this sheet never estimates a liability.
@@ -784,6 +967,21 @@ function EmergencyCreditCard({
   );
   return (
     <Panel title="Emergency credit">
+      {credit.negativeCashDays === undefined ? null : (
+        <p className="mb-1 text-xs text-muted-foreground">
+          Distress clock: {credit.negativeCashDays} consecutive day(s) negative
+          {credit.distressFeeThresholdDays === undefined
+            ? ''
+            : ` of ${credit.distressFeeThresholdDays} before the forced fee`}
+          {credit.distressFeeCents === undefined
+            ? ''
+            : ` (${money(credit.distressFeeCents)})`}
+          {credit.distressFeePosted === true
+            ? ' · fee already posted this year'
+            : ''}
+          .
+        </p>
+      )}
       {loan === undefined && credit.distressReason === undefined ? (
         <p className={`text-sm ${MUTED}`}>
           No emergency loan. This option appears only when cash is short.
@@ -902,6 +1100,9 @@ function EmergencyCreditCard({
               <dt className={MUTED}>Next charge</dt>
               <dd className="text-right tabular-nums">
                 day {loan.nextChargeDay ?? '—'}
+                {loan.nextChargeCents === undefined
+                  ? ''
+                  : ` · ${money(loan.nextChargeCents)}`}
                 {countdownLabel(nextChargeInDays)}
               </dd>
             </div>
@@ -969,6 +1170,9 @@ function EmergencyCreditCard({
                 <dt className={MUTED}>Next charge</dt>
                 <dd className="text-right tabular-nums">
                   day {loan.nextChargeDay ?? '—'}
+                  {loan.nextChargeCents === undefined
+                    ? ''
+                    : ` · ${money(loan.nextChargeCents)}`}
                 </dd>
               </div>
             </dl>
@@ -1073,6 +1277,16 @@ function FarmPlanCard({
               </div>
             ))}
           </dl>
+          {plan.varianceRows.length === 0 ? null : (
+            <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs sm:grid-cols-3">
+              {plan.varianceRows.map((row) => (
+                <div key={row.label} className="contents">
+                  <dt className={MUTED}>{row.label}</dt>
+                  <dd className="text-right tabular-nums">{row.value}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
           {plan.acreageRows.length === 0 ? (
             <p className={`text-xs ${MUTED}`}>
               No acreage by enterprise in the plan.
@@ -1129,8 +1343,12 @@ function FarmPlanCard({
           <Button
             size="sm"
             variant="outline"
-            disabled={!varianceAction.available}
-            title={varianceAction.reason ?? varianceAction.description}
+            disabled={!varianceAction.available || plan === undefined}
+            title={
+              plan === undefined
+                ? 'Record a farm plan first; the variance compares it with settled actuals.'
+                : (varianceAction.reason ?? varianceAction.description)
+            }
             onClick={() =>
               onOpenAction(varianceAction.id, {
                 planId: plan?.planId ?? '',
@@ -1192,9 +1410,41 @@ export function FinanceDesk({ context, actions, onOpenAction }: DeskProps) {
   const tax = taxDesk(context);
   const plan = farmPlanSummary(farmPlanDesk(context));
   const loans = loanRows(context.records);
+  const brokerPositions = context.desks?.sales?.marketPositions;
+  const brokerMarginCallCents = (brokerPositions?.futures ?? []).reduce(
+    (total, position) =>
+      total + Math.max(0, position.marginCallAmountCents ?? 0),
+    0,
+  );
+  const brokerOpenMarginCalls = (brokerPositions?.futures ?? []).filter(
+    (position) => position.marginCallRisk,
+  ).length;
+  const loanAmortisation = loans.flatMap((row) => {
+    const balance = row.remainingCents ?? row.principalCents;
+    if (
+      balance === undefined ||
+      row.ratePct === undefined ||
+      row.paymentCents === undefined
+    ) {
+      return [];
+    }
+    const interest = Math.round((balance * (row.ratePct / 100)) / 12);
+    const principal = Math.max(0, row.paymentCents - interest);
+    return [
+      {
+        id: row.id,
+        label: row.label ?? titleCase(row.kind),
+        paymentCents: row.paymentCents,
+        interestCents: interest,
+        principalCents: principal,
+      },
+    ];
+  });
   const liens = financeCollateralRows(context.records);
   const covenants = covenantRows(context.records, currentDay);
   const policies = policyRows(context.records);
+  const insurance = context.desks?.insurance;
+  const insurancePolicies = insurance?.policies ?? [];
   const borrowing = borrowingBase(context.records);
   const coop = coopCapital(context.records);
   const calendar = financeCalendar(
@@ -1214,6 +1464,7 @@ export function FinanceDesk({ context, actions, onOpenAction }: DeskProps) {
   const informationFeeList = Array.isArray(deskFinance['informationFees'])
     ? (deskFinance['informationFees'] as Record<string, unknown>[])
     : [];
+  const ancillaryIncomeRecord = asRecord(deskFinance['ancillaryIncome']);
   const payablesRecord = asRecord(deskFinance['payables']);
   const payableItemList = Array.isArray(payablesRecord['items'])
     ? (payablesRecord['items'] as Record<string, unknown>[])
@@ -1450,6 +1701,16 @@ export function FinanceDesk({ context, actions, onOpenAction }: DeskProps) {
   if (nearest !== undefined) {
     chips.push(['Nearest deadline', deadlineLine(nearest)]);
   }
+  const financeTerms = [
+    'standing',
+    'distressed',
+    'haircut',
+    'nav',
+    'fingerprint',
+    'performance-ratio',
+  ]
+    .map((id) => GLOSSARY.find((term) => term.id === id))
+    .filter((term): term is (typeof GLOSSARY)[number] => term !== undefined);
 
   return (
     <div className="space-y-3">
@@ -1474,6 +1735,21 @@ export function FinanceDesk({ context, actions, onOpenAction }: DeskProps) {
           Guided claim
         </Button>
       </header>
+
+      {financeTerms.length === 0 ? null : (
+        <p className="flex flex-wrap items-baseline gap-1.5 text-[10px] text-muted-foreground">
+          <span className="uppercase tracking-wide">Glossary</span>
+          {financeTerms.map((term) => (
+            <span
+              key={term.id}
+              className="rounded bg-muted px-1.5 py-0.5"
+              title={term.definition}
+            >
+              {term.term}
+            </span>
+          ))}
+        </p>
+      )}
 
       {claimOpen ? (
         <InsuranceClaimWizard
@@ -1546,9 +1822,9 @@ export function FinanceDesk({ context, actions, onOpenAction }: DeskProps) {
       {lender === undefined ? (
         <Panel title="Lender shelf">
           <p className={`text-xs ${MUTED}`}>
-            No lender action is reported this turn. The engine returns no
-            lender observation when there is no collateral, breach or default;
-            that is an empty shelf, not a zero advance.
+            No lender action is reported this turn. The engine returns no lender
+            observation when there is no collateral, breach or default; that is
+            an empty shelf, not a zero advance.
           </p>
         </Panel>
       ) : (
@@ -1574,13 +1850,16 @@ export function FinanceDesk({ context, actions, onOpenAction }: DeskProps) {
 
       <InformationFeesCard fees={informationFeeList} />
 
+      <AncillaryIncomeCard income={ancillaryIncomeRecord} />
+
       <div className="grid gap-3 lg:grid-cols-2">
         <Panel title="Borrowing base">
           {borrowing.collateralCents === undefined &&
           borrowing.borrowedCents === undefined &&
           borrowing.headroomCents === undefined &&
           borrowing.lienReleased === undefined &&
-          borrowing.lienStatus === undefined ? (
+          borrowing.lienStatus === undefined &&
+          lender === undefined ? (
             <p className={`text-sm ${MUTED}`}>
               No borrowing base or lien reported.
             </p>
@@ -1665,6 +1944,16 @@ export function FinanceDesk({ context, actions, onOpenAction }: DeskProps) {
                     )}
                   </dd>
                 </div>
+                <div className="contents">
+                  <dt className={MUTED}>Lender advance base</dt>
+                  <dd className="text-right tabular-nums">
+                    {lender === undefined ? (
+                      NOT_REPORTED
+                    ) : (
+                      <MoneyValue cents={lender.advanceCents} />
+                    )}
+                  </dd>
+                </div>
               </dl>
             </>
           )}
@@ -1677,46 +1966,57 @@ export function FinanceDesk({ context, actions, onOpenAction }: DeskProps) {
           coop.dueDay === undefined ? (
             <p className={`text-sm ${MUTED}`}>No co-op capital reported.</p>
           ) : (
-            <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs sm:grid-cols-4">
-              <div className="contents">
-                <dt className={MUTED}>Patronage</dt>
-                <dd className="text-right tabular-nums">
-                  {coop.patronageCents === undefined ? (
-                    NOT_REPORTED
-                  ) : (
-                    <MoneyValue cents={coop.patronageCents} />
-                  )}
-                </dd>
-              </div>
-              <div className="contents">
-                <dt className={MUTED}>Retained equity</dt>
-                <dd className="text-right tabular-nums">
-                  {coop.retainedEquityCents === undefined ? (
-                    NOT_REPORTED
-                  ) : (
-                    <MoneyValue cents={coop.retainedEquityCents} />
-                  )}
-                </dd>
-              </div>
-              <div className="contents">
-                <dt className={MUTED}>Capital call</dt>
-                <dd className="text-right tabular-nums">
-                  {coop.capitalCallCents === undefined ? (
-                    NOT_REPORTED
-                  ) : (
-                    <MoneyValue cents={coop.capitalCallCents} />
-                  )}
-                </dd>
-              </div>
-              <div className="contents">
-                <dt className={MUTED}>Due day</dt>
-                <dd className="text-right tabular-nums">
-                  {coop.dueDay === undefined
-                    ? NOT_REPORTED
-                    : `day ${coop.dueDay}`}
-                </dd>
-              </div>
-            </dl>
+            <>
+              <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs sm:grid-cols-4">
+                <div className="contents">
+                  <dt className={MUTED}>Patronage</dt>
+                  <dd className="text-right tabular-nums">
+                    {coop.patronageCents === undefined ? (
+                      NOT_REPORTED
+                    ) : (
+                      <MoneyValue cents={coop.patronageCents} />
+                    )}
+                  </dd>
+                </div>
+                <div className="contents">
+                  <dt className={MUTED}>Retained equity</dt>
+                  <dd className="text-right tabular-nums">
+                    {coop.retainedEquityCents === undefined ? (
+                      NOT_REPORTED
+                    ) : (
+                      <MoneyValue cents={coop.retainedEquityCents} />
+                    )}
+                  </dd>
+                </div>
+                <div className="contents">
+                  <dt className={MUTED}>Capital call</dt>
+                  <dd className="text-right tabular-nums">
+                    {coop.capitalCallCents === undefined ? (
+                      NOT_REPORTED
+                    ) : (
+                      <MoneyValue cents={coop.capitalCallCents} />
+                    )}
+                  </dd>
+                </div>
+                <div className="contents">
+                  <dt className={MUTED}>Due day</dt>
+                  <dd className="text-right tabular-nums">
+                    {coop.dueDay === undefined
+                      ? NOT_REPORTED
+                      : `day ${coop.dueDay}`}
+                  </dd>
+                </div>
+              </dl>
+              <p className={`mt-1 text-[11px] ${MUTED}`}>
+                Not cash: patronage and retained equity are equity in the co-op,
+                not cash on hand
+                {coop.patronageCents === undefined ||
+                coop.retainedEquityCents === undefined
+                  ? ''
+                  : ` · net worth ${money(coop.patronageCents + coop.retainedEquityCents)}`}
+                .
+              </p>
+            </>
           )}
         </Panel>
       </div>
@@ -1800,6 +2100,40 @@ export function FinanceDesk({ context, actions, onOpenAction }: DeskProps) {
             </dd>
           </div>
         </dl>
+        {context.desks?.finance?.liquidation === undefined ? null : (
+          <div className="space-y-1 text-xs">
+            <h3 className={HEADING}>Forced-sale basis</h3>
+            <p className={MUTED}>
+              Holding{' '}
+              <MoneyValue
+                cents={context.desks.finance.liquidation.holdingTotalCents}
+              />{' '}
+              · forced{' '}
+              <MoneyValue
+                cents={context.desks.finance.liquidation.forcedTotalCents}
+              />{' '}
+              · haircut{' '}
+              <MoneyValue
+                cents={context.desks.finance.liquidation.haircutCents}
+              />
+            </p>
+            <ul className="space-y-0.5">
+              {context.desks.finance.liquidation.buckets.map((bucket) => (
+                <li
+                  key={bucket.bucket}
+                  className="flex justify-between gap-2"
+                >
+                  <span>{titleCase(bucket.bucket)}</span>
+                  <span className="tabular-nums">
+                    <MoneyValue cents={bucket.holdingCents} /> →{' '}
+                    <MoneyValue cents={bucket.forcedCents} /> (haircut{' '}
+                    <MoneyValue cents={bucket.haircutCents} />)
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </Panel>
 
       <Panel title="Year boundary">
@@ -2023,9 +2357,7 @@ export function FinanceDesk({ context, actions, onOpenAction }: DeskProps) {
               <div className="mb-1 flex flex-wrap items-baseline gap-2 text-xs">
                 <span>
                   Due in {String(payablesRecord['horizonDays'] ?? 30)} days:{' '}
-                  <MoneyValue
-                    cents={num(payablesRecord['totalCents']) ?? 0}
-                  />
+                  <MoneyValue cents={num(payablesRecord['totalCents']) ?? 0} />
                 </span>
                 <span className={MUTED}>
                   Payables only — receivables and scheduled income are not
@@ -2076,16 +2408,14 @@ export function FinanceDesk({ context, actions, onOpenAction }: DeskProps) {
                         {daysUntil === undefined
                           ? 'undated'
                           : entry['overdue'] === true
-                            ? `${overdueDays}d late`
-                            : `${daysUntil}d`}
+                            ? `${overdueDays} day${overdueDays === 1 ? '' : 's'} late`
+                            : `in ${daysUntil} day${daysUntil === 1 ? '' : 's'}`}
                       </Badge>
                       <span>
                         {String(entry['label'] ?? entry['kind'] ?? 'payable')}
                       </span>
                       <span className="tabular-nums">
-                        <MoneyValue
-                          cents={num(entry['amountCents']) ?? 0}
-                        />
+                        <MoneyValue cents={num(entry['amountCents']) ?? 0} />
                       </span>
                       {typeof entry['dueDay'] === 'number' ? (
                         <span className={`tabular-nums ${MUTED}`}>
@@ -2102,6 +2432,15 @@ export function FinanceDesk({ context, actions, onOpenAction }: DeskProps) {
         </Panel>
 
         <Panel title="Obligations">
+          {lender?.reviewWindow === undefined ? null : (
+            <p className={`mb-1 text-xs ${MUTED}`}>
+              Operating line review window day{' '}
+              {lender.reviewWindow.openDay}-
+              {lender.reviewWindow.closeDay}
+              {lender.reviewWindow.open ? ' (open now)' : ''} · line due day{' '}
+              {lender.reviewWindow.operatingLineDueDay}.
+            </p>
+          )}
           {obligations.some(
             (entry) =>
               entry.daysUntil !== undefined &&
@@ -2122,73 +2461,93 @@ export function FinanceDesk({ context, actions, onOpenAction }: DeskProps) {
           ) : null}
           {obligations.length === 0 ? (
             <p className={`text-sm ${MUTED}`}>
-              No deadlines reported. An obligation appears here once a loan,
-              tax or policy date comes inside its notice window.
+              No deadlines reported. An obligation appears here once a loan, tax
+              or policy date comes inside its notice window.
             </p>
           ) : (
-            <ul
+            <div
               aria-label="Upcoming obligations"
-              className="max-h-56 space-y-0.5 overflow-auto text-xs"
+              className="max-h-56 space-y-1 overflow-auto text-xs"
             >
-              {obligations.map((entry) => (
-                <li
-                  key={entry.id}
-                  className="flex flex-wrap items-baseline gap-2"
-                >
-                  <Badge
-                    variant={
-                      entry.severity === 'overdue' ||
-                      entry.severity === 'critical'
-                        ? 'destructive'
-                        : entry.severity === 'soon'
-                          ? 'secondary'
-                          : 'outline'
-                    }
+              {OBLIGATION_GROUPS.map((group) => {
+                const rows = obligations.filter(
+                  (entry) => entry.severity === group.id,
+                );
+                if (rows.length === 0) return null;
+                return (
+                  <section
+                    key={group.id}
+                    aria-label={`Obligations ${group.label}`}
                   >
-                    {entry.daysUntil === undefined
-                      ? 'undated'
-                      : entry.daysUntil < 0
-                        ? `${-entry.daysUntil}d late`
-                        : `${entry.daysUntil}d`}
-                  </Badge>
-                  <span>{titleCase(entry.kind)}</span>
-                  {entry.amountCents === undefined ||
-                  entry.amountCents <= 0 ? null : (
-                    <span className="tabular-nums">
-                      {money(entry.amountCents)}
-                    </span>
-                  )}
-                  {entry.dueDay === undefined ? (
-                    <span className={MUTED}>due date not published</span>
-                  ) : (
-                    <span className={`tabular-nums ${MUTED}`}>
-                      due Y{entry.dueYearIndex ?? 0} day {entry.dueDay}
-                    </span>
-                  )}
-                  {entry.actionId === undefined ? (
-                    entry.enablingTool === undefined ? null : (
-                      <span className="rounded border px-1.5 py-0.5 text-[10px]">
-                        {toolLabel(entry.enablingTool)}
-                      </span>
-                    )
-                  ) : (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="ml-auto min-h-11"
-                      disabled={!entry.actionAvailable}
-                      onClick={() => {
-                        if (entry.actionId !== undefined) {
-                          onOpenAction(entry.actionId);
-                        }
-                      }}
-                    >
-                      {entry.actionLabel}
-                    </Button>
-                  )}
-                </li>
-              ))}
-            </ul>
+                    <h4 className={HEADING}>
+                      {group.label} ({rows.length})
+                    </h4>
+                    <ul className="space-y-0.5">
+                      {rows.map((entry) => (
+                        <li
+                          key={entry.id}
+                          className="flex flex-wrap items-baseline gap-2"
+                        >
+                          <Badge
+                            variant={
+                              entry.severity === 'overdue' ||
+                              entry.severity === 'critical'
+                                ? 'destructive'
+                                : entry.severity === 'soon'
+                                  ? 'secondary'
+                                  : 'outline'
+                            }
+                          >
+                            {entry.daysUntil === undefined
+                              ? 'undated'
+                              : entry.daysUntil < 0
+                                ? `${-entry.daysUntil} day${-entry.daysUntil === 1 ? '' : 's'} late`
+                                : `in ${entry.daysUntil} day${entry.daysUntil === 1 ? '' : 's'}`}
+                          </Badge>
+                          <span>{titleCase(entry.kind)}</span>
+                          {entry.amountCents === undefined ||
+                          entry.amountCents <= 0 ? null : (
+                            <span className="tabular-nums">
+                              {money(entry.amountCents)}
+                            </span>
+                          )}
+                          {entry.dueDay === undefined ? (
+                            <span className={MUTED}>
+                              due date not published
+                            </span>
+                          ) : (
+                            <span className={`tabular-nums ${MUTED}`}>
+                              due Y{entry.dueYearIndex ?? 0} day {entry.dueDay}
+                            </span>
+                          )}
+                          {entry.actionId === undefined ? (
+                            entry.enablingTool === undefined ? null : (
+                              <span className="rounded border px-1.5 py-0.5 text-[10px]">
+                                {toolLabel(entry.enablingTool)}
+                              </span>
+                            )
+                          ) : (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="ml-auto min-h-11"
+                              disabled={!entry.actionAvailable}
+                              onClick={() => {
+                                if (entry.actionId !== undefined) {
+                                  onOpenAction(entry.actionId);
+                                }
+                              }}
+                            >
+                              {entry.actionLabel}
+                            </Button>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                );
+              })}
+            </div>
           )}
         </Panel>
 
@@ -2315,7 +2674,36 @@ export function FinanceDesk({ context, actions, onOpenAction }: DeskProps) {
             </table>
           </div>
         )}
+        {loanAmortisation.length === 0 ? null : (
+          <ul className="mt-1 space-y-0.5 text-[11px] text-muted-foreground">
+            {loanAmortisation.map((row) => (
+              <li key={row.id}>
+                {row.label}: next payment estimate {money(row.paymentCents)} ={' '}
+                {money(row.interestCents)} interest +{' '}
+                {money(row.principalCents)} principal (monthly interest derived
+                from the reported rate and balance; not the engine schedule).
+              </li>
+            ))}
+          </ul>
+        )}
       </Panel>
+
+      {brokerPositions === undefined ? null : (
+        <Panel title="Broker obligation">
+          <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs">
+            <dt className={MUTED}>Open margin calls</dt>
+            <dd className="text-right tabular-nums">{brokerOpenMarginCalls}</dd>
+            <dt className={MUTED}>Owed to broker</dt>
+            <dd className="text-right tabular-nums">
+              {money(brokerMarginCallCents)}
+            </dd>
+          </dl>
+          <p className={`mt-1 text-[11px] ${MUTED}`}>
+            Margin call shortfall across open futures positions, from the
+            published position book; never a cash balance.
+          </p>
+        </Panel>
+      )}
 
       <div className="grid gap-3 lg:grid-cols-2">
         <Panel title="Collateral">
@@ -2567,6 +2955,270 @@ export function FinanceDesk({ context, actions, onOpenAction }: DeskProps) {
           </section>
         )}
       </Panel>
+
+      {insurancePolicies.length === 0 ? null : (
+        <Panel title="Crop insurance guarantees">
+          <p className="text-[11px] text-muted-foreground">
+            Guarantee per acre = APH × coverage level × projected price, as the
+            engine computes it. {insurance?.coveringPolicies ?? 0} of{' '}
+            {insurancePolicies.length} policies cover today.
+          </p>
+          <div className="overflow-auto">
+            <table className="w-full text-xs tabular-nums">
+              <caption className="pb-1 text-left text-[10px] uppercase tracking-wide text-muted-foreground">
+                Published policy terms and the engine guarantee; the desk never
+                re-prices a policy.
+              </caption>
+              <thead>
+                <tr className="border-b text-left text-muted-foreground">
+                  <th scope="col" className="py-1 font-medium">
+                    Policy
+                  </th>
+                  <th scope="col" className="py-1 font-medium">
+                    Status
+                  </th>
+                  <th scope="col" className="py-1 text-right font-medium">
+                    Level
+                  </th>
+                  <th scope="col" className="py-1 text-right font-medium">
+                    Acres
+                  </th>
+                  <th scope="col" className="py-1 text-right font-medium">
+                    APH
+                  </th>
+                  <th scope="col" className="py-1 text-right font-medium">
+                    Price
+                  </th>
+                  <th scope="col" className="py-1 text-right font-medium">
+                    Guarantee
+                  </th>
+                  <th scope="col" className="py-1 text-right font-medium">
+                    Premium
+                  </th>
+                  <th scope="col" className="py-1 font-medium">
+                    Deadlines
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {insurancePolicies.map((policy) => (
+                  <tr
+                    key={policy.policyId}
+                    className="border-b border-border/50"
+                  >
+                    <th scope="row" className="py-1 text-left font-normal">
+                      <span title={policy.policyId}>
+                        {titleCase(policy.cropId ?? policy.policyId)}
+                      </span>
+                      {policy.unitStructure === 'enterprise' ? (
+                        <Badge variant="outline" className="ml-1">
+                          enterprise
+                        </Badge>
+                      ) : null}
+                    </th>
+                    <td className="py-1">
+                      <Badge
+                        variant={policy.covering ? 'secondary' : 'outline'}
+                      >
+                        {policy.status === 'cancelled'
+                          ? 'cancelled'
+                          : policy.covering
+                            ? 'covering'
+                            : 'outside cover'}
+                      </Badge>
+                    </td>
+                    <td className="py-1 text-right">
+                      {Math.round(policy.coverageLevel * 100)}%
+                    </td>
+                    <td className="py-1 text-right">{policy.insuredAcres}</td>
+                    <td className="py-1 text-right">
+                      {policy.aph}
+                      {policy.aphHistoryYears === undefined ? null : (
+                        <span className={`block text-[10px] ${MUTED}`}>
+                          {policy.aphHistoryYears} yr average
+                          {policy.aphHistoryMinimumYears === undefined
+                            ? ''
+                            : ` · min ${policy.aphHistoryMinimumYears}${
+                                policy.aphHistoryMaximumYears === undefined
+                                  ? ''
+                                  : `, max ${policy.aphHistoryMaximumYears}`
+                              } (short history filled with the replacement yield)`}
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-1 text-right">
+                      {money(policy.projectedPriceCents)}
+                    </td>
+                    <td className="py-1 text-right">
+                      {money(policy.guaranteeCents)}
+                      <span className={MUTED}>
+                        {' '}
+                        · {money(policy.guaranteeCentsPerAcre)}/ac
+                      </span>
+                    </td>
+                    <td className="py-1 text-right">
+                      {money(policy.premiumCents)}
+                      <span className={MUTED}>
+                        {' '}
+                        · {policy.subsidyPct}% subsidised
+                      </span>
+                    </td>
+                    <td className="py-1">
+                      close d{policy.salesClosingDay} · report d
+                      {policy.acreageReportDay} · premium d
+                      {policy.premiumDueDay}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {insurance?.premiumTable === undefined ||
+          insurance.premiumTable.length === 0 ? null : (
+            <div className="mt-2 overflow-auto">
+              <h4 className={HEADING}>RMA producer premium (¢/ac)</h4>
+              <table className="w-full text-xs tabular-nums">
+                <thead>
+                  <tr className="border-b text-left text-muted-foreground">
+                    <th scope="col" className="py-1 font-medium">
+                      Crop
+                    </th>
+                    {[
+                      ...new Set(
+                        insurance.premiumTable.map((row) => row.coverageLevel),
+                      ),
+                    ]
+                      .sort((left, right) => left - right)
+                      .map((level) => (
+                        <th
+                          key={level}
+                          scope="col"
+                          className="py-1 text-right font-medium"
+                        >
+                          {level}%
+                        </th>
+                      ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {[
+                    ...new Set(insurance.premiumTable.map((row) => row.cropId)),
+                  ].map((cropId) => (
+                    <tr key={cropId} className="border-b border-border/50">
+                      <th scope="row" className="py-0.5 text-left font-normal">
+                        {titleCase(cropId)}
+                      </th>
+                      {[
+                        ...new Set(
+                          insurance.premiumTable
+                            ?.filter((row) => row.cropId === cropId)
+                            .map((row) => row.coverageLevel) ?? [],
+                        ),
+                      ]
+                        .sort((left, right) => left - right)
+                        .map((level) => {
+                          const match = insurance.premiumTable?.find(
+                            (row) =>
+                              row.cropId === cropId &&
+                              row.coverageLevel === level,
+                          );
+                          return (
+                            <td key={level} className="py-0.5 text-right">
+                              {match === undefined
+                                ? NOT_REPORTED
+                                : money(match.premiumCentsPerAcre)}
+                            </td>
+                          );
+                        })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {insurancePolicies.some(
+            (policy) =>
+              policy.claimReportedDay !== undefined ||
+              policy.claimNoticeMet !== undefined ||
+              policy.claimDocumentsComplete !== undefined,
+          ) ? (
+            <ul className="mt-1 space-y-0.5 text-[11px]">
+              {insurancePolicies
+                .filter(
+                  (policy) =>
+                    policy.claimReportedDay !== undefined ||
+                    policy.claimNoticeMet !== undefined ||
+                    policy.claimDocumentsComplete !== undefined,
+                )
+                .map((policy) => (
+                  <li key={`claim-${policy.policyId}`}>
+                    {titleCase(policy.cropId ?? policy.policyId)} claim:
+                    reported day {policy.claimReportedDay ?? 'not reported'} ·
+                    notice{' '}
+                    {policy.claimNoticeMet === undefined
+                      ? 'not reported'
+                      : policy.claimNoticeMet
+                        ? 'met'
+                        : 'late'}{' '}
+                    · documents{' '}
+                    {policy.claimDocumentsComplete === undefined
+                      ? 'not reported'
+                      : policy.claimDocumentsComplete
+                        ? 'complete'
+                        : 'incomplete'}
+                    {policy.adjusterHoldUntilDay === undefined
+                      ? ''
+                      : ` · adjuster hold to day ${policy.adjusterHoldUntilDay}`}
+                  </li>
+                ))}
+            </ul>
+          ) : null}
+          {insurance?.appealPolicy === undefined ? null : (
+            <p className={`mt-1 text-[11px] ${MUTED}`}>
+              Appeal window: {insurance.appealPolicy.windowDays} days from{' '}
+              {insurance.appealPolicy.windowStarts} · restores{' '}
+              {insurance.appealPolicy.restores.length === 0
+                ? 'nothing'
+                : insurance.appealPolicy.restores.join(', ')}{' '}
+              · does not restore{' '}
+              {insurance.appealPolicy.doesNotRestore.length === 0
+                ? 'nothing'
+                : insurance.appealPolicy.doesNotRestore.join(', ')}{' '}
+              · requires{' '}
+              {insurance.appealPolicy.requires.length === 0
+                ? 'nothing'
+                : insurance.appealPolicy.requires.join(', ')}{' '}
+              · paid as {insurance.appealPolicy.paysAs}.
+            </p>
+          )}
+          {insurance?.preventedPlantingEvents === undefined ||
+          insurance.preventedPlantingEvents.length === 0 ? null : (
+            <p className={`text-[11px] ${MUTED}`}>
+              Prevented-planting events:{' '}
+              {insurance.preventedPlantingEvents.join(', ')}.
+            </p>
+          )}
+          {insurance?.preventedPlantingFactors === undefined ||
+          insurance.preventedPlantingFactors.length === 0 ? null : (
+            <p className={`text-[11px] ${MUTED}`}>
+              Prevented-planting pays a share of the guarantee:{' '}
+              {insurance.preventedPlantingFactors
+                .map(
+                  (row) =>
+                    `${titleCase(row.cropId)} ${Math.round(row.factor * 100)}%`,
+                )
+                .join(' · ')}
+              .
+            </p>
+          )}
+          {insurance?.adjusterHoldDays === undefined ? null : (
+            <p className={`text-[11px] ${MUTED}`}>
+              Adjuster hold after a reported loss: {insurance.adjusterHoldDays}{' '}
+              days.
+            </p>
+          )}
+        </Panel>
+      )}
     </div>
   );
 }

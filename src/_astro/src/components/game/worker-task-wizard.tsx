@@ -234,6 +234,13 @@ export function WorkerTaskWizard({
                           specialty {entry.specialty}
                         </span>
                       )}
+                      {entry.ppeEligible === false ? (
+                        <span className="text-destructive">PPE required</span>
+                      ) : entry.ppeStocked === true ? (
+                        <span className="text-muted-foreground">
+                          PPE stocked
+                        </span>
+                      ) : null}
                       {entry.hoursToday === undefined ? null : (
                         <span className="text-muted-foreground">
                           {entry.hoursToday}

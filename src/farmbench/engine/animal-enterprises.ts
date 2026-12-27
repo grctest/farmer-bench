@@ -466,6 +466,11 @@ export function fishPondStatus(pond: FishPondState, clock: SimClock) {
           (clock.yearIndex - pond.maturedYearIndex) * 365 +
             (clock.day - pond.maturedDay),
         );
+  const growthFactor = Math.min(1, growthDays / FISH_GROWTH_DAYS);
+  const estimatedHarvestLb =
+    pond.fingerlings === undefined
+      ? 0
+      : Math.round(pond.fingerlings * FISH_LB_PER_FINGERLING * growthFactor);
   return {
     id: pond.id,
     fieldId: pond.fieldId,
@@ -488,6 +493,10 @@ export function fishPondStatus(pond: FishPondState, clock: SimClock) {
     seasonStartDay: POND_SEASON_START_DAY,
     seasonEndDay: POND_SEASON_END_DAY,
     growthTargetDays: FISH_GROWTH_DAYS,
+    /** Estimated harvested weight from the same formula harvestFishPond prices. */
+    estimatedHarvestLb,
+    harvestEstimateBasis:
+      'current live head x 1.5 lb per fingerling x growth progress, the harvest pricing basis',
     inSeason:
       clock.day >= POND_SEASON_START_DAY && clock.day <= POND_SEASON_END_DAY,
     lateHarvestMortalityEstimatePct: Math.max(

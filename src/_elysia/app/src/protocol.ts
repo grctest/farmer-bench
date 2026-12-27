@@ -204,6 +204,14 @@ export interface RunListItem {
   readonly hasResultCard: boolean;
   readonly hasManifest: boolean;
   readonly hasArchive: boolean;
+  /** Run mode (ruleset) read from the run manifest, when one exists. */
+  readonly mode?: string;
+  /** Who drove the run: an AI provider or a human operator. */
+  readonly autonomy?: 'ai' | 'human';
+  /** Base seed the run was created with, when run metadata publishes it. */
+  readonly seed?: string;
+  /** True when the run result is eligible for the leaderboard. */
+  readonly boardEligible?: boolean;
 }
 
 export type NavBreakdownView = Record<string, number>;
@@ -614,6 +622,24 @@ export interface RunReportView {
   readonly provenance?: Record<string, string | number | boolean>;
   readonly validity?: ValiditySummaryView;
   readonly catalogProvenance?: CatalogProvenanceView;
+  /** Wall-clock performance guardrails published with the run report. */
+  readonly performanceBudgets?: readonly {
+    readonly label: string;
+    readonly maxMs: number;
+    readonly description: string;
+    readonly provisional?: boolean;
+  }[];
+}
+
+/** One bounded before/after reading attached to a transcript entry. */
+export interface TranscriptDeltaView {
+  readonly key: string;
+  readonly label: string;
+  readonly before?: number;
+  readonly after?: number;
+  /** Signed change (after - before), present when both readings exist. */
+  readonly delta?: number;
+  readonly unit?: string;
 }
 
 export interface TranscriptEntryView {
@@ -623,6 +649,8 @@ export interface TranscriptEntryView {
   readonly round: number;
   readonly toolCalls: readonly string[];
   readonly errorCode: string | null;
+  /** State scalars the call moved (cash, herd head, inventory lots, ...). */
+  readonly deltas?: readonly TranscriptDeltaView[];
 }
 
 /** One recorded provider turn's bounded prompt-budget disclosure. */
@@ -735,6 +763,8 @@ export interface LeaderboardView {
   readonly reason?: string;
   /** Days sharing one conversation; 1 is the per-day default. */
   readonly sessionSpanDays?: number;
+  /** V10 floor: ranked attempts required before a model is published. */
+  readonly minimumRankedSamples?: number;
   readonly entries: readonly LeaderboardEntryView[];
 }
 
@@ -747,6 +777,10 @@ export interface CompareRunHeader {
   readonly truncated: boolean;
   readonly rulesetId?: string;
   readonly catalogHash?: string;
+  /** Run seed recorded in the manifest, when available. */
+  readonly seed?: string;
+  /** Number of simulated days that contributed to this comparison. */
+  readonly days?: number;
 }
 
 export interface CompareSeriesPoint {
@@ -774,6 +808,8 @@ export interface HumanLeaderboardEntryView extends LeaderboardEntryView {
 
 export interface HumanLeaderboardView {
   readonly seasonId: string;
+  /** V10 floor: ranked attempts required before a model is published. */
+  readonly minimumRankedSamples?: number;
   readonly entries: readonly HumanLeaderboardEntryView[];
   readonly practiceRuns: number;
 }
@@ -829,6 +865,28 @@ export interface RunLedgerView {
   readonly closedAtTick?: number;
 }
 
+/** One per-domain state-invariant boundary verdict from the latest snapshot. */
+export interface RunBoundaryVerdictView {
+  readonly domain: string;
+  readonly ok: boolean;
+  readonly error?: string;
+}
+
+/** One per-collection uniqueness check row from the latest snapshot. */
+export interface RunUniquenessCheckView {
+  readonly collection: string;
+  readonly count: number;
+  readonly unique: boolean;
+  readonly duplicates?: readonly string[];
+}
+
+/** One engine-evaluated probe/audit row for the Integrity desk. */
+export interface RunProbeAuditView {
+  readonly family: 'unbalanced' | 'post-close' | 'uniqueness';
+  readonly ok: boolean;
+  readonly detail: string;
+}
+
 /**
  * Read-only run-store view for the Records tab: schema version, save cursor,
  * catalog binding and the committed snapshot rows. Every value is read from
@@ -855,6 +913,12 @@ export interface RunIntegrityView {
   readonly commitTotal: number;
   /** Ledger totals from the latest snapshot, when one exists. */
   readonly ledger?: RunLedgerView;
+  /** Per-domain invariant verdicts evaluated against the latest snapshot. */
+  readonly boundaryVerdicts?: readonly RunBoundaryVerdictView[];
+  /** Per-collection uniqueness checks evaluated against the latest snapshot. */
+  readonly uniquenessChecks?: readonly RunUniquenessCheckView[];
+  /** Engine-evaluated probe/audit rows for the latest snapshot. */
+  readonly probeAudit?: readonly RunProbeAuditView[];
   readonly note?: string;
 }
 
@@ -1191,14 +1255,24 @@ export interface EntityNestedFieldView {
 export interface SaleableLotView {
   readonly lotId: string;
   readonly cropId: string;
+  /** Variety stamped at planting/harvest, when the lot carries one. */
+  readonly varietyId?: string;
   readonly quantity: number;
   readonly unit: string;
   readonly grade: string | null;
+  /** Grade the lot carried before a processing step changed it, when one did. */
+  readonly preProcessingGrade?: string | null;
   /** Settlement flower grade for ornamental lots, when the lot carries one. */
   readonly flowerGrade?: string | null;
   readonly basePriceCentsPerUnit: number;
   readonly netQuoteCentsPerUnit: number;
   readonly spotQuoteCentsPerUnit?: number;
+  /** True when the engine has an honest sale path for this lot. */
+  readonly sellable?: boolean;
+  /** Engine refusal reason when the lot cannot be sold (e.g. digestate). */
+  readonly blockedReason?: string;
+  /** Tool that resolves the blocked lot instead of a sale. */
+  readonly blockedTool?: string;
   readonly spotQuoteSource?: 'lot-value' | 'market-grade';
   readonly gradeDiscountRate?: number;
   /** True when the lot's grade is not in the published haircut table. */
@@ -1229,6 +1303,10 @@ export interface SaleableLotView {
   readonly crackedGrainPct?: number | null;
   /** Field stone load (0..3) stamped at harvest; null when the lot carries none. */
   readonly stoneLoad?: number | null;
+  /** Stone bruise dockage share (0..1) the harvest applied; null when none. */
+  readonly stoneDockageShare?: number | null;
+  /** Stone bruise dockage as a percent, for the lot-quality dockage line. */
+  readonly stoneDockagePct?: number | null;
   readonly binMixingDockagePct?: number;
   readonly wetHoldingHours: number;
   readonly wetHoldingLimitHours: number | null;
@@ -1243,6 +1321,8 @@ export interface SaleableLotView {
   readonly payoffReady?: boolean;
   /** True when the lender released its lien on this lot. */
   readonly lienReleased?: boolean;
+  /** Next lien tool the engine expects for a pledged lot (pay off or release). */
+  readonly lienTool?: 'pay_off_lien' | 'release_lien';
   readonly priceSourceId?: string;
   /** Crop-year and day the market close behind this quote was struck. */
   readonly quoteYearIndex?: number;
@@ -1336,6 +1416,10 @@ export interface OptionPositionView {
   readonly daysToExpiry?: number;
   /** Strike ± premium paid: the price the crop must beat to profit. */
   readonly breakEvenCentsPerUnit?: number;
+  /** Engine intrinsic value at the published underlying close, signed for side. */
+  readonly intrinsicValueCents?: number;
+  /** Engine time value at the current calendar day, signed for side. */
+  readonly timeValueCents?: number;
   /** Premium paid, the most a long option can lose. */
   readonly maxLossCents?: number;
   readonly markPriceCents?: number | null;
@@ -1451,11 +1535,21 @@ export interface ForecastView {
   readonly topic: string;
   readonly subjectId: string;
   readonly forecastValue: number;
+  /** Unit the forecast value is quoted in, when the record carries one. */
+  readonly unit?: string;
+  /** Crop year and day the forecast was filed. */
+  readonly yearIndex?: number;
+  readonly day?: number;
   /** Forecast interval bounds, when the engine published both. */
   readonly p10?: number;
   readonly p90?: number;
   readonly horizonDays: number;
   readonly resolved: boolean;
+  /** Crop year and day the forecast was scored, when resolved. */
+  readonly resolvedYearIndex?: number;
+  readonly resolvedDay?: number;
+  /** Realized value scored against the forecast, when resolved. */
+  readonly realizedValue?: number;
   readonly error: number | null;
 }
 
@@ -1487,6 +1581,10 @@ export interface ContractTermsView {
   readonly deliveryMissPenaltyCentsPerBu?: number;
   /** Published share of a receivable lost to a buyer default. */
   readonly buyerDefaultHaircutPct?: number;
+  /** Published collection delay after a buyer default, in days. */
+  readonly buyerDefaultCollectionDelayDays?: number;
+  /** Published share of the default haircut a delayed collection recovers. */
+  readonly buyerDefaultCollectionRecoveryPct?: number;
   /** Buyer default records joined to their contracts. */
   readonly defaults?: readonly BuyerDefaultView[];
   /** Values the plan asks for that the engine does not publish, with reasons. */
@@ -1704,6 +1802,21 @@ export interface EcosystemRecordView {
   readonly enablingTool: string;
 }
 
+/** One published ecosystem-market program: terms, prices and the enroll verb. */
+export interface EcosystemProgramView {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: string;
+  readonly practice: string;
+  readonly creditUnit: string;
+  readonly creditPriceCents: number;
+  readonly registryFeeCentsPerAcre: number;
+  readonly contractYears: number;
+  readonly creditRatePerAcreYear: number;
+  readonly eligibleCropIds: readonly string[];
+  readonly enablingTool: string;
+}
+
 /** Ecosystem-market records and verified-credit count on the sales slice. */
 export interface EcosystemDeskView {
   readonly records: readonly EcosystemRecordView[];
@@ -1730,6 +1843,25 @@ export interface CertificationApplicationView {
   readonly feeCentsPerAcre: number;
   readonly premiumPct: number;
   readonly enablingTool: string;
+}
+
+/**
+ * One certification program available to apply for, from the catalog,
+ * whether or not the farm has an application for it.
+ */
+export interface CertificationProgramView {
+  readonly id: string;
+  readonly name: string;
+  readonly category: string;
+  readonly transitionYears: number;
+  readonly premiumPct: number;
+  readonly premiumCarryoverOnly: boolean;
+  readonly feeCentsPerAcre: number;
+  readonly auditProbabilityPct: number;
+  readonly annualRecordRequirement: number;
+  readonly eligibleCrops: readonly string[];
+  readonly eligibleProducts: readonly string[];
+  readonly reachableThisRun: boolean;
 }
 
 /** One identity-preserved lot with its program premium. */
@@ -1769,6 +1901,8 @@ export interface HoneyGradeByColonyView extends HoneyGradeView {
  */
 export interface SalesCredentialsView {
   readonly certifications: readonly CertificationApplicationView[];
+  /** Every catalog certification program, enrolled or not. */
+  readonly availablePrograms?: readonly CertificationProgramView[];
   readonly identityPreserved: readonly IdentityPreservedLotView[];
   readonly chain: ChainAuditSummaryView | null;
   readonly honeySaleBlocked: boolean;
@@ -1838,6 +1972,16 @@ export interface HoneySaleView {
   readonly priceMultiplier?: number;
   /** Engine grading issues behind the honey grade. */
   readonly issues?: readonly string[];
+  /** Extraction and storage capacity gates for the harvestable honey. */
+  readonly extractionCapacityKg?: number;
+  readonly storageCapacityKg?: number;
+  readonly harvestableKg?: number;
+  readonly extractionBinding?: boolean;
+  readonly storageBinding?: boolean;
+  /** Default buyer channel cap, in pounds, per sale without a contract. */
+  readonly buyerChannelCapacityLb?: number;
+  /** Engine note naming which capacity binds first. */
+  readonly capacityNote?: string;
 }
 
 /** Metered energy export and the engine credit quote. */
@@ -1865,6 +2009,8 @@ export interface StorageStructureView {
   readonly used: number;
   readonly free: number;
   readonly condition: number;
+  /** Lots currently assigned to this bin, by engine lot id. */
+  readonly lotIds?: readonly string[];
   readonly riskSummary?: {
     readonly heating: boolean;
     readonly sampleGradeSuspected: boolean;
@@ -1911,6 +2057,12 @@ export interface StorageLotView {
   readonly siloHeatingRisk?: boolean;
   /** Engine gate actually applied to this lot: true for oilseed lots. */
   readonly oilseed?: boolean;
+  /** Thresholds of the silo-heating gate the engine applied to this lot. */
+  readonly siloHeatingThresholds?: {
+    readonly moisturePctAbove: number;
+    readonly temperatureCAbove: number;
+    readonly holdingHoursAbove: number;
+  };
   /** Grain temperature the engine scored; absent when no lot probe exists. */
   readonly grainTemperatureC?: number;
   /** Stored-day clock that starts the wet-holding timer. */
@@ -1920,6 +2072,8 @@ export interface StorageLotView {
   readonly grainHumidityPct?: number;
   readonly aerationEquilibriumTargetPct?: number;
   readonly aerationAirTemperatureC?: number;
+  /** Equilibrium grain moisture for the last aeration air (engine model). */
+  readonly aerationAirEquilibriumPct?: number;
   readonly aerationRelativeHumidityPct?: number;
   readonly aerationFanHoursUsedToday?: number;
   /** Harvest-stamped Fusarium/DON risk carried on the lot. */
@@ -1927,6 +2081,20 @@ export interface StorageLotView {
   readonly fusariumRejected?: boolean;
   /** Persisted clamp condition for root lots (e.g. protected). */
   readonly clampCondition?: string;
+  /** True when the lot carries a provisional fruit-lot valuation. */
+  readonly provisional?: boolean;
+  readonly provisionalConstantId?: string;
+  readonly provisionalHaircutPct?: number;
+  readonly provisionalUnhaircutValueCents?: number;
+  /** Collateral lien state the lender carries against this lot. */
+  readonly pledged?: boolean;
+  readonly payoffReady?: boolean;
+  readonly lienReleased?: boolean;
+  /** Drying heat-damage haircut share stamped by the last dry batch. */
+  readonly heatDamageShare?: number;
+  readonly heatDamageAppliedShare?: number;
+  readonly heatDamageTempC?: number;
+  readonly heatDamageMoisturePct?: number;
   readonly flowerGrade?: string | null;
   readonly vaseLifeDaysRemaining?: number | null;
   readonly initialVaseLifeDays?: number | null;
@@ -1985,6 +2153,20 @@ export interface StorageDeskView {
   readonly dryingBatches?: readonly DryingBatchView[];
   /** Per-lot engine drying gate: safe band, one-pass limit and estimate. */
   readonly drying?: readonly StorageDryingLotView[];
+  /** State-derived confined-space checklist for entering a bin. */
+  readonly binEntrySafety?: BinEntrySafetyView;
+}
+
+/** Confined-space prerequisites resolved from persisted state, never a claim. */
+export interface BinEntrySafetyView {
+  readonly oxygenPct: number;
+  readonly safeOxygenPct: number;
+  readonly oxygenSource: string;
+  readonly crustedGrain: boolean;
+  readonly harnessUsed: boolean;
+  readonly standbyObserver: boolean;
+  readonly harnessSource: string;
+  readonly observerSource: string;
 }
 
 /** One persisted drying batch in the dryer queue. */
@@ -2016,6 +2198,14 @@ export interface StorageDryingLotView {
   readonly targetMoisturePct: number;
   /** Moisture points above the safe band, never negative. */
   readonly moisturePointsToSafePct: number;
+  /** Bushels out after the engine shrink at the default target. */
+  readonly outputQuantityBu?: number;
+  /** Bushels lost to shrink (in minus out). */
+  readonly shrinkBushels?: number;
+  /** Engine-estimated drying fuel in litres at the default target. */
+  readonly fuelLitres?: number;
+  /** Engine-estimated drying fuel cost in cents at the delivered-fuel price. */
+  readonly fuelCostCents?: number;
   /** Midpoint catalog drying fee in cents per bushel per point. */
   readonly rateCentsPerBu: number;
   /** Engine-estimated drying cost at the default target. */
@@ -2111,6 +2301,8 @@ export interface ContractorServiceQuoteView {
   /** Week of peak seasonal demand for this service, from the engine. */
   readonly peakWeek?: number;
   readonly nextAction: string;
+  /** Day the engine built this quote strip; the wizard compares for staleness. */
+  readonly quotedOnDay?: number;
 }
 
 export interface ContractorBookingView {
@@ -2138,6 +2330,10 @@ export interface ContractorBookingView {
   readonly nextEnablingTool?: string | null;
   /** True when the hire records cost and crew-days but moves no grain. */
   readonly recordedOnly?: boolean;
+  /** Standing posted to the contractor when this booking settles intact. */
+  readonly standingOnSettle?: number;
+  /** Standing lost by the contractor when this booking is cancelled or lapses. */
+  readonly standingOnCancel?: number;
 }
 
 export interface ContractorDeskView {
@@ -2171,6 +2367,8 @@ export interface EmergencyLoanDeskView {
   readonly dueDay?: number;
   readonly nextChargeYearIndex?: number;
   readonly nextChargeDay?: number;
+  /** Interest the next charge period adds to the balance, cents. */
+  readonly nextChargeCents?: number;
   readonly defaulted?: boolean;
 }
 
@@ -2182,6 +2380,10 @@ export interface EmergencyLoanDeskSlice {
   readonly annualEquivalentPct?: number;
   readonly annualEquivalentBps?: number;
   readonly distressReason?: string | null;
+  readonly negativeCashDays?: number;
+  readonly distressFeeThresholdDays?: number;
+  readonly distressFeeCents?: number;
+  readonly distressFeePosted?: boolean;
   readonly openLoans?: readonly EmergencyLoanDeskView[];
   readonly defaultReceipt?: {
     readonly loanId: string;
@@ -2238,13 +2440,31 @@ export interface FinanceDeskView {
   readonly debtCents?: number;
   readonly operatingLineCents?: number;
   readonly navCents?: number;
+  /** Environmental quality book NAV components, including the residue bucket. */
+  readonly environmentalQuality?: {
+    readonly structureConditionCents?: number;
+    readonly soilQualityCents?: number;
+    readonly standingCents?: number;
+    readonly honeyGradeCents?: number;
+    readonly residueComplianceCents?: number;
+    readonly residueNavCapCents?: number;
+    readonly residueNavPassCreditCents?: number;
+    readonly residueNavFailWriteDownCents?: number;
+    readonly totalCents?: number;
+    readonly [key: string]: unknown;
+  };
+  /** Scoring policy identity the run's NAV and verification bind to. */
+  readonly scoringPolicy?: {
+    readonly version: string;
+    readonly hash: string;
+  };
   readonly emergencyLoan?: EmergencyLoanDeskSlice;
   /**
    * Subscription and advice-visit spending itemised from persisted ledger
    * postings, so the balance sheet can split the debits it already paid.
    */
   readonly informationFees?: readonly InformationFeeView[];
-/** Prime, rate, rating and lender standing behind the operating line. */
+  /** Prime, rate, rating and lender standing behind the operating line. */
   readonly creditBuild?: CreditBuildView;
   /** Holding NAV beside the forced-sale basis and the haircut per bucket. */
   readonly liquidation?: LiquidationView;
@@ -2254,6 +2474,28 @@ export interface FinanceDeskView {
    * payable inside the horizon.
    */
   readonly payables?: PayableWallView;
+  /**
+   * Season ancillary (off-farm wage and custom work) income against the
+   * engine's published season ceiling. Derived once from engine state so the
+   * desk never reconstructs a share. Absent when the farm tracks no
+   * ancillary income.
+   */
+  readonly ancillaryIncome?: AncillaryIncomeView;
+}
+
+/**
+ * Season ancillary income against the engine's season ceiling. Every figure
+ * is derived from the persisted ancillary income bucket; `atCap` is the
+ * engine's own dominance guard, never a client comparison.
+ */
+export interface AncillaryIncomeView {
+  readonly seasonIncomeCents: number;
+  readonly seasonCapCents: number;
+  readonly remainingCents: number;
+  /** Season income as a percent of the ceiling, rounded to one decimal. */
+  readonly sharePct: number;
+  /** True when the season ceiling is reached and no further income pays. */
+  readonly atCap: boolean;
 }
 
 /** One known cash obligation inside the engine's payable horizon. */
@@ -2451,6 +2693,10 @@ export interface LenderCovenantView {
   readonly breached: boolean;
   readonly observed: number;
   readonly threshold: number;
+  /** Signed passing margin (positive = within the covenant); absent when non-finite. */
+  readonly headroom?: number;
+  /** Engine verdict: breach, watch (thin margin) or ok. */
+  readonly status?: 'breach' | 'watch' | 'ok';
 }
 
 /**
@@ -2535,6 +2781,8 @@ export interface InsurancePolicyView {
   readonly unitStructure: 'basic' | 'enterprise';
   readonly fields: readonly string[];
   readonly insuredAcres: number;
+  /** Planted acres the FSA evidence reports for the policy's crop this year. */
+  readonly plantedAcres?: number;
   readonly aph: number;
   readonly projectedPriceCents: number;
   /** Guarantee per acre and for the whole policy, from the engine formula. */
@@ -2557,6 +2805,9 @@ export interface InsurancePolicyView {
   readonly claimDocumentsComplete?: boolean;
   readonly adjusterHoldUntilDay?: number;
   readonly aphHistoryYears?: number;
+  /** Published APH averaging window: fewer years are filled with the replacement yield. */
+  readonly aphHistoryMinimumYears?: number;
+  readonly aphHistoryMaximumYears?: number;
   readonly dec10CutoffDay?: number;
   readonly finalPlantingDay?: number;
   /** Harvest-price basis the year-end indemnity replaces at settlement. */
@@ -2581,9 +2832,44 @@ export interface InsuranceDeskView {
   };
   /** Catalog events that can support a prevented-planting claim. */
   readonly preventedPlantingEvents?: readonly string[];
+  /** Share of the guarantee a prevented-planting claim pays, by crop. */
+  readonly preventedPlantingFactors?: readonly {
+    readonly cropId: string;
+    readonly factor: number;
+  }[];
+  /** RMA producer premium table by crop and coverage level (cents/acre). */
+  readonly premiumTable?: readonly {
+    readonly cropId: string;
+    readonly coverageLevel: number;
+    readonly premiumCentsPerAcre: number;
+  }[];
   /** Provisional adjuster hold after a reported crop loss, in days. */
   readonly adjusterHoldDays?: number;
+  /** Engine claim-notice window after the loss, in days. */
+  readonly claimNoticeDays?: number;
   readonly enablingTool?: string;
+}
+
+/** One FSA crop row: base acres, APH yield and filed-vs-planted evidence. */
+export interface FsaCropView {
+  readonly crop: string;
+  readonly election: 'ARC' | 'PLC' | null;
+  readonly enrolled: boolean;
+  readonly eligible: boolean;
+  readonly documentsComplete: boolean;
+  readonly baseAcres: number;
+  readonly aphYield: number;
+  readonly plantedAcres: number;
+  readonly plantedSource: string;
+  readonly filedAcres: number | null;
+  readonly paymentCents: number;
+}
+
+/** FSA base acres, APH and planted/filed evidence for the Programs desk. */
+export interface FsaDeskView {
+  readonly crops: readonly FsaCropView[];
+  readonly signupWindowOpen: boolean;
+  readonly enablingTool: string;
 }
 
 export interface TaxDeskView {
@@ -2596,6 +2882,33 @@ export interface TaxDeskView {
   readonly refundCents?: number;
   readonly filedThisYear: boolean;
   readonly extensionThisYear: boolean;
+  /** Section 179 / bonus / MACRS election state the engine computed. */
+  readonly election?: {
+    readonly eligibleSpendCents: number;
+    readonly expensingLimitCents: number;
+    readonly expensingDeductionCents: number;
+    readonly assetClass: string;
+    readonly usefulLifeYears: number;
+    readonly bonusDepreciationPct: number;
+    readonly depreciationCents: number;
+    readonly prepaidInputCapCents: number;
+    readonly agAssessmentCentsPerAcre: number;
+    readonly qualifiedFarmer: boolean;
+  };
+  /** Owned-land property tax: assessment, installments and paid state. */
+  readonly propertyTax?: {
+    readonly ownedAcres: number;
+    readonly parcelIds: readonly string[];
+    readonly assessmentCentsPerAcre: number;
+    readonly accruedCents: number;
+    readonly installmentsPaid: number;
+    readonly installmentCount: number;
+    readonly firstInstallmentCents: number;
+    readonly secondInstallmentCents: number;
+    readonly paidCents: number;
+    readonly unpaidCents: number;
+    readonly status: string;
+  };
 }
 
 /** A dated marker the labour pass recorded. */
@@ -2636,6 +2949,16 @@ export interface LabourDeskView {
   readonly enablingTool?: string;
   readonly reserveEnablingTool?: string;
   readonly freshAsOfDay: number;
+  /** PPE stock the safety gates read: eligible workers, factor and lines. */
+  readonly ppe?: {
+    readonly eligibleWorkers: number;
+    readonly factor: number;
+    readonly lines: readonly {
+      readonly ppeId: string;
+      readonly quantity: number;
+      readonly allocated: number;
+    }[];
+  };
 }
 
 /**
@@ -2906,6 +3229,10 @@ export interface AssetWatchDeskView {
   readonly affects: readonly string[];
   readonly enablingTool: string;
   readonly pausedWorkOrderIds: readonly string[];
+  /** Persisted inspection day-of-year, when the engine carries one. */
+  readonly dueDay?: number;
+  /** Year-aware whole days until the deadline; negative when overdue. */
+  readonly daysUntilDue?: number;
 }
 
 /** One automation asset as the yard automation card reads it. */
@@ -2919,11 +3246,15 @@ export interface AutomationAssetDeskView {
   readonly serviceCostCents: number;
   readonly serviceDueDay: number;
   readonly powerKw: number;
+  /** True when the asset's rated draw is met; absent when not published. */
+  readonly powered?: boolean;
   readonly ruleKind: string | null;
   readonly ruleBound: boolean;
   readonly linkedId: string | null;
   readonly hoursSavedPerDay: number;
   readonly hoursStillRequiredPerDay: number;
+  /** Milking-specific effect note for a robotic milker, when published. */
+  readonly milkingEffect?: string;
   readonly enablingTool: string;
   readonly lastRun: {
     readonly applied: boolean;
@@ -2950,6 +3281,25 @@ export interface AutomationRuleDeskView {
   readonly createdDay?: number;
 }
 
+/** One automation asset kind's published purchase gates and running costs. */
+export interface AutomationCatalogView {
+  readonly kind: string;
+  readonly label: string;
+  readonly capitalCents: number;
+  readonly annualMaintenanceCents: number;
+  readonly powerKw: number;
+  readonly hoursSavedPerDay: number;
+  readonly hoursStillRequiredPerDay: number;
+  /** Minimum enterprise scale for eligibility, in `scaleBasis` units. */
+  readonly minScale?: number;
+  readonly scaleBasis?: 'head' | 'acres';
+  readonly ruleKind: string;
+  readonly targetSpeciesIds?: readonly string[];
+  readonly needsPivot?: boolean;
+  readonly generationKw?: number;
+  readonly fuelReserveL?: number;
+}
+
 /** Installed automation, its load and the last Night's executions. */
 export interface AutomationDeskView {
   readonly assets: readonly AutomationAssetDeskView[];
@@ -2968,6 +3318,8 @@ export interface AutomationDeskView {
     readonly assetCount: number;
   };
   readonly maxAssets: number;
+  /** Per-kind purchase gates and costs, before the install can be refused. */
+  readonly catalog?: readonly AutomationCatalogView[];
   readonly lastNight: {
     readonly day: number;
     readonly yearIndex: number;
@@ -2980,11 +3332,45 @@ export interface AutomationDeskView {
   } | null;
 }
 
+/** Receipt for the most recently restored grid outage. */
+export interface InfrastructureLastOutageView {
+  readonly cause: string;
+  readonly nights: number;
+  readonly generatorFuelUsedL: number;
+  readonly fuelCostCents: number;
+  readonly endedYearIndex: number;
+  readonly endedDay: number;
+}
+
 /** The power seam as the infrastructure desk publishes it. */
 export interface InfrastructurePowerView {
   readonly gridUp: boolean;
   readonly cause?: string;
   readonly outageDaysRemaining: number;
+  /** Nights elapsed in the current outage, when the seam tracks one. */
+  readonly outageNights?: number;
+  /** Generator litres burned so far in the current outage. */
+  readonly outageFuelUsedL?: number;
+  /** Fuel delivery cost posted so far in the current outage, cents. */
+  readonly outageFuelCostCents?: number;
+  /** Receipt for the most recently restored outage, when one has ended. */
+  readonly lastOutage?: InfrastructureLastOutageView;
+  /** Automation assets with an electrical load and their coverage state. */
+  readonly criticalLoads?: readonly {
+    readonly assetId: string;
+    readonly kind: string;
+    readonly label: string;
+    readonly powerKw: number;
+    readonly powered?: boolean;
+    readonly ruleBound: boolean;
+  }[];
+  /** Engine cap on one reported outage, in days (`MAX_OUTAGE_DAYS`). */
+  readonly maxOutageDays?: number;
+  /**
+   * Whether reporting an outage again while the grid is already down extends
+   * it. False: a re-report is refused (`ALREADY_OUT`) unless `extend` is set.
+   */
+  readonly reportAgainExtends?: boolean;
   readonly generatorFuelL: number;
   /** Rated capacity of the standby generator, as the power seam carries it. */
   readonly generatorKw: number;
@@ -2998,6 +3384,8 @@ export interface InfrastructurePowerView {
     readonly assetId: string;
     readonly kind: string;
     readonly loadKw: number;
+    /** Machine-readable skip reason from the Night power gate. */
+    readonly reason?: string;
   }[];
   readonly pausedAutomationAssetIds: readonly string[];
 }
@@ -3087,6 +3475,8 @@ export interface InfrastructureDeskView {
     readonly kind: string;
     readonly conditionPct: number;
     readonly dueDay: number;
+    /** Year-aware whole days until the deadline; negative when overdue. */
+    readonly daysUntilDue?: number;
     readonly failed: boolean;
     readonly floodProtected?: boolean;
     readonly floodProtectedThroughDay?: number;
@@ -3264,6 +3654,16 @@ export interface DisasterRecoveryLedgerView {
   readonly sources: readonly DisasterRecoverySourceView[];
 }
 
+/** One required aid document: what it is, where the engine reads it, and status. */
+export interface DisasterDocumentView {
+  readonly id: string;
+  readonly label: string;
+  readonly source: string;
+  readonly status: 'filed' | 'missing';
+  /** Tool that files this document so the desk can show the get-it path. */
+  readonly enablingTool?: string;
+}
+
 /** One active disaster event with its filing, notice clock and ledger. */
 export interface DisasterEventView {
   readonly eventId: string;
@@ -3273,12 +3673,22 @@ export interface DisasterEventView {
   readonly daysActive: number;
   readonly daysRemaining: number;
   readonly affectedSystems: readonly string[];
+  /** Hazard kinds stacked in this event: the campaign steps, or the event id. */
+  readonly contributingHazards: readonly string[];
+  /** Display name of the compound campaign when the event has one. */
+  readonly campaignName?: string;
   readonly compoundFactor?: number;
+  /** Active hazards behind the compound factor and its published step/cap. */
+  readonly compoundActiveHazards?: number;
+  readonly compoundFactorStep?: number;
+  readonly compoundFactorCap?: number;
   readonly campaignId?: string;
   readonly filed: boolean;
   readonly acres?: number;
   readonly documents?: readonly string[];
   readonly missingDocuments: readonly string[];
+  /** Required documents with their engine source and filed/missing status. */
+  readonly documentChecklist?: readonly DisasterDocumentView[];
   readonly claimed: boolean;
   readonly daysToNoticeDeadline?: number;
   readonly recovery?: DisasterRecoveryLedgerView;
@@ -3288,10 +3698,22 @@ export interface DisasterEventView {
 export interface DisasterAidKindView {
   readonly kind: string;
   readonly poolRemainingCents: number;
+  /** Published pool size for this aid kind, cents. */
+  readonly poolCapacityCents?: number;
+  /** Capacity minus remaining, cents. */
+  readonly poolUsedCents?: number;
   readonly maxAcres: number;
   readonly requiredDocuments: readonly string[];
   readonly filedEvents: number;
   readonly enablingTool: string;
+}
+
+/** One ordered playbook step with its engine price and completion state. */
+export interface DisasterPlaybookStepView {
+  readonly id: string;
+  readonly label: string;
+  readonly costCents: number;
+  readonly taken: boolean;
 }
 
 /** One open incident as the response recap reads it. */
@@ -3304,14 +3726,32 @@ export interface DisasterResponseIncidentView {
   readonly responseScore?: number;
   readonly actionsTaken: readonly string[];
   readonly remainingActions: readonly string[];
+  /** Playbook labels for the incident's actions, keyed by action id. */
+  readonly actionLabels?: readonly {
+    readonly id: string;
+    readonly label: string;
+  }[];
+  /** Ordered playbook steps with engine step pricing and taken state. */
+  readonly playbook?: readonly DisasterPlaybookStepView[];
+  /** Sum of every playbook step's price, the full-plan ceiling, cents. */
+  readonly playbookTotalCostCents?: number;
   readonly crewCostCents: number;
   readonly lossPerDayCents: number;
+  /** Cents already posted to the ledger as this incident's unmitigated loss. */
+  readonly postedLossCents?: number;
 }
 
-/** Advisory response evidence; the engine publishes a score, not a grade. */
+/** Engine letter grade plus words for the response recap. */
+export interface IncidentResponseGradeView {
+  readonly letter: string;
+  readonly words: string;
+}
+
+/** Advisory response evidence with the engine's published letter grade. */
 export interface DisasterResponseView {
   readonly advisory: true;
-  readonly gradePublished: false;
+  readonly gradePublished: boolean;
+  readonly grade?: IncidentResponseGradeView;
   readonly containmentRatePct: number;
   readonly incidents: readonly DisasterResponseIncidentView[];
   readonly enablingTool: string;
@@ -3388,6 +3828,11 @@ export interface DairyQualityView {
    */
   readonly missedMilkingFactor?: number | null;
   readonly milkingsMissed?: number;
+  /**
+   * Engine SCC settlement discount factor (1 = no discount) from
+   * `milkSccDiscountFactor(scc)`. Absent when the herd publishes no SCC.
+   */
+  readonly sccDiscountFactor?: number;
 }
 
 /** One egg product readout with its withdrawal clock. */
@@ -3554,17 +3999,73 @@ export interface WeatherTodayView {
   readonly seasonAnchorGapMm?: number;
   readonly solarAnchorGapMj?: number;
   readonly smokeIndex?: number;
+  /** Engine index at or above which smoke closes the spray window. */
+  readonly smokeRestrictIndex?: number;
   readonly lightningWindow?: boolean;
   readonly workWindow?: {
-    readonly spray: { readonly status: string; readonly code: string };
-    readonly harvest: { readonly status: string; readonly code: string };
-    readonly outdoor: { readonly status: string; readonly code: string };
+    readonly spray: {
+      readonly status: string;
+      readonly code: string;
+      /** Engine reason codes behind a closed or marginal window. */
+      readonly reasons?: readonly string[];
+      /** Catalog tool that reopens the window. */
+      readonly enablingTool?: string;
+    };
+    readonly harvest: {
+      readonly status: string;
+      readonly code: string;
+      readonly reasons?: readonly string[];
+      readonly enablingTool?: string;
+    };
+    readonly outdoor: {
+      readonly status: string;
+      readonly code: string;
+      readonly reasons?: readonly string[];
+      readonly enablingTool?: string;
+    };
   };
+  /** Per-future-day work-window verdicts from the seeded work-window draw. */
+  readonly workWindowForecast?: readonly {
+    readonly dayOffset: number;
+    readonly yearIndex: number;
+    readonly day: number;
+    readonly spray: {
+      readonly status: string;
+      readonly code: string;
+      readonly reasons?: readonly string[];
+      readonly enablingTool?: string;
+    };
+    readonly harvest: {
+      readonly status: string;
+      readonly code: string;
+      readonly reasons?: readonly string[];
+      readonly enablingTool?: string;
+    };
+    readonly outdoor: {
+      readonly status: string;
+      readonly code: string;
+      readonly reasons?: readonly string[];
+      readonly enablingTool?: string;
+    };
+  }[];
   readonly heatDome?: {
     readonly armed: boolean;
     readonly hotDayStreak: number;
     readonly triggerTempC: number;
     readonly requiredHotDays: number;
+  };
+  /** Upcoming compound-campaign storm steps, when a campaign is active. */
+  readonly stormOutlook?: {
+    readonly campaignId: string;
+    readonly steps: readonly {
+      readonly kind: string;
+      readonly startDay: number;
+      readonly endDay: number;
+      readonly severity: number;
+      readonly active: boolean;
+      readonly daysUntilStart: number;
+      readonly note?: string;
+    }[];
   };
   readonly forecastBand?: {
     readonly band: string;
@@ -3648,6 +4149,19 @@ export interface CompetitorArenaSummaryView {
  * the engine's apiary observation; an absent member means the engine did not
  * publish it, never zero.
  */
+/** Drift geometry published per apiary colony, including today's wind. */
+export interface ApiaryDriftGeometryView {
+  readonly placement: string | null;
+  readonly nearestTargetDistanceKm: number | null;
+  readonly exposureFactor: number;
+  /** Today's wind speed the geometry is read against, m/s. */
+  readonly windMs?: number;
+  /** Today's wind direction in degrees. */
+  readonly windDirectionDeg?: number;
+  readonly basis: string;
+  readonly enablingTool: string;
+}
+
 export interface ApiaryColonyView {
   readonly colonyId: string;
   readonly healthPct?: number;
@@ -3699,6 +4213,10 @@ export interface ApiaryColonyView {
   readonly fulfilledColonies?: number;
   readonly colonyCount?: number;
   readonly requiredHives?: number;
+  /** Catalog hives-per-acre rate the contract need was computed from. */
+  readonly requiredHivesPerAcre?: number;
+  /** Day the pollination contract reservation ends. */
+  readonly contractEndDay?: number;
   readonly coverageShortfall?: number;
   readonly pollinationDelivered?: boolean;
   readonly standFloweringDays?: number;
@@ -3739,7 +4257,7 @@ export interface ApiaryColonyView {
     readonly enablingTool: string;
   };
   readonly nectarWindow?: unknown;
-  readonly driftGeometry?: unknown;
+  readonly driftGeometry?: ApiaryDriftGeometryView;
   readonly bloomCalendar?: readonly {
     readonly startDay: number;
     readonly endDay: number;
@@ -3906,6 +4424,20 @@ export interface ActiveSubscriptionView {
 /** Information desk: subscriptions in force plus the network's advisory read. */
 export interface InformationDeskView {
   readonly activeSubscriptions?: readonly ActiveSubscriptionView[];
+  /** Subscription offers with the lag they remove from covered advice reads. */
+  readonly availableSubscriptions?: readonly {
+    readonly id: string;
+    readonly costCents: number;
+    readonly noiseMultiplier: number;
+    /** Expected combined noise multiplier if this plan is bought. */
+    readonly expectedNoiseMultiplier?: number;
+    /** Percent reduction from the current combined subscription noise. */
+    readonly expectedNoiseReductionPct?: number;
+    readonly durationDays: number;
+    readonly coveredSourceIds: readonly string[];
+    readonly enablingTool: string;
+    readonly lagReductionDays: number;
+  }[];
   readonly subscriptionNoiseMultiplier?: number;
   readonly coveredSourceIds?: readonly string[];
   readonly [key: string]: unknown;
@@ -3985,6 +4517,17 @@ export interface CataloguesDeskView {
   readonly perennialCrops?: readonly PerennialCropView[];
   /** Published farm security controls for the install-security picker. */
   readonly securityControls?: readonly SecurityControlView[];
+  /** Published ecosystem-market programs for the biodiversity card and picker. */
+  readonly ecosystemPrograms?: readonly EcosystemProgramView[];
+  /** Published companion/cover crop profiles for the intercrop preview. */
+  readonly intercropProfiles?: readonly {
+    readonly id: string;
+    readonly label: string;
+    readonly seedCostCentsPerAcre: number;
+    readonly competitionFactor: number;
+    readonly nitrogenCreditKgHa: number;
+    readonly forageKgHa: number;
+  }[];
 }
 
 export interface TrainingSystemView {
@@ -4086,6 +4629,8 @@ export interface DeskViews {
   readonly tax?: TaxDeskView;
   /** Crop-insurance policies with the factors behind each guarantee. */
   readonly insurance?: InsuranceDeskView;
+  /** FSA base acres, APH yield and filed-vs-planted evidence per crop. */
+  readonly fsa?: FsaDeskView;
   readonly labour?: LabourDeskView;
   /** Negotiation room sessions, with the hidden walk-away band withheld. */
   readonly negotiation?: NegotiationDeskView;
@@ -4273,6 +4818,17 @@ export interface ManureDeskView {
     readonly overduePenaltyCents: number;
     readonly recordCount: number;
     readonly thresholdAu: number;
+    /** True when the farm crosses the animal-unit filing threshold. */
+    readonly mmpRequired?: boolean;
+    /** Quoted initial filing fee the next filing would charge. */
+    readonly initialFilingFeeQuoteCents?: number;
+    /** Quoted annual fee from the calibrated per-AU schedule. */
+    readonly annualFeeQuoteCents?: number;
+    readonly annualFeeDueCents?: number;
+    readonly annualUpdateStatus?: string;
+    readonly annualFeeCentsPerAu?: number;
+    readonly annualFeeMinCents?: number;
+    readonly annualFeeCapCents?: number;
     /** Current effective animal units the engine derives from capacity and herd. */
     readonly effectiveAnimalUnits?: number;
     /** Animal-unit threshold that triggers a construction-permit review. */
@@ -4350,7 +4906,17 @@ export interface ProcessingBatchView {
   readonly shelfLifeDays: number;
   readonly spoiled: boolean;
   readonly sourceLotId?: string;
+  /** Grade of the consumed raw lot, when published. */
+  readonly sourceGrade?: string;
+  /** Value of the consumed raw lot, cents. */
+  readonly sourceValueCents?: number;
   readonly processedKg?: number;
+  /** Input kg consumed by the batch (alias of processedKg). */
+  readonly inputKg?: number;
+  /** Output kg when the finished good is weighed in kg. */
+  readonly outputKg?: number;
+  /** Input minus output kg for this batch. */
+  readonly trimLossKg?: number;
   readonly ageDays?: number;
   readonly daysToExpiry?: number;
   readonly outputQuantity?: number;
@@ -4416,6 +4982,8 @@ export interface PostharvestLineView {
 export interface GradedLotView {
   readonly lotId: string;
   readonly grade: string | null;
+  /** Grade the lot carried before this grading step changed it. */
+  readonly preProcessingGrade?: string | null;
   readonly ageDays: number;
   readonly shelfLifeDays: number;
   readonly quantity?: number;
@@ -4456,6 +5024,9 @@ export interface PondView {
   readonly seasonStartDay?: number;
   readonly seasonEndDay?: number;
   readonly growthTargetDays?: number;
+  /** Estimated harvested weight from the engine's harvest pricing formula. */
+  readonly estimatedHarvestLb?: number;
+  readonly harvestEstimateBasis?: string;
   readonly inSeason?: boolean;
   readonly lateHarvestMortalityEstimatePct?: number;
   readonly grade?: 'A' | 'B' | 'C';
@@ -4731,6 +5302,15 @@ export interface PestDeskView {
     readonly cropId?: string;
     /** Catalog crop value per acre (yield ceiling x base price), cents. */
     readonly cropValueCentsPerAcre?: number;
+    /** Latest scouting observation on the field, when one is on record. */
+    readonly lastScoutedYearIndex?: number;
+    readonly lastScoutedDay?: number;
+    /** Persisted leaf-wetness hours for the stand, from the crop observation. */
+    readonly leafWetnessHours?: number;
+    /** Persisted infection pressure, 0..1. */
+    readonly infectionPressure?: number;
+    /** Stage-based canopy susceptibility share, 0..1. */
+    readonly canopySusceptibility?: number;
     readonly profiles: readonly FieldPestView[];
   }[];
   /** Engine crop-protection labels; magnitudes are provisional, never gates. */
@@ -4809,6 +5389,17 @@ export interface FuelDeskView {
   }[];
   readonly lowReserveCount: number;
   readonly machines: readonly FuelMachineView[];
+  /** Scheduled yard fuel orders waiting for their morning delivery. */
+  readonly pendingDeliveries?: readonly {
+    readonly id: string;
+    readonly dueYearIndex: number;
+    readonly dueDay: number;
+    readonly quantity?: number;
+    readonly unit?: string;
+    readonly amountCents?: number;
+    readonly supplierId?: string;
+    readonly inventoryLotId?: string;
+  }[];
   readonly enablingTool?: string;
 }
 
@@ -4958,6 +5549,8 @@ export interface MachineView {
   readonly layUpDay?: number;
   /** Cold-start failure risk for the current cold night, percent. */
   readonly coldStartRiskPct?: number;
+  /** Wear multiplier the last cold/freeze night applied to this machine. */
+  readonly appliedWearMultiplier?: number;
   /** Freezing nights this crop-year charged condition to this machine. */
   readonly coldExposureCount?: number;
   readonly lastColdExposureDay?: number;
@@ -5000,6 +5593,8 @@ export interface MachineAuctionEstimateView {
   readonly commissionCents: number;
   readonly transportCents: number;
   readonly netCents: number;
+  /** Flat relist fee charged if the reserve is missed and the lot relists. */
+  readonly relistFeeCents?: number;
   /** Market-day noise applied to the book basis, as a fraction. */
   readonly noisePct: number;
   /** Crop-year day the estimate was priced for, so the card is dated. */
@@ -5102,6 +5697,10 @@ export interface MarketEventView {
   readonly eventId: string;
   readonly name: string;
   readonly severity: 'low' | 'medium' | 'high';
+  /** Engine event magnitude the shock prices with, from events-breadth. */
+  readonly magnitude?: number;
+  /** Unshocked engine close per crop, so the event can show a list-price comparison. */
+  readonly preSpikeCloseCents?: Readonly<Record<string, number>>;
   readonly startDay?: number;
   readonly expiresDay?: number;
   readonly phasesRemaining?: number;
@@ -5235,6 +5834,10 @@ export interface ForageLotView {
   readonly harvestedDay?: number;
   /** Days since harvest, from the persisted lot day and the run clock. */
   readonly daysStored?: number;
+  /** Inventory lot grade (hay grade) the lot was baled at, when published. */
+  readonly grade?: string;
+  /** Engine sale-block reason, when the lot refuses sale. */
+  readonly saleBlockedReason?: string;
   /** Lab relative feed value, when a test result is persisted. */
   readonly testedRfv?: number;
   /** Applied early-cut/delay/rain pricing multiplier. */
@@ -5286,6 +5889,8 @@ export interface WeatherDayView {
   readonly precipMm: number;
   readonly windMs: number;
   readonly relativeHumidityPct: number;
+  /** Leaf-wetness hours the engine derives from rain, dew and humidity. */
+  readonly leafWetnessHours?: number;
   readonly solarMj: number;
   /** Present on every future day: a seeded forecast, never a settled reading. */
   readonly estimate?: true;
@@ -5321,6 +5926,17 @@ export interface DiversifiedDeskView {
   readonly digesters: number;
   /** Fields converted to energy sites; crop actions refuse them. */
   readonly energySiteFieldIds?: readonly string[];
+  /** Engine conversion quotes per field and technology. */
+  readonly energyQuotes?: readonly {
+    readonly fieldId: string;
+    readonly technology: string;
+    readonly acres: number;
+    readonly capitalCents: number;
+    readonly annualRevenueCents: number;
+    readonly paybackYears: number;
+    readonly capacityKw: number;
+    readonly affordable: boolean;
+  }[];
 }
 
 /** Calendar position of the current turn, derived from the engine clock. */
@@ -5429,6 +6045,9 @@ export interface MineralCopperView {
   readonly severityPct: number;
   readonly marginMgPerHead: number | null;
   readonly recommendedProductId: string | null;
+  /** Persisted copper dose stamps held against the dose-stamp cap. */
+  readonly doseStamps?: number;
+  readonly doseStampCap?: number;
   readonly provisional: boolean;
   readonly note: string;
   readonly withdrawal: {
@@ -5518,6 +6137,12 @@ export interface HerdDetailView {
     readonly uncollectedEggs: number;
     readonly layingHead: number;
     readonly layMultiplier: number;
+    /** Derived from the catalog lay rate and the layer multiplier. */
+    readonly eggsPerHenPerDay?: number;
+    /** Housing-driven egg price premium (1.12 free-range, 1 indoor). */
+    readonly eggPremiumMultiplier?: number;
+    readonly housingKind?: string;
+    readonly housingGradeLabel?: string;
     readonly enablingTool: string;
     readonly enablingId: string;
     readonly data: {
@@ -5553,6 +6178,9 @@ export interface HerdDetailView {
     readonly grade: 'A' | 'B' | 'C';
     readonly daysSinceShear: number | null;
     readonly clipTakenThisYear: boolean;
+    readonly clipLb?: number;
+    readonly priceCentsPerLb?: number;
+    readonly clipValueCents?: number;
   };
 }
 
@@ -5630,6 +6258,21 @@ export interface HerdView {
   readonly milk?: unknown;
   readonly milkHold?: unknown;
   readonly poultryBatches?: readonly PoultryBatchView[];
+  /** Poultry floor litter: condition, age and nightly health debit. */
+  readonly litter?: {
+    readonly conditionPct: number;
+    readonly lowThresholdPct: number;
+    readonly decayPerNight: number;
+    readonly healthPenaltyPerDay: number;
+    readonly ageDays?: number;
+  };
+  /** Guardian-dog walk freshness from the last recorded walk. */
+  readonly guardianWalk?: {
+    readonly recorded: boolean;
+    readonly lastYearIndex?: number;
+    readonly lastDay?: number;
+    readonly daysSince?: number;
+  };
   readonly predationRiskBand?: string;
   readonly predationProtectionPct?: number;
   /** Bounded 0..3 lameness score from the husbandry helper, and its band. */
@@ -5907,6 +6550,8 @@ export interface SpatialFieldView {
   readonly applications?: readonly SpatialApplicationView[];
   /** Layer-count memory estimate versus the allocated SoA bytes, in MB. */
   readonly estimateMB?: number;
+  /** Effective memory ceiling the LOD guard applied, in MB. */
+  readonly maxGridMB?: number;
   /** Field-wide mean of each named raster layer, keyed by layer name. */
   readonly layerMeans?: Readonly<Record<string, number>>;
   /** Bounded min/mean/max per layer, keyed by layer name. Never per-cell. */
@@ -6020,6 +6665,35 @@ export interface SpatialView {
  * morning receipt read it. Values are copied from the observation, never
  * recomputed.
  */
+/** One per-category night-close settlement row from the previous day's postings. */
+export interface NightSettlementRowView {
+  readonly postingId: string;
+  readonly category:
+    | 'insurance'
+    | 'payroll'
+    | 'tax'
+    | 'obligation'
+    | 'upkeep'
+    | 'interest';
+  readonly memo: string;
+  /** Cash paid out on this row (cents); 0 when the posting was a receipt. */
+  readonly paidCents: number;
+  readonly onceKey?: string;
+}
+
+/** One work order whose status or priority the Night pass changed. */
+export interface NightOrderChangeView {
+  readonly orderId: string;
+  readonly kind:
+    | 'auto-resumed'
+    | 'auto-cancelled'
+    | 'cancelled'
+    | 'paused'
+    | 'completed'
+    | 'priority-bump';
+  readonly detail?: string;
+}
+
 export interface NightCloseView {
   readonly yearIndex: number;
   readonly day: number;
@@ -6027,6 +6701,10 @@ export interface NightCloseView {
   readonly revenueCents: number;
   readonly expensesCents: number;
   readonly netCents: number;
+  /** Per-category settlement rows from the previous day's postings. */
+  readonly settlementRows?: readonly NightSettlementRowView[];
+  /** Work orders whose status or priority the Night pass changed. */
+  readonly orderChanges?: readonly NightOrderChangeView[];
   readonly events: readonly {
     readonly id: string;
     readonly name: string;
@@ -6041,6 +6719,14 @@ export interface NightCloseView {
     readonly acres: number;
     readonly areaRateAcH?: number;
     readonly lastProgressHours?: number;
+    readonly cropId?: string;
+    readonly seedUnits?: number;
+    readonly seedUnit?: string;
+    readonly seedExpenseCents?: number;
+    readonly terminalTick?: number;
+    readonly terminalDay?: number;
+    readonly terminalPhase?: string;
+    readonly receiptId?: string;
   }[];
   readonly failedWorkOrders?: readonly {
     readonly id: string;
@@ -6071,6 +6757,8 @@ export interface NightCloseView {
     readonly cropId: string;
     readonly bushels: number;
     readonly acres: number;
+    /** Bushels lost to harvest exposure (moisture/delay/shatter) at completion. */
+    readonly exposureLossBushels?: number;
   }[];
 }
 
@@ -6458,6 +7146,12 @@ export interface WorkOrderView {
   readonly bumpsRemaining?: number;
   /** Priority the next nightly overdue bump would reach, or null at the cap. */
   readonly nextBumpPriority?: number | null;
+  /** Seed identity, amount, cost and settlement flag for a planting order. */
+  readonly cropId?: string;
+  readonly seedUnits?: number;
+  readonly seedUnit?: string;
+  readonly seedExpenseCents?: number;
+  readonly seedSettled?: boolean;
   /** Rated field capacity, last-tick hours and the tick it ran on. */
   readonly areaRateAcH?: number;
   readonly lastProgressHours?: number;
@@ -6518,6 +7212,10 @@ export interface WorkOrderView {
   readonly splitStaging?: {
     readonly warnings: readonly string[];
     readonly note?: string;
+    /** Share of applied N that stays available (0.67, 0.75 or 1). */
+    readonly efficacyFactor?: number;
+    /** True when two distinct stages secure the full rate. */
+    readonly genuineSplit?: boolean;
   };
 }
 
@@ -6587,6 +7285,14 @@ export interface WorkerView {
   readonly timeOffDays?: number;
   readonly injured?: boolean;
   readonly ill?: boolean;
+  /** Active injury record behind the injured flag with its recovery days. */
+  readonly injury?: {
+    readonly kind: string;
+    readonly severity: string;
+    readonly daysRemaining: number;
+  };
+  /** Active illness recovery countdown behind the ill flag. */
+  readonly illness?: { readonly daysRemaining: number };
   readonly specialty?: string;
   readonly qualifiedOperations?: readonly string[];
   readonly hoursUsedToday?: number;
@@ -6594,6 +7300,8 @@ export interface WorkerView {
   readonly shiftHours?: number;
   readonly overtimeHours?: number;
   readonly noShowProb?: number;
+  /** Engine resignation probability from fatigue and late pay, 0..1. */
+  readonly resignationRisk?: number;
   readonly managerId?: string;
   readonly payAccruedCents?: number;
   readonly withheldPayCents?: number;
@@ -6603,8 +7311,18 @@ export interface WorkerView {
   readonly spanUsed?: number;
   readonly spanLimit?: number;
   readonly dutyStatus?: string;
+  /** PPE stock state the flower-cut gate reads. */
+  readonly ppeEligible?: boolean;
+  readonly ppeFactor?: number;
+  readonly ppeStocked?: boolean;
   readonly certAttempts?: number;
   readonly nextAttemptDay?: number | null;
+  /**
+   * Pre-exam pass probability per unheld certification id, from
+   * `certExamPassProbability(certification, worker.skill)`. Absent when the
+   * worker publishes no skill.
+   */
+  readonly certExamPassProbabilities?: Readonly<Record<string, number>>;
   readonly spendLimitCents?: number;
   readonly stockChoresQualified?: readonly string[];
   readonly specialtyNote?: string;
@@ -6614,6 +7332,8 @@ export interface WorkerView {
   readonly alternatives?: readonly string[];
   readonly parlorQualified?: boolean;
   readonly cdlExemptMiles?: number;
+  /** True for the owner: the certification gates do not bind the owner. */
+  readonly certificationExempt?: boolean;
   readonly payrollOverdueDays?: number;
   readonly rampDaysRemaining?: number;
   readonly nightExposureCount?: number;
@@ -6672,6 +7392,16 @@ export interface TurnContext {
   readonly spatial?: SpatialView;
   /** The engine's settled record of the previous day, for the Night brief. */
   readonly nightClose?: NightCloseView;
+  /**
+   * Per-domain state-invariant boundary verdicts for the current state, so
+   * the integrity desk can show a pass/fail row per boundary domain instead
+   * of stating that no verdict is published.
+   */
+  readonly boundaryVerdicts?: readonly RunBoundaryVerdictView[];
+  /** Per-collection uniqueness checks for the current state, count and outcome. */
+  readonly uniquenessChecks?: readonly RunUniquenessCheckView[];
+  /** Engine-evaluated probe/audit rows for the current state. */
+  readonly probeAudit?: readonly RunProbeAuditView[];
   /** Critical delegated work still awaiting a manager review. */
   readonly reviewBacklog?: {
     readonly criticalUnreviewed: number;
@@ -6707,6 +7437,22 @@ export interface TurnContext {
   readonly guards?: GuardStateView;
 }
 
+/**
+ * Per-tool preview and receipt payload published on a tool envelope: what the
+ * call would (or did) change, its preview digest, and the bounded primitive
+ * detail lines the action dialog preview and settlement preview render.
+ */
+export interface ToolPreviewPayload {
+  /** True when the call would change farm state. */
+  readonly stateChanged?: boolean;
+  /** Top-level state sections the call changed. */
+  readonly changedSections?: readonly string[];
+  /** Digest of the previewed state; never the state itself. */
+  readonly previewDigest?: string;
+  /** Bounded primitive detail lines the receipt itemizes. */
+  readonly details?: Readonly<Record<string, string | number | boolean>>;
+}
+
 export interface ToolEnvelopeSummary {
   readonly ok: boolean;
   readonly name?: string;
@@ -6727,10 +7473,23 @@ export interface ToolEnvelopeSummary {
   readonly dedupeOutcome?: 'fresh' | 'cached' | 'conflict';
   /** True when the batch rolled this row back after a later call failed. */
   readonly rolledBack?: boolean;
+  /** True when the call succeeded and its state change was kept. */
+  readonly kept?: boolean;
   /** Zero-based index of the call that failed the batch. */
   readonly failedIndex?: number;
   /** Bounded primitive result fields so the receipt can itemize the outcome. */
   readonly details?: Readonly<Record<string, string | number | boolean>>;
+  /**
+   * Per-tool preview/receipt payload: the state sections a call changed, its
+   * preview digest and the bounded detail lines the action dialog and
+   * settlement preview render.
+   */
+  readonly preview?: ToolPreviewPayload;
+  /** Schema/argument checks the engine published for a rejected call. */
+  readonly issues?: readonly {
+    readonly path: string;
+    readonly message: string;
+  }[];
 }
 
 export interface TurnResultView {

@@ -265,7 +265,8 @@ describe('NurseryCard stand reconciliation', () => {
     expect(text).toContain('F-4');
     expect(text).toContain('credit 2%');
     expect(text).toContain('stand 4,370 of 4,900 target');
-    expect(text).toContain('next step raise_transplants');
+    expect(text).toContain('next step Raise transplants');
+    expect(text).not.toContain('next step raise_transplants');
     expect(text).not.toContain('F-5 credit');
   });
 

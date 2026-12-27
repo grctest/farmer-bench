@@ -197,9 +197,12 @@ describe('work orders desk', () => {
 
   test('paused rows survive a missing carry-over desk', () => {
     expect(pausedOrderRows(undefined)).toEqual([]);
-    expect(
-      pausedOrderRows({ orders: [{ id: 'WO-1', pausedDays: 3 }] })[0],
-    ).toMatchObject({ id: 'WO-1', pausedDays: 3, overdueDays: 0 });
+    const row = pausedOrderRows({
+      orders: [{ id: 'WO-1', pausedDays: 3 }],
+    })[0];
+    expect(row).toMatchObject({ id: 'WO-1', pausedDays: 3 });
+    expect(row?.overdueDays).toBeUndefined();
+    expect(row?.overdueBumps).toBeUndefined();
   });
 });
 
@@ -593,5 +596,69 @@ describe('farm desk manure capacity', () => {
     expect(html).toContain('Manure capacity');
     expect(html).toContain('3 of 24');
     expect(html).toContain('2 of 12');
+  });
+});
+
+describe('needs-you capability attention', () => {
+  test('an active enterprise with no servicing tool lands in the queue', () => {
+    const rows = needsYouRows(
+      context({
+        desks: {
+          domainCoverage: {
+            rows: [
+              {
+                domain: 'greenhouse',
+                active: true,
+                state: 'missing',
+                note: 'active but unserviced',
+                tools: 0,
+                toolsTotal: 0,
+                opportunities: 0,
+              },
+              {
+                domain: 'pest',
+                active: true,
+                state: 'present',
+                note: 'ok',
+                tools: 1,
+                opportunities: 0,
+              },
+            ],
+            activeCount: 2,
+            toolsBasis: 'test',
+            unpublished: [],
+          },
+        },
+      }),
+    );
+    const cap = rows.find((row) => row.source === 'capability');
+    expect(cap?.label).toContain('Greenhouse');
+    expect(cap?.detail).toContain('unserviced');
+  });
+});
+
+describe('farm desk residue NAV card', () => {
+  test('shows the residue bucket, cap and per-lot credits', () => {
+    const html = renderToStaticMarkup(
+      createElement(FarmDesk, {
+        context: context({
+          desks: {
+            finance: {
+              environmentalQuality: {
+                residueComplianceCents: 100,
+                residueNavCapCents: 10_000,
+                residueNavPassCreditCents: 100,
+                residueNavFailWriteDownCents: 500,
+              },
+            },
+          },
+        }),
+        actions: [],
+      }),
+    );
+    expect(html).toContain('Residue NAV');
+    expect(html).toContain('$1.00');
+    expect(html).toContain('cap $100.00');
+    expect(html).toContain('pass +$1.00 per lot');
   });
 });

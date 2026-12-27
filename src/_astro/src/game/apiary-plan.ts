@@ -23,6 +23,8 @@ export interface DriftGeometryReadout {
   readonly placement: string | null;
   readonly nearestTargetDistanceKm: number | null;
   readonly exposureFactor: number;
+  readonly windMs?: number;
+  readonly windDirectionDeg?: number;
   readonly basis?: string;
 }
 
@@ -31,6 +33,8 @@ export interface MiteDynamicsReadout {
   readonly predictedThresholdDay: number | null;
   readonly treatmentWindowOpen: boolean;
   readonly withdrawalUntilTick: number | null;
+  /** Tick the mite treatment behind the withdrawal began. */
+  readonly treatmentStartedAtTick?: number;
 }
 
 export interface HoldCountdownReadout {
@@ -52,6 +56,32 @@ export interface ApiaryHive {
   readonly buyerStanding?: string;
   readonly placement?: string;
   readonly inBloom: boolean;
+  /** True when an active pollination contract rents this colony onto a block. */
+  readonly rentedForPollination?: boolean;
+  readonly contractId?: string;
+  readonly contractStatus?: string;
+  readonly contractDirection?: string | null;
+  readonly feeCentsPerHive?: number;
+  readonly settlementCents?: number;
+  readonly settlementKind?: string;
+  readonly settlementNote?: string;
+  readonly feeFactor?: number;
+  readonly feePosted?: boolean;
+  readonly feeDepositCents?: number;
+  readonly depositAppliedCents?: number;
+  readonly settlementRiskFactor?: number;
+  readonly fulfilledColonies?: number;
+  readonly colonyCount?: number;
+  readonly requiredHives?: number;
+  readonly requiredHivesPerAcre?: number;
+  readonly contractEndDay?: number;
+  readonly coverageShortfall?: number;
+  readonly pollinationDelivered?: boolean;
+  readonly contractDaysRemaining?: number;
+  readonly contractSettlementDue?: boolean;
+  readonly contractSettlementNotice?: string;
+  /** Field this colony is credited to, when an apiary seam exists. */
+  readonly creditedBlockId?: string | null;
   readonly forageIndex?: number;
   readonly forageGates?: ForageGateFactors;
   readonly waterL?: number;
@@ -201,6 +231,22 @@ export interface PollinationRow {
   readonly bloomOverlapDays?: number;
   readonly deliveryBasis?: string;
   readonly settlementRisk?: string;
+  readonly contractId?: string;
+  readonly contractStatus?: string;
+  readonly contractDirection?: string | null;
+  readonly feeCentsPerHive?: number;
+  readonly settlementCents?: number;
+  readonly settlementKind?: string;
+  readonly settlementNote?: string;
+  readonly feeFactor?: number;
+  readonly feePosted?: boolean;
+  readonly requiredHives?: number;
+  readonly requiredHivesPerAcre?: number;
+  readonly contractEndDay?: number;
+  readonly coverageShortfall?: number;
+  readonly contractDaysRemaining?: number;
+  readonly contractSettlementDue?: boolean;
+  readonly contractSettlementNotice?: string;
 }
 
 export const TICKS_PER_DAY = 4;
@@ -278,6 +324,10 @@ function driftOf(record: UnknownRecord): DriftGeometryReadout | undefined {
     placement: placement ?? null,
     nearestTargetDistanceKm: nearest ?? null,
     exposureFactor: num(raw, 'exposureFactor') ?? 1,
+    ...(num(raw, 'windMs') === undefined ? {} : { windMs: num(raw, 'windMs') }),
+    ...(num(raw, 'windDirectionDeg') === undefined
+      ? {}
+      : { windDirectionDeg: num(raw, 'windDirectionDeg') }),
     ...(str(raw, 'basis') === undefined ? {} : { basis: str(raw, 'basis') }),
   };
 }
@@ -292,6 +342,9 @@ function miteOf(record: UnknownRecord): MiteDynamicsReadout | undefined {
     predictedThresholdDay: num(raw, 'predictedThresholdDay') ?? null,
     treatmentWindowOpen: bool(raw, 'treatmentWindowOpen'),
     withdrawalUntilTick: num(raw, 'withdrawalUntilTick') ?? null,
+    ...(num(raw, 'treatmentStartedAtTick') === undefined
+      ? {}
+      : { treatmentStartedAtTick: num(raw, 'treatmentStartedAtTick') }),
   };
 }
 
@@ -379,6 +432,80 @@ function parseHive(record: UnknownRecord): ApiaryHive | undefined {
       ? {}
       : { placement: str(record, 'placement') }),
     inBloom: bool(record, 'inBloom'),
+    ...(typeof record['rentedForPollination'] === 'boolean'
+      ? { rentedForPollination: record['rentedForPollination'] }
+      : {}),
+    ...(str(record, 'contractId') === undefined
+      ? {}
+      : { contractId: str(record, 'contractId') }),
+    ...(str(record, 'contractStatus') === undefined
+      ? {}
+      : { contractStatus: str(record, 'contractStatus') }),
+    ...(typeof record['contractDirection'] === 'string' ||
+    record['contractDirection'] === null
+      ? { contractDirection: record['contractDirection'] as string | null }
+      : {}),
+    ...(num(record, 'feeCentsPerHive') === undefined
+      ? {}
+      : { feeCentsPerHive: num(record, 'feeCentsPerHive') }),
+    ...(num(record, 'settlementCents') === undefined
+      ? {}
+      : { settlementCents: num(record, 'settlementCents') }),
+    ...(str(record, 'settlementKind') === undefined
+      ? {}
+      : { settlementKind: str(record, 'settlementKind') }),
+    ...(str(record, 'settlementNote') === undefined
+      ? {}
+      : { settlementNote: str(record, 'settlementNote') }),
+    ...(num(record, 'feeFactor') === undefined
+      ? {}
+      : { feeFactor: num(record, 'feeFactor') }),
+    ...(typeof record['feePosted'] === 'boolean'
+      ? { feePosted: record['feePosted'] }
+      : {}),
+    ...(num(record, 'feeDepositCents') === undefined
+      ? {}
+      : { feeDepositCents: num(record, 'feeDepositCents') }),
+    ...(num(record, 'depositAppliedCents') === undefined
+      ? {}
+      : { depositAppliedCents: num(record, 'depositAppliedCents') }),
+    ...(num(record, 'settlementRiskFactor') === undefined
+      ? {}
+      : { settlementRiskFactor: num(record, 'settlementRiskFactor') }),
+    ...(num(record, 'fulfilledColonies') === undefined
+      ? {}
+      : { fulfilledColonies: num(record, 'fulfilledColonies') }),
+    ...(num(record, 'colonyCount') === undefined
+      ? {}
+      : { colonyCount: num(record, 'colonyCount') }),
+    ...(num(record, 'requiredHives') === undefined
+      ? {}
+      : { requiredHives: num(record, 'requiredHives') }),
+    ...(num(record, 'requiredHivesPerAcre') === undefined
+      ? {}
+      : { requiredHivesPerAcre: num(record, 'requiredHivesPerAcre') }),
+    ...(num(record, 'contractEndDay') === undefined
+      ? {}
+      : { contractEndDay: num(record, 'contractEndDay') }),
+    ...(num(record, 'coverageShortfall') === undefined
+      ? {}
+      : { coverageShortfall: num(record, 'coverageShortfall') }),
+    ...(typeof record['pollinationDelivered'] === 'boolean'
+      ? { pollinationDelivered: record['pollinationDelivered'] }
+      : {}),
+    ...(num(record, 'contractDaysRemaining') === undefined
+      ? {}
+      : { contractDaysRemaining: num(record, 'contractDaysRemaining') }),
+    ...(typeof record['contractSettlementDue'] === 'boolean'
+      ? { contractSettlementDue: record['contractSettlementDue'] }
+      : {}),
+    ...(str(record, 'contractSettlementNotice') === undefined
+      ? {}
+      : { contractSettlementNotice: str(record, 'contractSettlementNotice') }),
+    ...(typeof record['creditedBlockId'] === 'string' ||
+    record['creditedBlockId'] === null
+      ? { creditedBlockId: record['creditedBlockId'] as string | null }
+      : {}),
     ...(num(record, 'forageIndex') === undefined
       ? {}
       : { forageIndex: num(record, 'forageIndex') }),
@@ -648,7 +775,8 @@ export function pollinationRows(
     if (
       hive.bloomOverlapDays === undefined &&
       hive.deliveryBasis === undefined &&
-      hive.settlementRisk === undefined
+      hive.settlementRisk === undefined &&
+      hive.contractId === undefined
     ) {
       return [];
     }
@@ -664,6 +792,54 @@ export function pollinationRows(
         ...(hive.settlementRisk === undefined
           ? {}
           : { settlementRisk: hive.settlementRisk }),
+        ...(hive.contractId === undefined
+          ? {}
+          : { contractId: hive.contractId }),
+        ...(hive.contractStatus === undefined
+          ? {}
+          : { contractStatus: hive.contractStatus }),
+        ...(hive.contractDirection === undefined
+          ? {}
+          : { contractDirection: hive.contractDirection }),
+        ...(hive.feeCentsPerHive === undefined
+          ? {}
+          : { feeCentsPerHive: hive.feeCentsPerHive }),
+        ...(hive.settlementCents === undefined
+          ? {}
+          : { settlementCents: hive.settlementCents }),
+        ...(hive.settlementKind === undefined
+          ? {}
+          : { settlementKind: hive.settlementKind }),
+        ...(hive.settlementNote === undefined
+          ? {}
+          : { settlementNote: hive.settlementNote }),
+        ...(hive.feeFactor === undefined
+          ? {}
+          : { feeFactor: hive.feeFactor }),
+        ...(hive.feePosted === undefined
+          ? {}
+          : { feePosted: hive.feePosted }),
+        ...(hive.requiredHives === undefined
+          ? {}
+          : { requiredHives: hive.requiredHives }),
+        ...(hive.requiredHivesPerAcre === undefined
+          ? {}
+          : { requiredHivesPerAcre: hive.requiredHivesPerAcre }),
+        ...(hive.contractEndDay === undefined
+          ? {}
+          : { contractEndDay: hive.contractEndDay }),
+        ...(hive.coverageShortfall === undefined
+          ? {}
+          : { coverageShortfall: hive.coverageShortfall }),
+        ...(hive.contractDaysRemaining === undefined
+          ? {}
+          : { contractDaysRemaining: hive.contractDaysRemaining }),
+        ...(hive.contractSettlementDue === undefined
+          ? {}
+          : { contractSettlementDue: hive.contractSettlementDue }),
+        ...(hive.contractSettlementNotice === undefined
+          ? {}
+          : { contractSettlementNotice: hive.contractSettlementNotice }),
       },
     ];
   });

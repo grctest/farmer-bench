@@ -193,6 +193,7 @@ describe('action dialog interaction', () => {
       fireEvent.click(getByRole(document.body, 'button', { name: 'Review' })),
     );
     expect(queryByText(document.body, /No preview was returned/)).not.toBeNull();
+    expect(document.body.textContent ?? '').toContain('Cost for 1');
     await interact(() =>
       fireEvent.click(getByRole(document.body, 'button', { name: 'Back' })),
     );

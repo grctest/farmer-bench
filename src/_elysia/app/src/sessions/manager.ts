@@ -65,7 +65,7 @@ import type {
 } from '../protocol.ts';
 import { HumanProvider, type TurnSeam } from './human-provider.ts';
 import { guardStateView } from './observation.ts';
-import { previewDetails } from './preview-details.ts';
+import { previewDetails, toolPreviewPayload } from './preview-details.ts';
 import { collectEntityRecords } from './records.ts';
 import { TurnQueue } from './turn-queue.ts';
 
@@ -1247,6 +1247,21 @@ export class HumanSession {
         const envelope = asRecord(result.data);
         const payload = asRecord(envelope['data'] ?? result.data);
         const details = primitiveDetails(payload);
+        const preview = toolPreviewPayload(payload, details);
+        const rawIssues = payload['issues'];
+        const issues = Array.isArray(rawIssues)
+          ? rawIssues
+              .map((entry) => asRecord(entry))
+              .filter(
+                (entry) =>
+                  typeof entry['path'] === 'string' &&
+                  typeof entry['message'] === 'string',
+              )
+              .map((entry) => ({
+                path: entry['path'] as string,
+                message: entry['message'] as string,
+              }))
+          : undefined;
         const reason = payload['reason'] ?? payload['message'];
         const ignored = payload['ignoredArgs'];
         const stateHash = envelope['stateHash'];
@@ -1282,8 +1297,11 @@ export class HumanSession {
             }))
             .otherwise(() => ({})),
           ...(rolledBack === true ? { rolledBack: true } : {}),
+          kept: result.ok && rolledBack !== true,
           ...(typeof failedIndex === 'number' ? { failedIndex } : {}),
           ...(details === undefined ? {} : { details }),
+          ...(preview === undefined ? {} : { preview }),
+          ...(issues === undefined || issues.length === 0 ? {} : { issues }),
         };
       },
     );

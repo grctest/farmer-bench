@@ -107,7 +107,7 @@ import {
 } from '../../engine/weather.ts';
 import { ownerStatusPayload } from '../../engine/wellbeing-system.ts';
 import { paginate, pagingError } from '../../engine/zone-observability.ts';
-import { authorityLivenessSummary } from '../../validity/capabilities.ts';
+import { authorityLivenessSummary } from '../../validity/authority-liveness.ts';
 import { catalogProvenanceRegister } from '../../validity/catalog-provenance.ts';
 import {
   GATE_IDS,

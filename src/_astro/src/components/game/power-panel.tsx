@@ -1,4 +1,5 @@
 import { match } from 'ts-pattern';
+import { money, titleCase } from '@/lib/format';
 import {
   MetricGauge,
   PublishedValue,
@@ -178,9 +179,56 @@ function PowerSeamBlock({
             : `${seam.outageDaysRemaining} day(s) remaining`}
         </span>
       </div>
+      {seam.gridUp ||
+      (seam.outageNights === undefined &&
+        seam.outageFuelUsedL === undefined &&
+        seam.outageFuelCostCents === undefined) ? null : (
+        <p className={`text-[11px] ${MUTED}`}>
+          Accrued outage cost:{' '}
+          {seam.outageNights === undefined
+            ? 'nights not published'
+            : `${seam.outageNights} night${
+                seam.outageNights === 1 ? '' : 's'
+              } carried`}
+          {seam.outageFuelUsedL === undefined
+            ? ''
+            : ` · ${seam.outageFuelUsedL} L fuel`}
+          {seam.outageFuelCostCents === undefined
+            ? ''
+            : ` · ${money(seam.outageFuelCostCents)}`}
+          .
+        </p>
+      )}
+      {seam.maxOutageDays === undefined &&
+      seam.reportAgainExtends !== false ? null : (
+        <p className={`text-[11px] ${MUTED}`}>
+          {seam.maxOutageDays === undefined
+            ? ''
+            : `Outages are capped at ${seam.maxOutageDays} days. `}
+          {seam.reportAgainExtends === false
+            ? 'Reporting an outage again while the grid is down is refused and does not extend it; the extend flag is the only way to add days.'
+            : ''}
+        </p>
+      )}
+      {seam.lastOutage === undefined ? null : (
+        <p className={`text-[11px] ${MUTED}`}>
+          Last outage restored on day {seam.lastOutage.endedDay} (
+          {seam.lastOutage.cause}): {seam.lastOutage.nights} night
+          {seam.lastOutage.nights === 1 ? '' : 's'},{' '}
+          {seam.lastOutage.generatorFuelUsedL} L generator fuel
+          {seam.lastOutage.fuelCostCents > 0
+            ? ` · ${money(seam.lastOutage.fuelCostCents)}`
+            : ''}
+          .
+        </p>
+      )}
       <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs tabular-nums">
         <dt className={MUTED}>Generator fuel (engine)</dt>
-        <dd className="text-right">{seam.generatorFuelL} L</dd>
+        <dd className="text-right">
+          {seam.generatorFuelL === undefined
+            ? 'Not published'
+            : `${seam.generatorFuelL} L`}
+        </dd>
         <dt className={MUTED}>Generator capacity</dt>
         <dd className="text-right">
           {seam.generatorKw === undefined
@@ -201,7 +249,7 @@ function PowerSeamBlock({
             </dd>
           </>
         )}
-        <dt className={MUTED}>Reserve at this load</dt>
+        <dt className={MUTED}>Reserve at this load (est.)</dt>
         <dd className="text-right">
           <PublishedValue value={seam.generatorReserveHours} unit="h" />
         </dd>
@@ -214,6 +262,56 @@ function PowerSeamBlock({
               : 'none'}
         </dd>
       </dl>
+      {seam.exportMeterKwh === undefined ? null : (
+        <div className="space-y-1">
+          <h4 className={HEADING}>Grid export</h4>
+          <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs tabular-nums">
+            <dt className={MUTED}>Metered export</dt>
+            <dd
+              className="text-right"
+              aria-label={`Metered export ${seam.exportMeterKwh} kilowatt hours`}
+            >
+              {seam.exportMeterKwh} kWh
+            </dd>
+            <dt className={MUTED}>Export tariff</dt>
+            <dd className="text-right">
+              {seam.exportTariffCentsPerKwh === undefined
+                ? 'Not published'
+                : `${seam.exportTariffCentsPerKwh}¢/kWh`}
+            </dd>
+            <dt className={MUTED}>Credit due</dt>
+            <dd className="text-right">
+              {seam.exportCreditCents === undefined
+                ? 'Not published'
+                : money(seam.exportCreditCents)}
+            </dd>
+            {seam.exportedKwh === undefined ? null : (
+              <>
+                <dt className={MUTED}>Settled this year</dt>
+                <dd className="text-right">{seam.exportedKwh} kWh</dd>
+              </>
+            )}
+            {seam.exportCreditTotalCents === undefined ? null : (
+              <>
+                <dt className={MUTED}>Export credit paid</dt>
+                <dd className="text-right">
+                  {money(seam.exportCreditTotalCents)}
+                </dd>
+              </>
+            )}
+          </dl>
+          {seam.exportGridDown === true ? (
+            <p className="text-xs text-destructive">
+              Grid down: the meter cannot settle until supply returns.
+            </p>
+          ) : null}
+          <p className="text-xs" role="status" aria-live="polite">
+            {seam.exportCreditCents === undefined
+              ? 'Exported power value is not published yet.'
+              : `Your exported power is worth ${money(seam.exportCreditCents)}.`}
+          </p>
+        </div>
+      )}
       {seam.generatorKw === undefined ||
       seam.installedAutomationLoadKw <= seam.generatorKw ? null : (
         <p className="text-xs text-destructive">
@@ -263,16 +361,48 @@ function PowerSeamBlock({
           <ul className="flex flex-wrap gap-1.5">
             {seam.pausedAutomation.map((asset) => (
               <li key={asset.assetId}>
-                <Badge variant="destructive" className="gap-1">
-                  <span className="font-mono">{asset.assetId}</span>
-                  <span>{asset.kind}</span>
+                <Badge
+                  variant="destructive"
+                  className="gap-1"
+                  title={
+                    asset.reason === undefined
+                      ? asset.assetId
+                      : `${asset.assetId} · ${asset.reason}`
+                  }
+                >
+                  <span>{titleCase(asset.kind)}</span>
                   <span className="tabular-nums">{asset.loadKw} kW</span>
+                  {asset.reason === undefined ? null : (
+                    <span className="opacity-80">{asset.reason}</span>
+                  )}
                 </Badge>
               </li>
             ))}
           </ul>
         )}
       </div>
+      {seam.criticalLoads === undefined ? null : (
+        <div>
+          <p className={MUTED}>Critical loads on the generator</p>
+          <ul className="flex flex-wrap gap-1.5">
+            {seam.criticalLoads.map((asset) => (
+              <li key={asset.assetId}>
+                <Badge
+                  variant={asset.powered === false ? 'destructive' : 'outline'}
+                  className="gap-1"
+                  title={asset.label}
+                >
+                  <span>{titleCase(asset.kind)}</span>
+                  <span className="tabular-nums">{asset.powerKw} kW</span>
+                  {asset.ruleBound ? (
+                    <span className="opacity-80">rule</span>
+                  ) : null}
+                </Badge>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {refuel === undefined && reportOutage === undefined ? null : (
         <>
           <div className="flex flex-wrap gap-2">

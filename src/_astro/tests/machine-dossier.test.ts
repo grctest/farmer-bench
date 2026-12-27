@@ -346,6 +346,22 @@ describe('field conditions', () => {
     ]);
     expect(fieldConditions({ id: 'F-2', compaction: 0 }, {})).toEqual([]);
   });
+
+  test('names the wet/frozen ground wear and fuel multiplier', () => {
+    const warnings = fieldConditions(
+      { id: 'F-3', workWearMultiplier: 2.5, terrainFuelUpliftPct: 15 },
+      {},
+    );
+    expect(warnings).toEqual([
+      {
+        topic: 'wear',
+        message: 'Wet or frozen ground wears machines 2.5× faster and burns 15% more fuel.',
+      },
+    ]);
+    expect(
+      fieldConditions({ id: 'F-4', workWearMultiplier: 1 }, {}),
+    ).toEqual([]);
+  });
 });
 
 describe('rolling window', () => {

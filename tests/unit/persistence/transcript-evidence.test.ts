@@ -148,6 +148,47 @@ describe('transcript evidence', () => {
       teardown(dir, store);
     }
   });
+  test('persists the state-delta readings attached to a transcript entry', () => {
+    const { dir, store, state } = setup('transcript-deltas');
+    try {
+      store.commitPhase('run-1', 1, 'morning', 0, { n: 1 }, state, [
+        {
+          ...entry(0, 1, 'sell_spot'),
+          deltas: [
+            {
+              key: 'cash',
+              label: 'Cash',
+              before: 100_000,
+              after: 90_000,
+              delta: -10_000,
+              unit: 'USD',
+            },
+          ],
+        },
+      ]);
+      const listed = store.listTranscriptEntries('run-1');
+      expect(listed[0]?.deltas).toEqual([
+        {
+          key: 'cash',
+          label: 'Cash',
+          before: 100_000,
+          after: 90_000,
+          delta: -10_000,
+          unit: 'USD',
+        },
+      ]);
+      const reopened = openRunStore(join(dir, 'run.sqlite'));
+      try {
+        expect(
+          reopened.listTranscriptEntries('run-1')[0]?.deltas?.[0]?.delta,
+        ).toBe(-10_000);
+      } finally {
+        reopened.close();
+      }
+    } finally {
+      teardown(dir, store);
+    }
+  });
 });
 
 // Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).

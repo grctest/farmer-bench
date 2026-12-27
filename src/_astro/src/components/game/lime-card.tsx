@@ -25,6 +25,8 @@ export interface LimeFieldRow {
   readonly expectedPhDelta?: number;
   readonly stale: boolean;
   readonly limeStatus?: string;
+  readonly limeAgeSeasons?: number;
+  readonly staleReason?: string;
 }
 
 export interface LimeSpreaderRow {
@@ -66,6 +68,10 @@ export function limeFieldRows(fields: readonly unknown[]): LimeFieldRow[] {
     const expectedPh = numberOf(advice, 'expectedPh');
     const expectedPhDelta = numberOf(advice, 'expectedPhDelta');
     const limeStatus = record['limeStatus'];
+    const lime = asRecord(record['lime']);
+    const limeAgeSeasons = numberOf(lime, 'seasonsSinceApplication');
+    const staleReason =
+      typeof lime['reason'] === 'string' ? lime['reason'] : undefined;
     return [
       {
         fieldId,
@@ -85,6 +91,10 @@ export function limeFieldRows(fields: readonly unknown[]): LimeFieldRow[] {
         ...(expectedPhDelta === undefined ? {} : { expectedPhDelta }),
         stale: record['limeStale'] === true,
         ...(typeof limeStatus === 'string' ? { limeStatus } : {}),
+        ...(limeAgeSeasons === undefined
+          ? {}
+          : { limeAgeSeasons }),
+        ...(staleReason === undefined ? {} : { staleReason }),
       },
     ];
   });
@@ -326,6 +336,15 @@ export function LimeCard({
                     {row.limeStatus === undefined ? null : (
                       <Badge variant="outline">
                         Lime {row.limeStatus.replace(/_/g, ' ')}
+                      </Badge>
+                    )}
+                    {row.limeAgeSeasons === undefined ? null : (
+                      <Badge
+                        variant="outline"
+                        title={row.staleReason?.replace(/_/g, ' ')}
+                      >
+                        Lime age {row.limeAgeSeasons} season
+                        {row.limeAgeSeasons === 1 ? '' : 's'}
                       </Badge>
                     )}
                     {limeAction === undefined ? null : (

@@ -85,6 +85,19 @@ describe('worker hours', () => {
       estimate.warnings.some((warning) => /not paid/.test(warning)),
     ).toBe(true);
   });
+  test('carries PPE eligibility, factor and stock onto the worker choice', () => {
+    const [worker] = workerChoices([
+      {
+        workerId: 'W-ppe',
+        ppeEligible: true,
+        ppeFactor: 0.85,
+        ppeStocked: true,
+      },
+    ]);
+    expect(worker?.ppeEligible).toBe(true);
+    expect(worker?.ppeFactor).toBe(0.85);
+    expect(worker?.ppeStocked).toBe(true);
+  });
 });
 
 describe('skill shortfall', () => {

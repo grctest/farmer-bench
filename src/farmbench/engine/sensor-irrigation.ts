@@ -187,6 +187,47 @@ function sensorExpired(sensor: SensorState, current: InfoDate): boolean {
   return expiry !== undefined && compareInfoDates(current, expiry) > 0;
 }
 
+/** True when a sensor is active, still in lifetime and not out of service today. */
+function sensorLive(sensor: SensorState, current: InfoDate): boolean {
+  if (sensor.active !== true) return false;
+  if (
+    sensor.kind !== 'soil_probe' &&
+    sensor.kind !== 'soil_moisture' &&
+    sensor.kind !== 'weather_station'
+  ) {
+    return false;
+  }
+  if (sensorExpired(sensor, current)) return false;
+  if (
+    sensor.outageUntilYearIndex !== undefined &&
+    sensor.outageUntilDay !== undefined &&
+    (current.yearIndex < sensor.outageUntilYearIndex ||
+      (current.yearIndex === sensor.outageUntilYearIndex &&
+        current.day < sensor.outageUntilDay))
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Live moisture sensors covering a field today. Published so the water desk
+ * can tag a reading as sensor-informed without re-deriving the sensor state.
+ */
+export function moistureSensorCoverage(
+  sensors: readonly SensorState[] | undefined,
+  fieldId: string,
+  current: InfoDate,
+): number {
+  let count = 0;
+  for (const sensor of sensors ?? []) {
+    if (sensor.fieldId !== undefined && sensor.fieldId !== fieldId) continue;
+    if (!sensorLive(sensor, current)) continue;
+    count += 1;
+  }
+  return count;
+}
+
 /** Noise multiplier of the active field sensors relevant to moisture. */
 export function moistureNoiseMultiplier(
   sensors: readonly SensorState[] | undefined,
@@ -195,25 +236,8 @@ export function moistureNoiseMultiplier(
 ): number {
   let multiplier = 1;
   for (const sensor of sensors ?? []) {
-    if (sensor.active !== true) continue;
-    if (
-      sensor.kind !== 'soil_probe' &&
-      sensor.kind !== 'soil_moisture' &&
-      sensor.kind !== 'weather_station'
-    ) {
-      continue;
-    }
     if (sensor.fieldId !== undefined && sensor.fieldId !== fieldId) continue;
-    if (sensorExpired(sensor, current)) continue;
-    if (
-      sensor.outageUntilYearIndex !== undefined &&
-      sensor.outageUntilDay !== undefined &&
-      (current.yearIndex < sensor.outageUntilYearIndex ||
-        (current.yearIndex === sensor.outageUntilYearIndex &&
-          current.day < sensor.outageUntilDay))
-    ) {
-      continue;
-    }
+    if (!sensorLive(sensor, current)) continue;
     const published = publishedSensorNoiseMultiplier(sensor.sensorId);
     // No published noise means no catalog authority: an unknown id is
     // neutral rather than trusting a caller-visible accuracy claim.

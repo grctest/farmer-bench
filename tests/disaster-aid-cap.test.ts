@@ -340,11 +340,20 @@ describe('disaster recovery projection', () => {
     };
     const view = disasterRecoveryView(withIncident);
     expect(view.response.advisory).toBe(true);
-    expect(view.response.gradePublished).toBe(false);
+    expect(view.response.gradePublished).toBe(true);
+    expect(view.response.grade).toEqual({
+      letter: 'F',
+      words: 'No incident contained',
+    });
     const incident = view.response.incidents[0];
     expect(incident?.responseScore).toBe(33);
     expect(incident?.crewCostCents).toBe(2_500);
     expect(incident?.remainingActions).toEqual(['move_machinery', 'pump']);
+    expect(incident?.actionLabels).toContainEqual({
+      id: 'move_machinery',
+      label: 'Move machinery to high ground',
+    });
+    expect(incident?.postedLossCents).toBe(0);
   });
 
   test('names what it does not publish and the aid pools it does', () => {
@@ -355,7 +364,7 @@ describe('disaster recovery projection', () => {
     expect(view.aid[0]?.filedEvents).toBe(1);
     const fields = view.unpublished.map((entry) => entry.field);
     expect(fields).toContain('Damage receipt');
-    expect(fields).toContain('Response grade');
+    expect(fields).not.toContain('Response grade');
     expect(fields).toContain('Field-scoped recovery');
   });
 });

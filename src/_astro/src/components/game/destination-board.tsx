@@ -21,6 +21,14 @@ function destinationRowKey(index: number, data: DestinationRowProps): string {
   return data.rows[index]?.slotId ?? String(index);
 }
 
+function slotLabel(slotId: string): string {
+  return slotId
+    .split(/[_-]+/)
+    .filter((part) => part.length > 0)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
+    .join(' ');
+}
+
 function DestinationRow({
   index,
   rows,
@@ -50,7 +58,9 @@ function DestinationRow({
       <Badge variant={statusVariant(row.status)} className="ml-auto">
         {row.statusLabel}
       </Badge>
-      <span className={`font-mono text-[10px] ${MUTED}`}>{row.slotId}</span>
+      <span className={`text-[10px] ${MUTED}`} title={row.slotId}>
+        {slotLabel(row.slotId)}
+      </span>
     </li>
   );
 }
@@ -189,7 +199,8 @@ export function DestinationBoard({
           Rank buyers
         </Button>
         <span className={`text-[10px] ${MUTED}`}>
-          The ranking is computed by get_elevator_matrix, not on this board.
+          Buyer rankings are computed by the elevator ranking tool; this board
+          shows only the published receiving slots.
         </span>
       </div>
       {board.notPublished.map((entry) => (

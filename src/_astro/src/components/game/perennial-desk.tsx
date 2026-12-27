@@ -9,6 +9,8 @@ import { asRecord } from '@/game/format.ts';
 import {
   blockChoices,
   blockPlan,
+  type CareWindowReadout,
+  careWindowReadout,
   fruitLots,
   vintageTimeline,
   windowAlerts,
@@ -26,6 +28,42 @@ const BLOCKISH = /apple|grape|peach|cherry|strawberry|perennial|orchard|vine/i;
 const MUTED = 'text-muted-foreground';
 const HEAD =
   'mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground';
+
+function careActionLabel(
+  base: string,
+  window: CareWindowReadout | undefined,
+): string {
+  if (window === undefined) return base;
+  if (!window.open) {
+    return window.due && window.nextOpenDay !== null
+      ? `${base} · opens day ${window.nextOpenDay}`
+      : base;
+  }
+  return window.due ? `${base} · window open` : `${base} · done`;
+}
+
+function careActionReason(
+  window: CareWindowReadout | undefined,
+  kind: 'prune' | 'thin',
+  yearIndex: number | undefined,
+): string | undefined {
+  if (window === undefined) return undefined;
+  if (!window.open) {
+    const when =
+      window.nextOpenDay === null
+        ? 'the window is closed'
+        : window.nextOpenYearIndex > (yearIndex ?? 0)
+          ? `opens day ${window.nextOpenDay} next year`
+          : `opens day ${window.nextOpenDay}`;
+    return `Care window closed (days ${window.startDay}-${window.endDay}); ${kind} ${when}.`;
+  }
+  if (!window.due) {
+    return kind === 'prune'
+      ? 'Already pruned this dormant season.'
+      : 'Already thinned this crop year.';
+  }
+  return undefined;
+}
 const TONE: Record<string, string> = {
   warning: 'text-warning',
   danger: 'text-destructive',
@@ -339,6 +377,24 @@ export function PerennialDesk({ context, actions, onOpenAction }: DeskProps) {
                   </dl>
                 )}
               </div>
+              {selected.fields['provisional'] === true ? (
+                <div
+                  role="note"
+                  className="rounded border border-warning/50 bg-warning/10 p-1.5 text-xs"
+                >
+                  <p className="font-medium">Provisional estimate</p>
+                  <p className={MUTED}>
+                    {typeof selected.fields['provisionalLimitation'] ===
+                    'string'
+                      ? selected.fields['provisionalLimitation']
+                      : 'Bearing year, yield and price are plan estimates, not a sourced variety trial.'}
+                    {typeof selected.fields['provisionalHaircutPct'] ===
+                    'number'
+                      ? ` The carried value includes a ${selected.fields['provisionalHaircutPct']}% provisional haircut.`
+                      : ''}
+                  </p>
+                </div>
+              ) : null}
               {selectedPlan === undefined ? null : (
                 <div>
                   <h4 className={HEAD}>Block plan</h4>
@@ -516,6 +572,9 @@ export function PerennialDesk({ context, actions, onOpenAction }: DeskProps) {
                   {lot.grade === undefined ? null : (
                     <Badge variant="outline">{lot.grade}</Badge>
                   )}
+                  {lot.provisional === true ? (
+                    <Badge variant="outline">provisional</Badge>
+                  ) : null}
                 </div>
                 <dl className="mt-1 flex flex-wrap gap-x-3 text-[11px]">
                   <Meta label="Product" value={lot.productId ?? '—'} />
@@ -531,6 +590,22 @@ export function PerennialDesk({ context, actions, onOpenAction }: DeskProps) {
                     label="Value"
                     value={
                       lot.valueCents === undefined ? '—' : money(lot.valueCents)
+                    }
+                  />
+                  <Meta
+                    label="Unhaircut"
+                    value={
+                      lot.unhaircutValueCents === undefined
+                        ? '—'
+                        : money(lot.unhaircutValueCents)
+                    }
+                  />
+                  <Meta
+                    label="Haircut"
+                    value={
+                      lot.haircutPct === undefined
+                        ? '—'
+                        : `${lot.haircutPct}%`
                     }
                   />
                 </dl>
@@ -574,6 +649,8 @@ export function PerennialDesk({ context, actions, onOpenAction }: DeskProps) {
               );
               const prune = byTool('prune_perennial_block', /prune/i);
               const thin = byTool('thin_perennial_fruit', /thin/i);
+              const pruneWindow = careWindowReadout(block, 'prune');
+              const thinWindow = careWindowReadout(block, 'thin');
               const blockAction = (
                 action: GameActionView | undefined,
                 label: string,
@@ -663,8 +740,24 @@ export function PerennialDesk({ context, actions, onOpenAction }: DeskProps) {
                     </ul>
                   )}
                   <div className="mt-1 flex flex-wrap gap-1">
-                    {blockAction(prune, 'Prune')}
-                    {blockAction(thin, 'Thin')}
+                    {blockAction(
+                      prune,
+                      careActionLabel('Prune', pruneWindow),
+                      careActionReason(
+                        pruneWindow,
+                        'prune',
+                        context.session.yearIndex,
+                      ),
+                    )}
+                    {blockAction(
+                      thin,
+                      careActionLabel('Thin', thinWindow),
+                      careActionReason(
+                        thinWindow,
+                        'thin',
+                        context.session.yearIndex,
+                      ),
+                    )}
                     {blockAction(
                       harvest,
                       'Harvest',
@@ -711,31 +804,38 @@ export function PerennialDesk({ context, actions, onOpenAction }: DeskProps) {
             No agritourism offerings are published for this run.
           </p>
         ) : (
-          <ul className="space-y-0.5 text-xs">
+          <ul className="space-y-1 text-xs">
             {offerings.map((offering) => (
-              <li
-                key={offering.id}
-                className="flex flex-wrap items-baseline gap-2"
-              >
-                <span className="font-medium">{offering.label}</span>
-                <span className="tabular-nums">
-                  {money(offering.pricePerHeadCents)}/head
-                </span>
-                <span className={`tabular-nums ${MUTED}`}>
-                  max {offering.maxHeadsPerDay} heads/day
-                </span>
-                <span className={`tabular-nums ${MUTED}`}>
-                  day {offering.seasonStartDay}–{offering.seasonEndDay}
-                </span>
-                <span className={`tabular-nums ${MUTED}`}>
-                  {offering.labourMinutesPerHead} min/head
-                </span>
-                {offering.standingDelta === 0 ? null : (
+              <li key={offering.id} className="space-y-1">
+                <div className="flex flex-wrap items-baseline gap-2">
+                  <span className="font-medium">{offering.label}</span>
                   <span className="tabular-nums">
-                    {offering.standingDelta > 0 ? '+' : ''}
-                    {offering.standingDelta} standing
+                    {money(offering.pricePerHeadCents)}/head
                   </span>
-                )}
+                  <span className={`tabular-nums ${MUTED}`}>
+                    max {offering.maxHeadsPerDay} heads/day
+                  </span>
+                  <span className={`tabular-nums ${MUTED}`}>
+                    day {offering.seasonStartDay}–{offering.seasonEndDay}
+                  </span>
+                  <span className={`tabular-nums ${MUTED}`}>
+                    {offering.labourMinutesPerHead} min/head
+                  </span>
+                  {offering.standingDelta === 0 ? null : (
+                    <span className="tabular-nums">
+                      {offering.standingDelta > 0 ? '+' : ''}
+                      {offering.standingDelta} standing
+                    </span>
+                  )}
+                </div>
+                <WorkWindowStrip
+                  id={`offering-${offering.id}`}
+                  kind="agritourism"
+                  label={offering.label}
+                  startDay={offering.seasonStartDay}
+                  endDay={offering.seasonEndDay}
+                  currentDay={currentDay}
+                />
               </li>
             ))}
           </ul>

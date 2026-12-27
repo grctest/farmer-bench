@@ -169,6 +169,7 @@ describe('emergency micro-loan observation', () => {
     expect(loan?.principalCents).toBe(100_000);
     expect(loan?.accruedChargeCents).toBe(0);
     expect(loan?.dueDay).toBe(drawn.dueDay);
+    expect(loan?.nextChargeCents).toBe(8_000);
     expect(loan?.defaulted).toBe(false);
   });
 

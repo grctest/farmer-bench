@@ -373,7 +373,13 @@ describe('counterparty causes', () => {
 
   test('merges complaint, donation and reputation causes in day order', () => {
     expect(counterpartyCauses(community, 'NPC-1')).toEqual([
-      { day: 2, kind: 'donation', delta: 1, source: 'donation' },
+      {
+        day: 2,
+        kind: 'donation',
+        delta: 1,
+        source: 'donation',
+        detail: 'amount not published',
+      },
       { day: 4, kind: 'drift', delta: -6, source: 'complaint' },
       {
         day: 8,

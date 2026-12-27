@@ -4,7 +4,10 @@ import {
   rootHoldingWindowStatus,
 } from './crop-quality.ts';
 import {
+  aerationEquilibriumMoisturePct,
   DRY_BEAN_MAX_DRYING_AIR_TEMP_C,
+  DRYER_LITRES_PER_GALLON,
+  dryerFuelCostCents,
   dryingGateForCrop,
   estimateDrying,
   grainStorageRiskReadout,
@@ -14,6 +17,10 @@ import {
   PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR,
   SAMPLE_GRADE_MYCOTOXIN_THRESHOLD,
 } from './drying.ts';
+import {
+  BIN_ENTRY_SAFE_OXYGEN_PCT,
+  resolveBinEntrySafety,
+} from './bin-entry.ts';
 import { FLOWER_SALE_UNIT, isFlowerLot } from './flower-contract.ts';
 import { flowerDecayProfile, flowerVaseLifeCurve } from './flower-quality.ts';
 import { forageFor } from './forage.ts';
@@ -23,11 +30,18 @@ import {
 } from './infrastructure-assets.ts';
 import { PROVISIONAL_GRAIN_TEMPERATURE_C } from './market-system.ts';
 import type { SalesObservation, StorageObservation } from './observe.ts';
+import {
+  hasLienPayoff,
+  hasLienRelease,
+  isCollateralPledged,
+} from './lender.ts';
 import type { FarmState } from './state/types.ts';
 import {
   binPrepFreshDaysRemaining,
   isRootWeightUnit,
   rootQuantityCwt,
+  SILO_HEATING_GRAIN_THRESHOLDS,
+  SILO_HEATING_OILSEED_THRESHOLDS,
 } from './storage-logistics.ts';
 
 // @lat: [[tools#Agent tools#Observations]]
@@ -140,6 +154,10 @@ export const SALES_SLICE_FLOOR: readonly (keyof SalesObservation)[] = [
   'saleableLots',
   'assetSales',
   'parkedOrders',
+  'customHire',
+  // The elevator queue (wait days/hours, delivery slots) is a time-sensitive
+  // decision surface: pruning it whole told the desk no slots were published.
+  'elevator',
 ];
 
 /** Applies the bounded, deterministic sales-slice character budget. */
@@ -152,6 +170,14 @@ export function boundSalesSlices(
     if (floor.has(key) || !(key in slices)) continue;
     // Never prune the view to empty: the last populated slice stays.
     if (Object.keys(slices).length <= 1) break;
+    if (key === 'auctions' && slices.auctions !== undefined) {
+      // Auctions are a decision surface: name the dropped rows instead of
+      // silently pruning the whole slice.
+      slices.auctionsDropped =
+        (slices.auctionsDropped ?? 0) + slices.auctions.land.length;
+      slices.machineListingsDropped =
+        (slices.machineListingsDropped ?? 0) + slices.auctions.machines.length;
+    }
     delete slices[key];
   }
   // Floor slices alone can still exceed the budget; trim their rows, keeping
@@ -245,6 +271,9 @@ export function grainStorageView(state: FarmState): StorageObservation {
         used,
         free: Math.max(0, structure.capacity - used),
         condition: structure.condition,
+        ...(assigned.length === 0
+          ? {}
+          : { lotIds: assigned.map((lot) => lot.id) }),
         ...(structure.binBaited === undefined
           ? {}
           : { binBaited: structure.binBaited }),
@@ -359,11 +388,53 @@ export function grainStorageView(state: FarmState): StorageObservation {
         readonly aerationEquilibriumTargetPct?: number;
       }
     ).aerationEquilibriumTargetPct;
+    const provisionalLot = lot as typeof lot & {
+      readonly provisional?: boolean;
+      readonly provisionalConstantId?: string;
+      readonly provisionalHaircutPct?: number;
+      readonly provisionalUnhaircutValueCents?: number;
+    };
+    const collateralApplications = state.programsState?.applications ?? [];
+    const lienReleased = hasLienRelease(collateralApplications, lot.id);
+    const pledged =
+      isCollateralPledged(collateralApplications, lot.id) && !lienReleased;
+    const payoffReady = hasLienPayoff(collateralApplications, lot.id);
     return {
       lotId: lot.id,
       productId: lot.productId,
       quantity: lot.quantity,
       unit: lot.unit,
+      ...(pledged ? { pledged: true } : {}),
+      ...(payoffReady ? { payoffReady: true } : {}),
+      ...(lienReleased ? { lienReleased: true } : {}),
+      ...(provisionalLot.provisional === true ? { provisional: true } : {}),
+      ...(provisionalLot.provisionalConstantId === undefined
+        ? {}
+        : { provisionalConstantId: provisionalLot.provisionalConstantId }),
+      ...(provisionalLot.provisionalHaircutPct === undefined
+        ? {}
+        : { provisionalHaircutPct: provisionalLot.provisionalHaircutPct }),
+      ...(provisionalLot.provisionalUnhaircutValueCents === undefined
+        ? {}
+        : {
+            provisionalUnhaircutValueCents:
+              provisionalLot.provisionalUnhaircutValueCents,
+          }),
+      ...(lot.heatDamageShare === undefined &&
+      lot.heatDamageApplied === undefined
+        ? {}
+        : {
+            ...(lot.heatDamageShare === undefined
+              ? {}
+              : { heatDamageShare: lot.heatDamageShare }),
+            ...(lot.heatDamageApplied === undefined
+              ? {}
+              : {
+                  heatDamageTempC: lot.heatDamageApplied.tempC,
+                  heatDamageMoisturePct: lot.heatDamageApplied.moisturePct,
+                  heatDamageAppliedShare: lot.heatDamageApplied.share,
+                }),
+          }),
       ...(lot.storageStructureId === undefined
         ? {}
         : { storageStructureId: lot.storageStructureId }),
@@ -429,6 +500,10 @@ export function grainStorageView(state: FarmState): StorageObservation {
             sampleGradeSuspected: grainReadout.sampleGradeSuspected,
             siloHeatingRisk: grainReadout.siloHeatingRisk,
             oilseed: grainReadout.oilseed === true,
+            siloHeatingThresholds:
+              grainReadout.oilseed === true
+                ? SILO_HEATING_OILSEED_THRESHOLDS
+                : SILO_HEATING_GRAIN_THRESHOLDS,
             enablingTool: grainReadout.siloHeatingRisk
               ? 'manage_storage'
               : grainReadout.sampleGradeSuspected
@@ -453,6 +528,21 @@ export function grainStorageView(state: FarmState): StorageObservation {
             aerationAirTemperatureC: lot.lastAerationAir.airTemperatureC,
             aerationRelativeHumidityPct:
               lot.lastAerationAir.relativeHumidityPct,
+            ...(() => {
+              try {
+                return {
+                  aerationAirEquilibriumPct:
+                    Math.round(
+                      aerationEquilibriumMoisturePct(
+                        lot.lastAerationAir!.airTemperatureC,
+                        lot.lastAerationAir!.relativeHumidityPct,
+                      ) * 10,
+                    ) / 10,
+                };
+              } catch {
+                return {};
+              }
+            })(),
           }),
       ...(lot.aerationFanHoursDay === state.clock.day &&
       lot.aerationFanHoursYearIndex === state.clock.yearIndex
@@ -538,6 +628,10 @@ export function grainStorageView(state: FarmState): StorageObservation {
           productId: lot.productId,
           moisturePct: lot.moisturePct,
           quantityBu: lot.quantity,
+          outputQuantityBu: Math.round(estimate.outputQuantityBu * 10) / 10,
+          shrinkBushels: Math.round(estimate.shrinkBushels * 10) / 10,
+          fuelLitres: Math.round(estimate.fuelGallons * DRYER_LITRES_PER_GALLON),
+          fuelCostCents: dryerFuelCostCents(estimate.fuelGallons),
           safeMinPct: gate.safeMinPct,
           safeMaxPct: gate.safeMaxPct,
           targetMoisturePct: gate.safeMinPct,
@@ -571,10 +665,21 @@ export function grainStorageView(state: FarmState): StorageObservation {
       },
     ];
   });
+  const binSafety = resolveBinEntrySafety(state, {});
   return {
     active: structures.length > 0,
     structures: structureRows,
     lots: lotRows,
+    binEntrySafety: {
+      oxygenPct: binSafety.oxygenPct,
+      safeOxygenPct: BIN_ENTRY_SAFE_OXYGEN_PCT,
+      oxygenSource: binSafety.sources.oxygen,
+      crustedGrain: binSafety.crustedGrain,
+      harnessUsed: binSafety.harnessUsed,
+      standbyObserver: binSafety.standbyObserver,
+      harnessSource: binSafety.sources.harness,
+      observerSource: binSafety.sources.observer,
+    },
     ...(combustionRisk.length === 0 ? {} : { combustionRisk }),
     ...(dryingRows.length === 0 ? {} : { drying: dryingRows }),
     ...(state.dryer === undefined

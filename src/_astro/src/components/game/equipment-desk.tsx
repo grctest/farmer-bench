@@ -25,6 +25,7 @@ import {
   serviceQueue,
 } from '@/game/automation-plan';
 import { asRecord } from '@/game/format.ts';
+import { GLOSSARY } from '@/game/glossary';
 import {
   auctionImpact,
   bookingBoard,
@@ -47,6 +48,7 @@ import {
 } from '@/game/machine-dossier';
 import { liveMetricsFor, type RecordMetric } from '@/game/record-context';
 import { money, titleCase } from '@/lib/format';
+import { FORAGE_COMBUSTION_MAX_LOSS_SHARE } from '@bench/engine/forage.ts';
 import type { DeskProps } from './desk-types';
 import { MachineCareWizard } from './machine-care-wizard';
 import { PowerPanel } from './power-panel';
@@ -629,6 +631,40 @@ export function EquipmentDesk({
   const automationSlice = automationStatusSlice(
     infrastructureRecord['automation'],
   );
+  // Standing-rule targets can be fields, herds or automation assets; include
+  // every published name so a rule row never prints "not in view" for a
+  // target the observation already names.
+  for (const field of context.fields.map(asRecord)) {
+    const id =
+      typeof field['fieldId'] === 'string'
+        ? field['fieldId']
+        : typeof field['id'] === 'string'
+          ? field['id']
+          : undefined;
+    if (id === undefined) continue;
+    const label =
+      typeof field['label'] === 'string'
+        ? field['label']
+        : typeof field['name'] === 'string'
+          ? field['name']
+          : `Field ${id}`;
+    if (!entityNames.has(id)) entityNames.set(id, label);
+  }
+  for (const herd of context.herds) {
+    if (!entityNames.has(herd.id)) {
+      entityNames.set(herd.id, `Herd ${herd.id}`);
+    }
+  }
+  for (const machine of context.machines) {
+    if (!entityNames.has(machine.machineId)) {
+      entityNames.set(machine.machineId, machine.name);
+    }
+  }
+  for (const asset of automationSlice.assets) {
+    if (!entityNames.has(asset.assetId)) {
+      entityNames.set(asset.assetId, asset.label);
+    }
+  }
   const ruleEntries = ruleCatalogue(automationSlice);
   const dryerAutomation = automationSlice.assets.filter((asset) =>
     /dryer/i.test(`${asset.kind} ${asset.label}`),
@@ -1143,6 +1179,11 @@ export function EquipmentDesk({
   const shopRowsHaveNetNav = shopRows.some(
     (quote) => quote.netNavCents !== undefined,
   );
+  const navUpliftFinding = shopRows.find(
+    (quote) =>
+      quote.valueGainCents !== undefined &&
+      quote.valueGainCents > quote.totalCents,
+  );
   const linkedFieldId =
     (['installedFieldId', 'fieldId', 'lastFieldId']
       .map((key) => machineFields[key])
@@ -1162,6 +1203,9 @@ export function EquipmentDesk({
     conditionField === undefined
       ? []
       : fieldConditions(conditionField, context.weather);
+  const nextFitForecast = (context.weather?.days ?? []).find(
+    (day) => day.offset > 0 && day.precipMm <= 0.5 && day.tMinC > 0,
+  );
   const orderedDay =
     typeof machineFields['orderedDay'] === 'number'
       ? machineFields['orderedDay']
@@ -1350,6 +1394,15 @@ export function EquipmentDesk({
     ['Storage structures', String(storageCount)],
     ['Auction listings', String(auctionCount)],
   ];
+  const equipmentTerms = [
+    'calibration',
+    'calibration-band',
+    'service-hours',
+    'trafficable',
+    'reserve',
+  ]
+    .map((id) => GLOSSARY.find((term) => term.id === id))
+    .filter((term): term is (typeof GLOSSARY)[number] => term !== undefined);
 
   return (
     <div className="space-y-3">
@@ -1369,6 +1422,21 @@ export function EquipmentDesk({
         ))}
       </section>
 
+      {equipmentTerms.length === 0 ? null : (
+        <p className="flex flex-wrap items-baseline gap-1.5 text-[10px] text-muted-foreground">
+          <span className="uppercase tracking-wide">Glossary</span>
+          {equipmentTerms.map((term) => (
+            <span
+              key={term.id}
+              className="rounded bg-muted px-1.5 py-0.5"
+              title={term.definition}
+            >
+              {term.term}
+            </span>
+          ))}
+        </p>
+      )}
+
       {outOfService === 0 ? null : (
         <p className={`text-[10px] ${MUTED}`}>
           {outOfService} machine{outOfService === 1 ? '' : 's'} out of service
@@ -1376,6 +1444,12 @@ export function EquipmentDesk({
           until repaired.
         </p>
       )}
+
+      <p className={`text-[11px] ${MUTED}`}>
+        {nextFitForecast === undefined
+          ? 'Next fit window: no dry forecast day in the published outlook.'
+          : `Next fit window (est.): day ${nextFitForecast.day} (+${nextFitForecast.offset}d), forecast ${nextFitForecast.precipMm.toFixed(1)} mm precip.`}
+      </p>
 
       {machineRecords.length === 0 ? (
         <div className="rounded border border-dashed p-3 text-sm">
@@ -1470,6 +1544,30 @@ export function EquipmentDesk({
                   </p>
                 )}
               </>
+            )}
+            {fuel.pendingDeliveries === undefined ||
+            fuel.pendingDeliveries.length === 0 ? null : (
+              <div className="space-y-0.5">
+                <p className={`text-[10px] uppercase tracking-wide ${MUTED}`}>
+                  Pending fuel deliveries
+                </p>
+                <ul className="space-y-0.5 text-[10px]">
+                  {fuel.pendingDeliveries.map((item) => (
+                    <li key={item.id} className="tabular-nums">
+                      Due Y{item.dueYearIndex} day {item.dueDay}
+                      {item.quantity === undefined
+                        ? ''
+                        : ` · ${item.quantity}${item.unit === undefined ? '' : ` ${item.unit}`}`}
+                      {item.amountCents === undefined
+                        ? ''
+                        : ` · ${money(item.amountCents)}`}
+                      {item.supplierId === undefined
+                        ? ''
+                        : ` · ${titleCase(item.supplierId.replace(/[_-]+/g, ' '))}`}
+                    </li>
+                  ))}
+                </ul>
+              </div>
             )}
             {dieselMarketRow?.changeCents === undefined ? null : (
               <>
@@ -2844,7 +2942,8 @@ export function EquipmentDesk({
                     )}
                     {pausedOrderIds.length === 0 ? null : (
                       <p className={`mt-1 text-[10px] ${MUTED}`}>
-                        Paused work orders waiting on this machine:{' '}
+                        Repair completion resumes {pausedOrderIds.length} paused
+                        work order{pausedOrderIds.length === 1 ? '' : 's'}:{' '}
                         {pausedOrderIds.join(', ')}.
                       </p>
                     )}
@@ -3143,6 +3242,24 @@ export function EquipmentDesk({
                         </table>
                       </div>
                     )}
+                    {shopRows.length === 0 ? null : (
+                      <>
+                        <p className={`mt-1 text-[10px] ${MUTED}`}>
+                          Quotes are ranked by total cost; compare the
+                          condition-after column - a cheaper quote may assume a
+                          lower condition.
+                        </p>
+                        {navUpliftFinding === undefined ? null : (
+                          <p className="mt-1 text-[11px] text-warning">
+                            Finding: {navUpliftFinding.vendor ?? 'A quote'}{' '}
+                            shows an NAV uplift of{' '}
+                            {money(navUpliftFinding.valueGainCents ?? 0)} above
+                            its {money(navUpliftFinding.totalCents)} cost -
+                            check the condition basis before committing.
+                          </p>
+                        )}
+                      </>
+                    )}
                   </section>
                 </details>
               </CardContent>
@@ -3222,6 +3339,14 @@ export function EquipmentDesk({
                             label: 'Transport',
                             value: money(auction.estimate.transportCents),
                           },
+                          ...(auction.estimate.relistFeeCents === undefined
+                            ? []
+                            : [
+                                {
+                                  label: 'Relist fee if reserve missed',
+                                  value: money(auction.estimate.relistFeeCents),
+                                },
+                              ]),
                           {
                             label: 'Net after fees',
                             value: money(auction.estimate.netCents),
@@ -3779,6 +3904,9 @@ export function EquipmentDesk({
                         {asset.powerKw === undefined ? null : (
                           <Badge variant="outline">{asset.powerKw} kW</Badge>
                         )}
+                        {asset.powered === false ? (
+                          <Badge variant="destructive">No power</Badge>
+                        ) : null}
                         {asset.serviceDue ? (
                           <Badge variant="destructive">
                             {asset.wornOut ? 'Worn out' : 'Service due'}
@@ -3831,6 +3959,9 @@ export function EquipmentDesk({
                             ? 'Not published'
                             : `${asset.lastRunApplied ? 'ran' : 'did not run'} · ${asset.lastRunReason ?? 'reason not published'}`}
                         </span>
+                        {asset.milkingEffect === undefined ? null : (
+                          <span>Milking effect: {asset.milkingEffect}</span>
+                        )}
                         {asset.serviceDueDay === undefined ? null : (
                           <span>Service by day {asset.serviceDueDay}</span>
                         )}
@@ -3875,6 +4006,123 @@ export function EquipmentDesk({
                   );
                 })}
               </div>
+            </section>
+          )}
+
+          {automationSlice.catalog === undefined ? null : (
+            <section aria-labelledby="automation-catalog-heading">
+              <h4 id="automation-catalog-heading" className={HEADING}>
+                Automation purchase gates
+                {automationSlice.maxAssets === undefined
+                  ? ''
+                  : ` · max ${automationSlice.maxAssets} assets`}
+              </h4>
+              <p className={`mb-1 text-[11px] ${MUTED}`}>
+                Capital, yearly upkeep, load and the minimum enterprise scale
+                the install gate enforces before a purchase can be refused.
+              </p>
+              <div className="overflow-auto">
+                <table className="w-full text-xs tabular-nums">
+                  <thead>
+                    <tr className="border-b text-left text-muted-foreground">
+                      <th scope="col" className="py-1 font-medium">
+                        Kind
+                      </th>
+                      <th scope="col" className="py-1 text-right font-medium">
+                        Capital
+                      </th>
+                      <th scope="col" className="py-1 text-right font-medium">
+                        Upkeep/yr
+                      </th>
+                      <th scope="col" className="py-1 text-right font-medium">
+                        kW
+                      </th>
+                      <th scope="col" className="py-1 text-right font-medium">
+                        Min scale
+                      </th>
+                      <th scope="col" className="py-1 text-right font-medium">
+                        Hours
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {automationSlice.catalog.map((row) => (
+                      <tr key={row.kind} className="border-b border-border/50">
+                        <th scope="row" className="py-0.5 text-left font-normal">
+                          {row.label}
+                        </th>
+                        <td className="py-0.5 text-right">
+                          {money(row.capitalCents)}
+                        </td>
+                        <td className="py-0.5 text-right">
+                          {money(row.annualMaintenanceCents)}
+                        </td>
+                        <td className="py-0.5 text-right">{row.powerKw} kW</td>
+                        <td className="py-0.5 text-right">
+                          {row.minScale === undefined
+                            ? 'Not published'
+                            : `${row.minScale} ${row.scaleBasis === 'acres' ? 'ac' : 'head'}`}
+                        </td>
+                        <td className="py-0.5 text-right">
+                          {row.hoursSavedPerDay} h/day
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+
+          {automationSlice.lastNightExecutions === undefined ? null : (
+            <section aria-label="Last Night automation runs">
+              <h4 className={HEADING}>
+                Last Night
+                {automationSlice.lastNightDay === undefined
+                  ? ''
+                  : ` · day ${automationSlice.lastNightDay}`}
+              </h4>
+              <ul className="space-y-0.5 text-xs">
+                {automationSlice.lastNightExecutions.map((run) => {
+                  const frostMiss =
+                    run.kind === 'frost_heater' &&
+                    !run.applied &&
+                    /power|fuel|grid|outage|generator/i.test(run.reason ?? '');
+                  const protectedFields = frostMiss
+                    ? (automationSlice.rules ?? [])
+                        .filter((rule) => rule.kind === 'frost_heater')
+                        .flatMap((rule) =>
+                          rule.fieldId === undefined
+                            ? []
+                            : [entityNames.get(rule.fieldId) ?? rule.fieldId],
+                        )
+                    : [];
+                  return (
+                    <li
+                      key={run.ruleId}
+                      className={frostMiss ? 'text-destructive' : undefined}
+                    >
+                      <span className="font-medium">
+                        {titleCase(run.kind.replace(/[_-]+/g, ' '))}
+                      </span>{' '}
+                      <Badge variant={run.applied ? 'secondary' : 'outline'}>
+                        {run.applied ? 'applied' : 'missed'}
+                      </Badge>
+                      {run.reason === undefined ? null : (
+                        <span className={MUTED}> · {run.reason}</span>
+                      )}
+                      {frostMiss ? (
+                        <p className="mt-0.5 text-[11px]">
+                          Power failure stopped the frost heater;{' '}
+                          {protectedFields.length === 0
+                            ? 'protected fields are not published for this rule.'
+                            : `unprotected plants in ${protectedFields.join(', ')}.`}
+                        </p>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
             </section>
           )}
 
@@ -4240,6 +4488,26 @@ export function EquipmentDesk({
                   ))}
                 </ul>
               )}
+              {context.desks.equipment.drying === undefined ||
+              context.desks.equipment.drying.length === 0 ? null : (
+                <div className="mt-1 space-y-1">
+                  <h3 className={HEADING}>Drying gates</h3>
+                  {context.desks.equipment.drying.map((lot) => (
+                    <MetricGauge
+                      key={lot.lotId}
+                      label={`Moisture · ${lot.lotId} · target ${lot.targetMoisturePct}%`}
+                      value={lot.moisturePct}
+                      max={Math.max(lot.moisturePct, lot.safeMaxPct, 30)}
+                      target={lot.targetMoisturePct}
+                      tone={
+                        lot.moisturePct > lot.safeMaxPct
+                          ? 'warning'
+                          : 'success'
+                      }
+                    />
+                  ))}
+                </div>
+              )}
             </section>
           )}
 
@@ -4488,6 +4756,14 @@ export function EquipmentDesk({
                       {lot.moisturePct.toFixed(1)}% moisture · Q
                       {Math.round(lot.qualityPct)}
                     </span>
+                    {lot.grade === undefined ? null : (
+                      <Badge variant="outline">{lot.grade}</Badge>
+                    )}
+                    {lot.saleBlockedReason === undefined ? null : (
+                      <Badge variant="destructive">
+                        sale blocked: {lot.saleBlockedReason}
+                      </Badge>
+                    )}
                     {lot.storageLabel === undefined ? null : (
                       <span className={MUTED}>{lot.storageLabel}</span>
                     )}
@@ -4528,7 +4804,10 @@ export function EquipmentDesk({
                       <>
                         <RiskBadge level="high" />
                         <span className="tabular-nums text-destructive">
-                          {lot.combustionRiskPct}% nightly fire risk
+                          {lot.combustionRiskPct}% nightly fire risk · loss
+                          capped at{' '}
+                          {Math.round(FORAGE_COMBUSTION_MAX_LOSS_SHARE * 100)}%
+                          per night
                           {lot.storageCapacityKg === undefined
                             ? ''
                             : ` · ${Math.round(lot.quantityKg)} of ${Math.round(lot.storageCapacityKg)} kg storage capacity`}

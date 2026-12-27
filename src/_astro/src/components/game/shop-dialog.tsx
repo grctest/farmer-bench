@@ -114,6 +114,7 @@ function productKey(index: number, data: ProductRowProps): string {
 
 type DealerRowProps = {
   machines: readonly DealerMachine[];
+  ownedMachineIds: ReadonlySet<string>;
   dealerId: string | undefined;
   onToggle: (machineId: string) => void;
 };
@@ -121,6 +122,7 @@ type DealerRowProps = {
 function DealerRow({
   index,
   machines,
+  ownedMachineIds,
   dealerId,
   onToggle,
   style,
@@ -129,6 +131,7 @@ function DealerRow({
   const machine = machines[index];
   if (machine === undefined) return null;
   const active = machine.id === dealerId;
+  const owned = ownedMachineIds.has(machine.id);
   return (
     <li {...ariaAttributes} style={style} className="pb-1">
       <div
@@ -143,6 +146,14 @@ function DealerRow({
           className="flex w-full flex-wrap items-baseline gap-2 text-left"
         >
           <span className="font-medium">{machine.name}</span>
+          {owned ? (
+            <span
+              className="rounded border px-1 text-[10px] uppercase text-muted-foreground"
+              title="Already owned by the farm"
+            >
+              Owned
+            </span>
+          ) : null}
           <span
             className="rounded border px-1 text-[10px] uppercase"
             title="Tier gate for this machine"
@@ -240,12 +251,14 @@ export function ShopDialog({
   context,
   orderProductKey,
   onChoose,
+  onOpenDesk,
   onClose,
 }: {
   open: boolean;
   context: TurnContext | undefined;
   orderProductKey: string;
   onChoose: (actionId: string, prefill?: Record<string, unknown>) => void;
+  onOpenDesk?: (desk: string) => void;
   onClose: () => void;
 }) {
   const dialogRef = useFocusTrap<HTMLDivElement>(open);
@@ -311,6 +324,11 @@ export function ShopDialog({
       product.id.toLowerCase().includes(needle),
   );
   const dealer = context.desks?.equipment?.dealerMachines ?? [];
+  const ownedMachineIds = new Set(
+    (context.machines ?? [])
+      .map((machine) => machine.machineId)
+      .filter((id): id is string => typeof id === 'string'),
+  );
   const dealerNeedle = query.trim().toLowerCase();
   const shownDealer = dealer.filter(
     (machine) =>
@@ -458,6 +476,7 @@ export function ShopDialog({
                   rowComponent={DealerRow}
                   rowProps={{
                     machines: shownDealer,
+                    ownedMachineIds,
                     dealerId,
                     onToggle: (machineId) =>
                       setDealerId((current) =>
@@ -763,6 +782,24 @@ export function ShopDialog({
             </List>
           </>
         )}
+        <div className="mt-4 flex flex-wrap items-center gap-2 rounded border p-2 text-xs">
+          <span className="font-medium">Enterprise coverage</span>
+          <span className="text-muted-foreground">
+            {context.desks?.domainCoverage === undefined
+              ? 'The capability report lists which enterprises this farm can run.'
+              : `${context.desks.domainCoverage.activeCount} active of ${context.desks.domainCoverage.rows.length} enterprise rows in the capability report.`}
+          </span>
+          {onOpenDesk === undefined ? null : (
+            <Button
+              size="sm"
+              variant="outline"
+              className="ml-auto"
+              onClick={() => onOpenDesk('integrity')}
+            >
+              Open the Integrity desk
+            </Button>
+          )}
+        </div>
       </div>
     </div>
   );

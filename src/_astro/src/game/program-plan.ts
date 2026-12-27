@@ -67,7 +67,11 @@ function statusOf(
 
 function valueText(key: string, value: ProgramScalar): string {
   if (typeof value === 'boolean') return value ? 'yes' : 'no';
-  if (typeof value === 'number' && /cents$/i.test(key)) return money(value);
+  if (typeof value === 'number') {
+    const perAcre = /per.?acre/i.test(key);
+    const text = /cents/i.test(key) ? money(value) : String(value);
+    return perAcre ? `${text}/acre` : text;
+  }
   return String(value);
 }
 
@@ -142,6 +146,18 @@ export function programPlan(input: ProgramPlanInput): ProgramPlan {
   for (const [key, value] of Object.entries(program.fields)) {
     if (FEE.test(key)) {
       lines.push({ label: labelFor(key), value: valueText(key, value) });
+      if (
+        typeof value === 'number' &&
+        /per.?acre/i.test(key) &&
+        /cents/i.test(key) &&
+        acres !== undefined
+      ) {
+        lines.push({
+          label: `${labelFor(key)} total`,
+          value: money(Math.round(value * acres)),
+          tone: 'info',
+        });
+      }
     }
     if (!DEADLINE.test(key)) continue;
     const days = daysRemaining(key, value, currentDay);
@@ -278,7 +294,7 @@ export function programFinancials(
       label: group.label,
       value: valueText(entry[0], entry[1]),
       ...(entry[0] === group.label ? {} : { sourceKey: entry[0] }),
-      ...(typeof entry[1] === 'number' && /cents$/i.test(entry[0])
+      ...(typeof entry[1] === 'number' && /cents/i.test(entry[0])
         ? { cents: entry[1] }
         : {}),
     });
@@ -290,10 +306,10 @@ export function programFinancials(
     limit !== undefined &&
     typeof payment[1] === 'number' &&
     typeof limit[1] === 'number' &&
-    /cents$/i.test(payment[0]) === /cents$/i.test(limit[0])
+    /cents/i.test(payment[0]) === /cents/i.test(limit[0])
   ) {
     const remaining = limit[1] - payment[1];
-    const cents = /cents$/i.test(payment[0]);
+    const cents = /cents/i.test(payment[0]);
     rows.push({
       label: 'Remaining',
       value: cents
@@ -402,6 +418,10 @@ export interface SpotCheckStatus {
   readonly passed?: boolean;
   readonly failed?: boolean;
   readonly note?: string;
+  /** Published acreage tolerance, when the record carries one. */
+  readonly tolerance?: number;
+  /** Published current variance against the tolerance. */
+  readonly variance?: number;
 }
 
 const SPOT_CHECK = /spot.?check/i;
@@ -415,6 +435,8 @@ export function spotCheckStatus(
   let passed: boolean | undefined;
   let failed: boolean | undefined;
   let note: string | undefined;
+  let tolerance: number | undefined;
+  let variance: number | undefined;
   for (const [key, value] of Object.entries(fields ?? {})) {
     if (!SPOT_CHECK.test(key)) continue;
     if (typeof value === 'number' && Number.isFinite(value)) {
@@ -425,7 +447,11 @@ export function spotCheckStatus(
         !/year|pct|percent/i.test(key)
       ) {
         dueDay ??= value;
-      } else if (/(variance|tolerance|finding)/i.test(key)) {
+      } else if (/tolerance/i.test(key)) {
+        tolerance ??= value;
+        note ??= `${labelFor(key)}: ${value}`;
+      } else if (/(variance|finding)/i.test(key)) {
+        variance ??= value;
         note ??= `${labelFor(key)}: ${value}`;
       }
       continue;
@@ -456,6 +482,8 @@ export function spotCheckStatus(
     ...(passed === undefined ? {} : { passed }),
     ...(failed === undefined ? {} : { failed }),
     ...(note === undefined ? {} : { note }),
+    ...(tolerance === undefined ? {} : { tolerance }),
+    ...(variance === undefined ? {} : { variance }),
   };
 }
 

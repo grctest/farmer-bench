@@ -559,6 +559,11 @@ export interface NitrogenPlannerView {
   readonly projectedGrainProteinPct?: number;
   /** Published malting protein band, [min, max] percent. */
   readonly maltingProteinBandPct?: readonly number[];
+  /** Analytes the field observation did not publish, with their reason. */
+  readonly notMeasured?: readonly {
+    readonly analyte: 'nitrate' | 'ammonium' | 'organic_n';
+    readonly reason: string;
+  }[];
 }
 
 /**
@@ -623,11 +628,34 @@ export function nitrogenPlannerViews(
       leachingKgHa === undefined &&
       advice?.soilNitrogenLbAc === undefined &&
       mrtn === undefined &&
-      projectedGrainProteinPct === undefined
+      projectedGrainProteinPct === undefined &&
+      Object.keys(asRecord(record['crop'])).length === 0
     ) {
       return;
     }
+    const notMeasured = [
+      ...(soilNitrateKgHa === undefined
+        ? [{ analyte: 'nitrate' as const, reason: 'not in the field observation' }]
+        : []),
+      ...(soilAmmoniumKgHa === undefined
+        ? [
+            {
+              analyte: 'ammonium' as const,
+              reason: 'not in the field observation',
+            },
+          ]
+        : []),
+      ...(activeOrganicNKgHa === undefined
+        ? [
+            {
+              analyte: 'organic_n' as const,
+              reason: 'not in the field observation',
+            },
+          ]
+        : []),
+    ];
     rows.push({
+      ...(notMeasured.length === 0 ? {} : { notMeasured }),
       id,
       ...(projectedGrainProteinPct === undefined
         ? {}

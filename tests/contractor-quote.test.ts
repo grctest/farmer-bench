@@ -72,7 +72,7 @@ describe('published contractor quote surface', () => {
     });
     expect(result.code).toBe('CONTRACTOR_UNAVAILABLE');
     const data = dataOf(result);
-    expect(data['horizonEndWeek']).toBe(currentWeek + 7);
+    expect(data['horizonEndWeek']).toBe(currentWeek + 8);
     expect(data['reason']).toBe(
       'booking window exceeds the eight-week horizon',
     );
@@ -229,7 +229,7 @@ describe('cancellation and hint authority', () => {
 });
 
 describe('shared market contractor block follows the requested service', () => {
-  test('default stays drill; an explicit service selects its own eight weeks', () => {
+  test('default stays plant; an explicit service selects its own eight weeks', () => {
     const state = starter();
     const defaultBlock = dataOf(
       invoke('get_shared_market', state, {}, SEED, false),
@@ -237,9 +237,9 @@ describe('shared market contractor block follows the requested service', () => {
       readonly service: string;
       readonly weeks: readonly { readonly service: string }[];
     };
-    expect(defaultBlock.service).toBe('drill');
+    expect(defaultBlock.service).toBe('plant');
     expect(defaultBlock.weeks).toHaveLength(8);
-    expect(defaultBlock.weeks[0]?.service).toBe('drill');
+    expect(defaultBlock.weeks[0]?.service).toBe('plant');
 
     const tilingBlock = dataOf(
       invoke('get_shared_market', state, { service: 'tiling' }, SEED, false),
@@ -250,5 +250,33 @@ describe('shared market contractor block follows the requested service', () => {
     expect(tilingBlock.service).toBe('tiling');
     expect(tilingBlock.weeks).toHaveLength(8);
     expect(tilingBlock.weeks[0]?.service).toBe('tiling');
+  });
+});
+
+describe('contractor booking standing deltas and quote stamp', () => {
+  test('a locked booking publishes its standing deltas before cancelling', () => {
+    const result = invoke('hire_contractor', starter(), {
+      service: 'hauling',
+      fieldId: FIELD_ID,
+      startDay: 5,
+      bookOnly: true,
+    });
+    expect(result.code).toBe('OK');
+    const observation = buildObservation(result.state);
+    const booking = observation.contractor.bookings[0];
+    expect(booking).toBeDefined();
+    expect(booking?.standingOnSettle).toBe(2);
+    expect(booking?.standingOnCancel).toBe(-3);
+  });
+
+  test('service quotes carry the day the engine stamped them', () => {
+    const state = starter();
+    const observation = buildObservation(state);
+    expect(observation.contractor.quotes?.spraying?.quotedOnDay).toBe(
+      state.clock.day,
+    );
+    expect(observation.contractor.quotes?.drill?.quotedOnDay).toBe(
+      state.clock.day,
+    );
   });
 });

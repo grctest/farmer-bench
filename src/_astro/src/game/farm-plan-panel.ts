@@ -23,9 +23,11 @@ export interface FarmPlanSummary {
   readonly version: string;
   readonly versionTone: 'original' | 'revised';
   readonly rows: readonly FarmPlanRow[];
+  /** Realised actuals and variance rows from the engine's own variance figures. */
+  readonly varianceRows: readonly FarmPlanRow[];
   readonly acreageRows: readonly FarmPlanAcreageRow[];
   readonly totalAcres: string;
-  /** The desk slice carries no variance figures, so the panel never shows one. */
+  /** True when the desk slice carries at least one engine variance figure. */
   readonly variancePublished: boolean;
   readonly varianceNote: string;
 }
@@ -35,6 +37,10 @@ export const FARM_PLAN_VARIANCE_UNPUBLISHED =
 
 function acresLabel(acres: number): string {
   return `${Math.round(acres * 100) / 100} ac`;
+}
+
+function signedMoney(cents: number): string {
+  return cents > 0 ? `+${money(cents)}` : money(cents);
 }
 
 function enterpriseLabel(id: string): string {
@@ -54,6 +60,38 @@ export function farmPlanSummary(
     0,
   );
   const revision = view.revision;
+  const varianceRows: FarmPlanRow[] = [
+    ...(view.actualRevenueCents === undefined
+      ? []
+      : [{ label: 'Actual revenue', value: money(view.actualRevenueCents) }]),
+    ...(view.actualExpenseCents === undefined
+      ? []
+      : [{ label: 'Actual expense', value: money(view.actualExpenseCents) }]),
+    ...(view.revenueVarianceCents === undefined
+      ? []
+      : [
+          {
+            label: 'Revenue variance',
+            value: signedMoney(view.revenueVarianceCents),
+          },
+        ]),
+    ...(view.expenseVarianceCents === undefined
+      ? []
+      : [
+          {
+            label: 'Expense variance',
+            value: signedMoney(view.expenseVarianceCents),
+          },
+        ]),
+    ...(view.marginVarianceCents === undefined
+      ? []
+      : [
+          {
+            label: 'Margin variance',
+            value: signedMoney(view.marginVarianceCents),
+          },
+        ]),
+  ];
   return {
     planId: view.id,
     planYear: `Y${view.yearIndex + 1}`,
@@ -75,7 +113,9 @@ export function farmPlanSummary(
       acres: acresLabel(row.acres),
     })),
     totalAcres: acresLabel(total),
-    variancePublished: false,
-    varianceNote: FARM_PLAN_VARIANCE_UNPUBLISHED,
+    varianceRows,
+    variancePublished: varianceRows.length > 0,
+    varianceNote:
+      varianceRows.length > 0 ? '' : FARM_PLAN_VARIANCE_UNPUBLISHED,
   };
 }

@@ -128,6 +128,7 @@ export async function buildHumanLeaderboard(
   ]);
   return {
     seasonId: 'human-play',
+    minimumRankedSamples: MIN_RANKED_ATTEMPTS,
     entries: ranked.map((row, position) => ({ ...row, rank: position + 1 })),
     practiceRuns,
   };

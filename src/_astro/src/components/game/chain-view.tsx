@@ -5,7 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
   breakPlan,
-  buildChains,
+  buildChainListing,
   coincidentOrigins,
   inspectHop,
   NO_TRACKED_LINK,
@@ -41,13 +41,14 @@ export function ChainViewPanel({
   records: readonly EntityRecordView[];
   currentYearIndex?: number;
 }) {
-  const chains = useMemo(
+  const listing = useMemo(
     () =>
-      buildChains(records, {
+      buildChainListing(records, {
         ...(currentYearIndex === undefined ? {} : { currentYearIndex }),
       }),
     [records, currentYearIndex],
   );
+  const chains = listing.chains;
   const coincident = coincidentOrigins(chains);
   const [pickedOrigin, setPickedOrigin] = useState<string | undefined>();
   const [pickedHop, setPickedHop] = useState<string | undefined>();
@@ -95,7 +96,11 @@ export function ChainViewPanel({
     <div className="space-y-3">
       <header className="flex flex-wrap items-center gap-2">
         <h2 className="text-sm font-semibold">Failure chain</h2>
-        <Badge variant="outline">{chains.length} origin(s)</Badge>
+        <Badge variant="outline">
+          {chains.length < listing.total
+            ? `showing ${chains.length} of ${listing.total} origin(s)`
+            : `${chains.length} origin(s)`}
+        </Badge>
         <p className="w-full text-[11px] text-muted-foreground">
           One origin per view. A hop is drawn only when a persisted carrier on
           the source record is read by the target; the same day or the same

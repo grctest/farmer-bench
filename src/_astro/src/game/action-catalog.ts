@@ -155,6 +155,29 @@ const ROUTINE_PROCEDURE_VERBS = [
   },
 ] as const;
 
+/**
+ * Planted acres summed over the fields that carry a crop. Used to prefill the
+ * program acreage report instead of making the player retype the total.
+ */
+function plantedAcres(context: TurnContext): number | undefined {
+  let total = 0;
+  for (const raw of context.fields) {
+    const record = raw as Record<string, unknown>;
+    const crop = record['cropId'] ?? record['crop'];
+    const acres = record['acres'];
+    if (
+      typeof crop === 'string' &&
+      crop.length > 0 &&
+      typeof acres === 'number' &&
+      Number.isFinite(acres) &&
+      acres > 0
+    ) {
+      total += acres;
+    }
+  }
+  return total > 0 ? Math.round(total * 10) / 10 : undefined;
+}
+
 const DEFINITIONS: readonly GameActionDefinition[] = [
   {
     id: 'plant',
@@ -506,6 +529,17 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     fixedArgs: { action: 'collect' },
   },
   {
+    id: 'move-herd',
+    verb: 'animals',
+    label: 'Move a herd',
+    description:
+      'Move a herd into a housing entry (capacity and fence gates apply).',
+    toolName: 'move_herd',
+    targetArg: 'herd_id',
+    targetEntity: 'herd',
+    extraInputs: ['housingId', 'paddockId'],
+  },
+  {
     id: 'set-milking-routine',
     verb: 'animals',
     label: 'Set milking routine',
@@ -836,6 +870,15 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     toolName: 'sell_spot',
   },
   {
+    id: 'sell-perennial-fruit',
+    verb: 'market',
+    label: 'Sell fruit lot',
+    description:
+      'Settle a harvested fruit lot at its recorded quality-adjusted value.',
+    toolName: 'sell_perennial_fruit',
+    extraInputs: ['lotId'],
+  },
+  {
     id: 'schedule-delivery',
     verb: 'market',
     label: 'Book a delivery',
@@ -889,11 +932,44 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     toolName: 'repair_machine',
   },
   {
+    id: 'inspect-infrastructure',
+    verb: 'crops',
+    label: 'Inspect an infrastructure asset',
+    description:
+      'Inspect a pump, gate, fence, lane or ditch; overdue assets can fail.',
+    toolName: 'inspect_infrastructure_asset',
+    extraInputs: ['assetId'],
+  },
+  {
+    id: 'repair-infrastructure',
+    verb: 'crops',
+    label: 'Repair an infrastructure asset',
+    description:
+      'Restore a failed or worn asset to 100% and post the repair cost.',
+    toolName: 'repair_infrastructure_asset',
+    extraInputs: ['assetId', 'work_order_id'],
+  },
+  {
+    id: 'dispose-infrastructure',
+    verb: 'crops',
+    label: 'Dispose of an infrastructure asset',
+    description: 'Retire a registered asset that has no structure-sale outlet.',
+    toolName: 'dispose_infrastructure_asset',
+    extraInputs: ['assetId'],
+  },
+  {
     id: 'sell-machine',
     verb: 'market',
     label: 'Sell equipment',
     description: 'Sell a machine or implement.',
     toolName: 'sell_machine',
+  },
+  {
+    id: 'settle-machine-auction',
+    verb: 'market',
+    label: 'Settle a machine auction',
+    description: 'Close an open auction listing at the hammer price.',
+    toolName: 'settle_machine_auction',
   },
   {
     id: 'settle-specialty',
@@ -1494,7 +1570,7 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     id: 'sell-forage',
     verb: 'market',
     label: 'Sell forage',
-    description: 'Sell hay, silage or byproduct.',
+    description: 'Sell hay or silage.',
     toolName: 'sell_forage',
   },
   {
@@ -1720,6 +1796,10 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     label: 'File the acreage report',
     description: 'Report planted acres for the farm program year.',
     toolName: 'file_acreage_report',
+    suggested: (context) => {
+      const planted = plantedAcres(context);
+      return planted === undefined ? {} : { filedAcres: planted };
+    },
   },
   {
     id: 'refuel',
@@ -2235,6 +2315,399 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     description:
       'Accumulated check outcomes, rework and whether the clean-audit credit gate is met.',
     toolName: 'get_verification_status',
+  },
+  {
+    id: 'insurance-status',
+    verb: 'market',
+    label: 'Check insurance status',
+    description:
+      'Read active policies, adjuster terms, deductible, premium and claim state.',
+    toolName: 'get_insurance_status',
+  },
+  {
+    id: 'residue-status',
+    verb: 'crops',
+    label: 'Check residue status',
+    description:
+      'Read a lot’s test status, residue band and plant-back window.',
+    toolName: 'get_residue_status',
+  },
+  {
+    id: 'log-certification',
+    verb: 'crops',
+    label: 'Log a certification record',
+    description:
+      'File a dated certification record for the current programme.',
+    toolName: 'log_certification_record',
+  },
+  {
+    id: 'refuel-generator',
+    verb: 'market',
+    label: 'Refuel generator',
+    description:
+      'Refuel the standby automatic-transfer generator from the yard diesel supply.',
+    toolName: 'refuel_generator',
+    extraInputs: ['litres'],
+  },
+  {
+    id: 'report-grid-outage',
+    verb: 'market',
+    label: 'Report a grid outage',
+    description:
+      'Report an outage so the backup generator carries the farm load.',
+    toolName: 'report_grid_outage',
+  },
+  {
+    id: 'certifications',
+    verb: 'crops',
+    label: 'Check certifications',
+    description:
+      'Read certification programmes, record requirements and current status.',
+    toolName: 'get_certifications',
+  },
+  {
+    id: 'livestock-movements',
+    verb: 'animals',
+    label: 'Read livestock movements',
+    description:
+      'Review recorded herd movements, certificates and premovement status.',
+    toolName: 'get_livestock_movements',
+  },
+  {
+    id: 'disaster-aid-status',
+    verb: 'market',
+    label: 'Check disaster aid status',
+    description:
+      'Read disaster-aid programme status, eligibility and pending claims.',
+    toolName: 'get_disaster_aid_status',
+  },
+  {
+    id: 'report-crop-loss',
+    verb: 'market',
+    label: 'Report crop loss',
+    description:
+      'File a crop-loss claim for an insured field or livestock loss.',
+    toolName: 'report_crop_loss',
+  },
+  {
+    id: 'appeal-insurance-denial',
+    verb: 'market',
+    label: 'Appeal an insurance denial',
+    description:
+      'Appeal a denied claim with the supporting evidence the adjuster needs.',
+    toolName: 'appeal_insurance_denial',
+  },
+  {
+    id: 'option-contracts',
+    verb: 'market',
+    label: 'Read option contracts',
+    description:
+      'Review listed option strikes, premiums and open positions.',
+    toolName: 'get_option_contracts',
+  },
+  {
+    id: 'contract-terms',
+    verb: 'market',
+    label: 'Read contract terms',
+    description:
+      'Read the contract fee bands, roll and cancellation terms.',
+    toolName: 'get_contract_terms',
+  },
+  {
+    id: 'waste-status',
+    verb: 'animals',
+    label: 'Read waste status',
+    description:
+      'Read pending waste pickup days, facility capacity and collection state.',
+    toolName: 'get_waste_status',
+  },
+  {
+    id: 'ecosystem-markets',
+    verb: 'market',
+    label: 'Read ecosystem markets',
+    description:
+      'Review ecosystem-market programmes, rates, eligibility and clawbacks.',
+    toolName: 'get_ecosystem_markets',
+  },
+  {
+    id: 'sensors',
+    verb: 'crops',
+    label: 'Read field sensors',
+    description:
+      'Read installed field sensor readings, freshness and coverage.',
+    toolName: 'get_sensors',
+  },
+  {
+    id: 'lot-provenance',
+    verb: 'market',
+    label: 'Trace lot provenance',
+    description:
+      'Trace a finished lot back through batches to its source lots.',
+    toolName: 'get_lot_provenance',
+  },
+  {
+    id: 'sell-structure',
+    verb: 'market',
+    label: 'Sell a structure',
+    description:
+      'Sell a farm structure and recover its current resale value.',
+    toolName: 'sell_structure',
+  },
+  {
+    id: 'build-structure',
+    verb: 'market',
+    label: 'Build a structure',
+    description:
+      'Build a new structure and post its capital cost.',
+    toolName: 'build_structure',
+  },
+  {
+    id: 'retire-enterprise',
+    verb: 'market',
+    label: 'Retire an enterprise',
+    description:
+      'Wind down an enterprise, sell its assets and settle any remaining obligations.',
+    toolName: 'retire_enterprise',
+  },
+  {
+    id: 'apply-manure',
+    verb: 'crops',
+    label: 'Apply manure',
+    description:
+      'Apply accumulated herd manure to a field and record the nutrient update.',
+    toolName: 'apply_manure',
+  },
+  {
+    id: 'build-root-storage',
+    verb: 'market',
+    label: 'Build root storage',
+    description:
+      'Build a ventilated root-storage structure for potato and sugar-beet lots.',
+    toolName: 'build_root_storage',
+  },
+  {
+    id: 'cancel-work-order',
+    verb: 'people',
+    label: 'Cancel a work order',
+    description:
+      'Cancel an active work order and release its crew and machine slots.',
+    toolName: 'cancel_work_order',
+  },
+  {
+    id: 'manage-greenhouse',
+    verb: 'crops',
+    label: 'Manage greenhouse',
+    description:
+      'Set the protected-cultivation climate loop and record greenhouse care.',
+    toolName: 'manage_greenhouse',
+  },
+  {
+    id: 'set-autonomy-policy',
+    verb: 'people',
+    label: 'Set autonomy policy',
+    description:
+      'Set the foreman review floor and whether a manager may self-review at night.',
+    toolName: 'set_autonomy_policy',
+  },
+  {
+    id: 'subscribe',
+    verb: 'market',
+    label: 'Subscribe to information',
+    description:
+      'Prepay for a year of market, weather, agronomy or advisory information.',
+    toolName: 'subscribe',
+  },
+  {
+    id: 'bee-treatment-guard',
+    verb: 'animals',
+    label: 'Check bee treatment guard',
+    description:
+      'Report live mite load, honey on the hive, withdrawal status and whether treatment is safe.',
+    toolName: 'get_bee_treatment_guard',
+  },
+  {
+    id: 'issue-vet-script',
+    verb: 'animals',
+    label: 'Issue a vet script',
+    description:
+      'Pay the published vet-visit fee to file a vet script for a herd procedure.',
+    toolName: 'issue_vet_script',
+  },
+  {
+    id: 'aquaculture-preview',
+    verb: 'animals',
+    label: 'Preview pond growth',
+    description:
+      'Read tomorrow pond growth without mutating state.',
+    toolName: 'advance_aquaculture_night',
+  },
+  {
+    id: 'sell-fish',
+    verb: 'market',
+    label: 'Sell fish lots',
+    description:
+      'Sell fish lots at the published provisional price.',
+    toolName: 'sell_fish',
+  },
+  {
+    id: 'herd-health-status',
+    verb: 'animals',
+    label: 'Read herd health status',
+    description:
+      'Read one herd’s health, disease, withdrawal and treatment status.',
+    toolName: 'get_herd_health_status',
+  },
+  {
+    id: 'drift-risk',
+    verb: 'crops',
+    label: 'Check drift risk',
+    description:
+      'Read the continuous drift-complaint risk for neighbouring fields.',
+    toolName: 'get_drift_risk',
+  },
+  {
+    id: 'return-equipment',
+    verb: 'market',
+    label: 'Return shared equipment',
+    description:
+      'Return a machine lent to or received from a neighbour and close the loan.',
+    toolName: 'return_equipment',
+  },
+  {
+    id: 'share-equipment',
+    verb: 'market',
+    label: 'Share equipment',
+    description:
+      'Lend an owned machine to a neighbour or borrow one under a due day.',
+    toolName: 'share_equipment',
+  },
+  {
+    id: 'claim-disaster-aid',
+    verb: 'market',
+    label: 'Claim disaster aid',
+    description:
+      'Claim feed or grazing disaster aid linked to an active catalog event.',
+    toolName: 'claim_disaster_aid',
+  },
+  {
+    id: 'settle-power-export',
+    verb: 'market',
+    label: 'Settle power export',
+    description:
+      'Settle the state-metered grid export balance at the engine tariff.',
+    toolName: 'settle_power_export',
+  },
+  {
+    id: 'install-security-control',
+    verb: 'market',
+    label: 'Install a security control',
+    description:
+      'Buy a lighting, alarm, lock or GPS tracker control at a farm site.',
+    toolName: 'install_security_control',
+  },
+  {
+    id: 'record-crop-plan',
+    verb: 'crops',
+    label: 'Record a crop plan',
+    description:
+      'Record an authored crop plan and enterprise budget for a field.',
+    toolName: 'record_crop_plan',
+  },
+  {
+    id: 'fsa-payment',
+    verb: 'market',
+    label: 'Estimate FSA payment',
+    description:
+      'Read a non-payable FSA estimate for base or ARC/PLC enrolment.',
+    toolName: 'get_fsa_payment',
+  },
+  {
+    id: 'lender-status',
+    verb: 'market',
+    label: 'Check lender status',
+    description:
+      'Read borrowing base, covenant status and hypothetical lender overrides.',
+    toolName: 'get_lender_status',
+  },
+  {
+    id: 'post-custom-offer',
+    verb: 'market',
+    label: 'Post a custom-work offer',
+    description:
+      'List a custom-work offer with a published rate and available units.',
+    toolName: 'post_custom_offer',
+  },
+  {
+    id: 'chain-audit',
+    verb: 'market',
+    label: 'Run a chain audit',
+    description:
+      'Read lifecycle-chain duty completion and missing-record audit rows.',
+    toolName: 'get_chain_audit',
+  },
+  {
+    id: 'repair-structure',
+    verb: 'market',
+    label: 'Repair a structure',
+    description:
+      'Repair a farm structure and restore its condition and service.',
+    toolName: 'repair_structure',
+  },
+  {
+    id: 'processor-queue',
+    verb: 'market',
+    label: 'Read processor queue',
+    description:
+      'Read processor delivery queue and remaining daily slot capacity.',
+    toolName: 'get_processor_queue',
+  },
+  {
+    id: 'programs',
+    verb: 'market',
+    label: 'Read programs',
+    description:
+      'Read program applications, funds, eligibility and dated deadlines.',
+    toolName: 'get_programs',
+  },
+  {
+    id: 'variety-ranking',
+    verb: 'crops',
+    label: 'Rank seed varieties',
+    description:
+      'Rank registered and catalog seed varieties by maturity and frost risk.',
+    toolName: 'get_variety_ranking',
+  },
+  {
+    id: 'power-status',
+    verb: 'market',
+    label: 'Check power status',
+    description:
+      'Read grid availability, generator fuel, transfer switch and outage state.',
+    toolName: 'get_power_status',
+  },
+  {
+    id: 'set-automation',
+    verb: 'people',
+    label: 'Set automation',
+    description:
+      'Configure an automation rule or asset for the farm.',
+    toolName: 'set_automation',
+  },
+  {
+    id: 'cancel-ecosystem-enrollment',
+    verb: 'market',
+    label: 'Cancel ecosystem enrollment',
+    description:
+      'Cancel an ecosystem enrollment and account for permanence clawbacks.',
+    toolName: 'cancel_ecosystem_enrollment',
+  },
+  {
+    id: 'wildlife-status',
+    verb: 'crops',
+    label: 'Read wildlife status',
+    description:
+      'Read wildlife pressure, installed controls and remaining efficacy.',
+    toolName: 'get_wildlife_status',
   },
 ];
 

@@ -595,12 +595,16 @@ export const FATIGUE_GAP_THRESHOLD = 70;
 /** Morale below this 0-100 value is reported as a coverage gap. */
 export const LOW_MORALE_GAP_THRESHOLD = 40;
 
+/** Resignation probability at or above which the crew card flags a gap. */
+export const RESIGNATION_RISK_GAP_THRESHOLD = 0.5;
+
 export type CoverageGapReason =
   | 'injured'
   | 'ill'
   | 'time-off'
   | 'fatigued'
-  | 'low-morale';
+  | 'low-morale'
+  | 'resignation-risk';
 
 export interface CoverageGap {
   readonly workerId: string;
@@ -671,6 +675,16 @@ export function coverageGaps(workers: readonly unknown[]): CoverageGap[] {
       add(
         'low-morale',
         `morale ${morale} of 100 is below the ${LOW_MORALE_GAP_THRESHOLD} threshold`,
+      );
+    }
+    const resignation = finite(record['resignationRisk']);
+    if (
+      resignation !== undefined &&
+      resignation >= RESIGNATION_RISK_GAP_THRESHOLD
+    ) {
+      add(
+        'resignation-risk',
+        `resignation risk ${Math.round(resignation * 100)}% is at or above the ${Math.round(RESIGNATION_RISK_GAP_THRESHOLD * 100)}% threshold`,
       );
     }
   });
@@ -983,6 +997,8 @@ export interface WorkerReadiness {
   readonly dutyStatus?: string;
   readonly certAttempts?: number;
   readonly nextAttemptDay?: number | null;
+  /** Pre-exam pass probability per unheld certification id. */
+  readonly certExamPassProbabilities?: Readonly<Record<string, number>>;
   readonly spendLimitCents?: number;
   readonly stockChoresQualified: readonly string[];
   readonly specialtyNote?: string;
@@ -992,6 +1008,8 @@ export interface WorkerReadiness {
   readonly alternatives: readonly string[];
   readonly parlorQualified?: boolean;
   readonly cdlExemptMiles?: number;
+  /** True when the worker is exempt from the certification gates (the owner). */
+  readonly certificationExempt?: boolean;
   readonly payrollOverdueDays?: number;
   readonly rampDaysRemaining?: number;
   readonly nightExposureCount?: number;
@@ -1030,6 +1048,15 @@ export function workerReadiness(worker: unknown): WorkerReadiness {
         ? null
         : undefined;
   const spendLimitCents = finite(record['spendLimitCents']);
+  const certExamPassProbabilities = (() => {
+    const raw = record['certExamPassProbabilities'];
+    const map = asRecord(raw);
+    const entries = Object.entries(map).filter(
+      (entry): entry is [string, number] =>
+        typeof entry[1] === 'number' && Number.isFinite(entry[1]),
+    );
+    return entries.length === 0 ? undefined : Object.fromEntries(entries);
+  })();
   const stockChoresQualified = stringList(record['stockChoresQualified']);
   const specialtyNote = text(record['specialtyNote']);
   const dutyCount = finite(record['dutyCount']);
@@ -1038,6 +1065,7 @@ export function workerReadiness(worker: unknown): WorkerReadiness {
   const alternatives = stringList(record['alternatives']);
   const parlorQualified = record['parlorQualified'] === true ? true : undefined;
   const cdlExemptMiles = finite(record['cdlExemptMiles']);
+  const certificationExempt = record['certificationExempt'] === true ? true : undefined;
   const payrollOverdueDays = finite(record['payrollOverdueDays']);
   const rampDaysRemaining = finite(record['rampDaysRemaining']);
   const nightExposureCount = finite(record['nightExposureCount']);
@@ -1059,6 +1087,9 @@ export function workerReadiness(worker: unknown): WorkerReadiness {
     ...(dutyStatus === undefined ? {} : { dutyStatus }),
     ...(certAttempts === undefined ? {} : { certAttempts }),
     ...(nextAttemptDay === undefined ? {} : { nextAttemptDay }),
+    ...(certExamPassProbabilities === undefined
+      ? {}
+      : { certExamPassProbabilities }),
     ...(spendLimitCents === undefined ? {} : { spendLimitCents }),
     stockChoresQualified,
     ...(specialtyNote === undefined ? {} : { specialtyNote }),
@@ -1068,6 +1099,7 @@ export function workerReadiness(worker: unknown): WorkerReadiness {
     alternatives,
     ...(parlorQualified === undefined ? {} : { parlorQualified }),
     ...(cdlExemptMiles === undefined ? {} : { cdlExemptMiles }),
+    ...(certificationExempt === undefined ? {} : { certificationExempt }),
     ...(payrollOverdueDays === undefined ? {} : { payrollOverdueDays }),
     ...(rampDaysRemaining === undefined ? {} : { rampDaysRemaining }),
     ...(nightExposureCount === undefined ? {} : { nightExposureCount }),

@@ -174,6 +174,8 @@ export interface GridFieldEntry {
   readonly field: FieldGrid;
   readonly dirty: DirtyChunks;
   readonly cellM: 1 | 5 | 10;
+  /** Effective memory ceiling the LOD guard applied when allocating. */
+  readonly maxGridMB: number;
   readonly lodWarning: string | null;
   lodWarned: boolean;
   lastNightClosed: { readonly yearIndex: number; readonly day: number } | null;
@@ -788,6 +790,7 @@ export function ensureFieldGrid(input: {
     field,
     dirty,
     cellM: decision.cellM,
+    maxGridMB,
     lodWarning: decision.warning,
     lodWarned: false,
     lastNightClosed: null,

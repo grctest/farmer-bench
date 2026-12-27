@@ -89,83 +89,101 @@ export function SaleGateBanner({
     const verb = parsed.actionToken?.replace(/_/g, ' ') ?? '';
     return `${toolLabel(parsed.tool)}${verb.length > 0 ? ` — ${verb}` : ''}`;
   };
+  const unknownBlocks = gate.blocks.filter(
+    (block) => block.status === 'not-published',
+  );
+  const leadingBlocks = gate.blocks.filter(
+    (block) => block.status !== 'not-published',
+  );
+  const renderBlock = (block: SaleGateView['blocks'][number]) => {
+    const action = remedyAction(block.remedy);
+    const clockKind = CLOCK_KIND[block.id];
+    const clock =
+      clockKind === undefined ||
+      (block.daysRemaining === undefined &&
+        block.status === 'open') ? undefined : (
+        <Clock
+          kind={clockKind}
+          remaining={block.daysRemaining}
+          unit="day"
+          {...(block.id === 'milk-hold' ? { label: 'Milk hold' } : {})}
+          {...(block.remedy === undefined ||
+          (action !== undefined && onOpenAction !== undefined)
+            ? {}
+            : { detail: `Next step: ${remedyText(block.remedy)}` })}
+          {...(action === undefined || onOpenAction === undefined
+            ? {}
+            : {
+                action: {
+                  label: action.label,
+                  onOpen: () => onOpenAction(action.id, {}),
+                },
+              })}
+        />
+      );
+    return (
+      <li
+        key={block.id}
+        className="flex flex-wrap items-baseline gap-1.5 rounded border px-2 py-1"
+      >
+        <Badge variant={STATUS_VARIANT[block.status]}>
+          {STATUS_LABEL[block.status]}
+        </Badge>
+        <span className="font-medium">{block.label}</span>
+        {block.detail === undefined ? null : (
+          <span className={MUTED}>{block.detail}</span>
+        )}
+        {clock ?? (
+          <>
+            {block.daysRemaining === undefined ? null : (
+              <span className="tabular-nums">
+                {block.daysRemaining} day(s) left
+              </span>
+            )}
+            {block.remedy === undefined ? null : action === undefined ||
+              onOpenAction === undefined ? (
+              <span className={MUTED}>
+                Next step: {remedyText(block.remedy)}
+              </span>
+            ) : (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!action.available}
+                title={action.reason ?? action.description}
+                aria-label={
+                  action.available
+                    ? action.label
+                    : `${action.label} — unavailable: ${action.reason ?? action.description ?? 'disabled'}`
+                }
+                onClick={() => onOpenAction(action.id, {})}
+              >
+                {action.label}
+              </Button>
+            )}
+          </>
+        )}
+      </li>
+    );
+  };
+  const renderBlocks = (blocks: readonly SaleGateView['blocks'][number][]) => (
+    <ol className="space-y-1 text-xs">{blocks.map(renderBlock)}</ol>
+  );
   return (
     <section aria-label={title} className="space-y-1">
       <h4 className={HEADING}>{title}</h4>
-      <ol className="space-y-1 text-xs">
-        {gate.blocks.map((block) => {
-          const action = remedyAction(block.remedy);
-          const clockKind = CLOCK_KIND[block.id];
-          const clock =
-            clockKind === undefined ||
-            (block.daysRemaining === undefined && block.status === 'open') ? (
-              undefined
-            ) : (
-              <Clock
-                kind={clockKind}
-                remaining={block.daysRemaining}
-                unit="day"
-                {...(block.id === 'milk-hold' ? { label: 'Milk hold' } : {})}
-                {...(block.remedy === undefined ||
-                (action !== undefined && onOpenAction !== undefined)
-                  ? {}
-                  : { detail: `Next step: ${remedyText(block.remedy)}` })}
-                {...(action === undefined || onOpenAction === undefined
-                  ? {}
-                  : {
-                      action: {
-                        label: action.label,
-                        onOpen: () => onOpenAction(action.id, {}),
-                      },
-                    })}
-              />
-            );
-          return (
-            <li
-              key={block.id}
-              className="flex flex-wrap items-baseline gap-1.5 rounded border px-2 py-1"
-            >
-              <Badge variant={STATUS_VARIANT[block.status]}>
-                {STATUS_LABEL[block.status]}
-              </Badge>
-              <span className="font-medium">{block.label}</span>
-              {block.detail === undefined ? null : (
-                <span className={MUTED}>{block.detail}</span>
-              )}
-              {clock ?? (
-                <>
-                  {block.daysRemaining === undefined ? null : (
-                    <span className="tabular-nums">
-                      {block.daysRemaining} day(s) left
-                    </span>
-                  )}
-                  {block.remedy === undefined ? null : action === undefined ||
-                    onOpenAction === undefined ? (
-                    <span className={MUTED}>
-                      Next step: {remedyText(block.remedy)}
-                    </span>
-                  ) : (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={!action.available}
-                      title={action.reason ?? action.description}
-                      aria-label={
-                        action.available
-                          ? action.label
-                          : `${action.label} — unavailable: ${action.reason ?? action.description ?? 'disabled'}`
-                      }
-                      onClick={() => onOpenAction(action.id, {})}
-                    >
-                      {action.label}
-                    </Button>
-                  )}
-                </>
-              )}
-            </li>
-          );
-        })}
-      </ol>
+      {leadingBlocks.length === 0
+        ? renderBlocks(unknownBlocks)
+        : renderBlocks(leadingBlocks)}
+      {leadingBlocks.length === 0 || unknownBlocks.length === 0 ? null : (
+        <details className="text-xs">
+          <summary className={`${MUTED} cursor-pointer`}>
+            {unknownBlocks.length} check
+            {unknownBlocks.length === 1 ? '' : 's'} not published
+          </summary>
+          <div className="mt-1">{renderBlocks(unknownBlocks)}</div>
+        </details>
+      )}
       <p className={`text-[11px] ${MUTED}`}>
         Checks run in engine order; the first block is what a sale would refuse
         on. &quot;Not checked&quot; means the observation does not publish that

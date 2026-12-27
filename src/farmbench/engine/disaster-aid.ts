@@ -58,6 +58,31 @@ export const REQUIRED_AID_DOCUMENTS: readonly string[] = [
   ...DISASTER_AID_DOCUMENT_IDS,
 ];
 
+/** Player-readable name and the engine record that backs each aid document. */
+export const DISASTER_AID_DOCUMENT_SOURCES: Readonly<
+  Record<string, { readonly label: string; readonly source: string }>
+> = {
+  feed_inventory: {
+    label: 'Feed inventory',
+    source: 'feed and forage inventory lots',
+  },
+  pasture_records: {
+    label: 'Pasture records',
+    source: 'paddock rotation records',
+  },
+  loss_evidence: {
+    label: 'Loss evidence',
+    source: 'active disaster event record',
+  },
+};
+
+/** Label and engine source for one aid document id, when one is published. */
+export function aidDocumentSource(
+  documentId: string,
+): { readonly label: string; readonly source: string } | undefined {
+  return DISASTER_AID_DOCUMENT_SOURCES[documentId];
+}
+
 /** A state-backed filing that anchors a claim to a real reported loss. */
 export interface AidFiling {
   readonly eventId: string;

@@ -300,7 +300,11 @@ export function SleepDialog({
             disabled={busy}
             onClick={() => onSleepDays(clamped.days, interrupt)}
           >
-            Sleep {clamped.days} day{clamped.days === 1 ? '' : 's'}
+            Sleep {clamped.days} day{clamped.days === 1 ? '' : 's'} -{' '}
+            {clamped.days * 4} phases
+            {interrupt === 'critical'
+              ? ', may wake on criticals'
+              : ', no early wake'}
           </Button>
         </div>
         <div className="mt-4 flex justify-end">

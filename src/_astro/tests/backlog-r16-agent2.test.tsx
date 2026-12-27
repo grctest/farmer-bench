@@ -362,6 +362,27 @@ describe('day recap cancelled work orders', () => {
   });
 });
 
+describe('day recap tool labels', () => {
+  test('renders a night-close tool as a player label with the raw id as a title', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(DayRecapDialog, {
+        open: true,
+        day: 12,
+        nextDay: 13,
+        delta: { cashDeltaCents: 0, newMessages: 0 } as never,
+        suggestions: [],
+        context: {
+          session: { phase: 'morning' },
+          reviewBacklog: { criticalUnreviewed: 1, taskIds: ['T-1'] },
+        } as never,
+        onClose: () => undefined,
+      }),
+    );
+    expect(html).toContain('Check task queue');
+    expect(html).toContain('title="get_task_queue"');
+  });
+});
+
 describe('water desk winterisation projected fields', () => {
   test('renders infrastructure winterisation projectedFields', () => {
     const base = harnessContext();
@@ -590,5 +611,49 @@ describe('contractor desk booking stand stage', () => {
     expect(container.textContent).toContain('vegetative');
     expect(container.textContent).toContain('$50.00');
     expect(queryAllByText(container, 'Stand').length).toBe(2);
+  });
+});
+
+describe('equipment desk next fit window', () => {
+  test('estimates the first dry forecast day honestly', () => {
+    const base = harnessContext();
+    const html = renderToStaticMarkup(
+      React.createElement(EquipmentDesk, {
+        context: {
+          ...base,
+          weather: {
+            today: null,
+            days: [
+              {
+                offset: 0,
+                day: 10,
+                tMinC: 5,
+                tMaxC: 16,
+                precipMm: 3,
+                windMs: 2,
+                relativeHumidityPct: 80,
+                solarMj: 8,
+                basis: 'settled',
+              },
+              {
+                offset: 1,
+                day: 11,
+                tMinC: 4,
+                tMaxC: 18,
+                precipMm: 0,
+                windMs: 2,
+                relativeHumidityPct: 60,
+                solarMj: 12,
+                basis: 'engine-band',
+              },
+            ],
+          },
+        } as unknown as TurnContext,
+        detail: undefined,
+        actions: [],
+        onOpenAction: () => undefined,
+      }),
+    );
+    expect(html).toContain('Next fit window (est.): day 11 (+1d)');
   });
 });

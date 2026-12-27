@@ -229,6 +229,7 @@ describe('weather strip', () => {
       }),
     );
     expect(text).toContain('Grid DOWN (storm)');
+    expect(text).toContain('Utilities: grid DOWN (storm)');
     expect(text).toContain('3 day(s) left');
     expect(text).toContain('~0.3 backup nights at load');
     expect(text).toContain('1 automation paused');

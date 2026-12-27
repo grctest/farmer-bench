@@ -156,7 +156,7 @@ describe('bin suggestions', () => {
     );
     const bin = suggestions.find((entry) => entry.id === 'bin-heating');
     expect(bin?.title).toBe('A lot is heating');
-    expect(bin?.actionId).toBe('store-grain');
+    expect(bin?.actionId).toBe('dry-grain');
     expect(bin?.detail).toContain('L-001');
   });
 
@@ -174,7 +174,7 @@ describe('bin suggestions', () => {
     );
     expect(
       suggestions.find((entry) => entry.id === 'bin-heating')?.actionId,
-    ).toBe('store-grain');
+    ).toBe('dry-grain');
   });
 });
 
@@ -378,5 +378,65 @@ describe('sprayer and seed suggestions', () => {
     expect(suggestions.map((entry) => entry.id)).not.toContain(
       'sprayer-residue',
     );
+  });
+});
+
+describe('deadline naming', () => {
+  test('names a rent deadline instead of the generic review card', () => {
+    const suggestions = buildSuggestions(
+      context({
+        deadlines: [{ kind: 'lease_rent', daysUntil: 2, amountCents: 120000 }],
+      }),
+      20,
+    );
+    const card = suggestions.find((entry) => entry.id === 'deadline');
+    expect(card?.title).toBe('Rent due soon');
+    expect(card?.detail).toContain('$1200.00');
+  });
+
+  test('falls back to the generic title for an unknown kind', () => {
+    const suggestions = buildSuggestions(
+      context({ deadlines: [{ kind: 'something_new', daysUntil: 1 }] }),
+      20,
+    );
+    expect(
+      suggestions.find((entry) => entry.id === 'deadline')?.title,
+    ).toBe('Review a deadline');
+  });
+});
+
+describe('power reserve suggestion', () => {
+  test('warns about a low published fuel reserve', () => {
+    const suggestions = buildSuggestions(
+      context({
+        machines: [
+          {
+            machineId: 'M-GEN',
+            kind: 'generator',
+            fields: { fuelL: 10, fuelCapacityL: 100 },
+          },
+        ],
+      }),
+      20,
+    );
+    const card = suggestions.find((entry) => entry.id === 'power-risk');
+    expect(card?.title).toBe('Check the power reserve');
+    expect(card?.actionId).toBe('refuel');
+  });
+
+  test('says nothing when the reserve is healthy', () => {
+    const suggestions = buildSuggestions(
+      context({
+        machines: [
+          {
+            machineId: 'M-GEN',
+            kind: 'generator',
+            fields: { fuelL: 90, fuelCapacityL: 100, backup: true },
+          },
+        ],
+      }),
+      20,
+    );
+    expect(suggestions.find((entry) => entry.id === 'power-risk')).toBeUndefined();
   });
 });

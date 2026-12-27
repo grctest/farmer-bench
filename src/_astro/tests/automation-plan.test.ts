@@ -294,6 +294,31 @@ describe('automation status slice', () => {
     expect(slice.lastNightDay).toBe(12);
   });
 
+  test('keeps the robotic-milker effect note when published', () => {
+    const slice = automationStatusSlice({
+      assets: [
+        {
+          assetId: 'AUTO-MILK',
+          conditionPct: 90,
+          milkingEffect: 'stamp-only: missedMilkings/lastMilkDay',
+        },
+      ],
+    });
+    expect(slice.assets[0]?.milkingEffect).toBe(
+      'stamp-only: missedMilkings/lastMilkDay',
+    );
+  });
+
+  test('keeps per-asset powered state when the slice publishes it', () => {
+    const slice = automationStatusSlice({
+      assets: [
+        { assetId: 'AUTO-1', conditionPct: 90, powered: false },
+        { assetId: 'AUTO-2', conditionPct: 90, powered: true },
+      ],
+    });
+    expect(slice.assets.map((asset) => asset.powered)).toEqual([false, true]);
+  });
+
   test('drops malformed assets and keeps an unbound rule explicit', () => {
     const slice = automationStatusSlice({
       assets: [

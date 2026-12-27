@@ -841,6 +841,7 @@ export function SecurityDesk({
   );
   const infrastructure = asRecord(context.desks?.infrastructure);
   const securityStatus = asRecord(infrastructure['securityStatus']);
+  const powerSeam = asRecord(infrastructure['power']);
   const hasSecurityStatus = Object.keys(securityStatus).length > 0;
   const deterrenceFactor = numberValue(securityStatus['theftDeterrenceFactor']);
   const patrolDaysRemaining = numberValue(
@@ -947,10 +948,24 @@ export function SecurityDesk({
             <CardContent className="space-y-1">
               <p className={HEADING}>Power state</p>
               <p className="text-sm">
-                {securityStatus['powered'] === true
+                {(typeof powerSeam['gridUp'] === 'boolean'
+                  ? powerSeam['gridUp']
+                  : securityStatus['powered'] === true)
                   ? 'Grid up: powered controls are live'
                   : 'No power: powered controls are offline'}
+                {typeof powerSeam['gridUp'] === 'boolean' &&
+                powerSeam['gridUp'] === false &&
+                typeof powerSeam['cause'] === 'string'
+                  ? ` · ${powerSeam['cause']}`
+                  : ''}
               </p>
+              {typeof powerSeam['outageDaysRemaining'] === 'number' ? (
+                <p className={`text-xs ${MUTED}`}>
+                  {powerSeam['outageDaysRemaining']} day
+                  {powerSeam['outageDaysRemaining'] === 1 ? '' : 's'} of
+                  outage left
+                </p>
+              ) : null}
               <p className={`text-xs ${MUTED}`}>
                 {
                   securityControls.filter(

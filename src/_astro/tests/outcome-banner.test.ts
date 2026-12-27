@@ -615,3 +615,19 @@ describe('OutcomeBanner evidence witness', () => {
     expect(text).toContain('bbbbbbbbbbbb…');
   });
 });
+
+describe('outcome per-check issues', () => {
+  test('renders the schema issues a rejected call published', () => {
+    const text = textOf(
+      createElement(OutcomeBanner, {
+        result: {
+          ...result(),
+          ok: false,
+          code: 'VALIDATION_ERROR',
+          issues: [{ path: '/rate_l_ac', message: 'must be <= 2.5' }],
+        } as unknown as PreviewResult,
+      }),
+    );
+    expect(text).toContain('rate_l_ac: must be at most 2.5.');
+  });
+});

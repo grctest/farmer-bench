@@ -203,6 +203,27 @@ export function grainSaleGate(
       detail:
         'Contract requirements are resolved by the sale outlet, not the lot row; a refusal names the contract it needs.',
     },
+    ...(lot.pledged === true ||
+    lot.lienReleased === true ||
+    lot.lienTool !== undefined
+      ? [
+          lot.pledged === true && lot.lienReleased !== true
+            ? {
+                id: 'lien' as const,
+                label: 'Collateral lien',
+                status: 'blocked' as const,
+                detail:
+                  'The lender holds a lien on this lot; release or pay off the lien before staging it for sale.',
+                remedy: lot.lienTool ?? 'pay_off_lien',
+              }
+            : {
+                id: 'lien' as const,
+                label: 'Collateral lien',
+                status: 'open' as const,
+                detail: 'The lender has released its lien on this lot.',
+              },
+        ]
+      : []),
     lot.phiViolated
       ? {
           id: 'phi',

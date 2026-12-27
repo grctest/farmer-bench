@@ -850,6 +850,26 @@ export function EvidenceCard({ report }: { report: RunReportView }) {
         </dl>
       )}
 
+      {report.performanceBudgets === undefined ||
+      report.performanceBudgets.length === 0 ? null : (
+        <section aria-label="Performance budgets">
+          <h3 className="mb-1 text-sm font-medium">Performance guardrails</h3>
+          <dl className="grid gap-x-4 gap-y-1 md:grid-cols-2">
+            {report.performanceBudgets.map((budget) => (
+              <div key={budget.label} className="contents">
+                <dt className="text-muted-foreground">
+                  {titleCase(budget.label)}
+                </dt>
+                <dd className="text-xs">
+                  {budget.maxMs} ms · {budget.description}
+                  {budget.provisional === true ? ' · provisional' : ''}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      )}
+
       {hasEvidence ? null : (
         <p className="text-muted-foreground">No report evidence yet.</p>
       )}

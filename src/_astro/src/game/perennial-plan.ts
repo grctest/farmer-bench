@@ -45,6 +45,9 @@ export interface FruitLot {
   readonly unit?: string;
   readonly grade?: string;
   readonly valueCents?: number;
+  readonly provisional?: boolean;
+  readonly haircutPct?: number;
+  readonly unhaircutValueCents?: number;
 }
 
 export type WindowKind = 'prune' | 'thin' | 'harvest';
@@ -161,6 +164,12 @@ export function blockChoices(
         out[key] = value;
       }
     }
+    const removal = asRecord(block['removal']);
+    for (const [key, value] of Object.entries(removal)) {
+      if (typeof value === 'number' || typeof value === 'string') {
+        out[`removal_${key}`] = value;
+      }
+    }
     const fieldId =
       asText(row['fieldId'] ?? row['field_id'] ?? row['id']) ??
       `field-${index + 1}`;
@@ -188,6 +197,50 @@ export function blockChoices(
 }
 
 /** Block detail lines plus care warnings, all read from the record fields. */
+export interface CareWindowReadout {
+  /** True while today falls inside the published care window. */
+  readonly open: boolean;
+  readonly startDay: number;
+  readonly endDay: number;
+  /** First day the next window opens; null while the window is open now. */
+  readonly nextOpenDay: number | null;
+  readonly nextOpenYearIndex: number;
+  /** True until the care work is done for the current season. */
+  readonly due: boolean;
+}
+
+/**
+ * Engine care-window state for a block's prune or thin action. Every value
+ * comes from the published field observation; absent keys stay undefined
+ * rather than being reconstructed from calendar math in the client.
+ */
+export function careWindowReadout(
+  block: BlockChoice,
+  kind: 'prune' | 'thin',
+): CareWindowReadout | undefined {
+  const fields = asRecord(block.fields);
+  const startDay = asNumber(fields[`${kind}StartDay`]);
+  const endDay = asNumber(fields[`${kind}EndDay`]);
+  const open = fields[`${kind}WindowOpen`];
+  if (
+    startDay === undefined ||
+    endDay === undefined ||
+    typeof open !== 'boolean'
+  ) {
+    return undefined;
+  }
+  const nextOpenDay = asNumber(fields[`${kind}NextOpenDay`]);
+  const nextOpenYearIndex = asNumber(fields[`${kind}NextOpenYearIndex`]);
+  return {
+    open,
+    startDay,
+    endDay,
+    nextOpenDay: nextOpenDay ?? null,
+    nextOpenYearIndex: nextOpenYearIndex ?? 0,
+    due: fields[`${kind}Due`] === true,
+  };
+}
+
 export function blockPlan(block: BlockChoice, currentDay: number): BlockPlan {
   const fields = asRecord(block.fields);
   const lines: PerennialLine[] = [];
@@ -303,13 +356,40 @@ export function blockPlan(block: BlockChoice, currentDay: number): BlockPlan {
     }
   }
 
-  const navEntry = findEntry(fields, /nav|resale|assetValue|valueCents/i);
-  const nav = navEntry === undefined ? undefined : asNumber(navEntry[1]);
-  if (navEntry !== undefined && nav !== undefined) {
-    lines.push({
-      label: 'NAV / resale',
-      value: /cents|value/i.test(navEntry[0]) ? money(nav) : String(round(nav)),
-    });
+  const bookValue = findNumber(fields, /net.?book.?value|book.?value/i);
+  const exitValue = findNumber(
+    fields,
+    /^removal_salvageValueCents$|exit.?value/i,
+  );
+  if (bookValue !== undefined || exitValue !== undefined) {
+    if (bookValue !== undefined) {
+      lines.push({ label: 'Book value', value: money(bookValue) });
+    }
+    if (exitValue !== undefined) {
+      lines.push({ label: 'Exit value', value: money(exitValue) });
+    }
+    if (
+      bookValue !== undefined &&
+      exitValue !== undefined &&
+      bookValue !== exitValue
+    ) {
+      lines.push({
+        label: 'Removal difference',
+        value: `${exitValue < bookValue ? 'write-down' : 'gain'} ${money(
+          Math.abs(bookValue - exitValue),
+        )}`,
+        tone: 'muted',
+      });
+    }
+  } else {
+    const navEntry = findEntry(fields, /nav|resale|assetValue|valueCents/i);
+    const nav = navEntry === undefined ? undefined : asNumber(navEntry[1]);
+    if (navEntry !== undefined && nav !== undefined) {
+      lines.push({
+        label: 'NAV / resale',
+        value: /cents|value/i.test(navEntry[0]) ? money(nav) : String(round(nav)),
+      });
+    }
   }
 
   const yearsToBearing = findNumber(fields, /years.?to.?bearing|toBearing/i);
@@ -359,6 +439,31 @@ export function blockPlan(block: BlockChoice, currentDay: number): BlockPlan {
         ? { tone: 'success' as const }
         : { tone: 'warning' as const }),
   });
+  const maturityAge =
+    bearingAge ??
+    (age !== undefined && yearsToBearing !== undefined
+      ? age + yearsToBearing
+      : undefined);
+  if (age !== undefined && maturityAge !== undefined && maturityAge > 0) {
+    lines.push({
+      label: 'Maturity timeline',
+      value: `Year ${round(age)} of ${round(maturityAge)}`,
+    });
+  }
+  const bearingYear = findNumber(
+    fields,
+    /bearingYearIndex|^bearingYear$/i,
+  );
+  if (bearingYear !== undefined) {
+    lines.push({ label: 'Bearing year', value: `Year ${round(bearingYear)}` });
+  }
+  const structureValue = findNumber(
+    fields,
+    /structureValueCents|structure.?value/i,
+  );
+  if (structureValue !== undefined) {
+    lines.push({ label: 'Structure value', value: money(structureValue) });
+  }
   if (bearing === false) warnings.push(`Block ${block.id} is not bearing yet.`);
 
   const trainingSystem = asText(findEntry(fields, /training.?system/i)?.[1]);
@@ -367,6 +472,13 @@ export function blockPlan(block: BlockChoice, currentDay: number): BlockPlan {
       label: 'Training system',
       value: titleCase(trainingSystem.replace(/_/g, ' ')),
     });
+  }
+  const trainingYieldFactor = findNumber(
+    fields,
+    /trainingSystemYieldFactor|training.?yield/i,
+  );
+  if (trainingYieldFactor !== undefined) {
+    lines.push({ label: 'Training yield', value: `×${trainingYieldFactor}` });
   }
   const standHealth = findNumber(fields, /stand.?health/i);
   if (standHealth !== undefined) {
@@ -526,6 +638,32 @@ export function blockPlan(block: BlockChoice, currentDay: number): BlockPlan {
     }
   }
 
+  const removalSalvage = findNumber(fields, /^removal_salvageValueCents$/i);
+  const removalNav = findNumber(fields, /^removal_navBasisCents$/i);
+  const removalHaircut = findNumber(fields, /^removal_removalHaircutCents$/i);
+  if (
+    removalSalvage !== undefined ||
+    removalNav !== undefined ||
+    removalHaircut !== undefined
+  ) {
+    lines.push({
+      label: 'Removal',
+      value: [
+        removalSalvage === undefined
+          ? undefined
+          : `salvage ${money(removalSalvage)}`,
+        removalNav === undefined
+          ? undefined
+          : `NAV basis ${money(removalNav)}`,
+        removalHaircut === undefined
+          ? undefined
+          : `haircut ${money(removalHaircut)}`,
+      ]
+        .filter((part): part is string => part !== undefined)
+        .join(' · '),
+    });
+  }
+
   return {
     lines,
     warnings,
@@ -581,6 +719,11 @@ export function fruitLots(records: readonly EntityRecordView[]): FruitLot[] {
     const unit = asText(findEntry(fields, /unit/i)?.[1]);
     const grade = asText(findEntry(fields, /^grade$|grade|quality/i)?.[1]);
     const valueCents = findNumber(fields, /value.*cents|cents.*value|^value$/i);
+    const haircutPct = findNumber(fields, /haircut.*pct|provisional.*haircut/i);
+    const unhaircutValueCents = findNumber(
+      fields,
+      /unhaircut.*cents|provisionalUnhaircutValueCents/i,
+    );
     lots.push({
       id: record.id,
       ...(productId === undefined ? {} : { productId }),
@@ -588,6 +731,9 @@ export function fruitLots(records: readonly EntityRecordView[]): FruitLot[] {
       ...(unit === undefined ? {} : { unit }),
       ...(grade === undefined ? {} : { grade }),
       ...(valueCents === undefined ? {} : { valueCents }),
+      ...(fields['provisional'] === true ? { provisional: true } : {}),
+      ...(haircutPct === undefined ? {} : { haircutPct }),
+      ...(unhaircutValueCents === undefined ? {} : { unhaircutValueCents }),
     });
   }
   return lots;

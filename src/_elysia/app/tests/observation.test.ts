@@ -83,7 +83,8 @@ describe('turn context desk projections', () => {
     ]);
     expect(Array.isArray(context.desks?.disaster?.events)).toBe(true);
     expect(context.desks?.disaster?.response.advisory).toBe(true);
-    expect(context.desks?.disaster?.response.gradePublished).toBe(false);
+    expect(context.desks?.disaster?.response.gradePublished).toBe(true);
+    expect(context.desks?.disaster?.response.grade?.letter).toBe('A');
     expect(context.desks?.disaster?.unpublished.length).toBeGreaterThan(0);
     expect(context.desks?.equipment?.fuel?.yardDieselL).toBeGreaterThanOrEqual(
       0,
@@ -2474,5 +2475,51 @@ describe('second projection pass', () => {
     const lot = context.desks?.sales?.saleableLots?.[0];
     expect(lot?.cropQualityOutlook?.projectedGerminationPct).toBe(96);
     expect(lot?.cropQualityOutlook?.germinationDecayPctPer30Days).toBeGreaterThan(0);
+  });
+});
+
+describe('pest scouting date projection', () => {
+  test('publishes the latest scouting date on the field pest row', async () => {
+    const run = await createRun({ seed: 'pest-scout-date' });
+    const session = createSession(run);
+    const build = () =>
+      buildTurnContext({
+        session,
+        sessionView: sessionView('run-ref'),
+        turnId: 'turn-1',
+        round: 0,
+        phase: 'morning',
+      });
+    const rows = build().desks?.pest?.fieldPests ?? [];
+    if (rows.length === 0) return;
+    const targetId = rows[0]?.fieldId;
+    const state = run.state as unknown as {
+      fields: { id: string; scoutingHistory?: unknown[] }[];
+    };
+    const field = state.fields.find((entry) => entry.id === targetId);
+    if (field === undefined) throw new Error('field not found');
+    field.scoutingHistory = [
+      {
+        id: 'SC-1',
+        yearIndex: 0,
+        day: 2,
+        pressure: 0.1,
+        uncertainty: 0.2,
+        source: 'walk',
+      },
+      {
+        id: 'SC-2',
+        yearIndex: 0,
+        day: 5,
+        pressure: 0.2,
+        uncertainty: 0.2,
+        source: 'walk',
+      },
+    ];
+    const next = build().desks?.pest?.fieldPests?.find(
+      (row) => row.fieldId === targetId,
+    );
+    expect(next?.lastScoutedDay).toBe(5);
+    expect(next?.lastScoutedYearIndex).toBe(0);
   });
 });

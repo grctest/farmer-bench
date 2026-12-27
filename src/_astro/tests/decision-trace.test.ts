@@ -226,6 +226,24 @@ describe('buildRoundTrace', () => {
   test('ignores entries with neither calls nor errors', () => {
     expect(buildRoundTrace([{ round: 1 }, null, 'junk'])).toEqual([]);
   });
+
+  test('carries the state-delta readings onto the first call of the round', () => {
+    const rounds = buildRoundTrace([
+      {
+        round: 6,
+        toolCalls: ['sell_spot', 'end_phase'],
+        deltas: [
+          { key: 'cash', label: 'Cash', before: 100_000, after: 90_000, delta: -10_000, unit: 'USD' },
+          { key: 'inventoryLots', label: 'Inventory lots', before: 2, after: 1, delta: -1, unit: 'lots' },
+        ],
+      },
+    ]);
+    expect(rounds[0]?.calls[0]?.deltas?.map((delta) => delta.label)).toEqual([
+      'Cash',
+      'Inventory lots',
+    ]);
+    expect(rounds[0]?.calls[1]?.deltas).toBeUndefined();
+  });
 });
 
 describe('roundSummary', () => {
@@ -255,6 +273,33 @@ describe('DecisionTracePanel', () => {
     const text = renderText(createElement(DecisionTracePanel, { entries: [] }));
     expect(text).toContain('No transcript entries yet');
     expect(text).toContain('no decisions to trace');
+  });
+
+  test('renders the state-delta readings a call moved', () => {
+    const text = renderText(
+      createElement(DecisionTracePanel, {
+        entries: [
+          {
+            round: 1,
+            phase: 'morning',
+            tick: 10,
+            toolCalls: ['sell_spot'],
+            errorCode: null,
+            deltas: [
+              {
+                key: 'cash',
+                label: 'Cash',
+                before: 100_000,
+                after: 90_000,
+                delta: -10_000,
+                unit: 'USD',
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(text).toContain('Cash $1,000.00 → $900.00 (-$100.00)');
   });
 
   test('renders round headers, humanized calls, rejections and summaries', () => {

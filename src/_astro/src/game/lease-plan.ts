@@ -216,6 +216,22 @@ export function leaseNegotiations(
   return rows;
 }
 
+export function leaseLandlordLabel(
+  lease: LeaseChoice | undefined,
+  neighbours: readonly { readonly id: string; readonly name?: string }[] = [],
+  records: readonly EntityRecordView[] = [],
+): string | undefined {
+  const landlordId = lease?.fields['landlordId'];
+  if (typeof landlordId !== 'string' || landlordId.length === 0) {
+    return undefined;
+  }
+  return (
+    neighbours.find((neighbour) => neighbour.id === landlordId)?.name ??
+    records.find((record) => record.id === landlordId)?.label ??
+    landlordId
+  );
+}
+
 export function leasePlan(input: LeasePlanInput): LeasePlan {
   const { lease, currentDay } = input;
   if (lease === undefined) return { lines: [], warnings: [] };
@@ -243,10 +259,35 @@ export function leasePlan(input: LeasePlanInput): LeasePlan {
     ['Rent', RENT],
     ['Term end', TERM_END],
     ['Days left', DAYS_LEFT],
-    ['Crop share', CROP_SHARE],
   ] as const) {
     const line = categoryLine(label, fields, pattern);
     if (line !== undefined) lines.push(line);
+  }
+  const shareEntries = Object.entries(fields).filter(([key]) =>
+    CROP_SHARE.test(key),
+  );
+  if (shareEntries.length > 0) {
+    lines.push({
+      label: 'Crop share',
+      value: shareEntries
+        .map(([key, value]) =>
+          typeof value === 'number'
+            ? `${Math.round((value <= 1 ? value * 100 : value) * 10) / 10}%`
+            : valueText(key, value),
+        )
+        .join(' · '),
+    });
+  }
+  const flexEntries = Object.entries(fields).filter(([key]) =>
+    /flex|trigger/i.test(key),
+  );
+  if (flexEntries.length > 0) {
+    lines.push({
+      label: 'Flex terms',
+      value: flexEntries
+        .map(([key, value]) => `${labelFor(key)} ${valueText(key, value)}`)
+        .join(' · '),
+    });
   }
   if (input.action !== undefined) {
     lines.push({

@@ -202,6 +202,39 @@ describe('field environment rows', () => {
     expect(row?.seasonPrecipMm).toBeUndefined();
     expect(row?.microclimate).toBeUndefined();
   });
+
+  test('carries the grid LOD downgrade and the engine irrigation advice', () => {
+    const [row] = fieldEnvironmentRows({
+      fields: [
+        {
+          id: 'F-004',
+          irrigationAdvice: {
+            advisedMm: 18,
+            uncappedDeficitMm: 18,
+            observedMoistureMm: 71,
+            confidencePct: 62,
+            sensorDerived: true,
+            sensorCount: 1,
+          },
+        },
+      ],
+      spatial: {
+        fields: [
+          {
+            fieldId: 'F-004',
+            lodDegraded: true,
+            lodWarning: 'cell budget exceeded',
+            lodPhase: 'night',
+          },
+        ],
+      },
+    } as unknown as TurnContext);
+    expect(row?.irrigationAdvice?.advisedMm).toBe(18);
+    expect(row?.irrigationAdvice?.sensorDerived).toBe(true);
+    expect(row?.lodDegraded).toBe(true);
+    expect(row?.lodWarning).toBe('cell budget exceeded');
+    expect(row?.lodPhase).toBe('night');
+  });
 });
 
 describe('field environment spray stop', () => {
@@ -273,8 +306,26 @@ describe('zone board rows', () => {
     expect(rows[1]?.weightSharePct).toBe(10);
   });
 
-  test('keeps an empty zone visible and skips entries without an id', () => {
+  test('carries the assigned worker and hours from the committed work order', () => {
     const rows = zoneRows({
+      fields: [{ id: 'F-001', acres: 100, zones: [{ id: 'Z-1', acres: 40 }] }],
+      workOrders: [
+        {
+          id: 'WO-1',
+          fieldId: 'F-001',
+          operation: 'till',
+          operatorId: 'W-1',
+          acres: 40,
+          lastProgressHours: 3.5,
+          committedZones: ['Z-1'],
+        },
+      ],
+    } as unknown as TurnContext);
+    expect(rows[0]?.assignedWorker).toBe('W-1');
+    expect(rows[0]?.assignedHours).toBe(3.5);
+  });
+
+  test('keeps an empty zone visible and skips entries without an id', () => {    const rows = zoneRows({
       fields: [
         {
           id: 'F-002',
@@ -444,5 +495,95 @@ describe('zone strip overlay', () => {
     expect(html).toContain('Z-1 14 rows (0–13)');
     expect(html).toContain('headland 2 rows');
     expect(html).toContain('strips + headland = field');
+  });
+});
+
+describe('field desk erosion loss row', () => {
+  test('carries the published soil loss onto the environment row', () => {
+    const [row] = fieldEnvironmentRows({
+      fields: [{ id: 'F-001', soilLostKgHa: 1250 }],
+    } as unknown as TurnContext);
+    expect(row?.soilLostKgHa).toBe(1250);
+  });
+});
+
+describe('field desk tillage policy row', () => {
+  test('carries the published tillage system and straw fate onto the environment row', () => {
+    const [row] = fieldEnvironmentRows({
+      fields: [
+        { id: 'F-001', tillageSystem: 'no_till', strawFate: 'chop' },
+      ],
+    } as unknown as TurnContext);
+    expect(row?.tillageSystem).toBe('no_till');
+    expect(row?.strawFate).toBe('chop');
+  });
+});
+
+describe('field desk day length row', () => {
+  test('carries the published day length for every standing crop', () => {
+    const [row] = fieldEnvironmentRows({
+      fields: [{ id: 'F-001', dayLengthHours: 14.25 }],
+    } as unknown as TurnContext);
+    expect(row?.dayLengthHours).toBe(14.25);
+  });
+});
+
+describe('field desk drainage rate row', () => {
+  test('carries effective drainage and tile capacity onto the environment row', () => {
+    const [row] = fieldEnvironmentRows({
+      fields: [
+        {
+          id: 'F-001',
+          effectiveDrainageMmPerDay: 12,
+          tileCapacityMmPerDay: 12,
+          drainageRetention: { fraction: 0.25, basis: 'controlled outlet' },
+        },
+      ],
+    } as unknown as TurnContext);
+    expect(row?.effectiveDrainageMmPerDay).toBe(12);
+    expect(row?.tileCapacityMmPerDay).toBe(12);
+    expect(row?.drainageRetainedFraction).toBe(0.25);
+  });
+});
+
+describe('field desk wind gate row', () => {
+  test('carries the wind cap, current wind and rationale from the spray stop', () => {
+    const [row] = fieldEnvironmentRows({
+      fields: [
+        {
+          id: 'F-001',
+          sprayStop: {
+            workWindowStatus: 'open',
+            workWindowCode: 'OPEN',
+            windGate: {
+              capMs: 4,
+              nowMs: 5.5,
+              headroomMs: -1.5,
+              exceeded: true,
+              basis: 'lowest maxWindMs among the labeled products for this crop',
+            },
+          },
+        },
+      ],
+    } as unknown as TurnContext);
+    expect(row?.sprayStop?.windGate).toEqual({
+      capMs: 4,
+      nowMs: 5.5,
+      headroomMs: -1.5,
+      exceeded: true,
+      basis: 'lowest maxWindMs among the labeled products for this crop',
+    });
+  });
+
+  test('keeps windGate undefined when the seam publishes no cap', () => {
+    const [row] = fieldEnvironmentRows({
+      fields: [
+        {
+          id: 'F-001',
+          sprayStop: { workWindowStatus: 'open', workWindowCode: 'OPEN' },
+        },
+      ],
+    } as unknown as TurnContext);
+    expect(row?.sprayStop?.windGate).toBeUndefined();
   });
 });

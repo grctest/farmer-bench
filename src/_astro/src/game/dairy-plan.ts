@@ -166,8 +166,15 @@ export interface DairyHerdRow {
   };
   /** Grade the quality desk published for this herd's milk. */
   readonly milkGrade?: string | null;
+  /** Engine component-grade multiplier behind the milk grade, when published. */
+  readonly milkGradeMultiplier?: number;
   /** Yield multiplier the engine applies for missed milking sessions. */
   readonly missedMilkingFactor?: number;
+  /**
+   * Engine SCC settlement discount factor (1 = no discount) from the quality
+   * readout. Absent when the observation publishes no SCC.
+   */
+  readonly sccDiscountFactor?: number;
 }
 
 export type SccBand = 'clean' | 'elevated' | 'mastitis' | 'reject';
@@ -422,10 +429,21 @@ export function dairyHerdRows(
           : typeof milkGradeRecord['grade'] === 'string'
             ? milkGradeRecord['grade']
             : undefined;
+    const milkGradeMultiplierRaw = milkGradeRecord['multiplier'];
+    const milkGradeMultiplier =
+      typeof milkGradeMultiplierRaw === 'number' &&
+      Number.isFinite(milkGradeMultiplierRaw)
+        ? milkGradeMultiplierRaw
+        : undefined;
     const missedFactorRaw = qualityRow?.['missedMilkingFactor'];
     const missedMilkingFactor =
       typeof missedFactorRaw === 'number' && Number.isFinite(missedFactorRaw)
         ? missedFactorRaw
+        : undefined;
+    const sccDiscountRaw = qualityRow?.['sccDiscountFactor'];
+    const sccDiscountFactor =
+      typeof sccDiscountRaw === 'number' && Number.isFinite(sccDiscountRaw)
+        ? sccDiscountRaw
         : undefined;
     const milkHold =
       Object.keys(holdRecord).length === 0
@@ -479,7 +497,9 @@ export function dairyHerdRows(
       ...(milk === undefined ? {} : { milk }),
       ...(milkHold === undefined ? {} : { milkHold }),
       ...(milkGrade === undefined ? {} : { milkGrade }),
+      ...(milkGradeMultiplier === undefined ? {} : { milkGradeMultiplier }),
       ...(missedMilkingFactor === undefined ? {} : { missedMilkingFactor }),
+      ...(sccDiscountFactor === undefined ? {} : { sccDiscountFactor }),
     });
   }
   return rows;
@@ -688,7 +708,8 @@ export function milkSaleGate(row: DairyHerdRow): SaleGateView {
             id: 'dump-share',
             label: 'Dump share',
             status: 'blocked',
-            detail: 'The whole load is being dumped; the engine refuses DUMPED.',
+            detail:
+              'The whole load is being dumped; the engine refuses DUMPED.',
             remedy: 'manage_livestock',
           }
         : row.dumpShare > 0
@@ -732,10 +753,7 @@ export interface MilkingSchedule {
  * is reported, never synthesised from the routine.
  */
 export function milkingSchedule(
-  row: Pick<
-    DairyHerdRow,
-    'milkingsDue' | 'milkingsDone' | 'milkingsMissed'
-  >,
+  row: Pick<DairyHerdRow, 'milkingsDue' | 'milkingsDone' | 'milkingsMissed'>,
 ): MilkingSchedule | undefined {
   const due = row.milkingsDue;
   if (due === undefined || !Number.isFinite(due) || due < 0) return undefined;

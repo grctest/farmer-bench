@@ -306,6 +306,25 @@ export function NeighboursDesk({ context, actions, onOpenAction }: DeskProps) {
   const buyerReceivables = receivablesByBuyer(context.desks?.sales?.contracts);
   const basis = basisPanel(context.records);
   const community = asRecord(context.desks?.community);
+  const equipmentLoans = Array.isArray(community['equipmentLoans'])
+    ? community['equipmentLoans'].map(asRecord)
+    : [];
+  const communityIntake = asRecord(community['intake']);
+  const intakeCap =
+    typeof communityIntake['dailyCapUnits'] === 'number'
+      ? communityIntake['dailyCapUnits']
+      : undefined;
+  const intakeRemaining =
+    typeof communityIntake['remainingUnits'] === 'number'
+      ? communityIntake['remainingUnits']
+      : typeof community['intakeRemainingUnits'] === 'number'
+        ? community['intakeRemainingUnits']
+        : undefined;
+  const intakeReset =
+    typeof communityIntake['resetYearIndex'] === 'number' &&
+    typeof communityIntake['resetDay'] === 'number'
+      ? `year ${communityIntake['resetYearIndex'] + 1} day ${communityIntake['resetDay']}`
+      : undefined;
   const reputationEntries = scalars(asRecord(community['reputation']))
     .filter(([key]) => !/id$/i.test(key))
     .slice(0, 10);
@@ -416,6 +435,57 @@ export function NeighboursDesk({ context, actions, onOpenAction }: DeskProps) {
               <p className={`text-sm ${MUTED}`}>No matching actions.</p>
             )}
           </div>
+        </Panel>
+
+        <Panel title="Equipment loans">
+          {equipmentLoans.length === 0 ? (
+            <p className={`text-sm ${MUTED}`}>
+              No equipment loans reported.
+            </p>
+          ) : (
+            <ul className="space-y-1 text-xs">
+              {equipmentLoans.map((loan, index) => {
+                const machineId = String(loan['machineId'] ?? '');
+                const machine = context.machines.find(
+                  (entry) => entry.machineId === machineId,
+                );
+                return (
+                  <li
+                    key={String(loan['id'] ?? `${machineId}-${index}`)}
+                    className="flex flex-wrap items-baseline gap-2"
+                  >
+                    <span className="font-medium">
+                      {machine?.name ?? (machineId || 'machine not reported')}
+                    </span>
+                    <Badge variant="outline">
+                      {String(loan['direction'] ?? 'loan')}
+                    </Badge>
+                    <span>{String(loan['neighbourId'] ?? 'neighbour')}</span>
+                    <span className={MUTED}>
+                      due day {String(loan['dueDay'] ?? '?')} ·{' '}
+                      {String(loan['status'] ?? 'status not reported')}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Panel>
+
+        <Panel title="Food-bank intake">
+          {intakeCap === undefined && intakeRemaining === undefined ? (
+            <p className={`text-sm ${MUTED}`}>
+              No food-bank intake window published.
+            </p>
+          ) : (
+            <p className="text-xs">
+              {intakeRemaining ?? '?'} of {intakeCap ?? '?'} units left today
+              {intakeRemaining === 0
+                ? ' - intake closed until reset'
+                : ' - accepting today'}
+              {intakeReset === undefined ? '' : ` · resets ${intakeReset}`}
+            </p>
+          )}
         </Panel>
 
         <Panel title="Neighbour standings (unofficial)">
@@ -595,11 +665,11 @@ export function NeighboursDesk({ context, actions, onOpenAction }: DeskProps) {
                 </p>
               ) : (
                 <div>
-                  <h3 className={HEADING}>NPC contractor shares (declared)</h3>
+                  <h3 className={HEADING}>Elevator slots · booked units by owner</h3>
                   <div className="overflow-x-auto">
                     <table className="w-full text-xs">
                     <caption className="sr-only">
-                      Declared contractor capacity shares by NPC owner
+                      Elevator booked units by owner
                     </caption>
                     <thead>
                       <tr className="border-b text-left text-muted-foreground">

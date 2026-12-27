@@ -85,11 +85,22 @@ interface AlertItem {
 
 function toAlert(value: unknown, index: number): AlertItem {
   const record = asRecord(value);
+  const fallback = Object.entries(record)
+    .slice(0, 4)
+    .map(([key, entry]) => `${key}: ${String(entry)}`)
+    .join(' · ')
+    .slice(0, 200);
   return {
     id: pickString(record, ['id', 'alertId']) ?? `alert-${index}`,
     message:
-      pickString(record, ['message', 'summary', 'title']) ??
-      JSON.stringify(record).slice(0, 200),
+      pickString(record, [
+        'message',
+        'summary',
+        'title',
+        'description',
+        'text',
+        'label',
+      ]) ?? (fallback || 'Alert with no message.'),
     ...(pickString(record, ['severity']) === undefined
       ? {}
       : { severity: pickString(record, ['severity']) }),

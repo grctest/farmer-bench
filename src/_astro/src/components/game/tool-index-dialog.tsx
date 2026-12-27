@@ -8,6 +8,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { GameActionView } from '@/game/types';
+import { toolLabel } from '@/game/tool-labels';
 import { useFocusTrap } from '@/hooks/use-focus-trap';
 
 const ROW_HEIGHT = 68;
@@ -39,7 +40,7 @@ function ToolRow({
       >
         <span className="font-medium">{action.label}</span>
         <span className="rounded border px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
-          {action.toolName}
+          {toolLabel(action.toolName)}
         </span>
         <span className="text-[11px] uppercase tracking-wide text-muted-foreground">
           {action.domain ?? 'other'}

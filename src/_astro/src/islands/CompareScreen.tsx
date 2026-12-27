@@ -59,7 +59,8 @@ function CompareScreenInner() {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Compare</h1>
         <p className="text-sm text-muted-foreground">
-          Two runs aligned by simulation day. No combined rank is computed.
+          Two completed runs aligned by simulation day. No combined rank is
+          computed and live cell-diff is not available.
         </p>
       </div>
 
@@ -150,6 +151,17 @@ function CompareScreenInner() {
                 only; NAV and cash are not comparable as a ranking.
               </p>
             ) : null}
+            {view.left.catalogHash === undefined ||
+            view.right.catalogHash === undefined ? null : (
+              <p className="mx-6 mb-2 text-xs text-muted-foreground">
+                Catalog hashes{' '}
+                {view.left.catalogHash === view.right.catalogHash
+                  ? 'match'
+                  : 'differ'}{' '}
+                · {view.left.catalogHash.slice(0, 12)} vs{' '}
+                {view.right.catalogHash.slice(0, 12)}
+              </p>
+            )}
             <CardContent className="overflow-x-auto">
               <LineChart
                 width={760}
@@ -208,7 +220,7 @@ function CompareScreenInner() {
   );
 }
 
-function SideCard({
+export function SideCard({
   label,
   header,
   point,
@@ -240,6 +252,11 @@ function SideCard({
         <Row label="Provider" value={header.provider} />
         <Row label="Model" value={header.modelKey} />
         <Row label="Ruleset" value={header.rulesetId ?? 'not reported'} />
+        <Row label="Seed" value={header.seed ?? 'not reported'} />
+        <Row
+          label="Days"
+          value={header.days === undefined ? 'not reported' : String(header.days)}
+        />
         <Row
           label="Catalog pin"
           value={

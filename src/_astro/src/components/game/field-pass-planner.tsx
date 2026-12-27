@@ -95,12 +95,24 @@ function StoneRow({
         />
       )}
       <p className="text-[10px]">{survey.headline}</p>
+      {survey.bruiseDockageShare === undefined &&
+      survey.strikeOddsPct === undefined ? null : (
+        <p className={`text-[10px] ${MUTED}`}>
+          Scale {survey.stoneLoad ?? '?'} of 3
+          {survey.bruiseDockageShare === undefined
+            ? ''
+            : ` · ${Math.round(survey.bruiseDockageShare * 1000) / 10}% bruise dockage`}
+          {survey.strikeOddsPct === undefined
+            ? ''
+            : ` · ${survey.strikeOddsPct}% strike odds`}
+        </p>
+      )}
       {survey.stoneAfterPick === undefined ? null : (
         <p className={`text-[10px] ${MUTED}`}>
           After pass: {survey.stoneAfterPick} load
           {survey.bruiseRiskAfterPickPct === undefined
             ? ''
-            : ` · ${survey.bruiseRiskAfterPickPct}% bruise risk`}
+            : ` · ${survey.bruiseRiskAfterPickPct}% bruise risk (est.)`}
         </p>
       )}
       {onOpen === undefined ? null : (
@@ -126,11 +138,15 @@ function WeedRow({
   return (
     <li className="space-y-1 rounded border p-2">
       <div className="flex flex-wrap items-center gap-1.5 text-xs">
-        <span className="font-mono">{plan.fieldId}</span>
+        <span>{fieldEntityLabel({ fieldId: plan.fieldId })}</span>
         <Badge variant="outline">{plan.stage ?? 'stage unknown'}</Badge>
         {plan.rowSpacingM === undefined ? null : (
-          <span className={`tabular-nums ${MUTED}`}>
-            {plan.rowSpacingM} m rows
+          <span
+            className={`tabular-nums ${MUTED}`}
+            title="Row spacing is stored in metres; inches are the same reading converted for drill/setup sheets."
+          >
+            {plan.rowSpacingM} m rows ({(plan.rowSpacingM / 0.0254).toFixed(1)}{' '}
+            in)
           </span>
         )}
         {plan.pressure === undefined ? null : (
@@ -163,6 +179,12 @@ function WeedRow({
             size="sm"
             variant="outline"
             disabled={plan.rowCrop === false}
+            title={
+              plan.refusal ??
+              (plan.rowCrop === false
+                ? 'Row hoe is not available for this field.'
+                : undefined)
+            }
             onClick={() => onOpen('weed-hoe', { field_id: plan.fieldId })}
           >
             Row hoe
@@ -177,7 +199,7 @@ function CoverMixRow({ credit }: { credit: CoverMixCredit }) {
   return (
     <li className="rounded border p-2 text-xs">
       <div className="flex flex-wrap items-baseline gap-1.5">
-        <span className="font-mono">{credit.fieldId}</span>
+        <span>{fieldEntityLabel({ fieldId: credit.fieldId })}</span>
         <Badge variant="outline">{credit.stage ?? 'cover'}</Badge>
         {credit.forageKgHa === undefined ? null : (
           <span className={`tabular-nums ${MUTED}`}>

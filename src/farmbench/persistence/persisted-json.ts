@@ -239,6 +239,68 @@ export function parsePersistedToolCalls(value: unknown): readonly string[] {
   return calls as readonly string[];
 }
 
+/** One persisted state-delta reading attached to a transcript entry. */
+export interface PersistedTranscriptDeltaRow {
+  readonly key: string;
+  readonly label: string;
+  readonly before?: number;
+  readonly after?: number;
+  readonly delta?: number;
+  readonly unit?: string;
+}
+
+/** Parses the bounded state-delta payload persisted with a transcript entry. */
+export function parsePersistedTranscriptDeltas(
+  value: unknown,
+): readonly PersistedTranscriptDeltaRow[] {
+  const rows = requireArray(value, 'deltas');
+  return rows.map((row, index) => {
+    if (row === null || typeof row !== 'object' || Array.isArray(row)) {
+      throw new PersistedDataError(
+        'INVALID_PERSISTED_DATA',
+        `deltas[${index}] must be an object`,
+      );
+    }
+    const record = row as Record<string, unknown>;
+    if (
+      typeof record['key'] !== 'string' ||
+      typeof record['label'] !== 'string'
+    ) {
+      throw new PersistedDataError(
+        'INVALID_PERSISTED_DATA',
+        `deltas[${index}] must carry a string key and label`,
+      );
+    }
+    const numbers = ['before', 'after', 'delta'] as const;
+    for (const field of numbers) {
+      const value = record[field];
+      if (value !== undefined && typeof value !== 'number') {
+        throw new PersistedDataError(
+          'INVALID_PERSISTED_DATA',
+          `deltas[${index}].${field} must be a number when present`,
+        );
+      }
+    }
+    const unit = record['unit'];
+    if (unit !== undefined && typeof unit !== 'string') {
+      throw new PersistedDataError(
+        'INVALID_PERSISTED_DATA',
+        `deltas[${index}].unit must be a string when present`,
+      );
+    }
+    return {
+      key: record['key'],
+      label: record['label'],
+      ...(typeof record['before'] === 'number'
+        ? { before: record['before'] }
+        : {}),
+      ...(typeof record['after'] === 'number' ? { after: record['after'] } : {}),
+      ...(typeof record['delta'] === 'number' ? { delta: record['delta'] } : {}),
+      ...(typeof unit === 'string' ? { unit } : {}),
+    };
+  });
+}
+
 /** Narrows an outcome string to the engine enum (unknown strings fail closed). */
 export function parsePersistedOutcome(value: string): FarmOutcome {
   if (

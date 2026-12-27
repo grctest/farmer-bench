@@ -252,6 +252,27 @@ describe('virtualized shop lists', () => {
     expect(machine?.getAttribute('aria-pressed')).toBe('true');
     expect(document.body.textContent).toContain('Machine 0 - compare');
   });
+
+  test('marks a dealer machine that the farm already owns', async () => {
+    await render(
+      <ShopDialog
+        open
+        context={{
+          ...shopContext(3),
+          machines: [{ machineId: 'EQ-0' }],
+        } as unknown as TurnContext}
+        orderProductKey="product"
+        onChoose={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+    await interact(() =>
+      fireEvent.click(
+        getByRole(document.body, 'button', { name: 'equipment' }),
+      ),
+    );
+    expect(document.body.textContent).toContain('Owned');
+  });
 });
 
 describe('virtualized action surfaces', () => {

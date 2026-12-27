@@ -68,4 +68,44 @@ describe('machine plan', () => {
     expect(plan.lines).toEqual([]);
     expect(plan.nextStep).toBeUndefined();
   });
+
+  test('shows the published repair deal with condition before and after', () => {
+    const [machine] = machineChoices([
+      {
+        machineId: 'M-1',
+        condition: 40,
+        repairOptions: [
+          {
+            vendor: 'yard',
+            express: false,
+            totalCents: 12_500,
+            days: 2,
+            conditionAfter: 82,
+            netNavCents: 90_000,
+          },
+          {
+            vendor: 'dealer',
+            express: true,
+            totalCents: 20_000,
+            days: 1,
+            conditionAfter: 86,
+          },
+        ],
+      },
+    ]);
+    expect(machine?.repairOptions?.[0]).toEqual({
+      vendor: 'yard',
+      totalCents: 12_500,
+      days: 2,
+      conditionAfter: 82,
+      netNavCents: 90_000,
+    });
+    const plan = machinePlan(machine, action({}));
+    const deal = plan.lines.find((line) =>
+      line.label.startsWith('Repair deal'),
+    );
+    expect(deal?.value).toContain('$125.00');
+    expect(deal?.value).toContain('condition 40% → 82%');
+    expect(plan.warnings.join(' ')).toContain('Residual');
+  });
 });

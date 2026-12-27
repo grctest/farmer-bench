@@ -188,4 +188,32 @@ describe('owner day and side income catalog', () => {
       'No off-farm hours today. Your owner hours are all in the farm.',
     );
   });
+
+  test('shows injury kind and days remaining on the injured worker badge', () => {
+    const text = render(
+      createElement(PeopleDesk, {
+        context: context({
+          workers: [
+            {
+              workerId: 'W-injured',
+              name: 'Cutter',
+              role: 'cutter',
+              wageCentsPerHour: 2_000,
+              fatigue: 10,
+              injured: true,
+              injury: {
+                kind: 'sprain',
+                severity: 'minor',
+                daysRemaining: 2,
+              },
+            } as unknown as TurnContext['workers'][number],
+          ],
+        }),
+        detail: undefined,
+        actions: [],
+        onOpenAction: () => undefined,
+      }),
+    ).document.body.textContent;
+    expect(text).toContain('Injured · sprain 2d');
+  });
 });

@@ -25,7 +25,7 @@ const ACTION_HINTS: Readonly<Record<string, string>> = {
   collect: 'Collect eggs or milk into inventory, then sell or process them.',
   sell: 'Pick the product and quantity. The preview shows the haircut and net settlement.',
   'hire-worker':
-    'Hiring costs cash and a new worker ramps up for 14 days. Check the wage band first.',
+    'Hiring costs cash and a new worker ramps up for 14 days. The wage you post must fit the going band for the role.',
   quarantine:
     'Quarantine blocks every sale outlet until the window passes. It is for bought-in herds.',
   'manage-workforce':

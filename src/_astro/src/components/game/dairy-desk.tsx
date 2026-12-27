@@ -11,9 +11,9 @@ import {
   LACTATION_DRY_PERIOD_DAYS,
   lactationCalendar,
   lactationPhaseLabel,
+  milkingSchedule,
   milkSaleGate,
   milkSummary,
-  milkingSchedule,
   missedMilkingNote,
   sccBand,
   sccBandLabel,
@@ -22,6 +22,7 @@ import {
   withdrawalActive,
 } from '@/game/dairy-plan';
 import { herdEntityLabel } from '@/game/entity-label';
+import { GLOSSARY } from '@/game/glossary';
 import { backupBadges } from '@/game/power-plan';
 import { toolLabel } from '@/game/tool-labels';
 import type { GameActionView } from '@/game/types';
@@ -128,12 +129,22 @@ function HerdMilkRoom({
     (action) => Object.keys(prefillFor(action, row.id)).length > 0,
   );
   const sccBandValue = sccBand(row.scc);
+  const milkCheckFactors = [
+    row.milkGradeMultiplier,
+    row.sccDiscountFactor,
+    row.missedMilkingFactor,
+  ].filter((value): value is number => value !== undefined);
+  const milkCheckNet =
+    milkCheckFactors.length === 0
+      ? undefined
+      : milkCheckFactors.reduce((left, right) => left * right, 1);
   const lactation = lactationCalendar(row.lactationDay);
   const schedule = milkingSchedule(row);
   const missedNote = missedMilkingNote(row);
   const milkTestAction = actions.find(
     (action) =>
-      action.available && /milk.?test|test.?milk/i.test(`${action.toolName} ${action.label}`),
+      action.available &&
+      /milk.?test|test.?milk/i.test(`${action.toolName} ${action.label}`),
   );
   return (
     <section
@@ -231,8 +242,7 @@ function HerdMilkRoom({
               reach the {row.tankTargetC} °C target; at the published{' '}
               {row.coolerCapacityCPerTick} °C/tick cooler rate that is roughly{' '}
               {Math.ceil(
-                (row.tankTempC - row.tankTargetC) /
-                  row.coolerCapacityCPerTick,
+                (row.tankTempC - row.tankTargetC) / row.coolerCapacityCPerTick,
               )}{' '}
               tick(s) (estimate; the engine remains the authority).
             </p>
@@ -294,6 +304,10 @@ function HerdMilkRoom({
                 sccBandValue === undefined
                   ? ''
                   : ` · ${sccBandLabel(sccBandValue)}`
+              }${
+                row.sccDiscountFactor === undefined
+                  ? ''
+                  : ` · settlement ×${row.sccDiscountFactor}`
               }`}
         </dd>
         <dt className={MUTED}>Mastitis cases</dt>
@@ -358,6 +372,12 @@ function HerdMilkRoom({
             ? 'Not reported'
             : `×${Math.round(row.missedMilkingFactor * 100) / 100}`}
         </dd>
+        <dt className={MUTED}>Milk check net</dt>
+        <dd className="text-right tabular-nums">
+          {milkCheckNet === undefined
+            ? 'Not reported'
+            : `×${Math.round(milkCheckNet * 100) / 100}`}
+        </dd>
       </dl>
 
       {schedule === undefined ? null : (
@@ -387,7 +407,10 @@ function HerdMilkRoom({
             variant="outline"
             title={milkTestAction.description}
             onClick={() =>
-              onOpenAction(milkTestAction.id, prefillFor(milkTestAction, row.id))
+              onOpenAction(
+                milkTestAction.id,
+                prefillFor(milkTestAction, row.id),
+              )
             }
           >
             {milkTestAction.label}
@@ -546,6 +569,28 @@ export function DairyDesk({ context, actions, onOpenAction }: DeskProps) {
               Withdrawal {summary.withdrawalHerdIds.length}
             </Badge>
           </div>
+
+          {(() => {
+            const dairyTerms = ['lactation', 'colostrum', 'scc', 'gestation', 'cull']
+              .map((id) => GLOSSARY.find((term) => term.id === id))
+              .filter(
+                (term): term is (typeof GLOSSARY)[number] => term !== undefined,
+              );
+            return dairyTerms.length === 0 ? null : (
+              <p className="flex flex-wrap items-baseline gap-1.5 text-[10px] text-muted-foreground">
+                <span className="uppercase tracking-wide">Glossary</span>
+                {dairyTerms.map((term) => (
+                  <span
+                    key={term.id}
+                    className="rounded bg-muted px-1.5 py-0.5"
+                    title={term.definition}
+                  >
+                    {term.term}
+                  </span>
+                ))}
+              </p>
+            );
+          })()}
 
           {backups.length === 0 ? null : (
             <div className="flex flex-wrap gap-1.5 text-xs">

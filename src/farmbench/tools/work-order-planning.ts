@@ -55,6 +55,8 @@ export function splitNStagingNotes(
 ): {
   readonly warnings: readonly string[];
   readonly splitNote: string | undefined;
+  readonly efficacyFactor: number;
+  readonly genuineSplit: boolean;
 } {
   const yearStartTick = state.clock.yearIndex * TICKS_PER_CROP_YEAR;
   const priorStages = state.workOrders
@@ -80,6 +82,8 @@ export function splitNStagingNotes(
     splitNote: efficacy.genuineSplit
       ? 'genuine_split:second_layer_counts_fully'
       : undefined,
+    efficacyFactor: efficacy.efficacyFactor,
+    genuineSplit: efficacy.genuineSplit,
   };
 }
 

@@ -32,9 +32,17 @@ export type WinterWheatRow = {
   readonly requiredHours?: number;
   readonly shortfallHours?: number;
   readonly basis?: string;
+  /** Engine stage hold: the stand is kept at vegetative for lack of chilling. */
+  readonly stageHold?: {
+    readonly reason: string;
+    readonly wouldBeStage: string;
+    readonly requiredChillingHours: number;
+    readonly chillingHours: number;
+  };
   readonly enablingTool?: string;
   readonly photoperiodFactor?: number;
   readonly dayLengthHours?: number;
+  readonly frostHardinessC?: number;
   readonly harvestWindow?: string;
   readonly harvestYearOffset?: number;
   readonly harvestSource?: 'field' | 'catalog';
@@ -147,9 +155,25 @@ export function winterWheatRows(
     const requiredHours = numberIn(readout, ['requiredHours']);
     const shortfallHours = numberIn(readout, ['shortfallHours']);
     const basis = textIn(readout, ['basis']);
+    const holdRaw = asRecord(field['stageHold']);
+    const holdWouldBe = textIn(holdRaw, ['wouldBeStage']);
+    const holdRequired = numberIn(holdRaw, ['requiredChillingHours']);
+    const holdHours = numberIn(holdRaw, ['chillingHours']);
+    const stageHold =
+      holdWouldBe === undefined ||
+      holdRequired === undefined ||
+      holdHours === undefined
+        ? undefined
+        : {
+            reason: textIn(holdRaw, ['reason']) ?? 'stage_hold',
+            wouldBeStage: holdWouldBe,
+            requiredChillingHours: holdRequired,
+            chillingHours: holdHours,
+          };
     const enablingTool = textIn(readout, ['enablingTool']);
     const photoperiodFactor = numberIn(field, ['photoperiodFactor']);
     const dayLengthHours = numberIn(field, ['dayLengthHours']);
+    const frostHardinessC = numberIn(field, ['frostHardinessC']);
     const fieldHarvest = asRecord(field['harvestWindow']);
     const fieldWindow = dateWindow(fieldHarvest['window']);
     const fieldYearOffset = numberIn(field, [
@@ -175,9 +199,11 @@ export function winterWheatRows(
         ...(requiredHours === undefined ? {} : { requiredHours }),
         ...(shortfallHours === undefined ? {} : { shortfallHours }),
         ...(basis === undefined ? {} : { basis }),
+        ...(stageHold === undefined ? {} : { stageHold }),
         ...(enablingTool === undefined ? {} : { enablingTool }),
         ...(photoperiodFactor === undefined ? {} : { photoperiodFactor }),
         ...(dayLengthHours === undefined ? {} : { dayLengthHours }),
+        ...(frostHardinessC === undefined ? {} : { frostHardinessC }),
         ...(harvestWindow === undefined ? {} : { harvestWindow }),
         ...(harvestYearOffset === undefined ? {} : { harvestYearOffset }),
         ...(harvestWindow === undefined
@@ -251,6 +277,14 @@ export function WinterWheatCard({ context }: { context: TurnContext }) {
                     Stage {row.stage}
                   </span>
                 )}
+                {row.stageHold === undefined ? null : (
+                  <span className="w-full text-[10px] text-warning">
+                    Stage held at {row.stage ?? 'vegetative'}: needs{' '}
+                    {row.stageHold.requiredChillingHours} h chilling (has{' '}
+                    {row.stageHold.chillingHours} h); would otherwise be{' '}
+                    {row.stageHold.wouldBeStage}.
+                  </span>
+                )}
               </div>
               {row.chillingPct === undefined ? (
                 <p className={`mt-1 ${MUTED}`}>
@@ -321,6 +355,14 @@ export function WinterWheatCard({ context }: { context: TurnContext }) {
                             ? ' (crop catalog)'
                             : ''
                         }`}
+                  </dd>
+                </div>
+                <div className="flex gap-1">
+                  <dt className={MUTED}>Frost hardiness</dt>
+                  <dd className="tabular-nums">
+                    {row.frostHardinessC === undefined
+                      ? 'not published'
+                      : `${round(row.frostHardinessC, 0)} °C`}
                   </dd>
                 </div>
                 <div className="flex gap-1">

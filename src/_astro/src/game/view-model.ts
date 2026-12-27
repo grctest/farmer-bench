@@ -172,7 +172,10 @@ function fieldTiles(context: TurnContext | undefined): FieldTile[] {
     const record = asRecord(field);
     const id =
       pickString(record, ['fieldId', 'field_id', 'id']) ?? `field-${index + 1}`;
-    const crop = pickString(record, ['cropId', 'crop', 'cropName']);
+    const block = asRecord(record['perennialBlock']);
+    const crop =
+      pickString(record, ['cropId', 'crop', 'cropName']) ??
+      pickString(block, ['cropId', 'crop']);
     const stage = pickString(record, ['stage', 'growthStage', 'status']);
     const acres = pickNumber(record, ['acres', 'areaAcres', 'sizeAcres']);
     const risk = fieldRisk(field).map((chip) => ({

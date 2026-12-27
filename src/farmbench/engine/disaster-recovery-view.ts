@@ -3,10 +3,12 @@
  */
 import { PHASES_PER_DAY } from '../core/calendar.ts';
 import {
+  aidDocumentSource,
   aidFilingFor,
   aidRequiredDocuments,
   DISASTER_AID_KINDS,
   DISASTER_AID_NOTICE_DAYS,
+  DISASTER_AID_POOLS_CENTS,
   type DisasterAidKind,
   disasterAidPoolRemaining,
   disasterAidStatus,
@@ -21,8 +23,13 @@ import {
 import {
   INCIDENT_PLAYBOOKS,
   incidentContainmentRate,
+  incidentPostedLossCents,
+  incidentResponseGrade,
+  type IncidentResponseGrade,
 } from './emergency-response.ts';
 import type { FarmState } from './state/types.ts';
+import { COMPOUND_DISASTER_CAMPAIGNS } from './weather-compound-disasters.ts';
+import { activeHazardCount } from './events.ts';
 
 // @lat: [[environmental-systems#Environmental systems#Fail-closed gates and recovery]]
 /** One recovery source and the cents it has actually posted. */
@@ -41,6 +48,17 @@ export interface DisasterRecoveryLedgerView {
   readonly sources: readonly DisasterRecoverySourceView[];
 }
 
+/** One required aid document: what it is, where the engine reads it, and status. */
+export interface DisasterDocumentView {
+  readonly id: string;
+  readonly label: string;
+  /** Engine record behind the document (feed lots, paddocks, event record). */
+  readonly source: string;
+  readonly status: 'filed' | 'missing';
+  /** Tool that files this document so the desk can show the get-it path. */
+  readonly enablingTool: string;
+}
+
 /** One active disaster event with its filing, notice clock and ledger. */
 export interface DisasterEventView {
   readonly eventId: string;
@@ -50,12 +68,22 @@ export interface DisasterEventView {
   readonly daysActive: number;
   readonly daysRemaining: number;
   readonly affectedSystems: readonly string[];
+  /** Hazard kinds stacked in this event: the campaign steps, or the event id. */
+  readonly contributingHazards: readonly string[];
+  /** Display name of the compound campaign when the event has one. */
+  readonly campaignName?: string;
   readonly compoundFactor?: number;
+  /** Active hazards behind the compound factor and its published step/cap. */
+  readonly compoundActiveHazards?: number;
+  readonly compoundFactorStep?: number;
+  readonly compoundFactorCap?: number;
   readonly campaignId?: string;
   readonly filed: boolean;
   readonly acres?: number;
   readonly documents?: readonly string[];
   readonly missingDocuments: readonly string[];
+  /** Required documents with their engine source and filed/missing status. */
+  readonly documentChecklist: readonly DisasterDocumentView[];
   readonly claimed: boolean;
   readonly daysToNoticeDeadline?: number;
   readonly recovery?: DisasterRecoveryLedgerView;
@@ -65,10 +93,22 @@ export interface DisasterEventView {
 export interface DisasterAidKindView {
   readonly kind: DisasterAidKind;
   readonly poolRemainingCents: number;
+  /** Published pool size for this aid kind, cents. */
+  readonly poolCapacityCents: number;
+  /** Capacity minus remaining: what has already been paid out, cents. */
+  readonly poolUsedCents: number;
   readonly maxAcres: number;
   readonly requiredDocuments: readonly string[];
   readonly filedEvents: number;
   readonly enablingTool: string;
+}
+
+/** One ordered playbook step with its engine price and completion state. */
+export interface DisasterPlaybookStepView {
+  readonly id: string;
+  readonly label: string;
+  readonly costCents: number;
+  readonly taken: boolean;
 }
 
 /** One open incident as the response recap reads it. */
@@ -81,14 +121,30 @@ export interface DisasterResponseIncidentView {
   readonly responseScore?: number;
   readonly actionsTaken: readonly string[];
   readonly remainingActions: readonly string[];
+  /** Playbook labels for the incident's actions, keyed by action id. */
+  readonly actionLabels: readonly {
+    readonly id: string;
+    readonly label: string;
+  }[];
+  /**
+   * Ordered playbook steps with the engine price for each one and whether it
+   * has already been taken, so the recap can preview the plan and itemize the
+   * charge it has actually posted.
+   */
+  readonly playbook: readonly DisasterPlaybookStepView[];
+  /** Sum of every playbook step's price, the full-plan ceiling, cents. */
+  readonly playbookTotalCostCents: number;
   readonly crewCostCents: number;
   readonly lossPerDayCents: number;
+  /** Cents already posted to the ledger as this incident's unmitigated loss. */
+  readonly postedLossCents: number;
 }
 
-/** Advisory response evidence; the engine publishes a score, not a grade. */
+/** Advisory response evidence with the engine's published letter grade. */
 export interface DisasterResponseView {
   readonly advisory: true;
-  readonly gradePublished: false;
+  readonly gradePublished: true;
+  readonly grade: IncidentResponseGrade;
   readonly containmentRatePct: number;
   readonly incidents: readonly DisasterResponseIncidentView[];
   readonly enablingTool: 'respond_to_incident';
@@ -157,6 +213,20 @@ export function disasterRecoveryView(state: FarmState): DisasterRecoveryView {
       const missingDocuments = REQUIRED_AID_DOCUMENTS.filter(
         (documentId) => !(documents ?? []).includes(documentId),
       );
+      const documentChecklist = REQUIRED_AID_DOCUMENTS.map(
+        (documentId): DisasterDocumentView => {
+          const meta = aidDocumentSource(documentId);
+          return {
+            id: documentId,
+            label: meta?.label ?? documentId,
+            source: meta?.source ?? 'aid filing',
+            status: (documents ?? []).includes(documentId)
+              ? 'filed'
+              : 'missing',
+            enablingTool: 'file_disaster_aid_documents',
+          };
+        },
+      );
       const encodedEvent = encodeURIComponent(event.eventId);
       const claimed = applications.some(
         (application) =>
@@ -166,6 +236,14 @@ export function disasterRecoveryView(state: FarmState): DisasterRecoveryView {
       const compoundFactor = (event as { compoundFactor?: number })
         .compoundFactor;
       const campaignId = (event as { campaignId?: string }).campaignId;
+      const campaign =
+        campaignId === undefined
+          ? undefined
+          : COMPOUND_DISASTER_CAMPAIGNS[campaignId];
+      const contributingHazards =
+        campaign === undefined
+          ? [event.eventId]
+          : [...new Set(campaign.steps.map((step) => step.kind))];
       let recovery: DisasterRecoveryLedgerView | undefined;
       if (filing !== undefined) {
         const ceilingCents = disasterRecoveryCapCents(filing.acres);
@@ -211,13 +289,23 @@ export function disasterRecoveryView(state: FarmState): DisasterRecoveryView {
           Math.ceil((event.expiresAtTick - clock.ticks) / PHASES_PER_DAY),
         ),
         affectedSystems: [...event.affectedSystems],
-        ...(compoundFactor === undefined ? {} : { compoundFactor }),
+        contributingHazards,
+        ...(campaign === undefined ? {} : { campaignName: campaign.name }),
+        ...(compoundFactor === undefined
+          ? {}
+          : {
+              compoundFactor,
+              compoundActiveHazards: activeHazardCount(state),
+              compoundFactorStep: 0.25,
+              compoundFactorCap: 2,
+            }),
         ...(campaignId === undefined ? {} : { campaignId }),
         filed: filing !== undefined,
         ...(filing === undefined
           ? {}
           : { acres: filing.acres, documents: [...filing.documents] }),
         missingDocuments,
+        documentChecklist,
         claimed,
         ...(filing === undefined
           ? {}
@@ -232,9 +320,13 @@ export function disasterRecoveryView(state: FarmState): DisasterRecoveryView {
     });
   const aid = DISASTER_AID_KINDS.map((kind): DisasterAidKindView => {
     const status = disasterAidStatus(state, kind);
+    const poolRemainingCents = disasterAidPoolRemaining(state, kind);
+    const poolCapacityCents = DISASTER_AID_POOLS_CENTS[kind];
     return {
       kind,
-      poolRemainingCents: disasterAidPoolRemaining(state, kind),
+      poolRemainingCents,
+      poolCapacityCents,
+      poolUsedCents: Math.max(0, poolCapacityCents - poolRemainingCents),
       maxAcres: farmAcreageForAid(state),
       requiredDocuments: aidRequiredDocuments(kind),
       filedEvents: status.events.length,
@@ -259,11 +351,26 @@ export function disasterRecoveryView(state: FarmState): DisasterRecoveryView {
         remainingActions: profile.actions
           .filter((action) => !taken.has(action.id))
           .map((action) => action.id),
+        actionLabels: profile.actions.map((action) => ({
+          id: action.id,
+          label: action.label,
+        })),
+        playbook: profile.actions.map((action) => ({
+          id: action.id,
+          label: action.label,
+          costCents: validCents(action.costCents),
+          taken: taken.has(action.id),
+        })),
+        playbookTotalCostCents: profile.actions.reduce(
+          (sum, action) => sum + validCents(action.costCents),
+          0,
+        ),
         crewCostCents: incident.actions.reduce(
           (sum, entry) => sum + validCents(entry.costCents),
           0,
         ),
         lossPerDayCents: profile.lossPerDayCents,
+        postedLossCents: incidentPostedLossCents(state, incident.id),
       };
     },
   );
@@ -272,7 +379,8 @@ export function disasterRecoveryView(state: FarmState): DisasterRecoveryView {
     aid,
     response: {
       advisory: true,
-      gradePublished: false,
+      gradePublished: true,
+      grade: incidentResponseGrade(state),
       containmentRatePct: incidentContainmentRate(state),
       incidents,
       enablingTool: 'respond_to_incident',
@@ -287,11 +395,6 @@ export function disasterRecoveryView(state: FarmState): DisasterRecoveryView {
         field: 'Event loss bound',
         reason:
           'the event loss amount and its campaign bound are engine authority and are not projected to the dashboard',
-      },
-      {
-        field: 'Response grade',
-        reason:
-          'the engine publishes a 0-100 response score, not a letter grade',
       },
       {
         field: 'Requested recovery',

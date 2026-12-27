@@ -5,10 +5,16 @@ import { PHASES } from '../engine/clock.ts';
 import {
   type Observation,
   observationDelta,
+  type TranscriptDeltaObservation,
   type TranscriptObservation,
 } from '../engine/observe.ts';
+import type { FarmState } from '../engine/state/types.ts';
 import { findTool } from '../tools/registry.ts';
 import { isReadOnlyTool } from '../tools/registry-types.ts';
+import {
+  withdrawalDaysRemaining,
+  withdrawalTicksRemaining,
+} from '../engine/livestock-health.ts';
 import type { ToolSession } from './dispatcher.ts';
 import {
   DAYS_PER_CROP_YEAR,
@@ -21,6 +27,273 @@ import {
   applyAgentObservability,
   applyObservability,
 } from './observability.ts';
+
+/** Structured before/after reading for one state scalar the call touched. */
+interface DeltaProbe {
+  readonly key: string;
+  readonly label: string;
+  readonly unit?: string;
+  readonly read: (state: FarmState) => number | undefined;
+}
+
+const round2 = (value: number): number => Math.round(value * 100) / 100;
+
+function average(values: readonly number[]): number | undefined {
+  if (values.length === 0) return undefined;
+  const total = values.reduce((sum, value) => sum + value, 0);
+  return round2(total / values.length);
+}
+
+const DELTA_PROBES: readonly DeltaProbe[] = [
+  {
+    key: 'cash',
+    label: 'Cash',
+    unit: 'USD',
+    read: (state) => state.finance.cashCents,
+  },
+  {
+    key: 'debt',
+    label: 'Debt',
+    unit: 'USD',
+    read: (state) => state.finance.debtCents,
+  },
+  {
+    key: 'operatingLine',
+    label: 'Operating line',
+    unit: 'USD',
+    read: (state) => state.finance.operatingLineCents,
+  },
+  {
+    key: 'herdHead',
+    label: 'Herd head',
+    unit: 'head',
+    read: (state) =>
+      state.livestock.reduce((total, herd) => total + herd.head, 0),
+  },
+  {
+    key: 'inventoryLots',
+    label: 'Inventory lots',
+    unit: 'lots',
+    read: (state) => state.inventory.length,
+  },
+  {
+    key: 'workOrders',
+    label: 'Work orders',
+    unit: 'orders',
+    read: (state) => state.workOrders.length,
+  },
+  {
+    key: 'colonies',
+    label: 'Colonies',
+    unit: 'colonies',
+    read: (state) => state.apiary.length,
+  },
+  {
+    key: 'fields',
+    label: 'Fields',
+    unit: 'fields',
+    read: (state) => state.fields.length,
+  },
+  {
+    key: 'parcels',
+    label: 'Land parcels',
+    unit: 'parcels',
+    read: (state) => state.land.parcels.length,
+  },
+  {
+    key: 'soilNitrogen',
+    label: 'Soil nitrogen',
+    unit: 'kg/ha',
+    read: (state) =>
+      round2(
+        state.fields.reduce((total, field) => total + field.soil.nitrogenKgHa, 0),
+      ),
+  },
+  {
+    key: 'soilWater',
+    label: 'Soil water',
+    unit: 'mm',
+    read: (state) =>
+      round2(state.fields.reduce((total, field) => total + field.soil.waterMm, 0)),
+  },
+  {
+    key: 'soilOrganicMatter',
+    label: 'Soil organic matter',
+    unit: '%',
+    read: (state) => average(state.fields.map((field) => field.soil.organicMatterPct)),
+  },
+  {
+    key: 'soilPh',
+    label: 'Soil pH',
+    read: (state) => average(state.fields.map((field) => field.soil.ph)),
+  },
+  {
+    key: 'gdd',
+    label: 'Growing degree days',
+    unit: 'GDD',
+    read: (state) =>
+      round2(state.fields.reduce((total, field) => total + field.gddAccrued, 0)),
+  },
+  {
+    key: 'machineCondition',
+    label: 'Machine condition',
+    unit: '%',
+    read: (state) =>
+      average((state.machinery?.machines ?? []).map((machine) => machine.condition)),
+  },
+  {
+    key: 'contracts',
+    label: 'Open contracts',
+    unit: 'contracts',
+    read: (state) => state.market?.contracts?.length,
+  },
+  {
+    key: 'withdrawalDays',
+    label: 'Withdrawal days left',
+    unit: 'days',
+    read: (state) => {
+      const tick = state.clock?.ticks;
+      if (typeof tick !== 'number') return undefined;
+      let longest = 0;
+      for (const herd of state.livestock) {
+        for (const record of herd.treatments ?? []) {
+          longest = Math.max(longest, withdrawalTicksRemaining(record, tick));
+        }
+      }
+      return withdrawalDaysRemaining(longest);
+    },
+  },
+  {
+    key: 'plantBackDays',
+    label: 'Plant-back days left',
+    unit: 'days',
+    read: (state) => {
+      const clock = state.clock;
+      if (
+        clock === undefined ||
+        typeof clock.yearIndex !== 'number' ||
+        typeof clock.day !== 'number'
+      ) {
+        return undefined;
+      }
+      let longest: number | undefined;
+      for (const field of state.fields) {
+        if (
+          field.plantBackUntilDay === undefined ||
+          field.plantBackUntilYear === undefined
+        ) {
+          continue;
+        }
+        const left =
+          (field.plantBackUntilYear - clock.yearIndex) * 365 +
+          field.plantBackUntilDay -
+          clock.day;
+        if (left <= 0) continue;
+        longest = longest === undefined ? left : Math.max(longest, left);
+      }
+      return longest ?? 0;
+    },
+  },
+  {
+    key: 'counterpartyStanding',
+    label: 'Counterparty standing',
+    read: (state) => {
+      const records = Object.values(state.reputation?.counterparties ?? {});
+      if (records.length === 0) return undefined;
+      return round2(
+        records.reduce((total, entry) => total + entry.score, 0) /
+          records.length,
+      );
+    },
+  },
+  {
+    key: 'milkFat',
+    label: 'Milk fat',
+    unit: '%',
+    read: (state) =>
+      average(
+        state.livestock.flatMap((herd) =>
+          herd.milkFatPct === undefined ? [] : [herd.milkFatPct],
+        ),
+      ),
+  },
+  {
+    key: 'milkProtein',
+    label: 'Milk protein',
+    unit: '%',
+    read: (state) =>
+      average(
+        state.livestock.flatMap((herd) =>
+          herd.milkProteinPct === undefined ? [] : [herd.milkProteinPct],
+        ),
+      ),
+  },
+  {
+    key: 'mastitis',
+    label: 'Mastitis cases',
+    unit: 'cases',
+    read: (state) =>
+      state.livestock.reduce((total, herd) => total + (herd.mastitis ?? 0), 0),
+  },
+  {
+    key: 'antibioticPositive',
+    label: 'Antibiotic-positive herds',
+    unit: 'herds',
+    read: (state) =>
+      state.livestock.filter((herd) => herd.antibioticScreenPositive === true)
+        .length,
+  },
+  {
+    key: 'pickupMisses',
+    label: 'Processor pickup misses',
+    unit: 'misses',
+    read: (state) =>
+      state.livestock.reduce(
+        (total, herd) => total + (herd.pickupMisses ?? 0),
+        0,
+      ),
+  },
+  {
+    key: 'forecastBand',
+    label: 'Forecast band width',
+    read: (state) =>
+      average(
+        (state.forecasts ?? []).flatMap((record) =>
+          record.p10 !== undefined && record.p90 !== undefined
+            ? [record.p90 - record.p10]
+            : [],
+        ),
+      ),
+  },
+];
+
+/**
+ * Computes the bounded state-delta payload for one transcript entry: the
+ * readings that actually moved between the before and after state, never
+ * zero-filled for values a state does not carry.
+ */
+export function transcriptDeltas(
+  before: FarmState,
+  after: FarmState,
+): readonly TranscriptDeltaObservation[] {
+  if (before === after) return [];
+  const deltas: TranscriptDeltaObservation[] = [];
+  for (const probe of DELTA_PROBES) {
+    const previous = probe.read(before);
+    const next = probe.read(after);
+    if (previous === undefined || next === undefined) continue;
+    if (previous === next) continue;
+    deltas.push({
+      key: probe.key,
+      label: probe.label,
+      before: previous,
+      after: next,
+      delta: round2(next - previous),
+      ...(probe.unit === undefined ? {} : { unit: probe.unit }),
+    });
+  }
+  return deltas;
+}
 
 /** Current day transcript. */
 export function currentDayTranscript(

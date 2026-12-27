@@ -138,6 +138,10 @@ export interface RotationAcceptance {
   readonly rejected?: boolean;
   readonly enablingTool?: string;
   readonly advice?: string;
+  /** Crop year the crop may be planted again without a rotation refusal. */
+  readonly waitUntilYearIndex?: number;
+  /** A crop whose rotation interval is already satisfied on this field. */
+  readonly alternativeCropId?: string;
 }
 
 // @lat: [[crop-operations#Crop operations#Harvest losses and field history]]
@@ -199,6 +203,24 @@ export function rotationAcceptance(input: {
     penaltyFactor: Math.max(0.7, 1 - intervalPenalty - consecutivePenalty),
   };
   if (input.policy !== 'strict' || reasons.length === 0) return acceptance;
+  const waitUntilYearIndex =
+    yearsSince === null
+      ? undefined
+      : input.currentYearIndex +
+        Math.max(0, requiredIntervalYears - yearsSince);
+  const alternativeCropId = Object.keys(ROTATION_INTERVAL_YEARS).find(
+    (candidate) => {
+      if (candidate === input.cropId) return false;
+      const interval = ROTATION_INTERVAL_YEARS[candidate] ?? 0;
+      if (interval <= 0) return true;
+      const since = yearsSinceHistoryCrop(
+        input.history,
+        candidate,
+        input.currentYearIndex,
+      );
+      return since === null || since >= interval;
+    },
+  );
   return {
     ...acceptance,
     accepted: false,
@@ -206,6 +228,8 @@ export function rotationAcceptance(input: {
     code: 'ROTATION_REJECTED',
     enablingTool: 'plant_field',
     advice: `rotate ${input.cropId} to another crop or wait for the published ${requiredIntervalYears}-year interval`,
+    ...(waitUntilYearIndex === undefined ? {} : { waitUntilYearIndex }),
+    ...(alternativeCropId === undefined ? {} : { alternativeCropId }),
   };
 }
 

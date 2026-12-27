@@ -229,7 +229,9 @@ function SpotCheckSection({
     spot.daysLeft === undefined &&
     spot.passed === undefined &&
     spot.failed === undefined &&
-    spot.note === undefined;
+    spot.note === undefined &&
+    spot.tolerance === undefined &&
+    spot.variance === undefined;
   const status =
     spot.failed === true
       ? 'failed'
@@ -269,6 +271,27 @@ function SpotCheckSection({
             <div className="contents">
               <dt className={MUTED}>Note</dt>
               <dd className="text-right">{spot.note}</dd>
+            </div>
+          )}
+          {spot.tolerance === undefined ? null : (
+            <div className="contents">
+              <dt className={MUTED}>Tolerance</dt>
+              <dd className="text-right tabular-nums">{spot.tolerance}</dd>
+            </div>
+          )}
+          {spot.variance === undefined ? null : (
+            <div className="contents">
+              <dt className={MUTED}>Variance</dt>
+              <dd
+                className={`text-right tabular-nums ${
+                  spot.tolerance !== undefined &&
+                  Math.abs(spot.variance) > Math.abs(spot.tolerance)
+                    ? 'text-destructive'
+                    : ''
+                }`}
+              >
+                {spot.variance}
+              </dd>
             </div>
           )}
         </dl>
@@ -473,6 +496,28 @@ export function ProgramsDesk({ context, actions, onOpenAction }: DeskProps) {
     /lease|easement/i.test(r.kind),
   ).length;
   const openDeadlines = context.deadlines.length;
+  const biodiversityProgram = context.desks?.catalogues?.ecosystemPrograms?.find(
+    (program) => program.kind === 'biodiversity',
+  );
+  const biodiversityRecords = (context.desks?.sales?.ecosystem?.records ?? [])
+    .filter((record) => record.terms.kind === 'biodiversity');
+  const verifiedBiodiversity = biodiversityRecords.filter(
+    (record) => record.status === 'verified',
+  ).length;
+  const biodiversityAcres = biodiversityRecords.reduce(
+    (sum, record) => sum + record.terms.acres,
+    0,
+  );
+  const biodiversityAction =
+    biodiversityProgram === undefined
+      ? undefined
+      : actions.find(
+          (action) =>
+            action.toolName === biodiversityProgram.enablingTool &&
+            action.available,
+        );
+  const fsaCrops = context.desks?.fsa?.crops ?? [];
+  const fsaSignupOpen = context.desks?.fsa?.signupWindowOpen === true;
   const rawHints: unknown = context.desks?.sales?.programHints;
   const programHints = (Array.isArray(rawHints) ? rawHints : [])
     .map((entry) => asRecord(entry))
@@ -562,6 +607,129 @@ export function ProgramsDesk({ context, actions, onOpenAction }: DeskProps) {
         <StatChip label="Leases / easements" value={leases} />
         <StatChip label="Open deadlines" value={openDeadlines} />
       </div>
+
+      {biodiversityProgram === undefined ? null : (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex flex-wrap items-center gap-2">
+              {biodiversityProgram.name}
+              <Badge variant="outline">{titleCase(biodiversityProgram.kind)}</Badge>
+              <span className={`text-[11px] font-normal ${MUTED}`}>
+                {titleCase(biodiversityProgram.practice.replaceAll('_', ' '))}
+              </span>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-1 text-xs">
+            <p className="flex flex-wrap items-baseline gap-x-2">
+              <span className="font-medium tabular-nums">
+                {biodiversityRecords.length} record
+                {biodiversityRecords.length === 1 ? '' : 's'}
+              </span>
+              <span className={MUTED}>
+                {biodiversityAcres} acres enrolled · {verifiedBiodiversity}{' '}
+                verified
+              </span>
+            </p>
+            <p className={MUTED}>
+              {biodiversityProgram.creditRatePerAcreYear}{' '}
+              {biodiversityProgram.creditUnit} per acre-year ·{' '}
+              {money(biodiversityProgram.creditPriceCents)} per{' '}
+              {biodiversityProgram.creditUnit} · registry{' '}
+              {money(biodiversityProgram.registryFeeCentsPerAcre)}/acre ·{' '}
+              {biodiversityProgram.contractYears}-year contract
+            </p>
+            <p className={MUTED}>
+              Eligible crops:{' '}
+              {biodiversityProgram.eligibleCropIds
+                .map((cropId) => titleCase(cropId))
+                .join(', ')}
+            </p>
+            {biodiversityAction === undefined ? null : (
+              <div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => onOpenAction(biodiversityAction.id)}
+                >
+                  {biodiversityAction.label}
+                </Button>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {fsaCrops.length === 0 ? null : (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex flex-wrap items-center gap-2">
+              FSA base and acreage evidence
+              <Badge variant={fsaSignupOpen ? 'secondary' : 'outline'}>
+                {fsaSignupOpen ? 'Signup open' : 'Signup closed'}
+              </Badge>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2 text-xs">
+            {fsaCrops.map((row) => (
+              <div key={row.crop} className="space-y-1 rounded border p-2">
+                <p className="flex flex-wrap items-baseline gap-2">
+                  <span className="font-medium">{titleCase(row.crop)}</span>
+                  <Badge variant="outline">
+                    {row.election ?? 'No election'}
+                  </Badge>
+                  <span className={MUTED}>
+                    {row.enrolled ? 'Enrolled' : 'Not enrolled'} ·{' '}
+                    {row.eligible ? 'eligible' : 'not eligible'}
+                  </span>
+                  <span className={MUTED}>
+                    APH <span className="tabular-nums">{row.aphYield}</span>{' '}
+                    bu/ac
+                  </span>
+                </p>
+                <p>
+                  Base <span className="tabular-nums">{row.baseAcres}</span> ac
+                  → planted{' '}
+                  <span className="tabular-nums">{row.plantedAcres}</span> ac
+                  <span className={`text-[10px] ${MUTED}`}>
+                    {' '}
+                    ({row.plantedSource.replaceAll('_', ' ')})
+                  </span>
+                </p>
+                <progress
+                  className="h-2 w-full"
+                  aria-label={`${row.crop} planted against base acres`}
+                  max={Math.max(1, row.baseAcres)}
+                  value={Math.min(row.plantedAcres, Math.max(1, row.baseAcres))}
+                />
+                {row.filedAcres === null ? (
+                  <p className="text-destructive">No acreage report filed</p>
+                ) : (
+                  <>
+                    <p>
+                      Filed <span className="tabular-nums">{row.filedAcres}</span>{' '}
+                      ac against planted{' '}
+                      <span className="tabular-nums">{row.plantedAcres}</span>{' '}
+                      ac
+                    </p>
+                    <progress
+                      className="h-2 w-full"
+                      aria-label={`${row.crop} filed against planted acres`}
+                      max={Math.max(1, row.plantedAcres)}
+                      value={Math.min(
+                        row.filedAcres,
+                        Math.max(1, row.plantedAcres),
+                      )}
+                    />
+                  </>
+                )}
+                <p className={MUTED}>
+                  Payment <span className="tabular-nums">{money(row.paymentCents)}</span>
+                </p>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
 
       {programHints.length === 0 ? null : (
         <Card>

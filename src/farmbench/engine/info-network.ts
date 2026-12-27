@@ -470,6 +470,62 @@ export function adviceObservation(
   };
 }
 
+/** Question class a published advice topic belongs to. */
+type AdviceTopicClass = 'weather' | 'market' | 'equipment' | 'yield';
+
+const ADVICE_TOPIC_CLASS: Readonly<Record<string, AdviceTopicClass>> = {
+  weather: 'weather',
+  heat: 'weather',
+  cold: 'weather',
+  storm: 'weather',
+  frost: 'weather',
+  price: 'market',
+  basis: 'market',
+  hta: 'market',
+  options: 'market',
+  supply_shock: 'market',
+  buyer_reputation: 'market',
+  equipment: 'equipment',
+  yield: 'yield',
+};
+
+/** How well a source kind answers one question class. */
+const ADVICE_KIND_FIT: Readonly<
+  Record<AdviceSourceKind, Partial<Record<AdviceTopicClass, 'fit' | 'partial'>>>
+> = {
+  neighbour: { market: 'partial', yield: 'partial', equipment: 'partial' },
+  extension: {
+    yield: 'fit',
+    market: 'partial',
+    equipment: 'partial',
+    weather: 'partial',
+  },
+  agronomist: { yield: 'fit', equipment: 'partial', market: 'partial' },
+  veterinarian: { yield: 'partial' },
+  lender: { market: 'fit' },
+  dealer: { equipment: 'fit' },
+  analyst: { market: 'fit' },
+  weather_service: { weather: 'fit' },
+};
+
+/** Per-source judgment of whether the question asked fits the source. */
+export type AdviceQuestionFit = 'fit' | 'partial' | 'off-topic' | 'unknown';
+
+/**
+ * Whether a source is the right one to ask about this topic: a published
+ * judgment from the source kind against the topic class. Never invents a fit
+ * for an uncatalogued topic.
+ */
+export function adviceQuestionFit(
+  sourceId: string,
+  topic: string,
+): AdviceQuestionFit {
+  const source = adviceSource(sourceId);
+  const topicClass = ADVICE_TOPIC_CLASS[topic];
+  if (topicClass === undefined) return 'unknown';
+  return ADVICE_KIND_FIT[source.kind][topicClass] ?? 'off-topic';
+}
+
 /** Returns the directional bias score published for a source. */
 export function adviceBiasScore(accuracy: number, bias: number): number {
   if (!Number.isFinite(accuracy) || !Number.isFinite(bias)) {

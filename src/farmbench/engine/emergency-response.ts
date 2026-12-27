@@ -867,6 +867,53 @@ export function incidentContainmentRate(state: FarmState): number {
   return Math.round((contained / incidents.length) * 100);
 }
 
+/** Letter grade plus plain words for the response recap. */
+export interface IncidentResponseGrade {
+  readonly letter: 'A' | 'B' | 'C' | 'D' | 'F';
+  readonly words: string;
+}
+
+/**
+ * Player-facing grade derived from the contained share. The engine publishes
+ * words beside the letter so a desk never invents its own banding: A when
+ * every incident is contained, down to F when none is. With no incident open,
+ * the farm reads A / no incident open.
+ */
+export function incidentResponseGrade(state: FarmState): IncidentResponseGrade {
+  const incidents = state.extendedSystems?.incidents ?? [];
+  if (incidents.length === 0) {
+    return { letter: 'A', words: 'No incident open' };
+  }
+  const rate = incidentContainmentRate(state);
+  if (rate >= 90) return { letter: 'A', words: 'Every incident contained' };
+  if (rate >= 75) return { letter: 'B', words: 'Most incidents contained' };
+  if (rate >= 50) return { letter: 'C', words: 'About half contained' };
+  if (rate > 0) return { letter: 'D', words: 'Few incidents contained' };
+  return { letter: 'F', words: 'No incident contained' };
+}
+
+/**
+ * Cents already posted to the ledger as unmitigated loss for one incident,
+ * summed from the incident's own once-keyed settlement postings.
+ */
+export function incidentPostedLossCents(
+  state: FarmState,
+  incidentId: string,
+): number {
+  const prefix = `settlement:incident-loss:${incidentId}:`;
+  let total = 0;
+  for (const posting of state.ledger.postings) {
+    if (posting.onceKey === undefined || !posting.onceKey.startsWith(prefix))
+      continue;
+    for (const entry of posting.entries) {
+      if (entry.accountId === 'losses' && entry.direction === 'debit') {
+        total += entry.amountCents;
+      }
+    }
+  }
+  return total;
+}
+
 /* ---------------- machine-fire paid recovery ------------------------- */
 
 /**

@@ -421,7 +421,9 @@ export function counterpartyCauses(
         kind: 'donation',
         ...(gain === undefined ? {} : { delta: gain }),
         source: 'donation',
-        ...(amountCents === undefined ? {} : { detail: money(amountCents) }),
+        ...(amountCents === undefined
+          ? { detail: 'amount not published' }
+          : { detail: money(amountCents) }),
       });
     }
   }

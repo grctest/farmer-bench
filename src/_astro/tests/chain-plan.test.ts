@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { EntityRecordView } from '../src/api/types.ts';
 import {
   breakPlan,
+  buildChainListing,
   buildChains,
   coincidentOrigins,
   complaintBreakPlan,
@@ -40,6 +41,22 @@ const records: EntityRecordView[] = [
 ];
 
 describe('chain plan', () => {
+  test('returns the pre-slice origin total beside a capped list', () => {
+    const listing = buildChainListing(
+      [
+        { kind: 'field', id: 'F-1', carriers: [{ field: 'lotId', targetId: 'L-1' }] },
+        { kind: 'lot', id: 'L-1' },
+        { kind: 'field', id: 'F-2', carriers: [{ field: 'lotId', targetId: 'L-2' }] },
+        { kind: 'lot', id: 'L-2' },
+        { kind: 'field', id: 'F-3', carriers: [{ field: 'lotId', targetId: 'L-3' }] },
+        { kind: 'lot', id: 'L-3' },
+      ],
+      { limit: 1 },
+    );
+    expect(listing.chains).toHaveLength(1);
+    expect(listing.total).toBe(3);
+  });
+
   test('draws a hop only from a persisted carrier, never from a shared day', () => {
     const chains = buildChains([
       { kind: 'machine', id: 'M-1', fields: { severity: 'high', day: 7 } },

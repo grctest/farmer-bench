@@ -44,6 +44,8 @@ export interface FsaPaymentReadout {
   readonly plantedAcres: number;
   readonly plantedSource: 'standing' | 'field_history' | 'base_acres';
   readonly filedAcres: number | null;
+  /** Payment yield (APH) per acre the programme uses for the crop. */
+  readonly paymentYieldBuPerAcre: number;
   readonly referenceCentsPerUnit: number;
   readonly spotCentsPerUnit: number;
   readonly benchmarkCentsPerAcre: number;
@@ -125,6 +127,7 @@ export function fsaPaymentReadout(
     plantedAcres: evidence.acres,
     plantedSource: evidence.source,
     filedAcres: filed?.filedAcres ?? null,
+    paymentYieldBuPerAcre: aphYield,
     referenceCentsPerUnit: referenceCents,
     spotCentsPerUnit: spot,
     benchmarkCentsPerAcre: benchmark,

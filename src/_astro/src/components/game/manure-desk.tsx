@@ -566,7 +566,9 @@ function CompostPanel({
               <div className="flex flex-wrap items-center gap-1">
                 <span className="font-semibold" title={windrow.id}>
                   {plainId(windrow.id)}
-                  <span className={`ml-1 text-[10px] ${MUTED}`}>{windrow.id}</span>
+                  <span className={`ml-1 text-[10px] ${MUTED}`}>
+                    {windrow.id}
+                  </span>
                 </span>
                 <Badge
                   variant={
@@ -847,11 +849,38 @@ function CompliancePanel({
               ? 'none charged'
               : `${money(hub.mmp.overduePenaltyCents)} charged`}
           </dd>
+          {hub.mmp.initialFilingFeeQuoteCents === undefined ? null : (
+            <>
+              <dt className={MUTED}>Initial filing quote</dt>
+              <dd className="text-right tabular-nums">
+                {money(hub.mmp.initialFilingFeeQuoteCents)}
+              </dd>
+            </>
+          )}
+          {hub.mmp.annualFeeQuoteCents === undefined ? null : (
+            <>
+              <dt className={MUTED}>Annual fee quote</dt>
+              <dd className="text-right tabular-nums">
+                {money(hub.mmp.annualFeeQuoteCents)}
+                {hub.mmp.annualFeeCentsPerAu === undefined
+                  ? ''
+                  : ` · ${money(hub.mmp.annualFeeCentsPerAu)}/AU`}
+                {hub.mmp.annualFeeMinCents === undefined ||
+                hub.mmp.annualFeeCapCents === undefined
+                  ? ''
+                  : ` (min ${money(hub.mmp.annualFeeMinCents)}, cap ${money(hub.mmp.annualFeeCapCents)})`}
+              </dd>
+            </>
+          )}
+          {hub.mmp.annualFeeDueCents === undefined ? null : (
+            <>
+              <dt className={MUTED}>Annual fee arrears</dt>
+              <dd className="text-right tabular-nums">
+                {money(hub.mmp.annualFeeDueCents)}
+              </dd>
+            </>
+          )}
         </dl>
-        <NotPublished
-          field="Fee quote"
-          reason="The MMP status read quotes the current initial and annual fee with its minimum and cap."
-        />
       </div>
       <div className="rounded border p-2 text-xs">
         <h4 className={LABEL}>Deadlines</h4>
@@ -897,10 +926,27 @@ function CompliancePanel({
           {hub.mmp.recordCount} application records · retain through year{' '}
           {hub.mmp.lastFiling?.retainedThroughYearIndex ?? 'not published'}
         </p>
-        <NotPublished
-          field="Construction review"
-          reason="The MMP status read reports whether a construction permit review applies at the current AU."
-        />
+        {hub.mmp.constructionPermitRequired === undefined ? (
+          <NotPublished
+            field="Construction permit review"
+            reason="The MMP status read does not report a construction permit review for this farm."
+          />
+        ) : (
+          <p>
+            Construction permit review:{' '}
+            {hub.mmp.constructionPermitRequired ? 'required' : 'not required'}
+            {hub.mmp.effectiveAnimalUnits === undefined
+              ? ''
+              : ` at ${hub.mmp.effectiveAnimalUnits} AU`}
+            {hub.mmp.constructionPermitAuThreshold === undefined
+              ? ''
+              : ` (threshold ${hub.mmp.constructionPermitAuThreshold} AU)`}
+            {hub.mmp.constructionPermitFeeQuoteCents === undefined
+              ? ''
+              : ` · fee quote ${money(hub.mmp.constructionPermitFeeQuoteCents)}`}
+            .
+          </p>
+        )}
       </div>
       <div className="rounded border p-2 text-xs">
         <h4 className={LABEL}>Winter-spread variance</h4>
@@ -1173,6 +1219,49 @@ function WasteBoard({
             })}
           </div>
         )}
+        {(hub?.carcass ?? []).length === 0 ? null : (
+          <section className="space-y-1">
+            <h4 className={LABEL}>Dead stock</h4>
+            <ul aria-label="Dead stock" className="space-y-1 text-xs">
+              {(hub?.carcass ?? []).map((row) => {
+                const action = actions.find(
+                  (candidate) => candidate.toolName === row.enablingTool,
+                );
+                return (
+                  <li key={row.herdId} className="rounded border p-1.5">
+                    <p className="flex flex-wrap items-baseline gap-2">
+                      <span title={row.herdId}>{plainId(row.herdId)}</span>
+                      <Badge
+                        variant={row.disposed ? 'secondary' : 'destructive'}
+                      >
+                        {row.disposed ? 'disposed' : 'not disposed'}
+                      </Badge>
+                      <span className={MUTED}>
+                        died day {row.deathDay} · {row.daysSinceDeath} day
+                        {row.daysSinceDeath === 1 ? '' : 's'} since death
+                      </span>
+                      <span className="ml-auto tabular-nums">
+                        {row.deadlineHours} h disposal deadline
+                      </span>
+                    </p>
+                    {row.disposed || action === undefined ? null : (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="mt-1"
+                        disabled={!action.available}
+                        title={action.reason ?? action.description}
+                        onClick={() => open(action.id, {})}
+                      >
+                        {action.label}
+                      </Button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
         <section className="space-y-1">
           <h4 className={LABEL}>Penalty history</h4>
           {penalties.length === 0 ? (
@@ -1249,16 +1338,25 @@ export function ManureDesk({
   const mmpAu = hub?.mmp.lastFiling?.animalUnitCapacity;
   const mmpFeeCents = hub?.mmp.lastFiling?.feeCents;
   const structures = manureRecords.filter((r) => STRUCTURE_KIND.test(r.kind));
-  let storedVolume = 0;
+  const volumeByUnit = new Map<string | undefined, number>();
   let daysToFull: number | undefined;
   for (const record of manureRecords) {
     const facts = factsFor(record, context);
     const volume = numeric(pick(facts, /volume|stored/i));
-    if (volume !== undefined) storedVolume += volume;
+    if (volume !== undefined) {
+      const unitValue =
+        pick(facts, /^unit$/i) ?? pick(facts, /volume.*unit|unit$/i);
+      const unit =
+        typeof unitValue === 'string' && unitValue.length > 0
+          ? unitValue
+          : undefined;
+      volumeByUnit.set(unit, (volumeByUnit.get(unit) ?? 0) + volume);
+    }
     const days = numeric(pick(facts, /days.?to.?full|days.?until.?full/i));
     if (days !== undefined)
       daysToFull = daysToFull === undefined ? days : Math.min(daysToFull, days);
   }
+  const volumeEntries = [...volumeByUnit.entries()];
   const wasteDuties = [...context.deadlines, ...context.alerts].filter(
     (entry) => WASTE_DUTY.test(dutyText(entry)),
   ).length;
@@ -1310,11 +1408,17 @@ export function ManureDesk({
         <Badge variant="secondary">
           Manure structures: {structures.length}
         </Badge>
-        {storedVolume > 0 ? (
+        {volumeEntries.length === 0 ? null : (
           <Badge variant="secondary">
-            Stored volume: {round(storedVolume)}
+            Stored volume:{' '}
+            {volumeEntries
+              .map(
+                ([unit, value]) =>
+                  `${round(value)}${unit === undefined ? '' : ` ${unit}`}`,
+              )
+              .join(' + ')}
           </Badge>
-        ) : null}
+        )}
         {daysToFull === undefined ? null : (
           <Badge variant="secondary">Days to full: {round(daysToFull)}</Badge>
         )}
@@ -1497,8 +1601,12 @@ export function ManureDesk({
                               onClick={() => setSelected(record)}
                               className="flex w-full flex-wrap items-baseline gap-2 rounded px-2 py-1 text-left text-xs hover:bg-muted aria-pressed:bg-muted"
                             >
-                              <span title={record.id}>{plainId(record.id)}</span>
-                              <span className={`text-[10px] ${MUTED}`}>{record.id}</span>
+                              <span title={record.id}>
+                                {plainId(record.id)}
+                              </span>
+                              <span className={`text-[10px] ${MUTED}`}>
+                                {record.id}
+                              </span>
                               {record.label === undefined ? null : (
                                 <span className={MUTED}>{record.label}</span>
                               )}

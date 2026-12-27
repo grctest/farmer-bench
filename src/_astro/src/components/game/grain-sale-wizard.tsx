@@ -215,6 +215,16 @@ export function GrainSaleWizard({
                     <span className="text-muted-foreground">
                       {entry.grade ?? 'ungraded'}
                     </span>
+                    {entry.pledged === true && entry.lienReleased !== true ? (
+                      <Badge variant="destructive">
+                        lien held
+                        {entry.lienTool === undefined
+                          ? ''
+                          : ` · ${titleCase(entry.lienTool.replaceAll('_', ' '))}`}
+                      </Badge>
+                    ) : entry.lienReleased === true ? (
+                      <Badge variant="secondary">lien released</Badge>
+                    ) : null}
                     <span className="ml-auto tabular-nums">
                       {money(entry.netQuoteCentsPerUnit)}/{entry.unit}
                     </span>

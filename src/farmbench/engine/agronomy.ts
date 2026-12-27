@@ -628,6 +628,24 @@ export function fieldMoaResistance(
   workOrders: readonly WorkOrderState[],
   fieldId: string,
 ): number {
+  return fieldMoaResistanceDetail(workOrders, fieldId).peak;
+}
+
+/** Peak resistance plus the trailing same-mode streak that moves it. */
+export interface FieldMoaResistanceDetail {
+  readonly peak: number;
+  /** Last completed spray mode on the field, when any exists. */
+  readonly lastMode?: string;
+  /** Consecutive completed passes of `lastMode` in the current crop year. */
+  readonly sameModeStreak: number;
+  /** Current resistance factor for `lastMode`. */
+  readonly lastModeResistance: number;
+}
+
+export function fieldMoaResistanceDetail(
+  workOrders: readonly WorkOrderState[],
+  fieldId: string,
+): FieldMoaResistanceDetail {
   const resistance = new Map<string, number>();
   const { currentYear, orders: priorOrders } = priorYearSpraysByMode(
     workOrders,
@@ -732,7 +750,13 @@ export function fieldMoaResistance(
   for (const factor of resistance.values()) {
     peak = Math.max(peak, factor);
   }
-  return peak;
+  return {
+    peak,
+    ...(lastMode === undefined ? {} : { lastMode }),
+    sameModeStreak: streak,
+    lastModeResistance:
+      lastMode === undefined ? 0 : (resistance.get(lastMode) ?? 0),
+  };
 }
 
 declare module './ledger.ts' {
@@ -1978,7 +2002,7 @@ export function createAgronomySystem(
             ? { targetPlantsPerAcre: replantTarget }
             : {}),
           ...(crustRain48hMm > 0.01 ? { crustRain48hMm } : {}),
-          ...(replantRecommended ? { replantRecommended: true } : {}),
+          replantRecommended,
           ...(floweringHotDays > 0 ? { floweringHotDays } : {}),
           ...(hailFieldIntensity > 0
             ? { hailDamagePct: (1 - hailQualityFactor) * 100 }

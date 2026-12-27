@@ -55,6 +55,14 @@ export function WorkforcePanel({
   const workers = context.workers.map(asRecord);
   const hired = workers.filter((worker) => worker['owner'] !== true);
   const owner = workers.find((worker) => worker['owner'] === true);
+  const automationLabour = asRecord(
+    asRecord(asRecord(asRecord(context.desks)['infrastructure'])['automation'])[
+      'labour'
+    ],
+  );
+  const hoursSaved = automationLabour['hoursSavedPerDay'];
+  const hoursStillRequired = automationLabour['hoursStillRequiredPerDay'];
+  const hoursNet = automationLabour['netHoursSavedPerDay'];
   const tools = SHORTCUTS.map((name) =>
     context.tools.find((tool) => tool.name === name),
   ).filter(isDefined);
@@ -79,6 +87,22 @@ export function WorkforcePanel({
               : 'hours not published'}{' '}
             · span {String(owner['spanUsed'] ?? '?')} /{' '}
             {String(owner['spanLimit'] ?? '?')} · 0¢/hr, unpaid
+          </p>
+        )}
+        {typeof hoursSaved !== 'number' &&
+        typeof hoursStillRequired !== 'number' ? null : (
+          <p className="rounded border px-2 py-1.5 text-xs">
+            Automation:{' '}
+            {typeof hoursSaved === 'number'
+              ? `${hoursSaved} h/day saved`
+              : 'saved hours not published'}
+            {' · '}
+            {typeof hoursStillRequired === 'number'
+              ? `${hoursStillRequired} h/day still needed`
+              : 'remaining hours not published'}
+            {typeof hoursNet === 'number'
+              ? ` · net ${hoursNet} h/day`
+              : ''}
           </p>
         )}
         {hired.length === 0 ? (

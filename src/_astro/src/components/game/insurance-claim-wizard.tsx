@@ -45,10 +45,15 @@ export function InsuranceClaimWizard({
       : Object.entries(policy.fields).find(([key]) => /acre/i.test(key));
   const defaultAcres = typeof acreField?.[1] === 'number' ? acreField[1] : 0;
   const insuredAcres = policyInsuredAcres(policy);
-  const acresValue = Math.min(
-    acres ?? defaultAcres,
-    insuredAcres ?? Number.POSITIVE_INFINITY,
+  const deskPolicy = context.desks?.insurance?.policies.find(
+    (entry) => entry.policyId === policy?.id,
   );
+  const plantedAcres = deskPolicy?.plantedAcres;
+  const acreCap = Math.min(
+    insuredAcres ?? Number.POSITIVE_INFINITY,
+    plantedAcres ?? Number.POSITIVE_INFINITY,
+  );
+  const acresValue = Math.min(acres ?? defaultAcres, acreCap);
   const matches = actions.filter((entry) =>
     CLAIM_ACTION.test(`${entry.toolName} ${entry.label}`),
   );
@@ -59,11 +64,19 @@ export function InsuranceClaimWizard({
     (cropLoss?.available === true
       ? cropLoss
       : (matches.find((entry) => entry.available) ?? cropLoss ?? matches[0]));
+  const noticeDays = context.desks?.insurance?.claimNoticeDays;
   const input: InsurancePlanInput = {
     policy,
     acres: acresValue,
     cause,
     ...(action === undefined ? {} : { action }),
+    ...(noticeDays === undefined ? {} : { claimNoticeDays: noticeDays }),
+    ...(deskPolicy?.claimNoticeMet === undefined
+      ? {}
+      : { claimNoticeMet: deskPolicy.claimNoticeMet }),
+    ...(deskPolicy?.claimTimelinessReason === undefined
+      ? {}
+      : { claimTimelinessReason: deskPolicy.claimTimelinessReason }),
   };
   const plan = insurancePlan(input);
   const canNext = state.step === 0 ? policy !== undefined : cause !== undefined;
@@ -120,6 +133,13 @@ export function InsuranceClaimWizard({
                       'This claim action is not available in this phase.'}
                   </p>
                 ) : null}
+                {plan.duplicateClaim === undefined ? null : (
+                  <p className="text-destructive">
+                    Already filed - {titleCase(plan.duplicateClaim.key)}:{' '}
+                    {plan.duplicateClaim.value}. A second claim is refused
+                    until it settles.
+                  </p>
+                )}
                 {plan.warnings.map((warning, index) => (
                   <p key={`${index}-${warning}`} className="text-destructive">
                     {warning}
@@ -215,14 +235,16 @@ export function InsuranceClaimWizard({
               id="claim-acres"
               type="number"
               min={0}
-              {...(insuredAcres === undefined ? {} : { max: insuredAcres })}
+              {...(Number.isFinite(acreCap) ? { max: acreCap } : {})}
               className="w-24"
               value={String(acresValue)}
               onChange={(event) =>
                 setAcres(
                   Math.min(
                     Math.max(0, Number(event.target.value)),
-                    insuredAcres ?? Number.POSITIVE_INFINITY,
+                    Number.isFinite(acreCap)
+                      ? acreCap
+                      : Number.POSITIVE_INFINITY,
                   ),
                 )
               }
@@ -232,6 +254,12 @@ export function InsuranceClaimWizard({
             <p className="text-[11px] text-muted-foreground">
               The policy insures {insuredAcres} acres; the claim is bounded to
               that coverage.
+            </p>
+          )}
+          {plantedAcres === undefined ? null : (
+            <p className="text-[11px] text-muted-foreground">
+              FSA planted evidence reports {plantedAcres} acres; the claim is
+              also bounded to the planted acres.
             </p>
           )}
           <label

@@ -51,6 +51,21 @@ export interface PowerState {
   readonly exportCreditSequence?: number;
   /** Credit sequence consumed by the last export settlement. */
   readonly lastExportSequence?: number;
+  /** Nights elapsed in the current outage, for the restoration receipt. */
+  readonly outageNights?: number;
+  /** Generator litres burned so far in the current outage. */
+  readonly outageFuelUsedL?: number;
+  /** Fuel delivery cost posted so far in the current outage. */
+  readonly outageFuelCostCents?: number;
+  /** Receipt for the most recently restored outage. */
+  readonly lastOutage?: {
+    readonly cause: string;
+    readonly nights: number;
+    readonly generatorFuelUsedL: number;
+    readonly fuelCostCents: number;
+    readonly endedYearIndex: number;
+    readonly endedDay: number;
+  };
 }
 
 /** Published engine-derived net-metering tariff (cents per exported kWh). */
@@ -337,6 +352,15 @@ export function reportGridOutage(
           autoTransfer: prior?.autoTransfer ?? false,
           outageDaysRemaining,
           cause: causeToStore,
+          // A fresh report starts a new outage receipt window; an extend keeps
+          // the running night/fuel counters.
+          ...(!extend
+            ? {
+                outageNights: 0,
+                outageFuelUsedL: 0,
+                outageFuelCostCents: 0,
+              }
+            : {}),
         },
       },
     }),
@@ -431,6 +455,10 @@ export function advancePowerNight(state: FarmState): FarmState {
           ],
         )
       : state.ledger;
+  const nextNightCount = (power.outageNights ?? 0) + 1;
+  const fuelUsedTotal =
+    Math.round(((power.outageFuelUsedL ?? 0) + litres) * 100) / 100;
+  const fuelCostTotal = (power.outageFuelCostCents ?? 0) + costCents;
   const next: PowerState = {
     ...(remaining === 0 ? withoutCause : power),
     outageDaysRemaining: remaining,
@@ -439,6 +467,25 @@ export function advancePowerNight(state: FarmState): FarmState {
       0,
       Math.round((power.generatorFuelL - litres) * 100) / 100,
     ),
+    ...(remaining === 0
+      ? {
+          lastOutage: {
+            cause: power.cause ?? 'unspecified',
+            nights: nextNightCount,
+            generatorFuelUsedL: fuelUsedTotal,
+            fuelCostCents: fuelCostTotal,
+            endedYearIndex: state.clock.yearIndex,
+            endedDay: state.clock.day,
+          },
+          outageNights: 0,
+          outageFuelUsedL: 0,
+          outageFuelCostCents: 0,
+        }
+      : {
+          outageNights: nextNightCount,
+          outageFuelUsedL: fuelUsedTotal,
+          outageFuelCostCents: fuelCostTotal,
+        }),
   };
   const fuelExhausted =
     !next.gridUp &&

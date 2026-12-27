@@ -387,6 +387,15 @@ describe('droughtBand', () => {
     });
   });
 
+  test('reads the per-field drought severity published on the field row', () => {
+    expect(droughtBand([{ droughtSeverity: 0.25 }])).toEqual({
+      pctOfNormal: 75,
+      source: 'droughtSeverity',
+      tone: 'warning',
+      label: 'Moderate drought',
+    });
+  });
+
   test('is muted with no drought field', () => {
     expect(droughtBand([])).toEqual({ tone: 'muted' });
   });
@@ -634,6 +643,23 @@ describe('assetWatchRows', () => {
         pausedWorkOrderIds: [],
       },
     ]);
+  });
+
+  test('keeps the engine year-aware due countdown when published', () => {
+    const rows = assetWatchRows([
+      {
+        assetId: 'IF-1',
+        kind: 'pump',
+        condition: 60,
+        serviceState: 'degraded',
+        affects: ['irrigation'],
+        pausedWorkOrderIds: [],
+        dueDay: 300,
+        daysUntilDue: -70,
+      },
+    ]);
+    expect(rows[0]?.daysUntilDue).toBe(-70);
+    expect(rows[0]?.dueDay).toBe(300);
   });
 
   test('drops rows without an id, condition or known service state', () => {

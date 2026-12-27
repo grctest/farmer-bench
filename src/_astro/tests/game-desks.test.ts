@@ -1680,7 +1680,8 @@ describe('disaster desk', () => {
         ],
         response: {
           advisory: true,
-          gradePublished: false,
+          gradePublished: true,
+          grade: { letter: 'C', words: 'About half contained' },
           containmentRatePct: 50,
           incidents: [],
           enablingTool: 'respond_to_incident',
@@ -1715,6 +1716,7 @@ describe('disaster desk', () => {
     expect(text).toContain('pasture_records');
     expect(text).toContain('missing');
     expect(text).toContain('Advisory - no payment and no loss removed');
+    expect(text).toContain('About half contained');
     expect(text).toContain('Not published');
     expect(text).toContain('Damage receipt');
   });
@@ -1860,5 +1862,24 @@ describe('power panel reserve honesty', () => {
     ).document.body.textContent;
     expect(text).toContain('Nights of backup: Not published');
     expect(text).not.toContain('0 h');
+  });
+
+  test('paused automation badges lead with the asset kind, id in the title', () => {
+    const window = render(
+      createElement(PowerPanel, {
+        machines: [],
+        records: [],
+        powerSeam: {
+          ...seam,
+          generatorReserveHours: 12,
+          pausedAutomation: [
+            { assetId: 'AUTO-1', kind: 'auto_feeder', loadKw: 3 },
+          ],
+        },
+      }),
+    );
+    const text = window.document.body.textContent ?? '';
+    expect(text).toContain('Auto Feeder');
+    expect(window.document.body.innerHTML).toContain('title="AUTO-1"');
   });
 });

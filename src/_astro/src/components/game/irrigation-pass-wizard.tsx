@@ -177,10 +177,27 @@ export function IrrigationPassWizard({
           0,
           Math.round((fieldCapacityMm - soilWaterMm) * 10) / 10,
         );
+  const adviceRaw = asRecord(fieldRow['irrigationAdvice']);
+  const advisedMm =
+    typeof adviceRaw['advisedMm'] === 'number' &&
+    Number.isFinite(adviceRaw['advisedMm'])
+      ? adviceRaw['advisedMm']
+      : undefined;
+  const adviceSensorDerived = adviceRaw['sensorDerived'] === true;
+  const adviceSensorCount =
+    typeof adviceRaw['sensorCount'] === 'number'
+      ? adviceRaw['sensorCount']
+      : undefined;
+  const adviceConfidencePct =
+    typeof adviceRaw['confidencePct'] === 'number'
+      ? adviceRaw['confidencePct']
+      : undefined;
   const defaultMm =
-    deficitMm === undefined || deficitMm <= 0
-      ? 12
-      : Math.min(100, Math.round(deficitMm * 10) / 10);
+    advisedMm !== undefined && advisedMm > 0
+      ? advisedMm
+      : deficitMm === undefined || deficitMm <= 0
+        ? 12
+        : Math.min(100, Math.round(deficitMm * 10) / 10);
   const mm = mmOverride ?? defaultMm;
   const budget = asRecord(fieldRow['waterBudget']);
   const stage = stageWindow(fieldRow);
@@ -503,6 +520,27 @@ export function IrrigationPassWizard({
               },
             ]),
         { label: 'Depth', value: `${appliedMm} mm` },
+        ...(advisedMm === undefined
+          ? []
+          : [
+              {
+                label: 'Advice',
+                value: [
+                  `${advisedMm} mm`,
+                  adviceSensorDerived
+                    ? `sensor-derived (${adviceSensorCount ?? 1} live sensor${adviceSensorCount === 1 ? '' : 's'})`
+                    : 'farm estimate band - no live soil sensor',
+                  adviceConfidencePct === undefined
+                    ? undefined
+                    : `${adviceConfidencePct}% confidence`,
+                ]
+                  .filter(isDefined)
+                  .join(' · '),
+                tone: (adviceSensorDerived ? 'success' : 'muted') as
+                  | 'success'
+                  | 'muted',
+              },
+            ]),
         {
           label: 'Max depth',
           value: [

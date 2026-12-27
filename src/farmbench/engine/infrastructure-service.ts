@@ -99,6 +99,26 @@ export function infrastructureOverdueDays(
 }
 
 /**
+ * Year-aware whole days until the asset's inspection deadline (negative when
+ * overdue). Purpose: a desk countdown must not subtract day-of-year from
+ * day-of-year across a New Year boundary. Owner: infrastructure.
+ */
+export function infrastructureDaysUntilDue(
+  state: FarmState,
+  asset: InfrastructureAssetState,
+): number {
+  const origin =
+    asset.lastInspectedYearIndex ??
+    asset.registeredYearIndex ??
+    state.clock.yearIndex - 1;
+  return -(
+    (state.clock.yearIndex - origin) * 365 +
+    state.clock.day -
+    asset.dueDay
+  );
+}
+
+/**
  * Condition-derived service factor for an advertised infrastructure service.
  * Purpose: a failed or worn asset must derate the dependent service read from
  * persisted state rather than only emitting a notice. Owner: infrastructure.

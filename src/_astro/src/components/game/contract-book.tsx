@@ -940,6 +940,13 @@ function NegotiationSessionCard({
               Settle sale
             </button>
           ) : null}
+          {session.status === 'accepted' &&
+          !canSettle &&
+          settleReason !== undefined ? (
+            <span className={`self-center text-[10px] ${MUTED}`}>
+              {settleReason}
+            </span>
+          ) : null}
           {canReopen ? (
             <button
               type="button"
@@ -1072,6 +1079,19 @@ export function ContractBook({
           {openSessions} negotiating
         </span>
       </div>
+      {book.buyerDefaultHaircutPct === undefined ? null : (
+        <p className={`text-[11px] ${MUTED}`}>
+          Buyer default terms:{' '}
+          {Math.round(book.buyerDefaultHaircutPct * 100)}% haircut
+          {book.buyerDefaultCollectionDelayDays === undefined
+            ? ''
+            : `, ${book.buyerDefaultCollectionDelayDays}-day collection delay`}
+          {book.buyerDefaultCollectionRecoveryPct === undefined
+            ? ''
+            : `, ${Math.round(book.buyerDefaultCollectionRecoveryPct * 100)}% recovered on collection`}
+          .
+        </p>
+      )}
       <div
         role="tablist"
         aria-label="Contract book sections"

@@ -279,16 +279,26 @@ function buildFromOrigin(
  * carrier is silently dropped. Chains are ranked by published symptoms, then
  * by reach, and capped; the list fallback keeps every hop readable.
  */
-export function buildChains(
+export interface ChainListing {
+  readonly chains: ChainView[];
+  /** Total ranked origins before the display cap was applied. */
+  readonly total: number;
+}
+
+/**
+ * One chain per origin plus the pre-slice total, so a capped board can say
+ * "showing N of M" instead of silently dropping origins.
+ */
+export function buildChainListing(
   records: readonly EntityRecordView[],
   options: ChainBuildOptions = {},
-): ChainView[] {
+): ChainListing {
   const byId = new Map<string, EntityRecordView>();
   for (const record of records) {
     if (!byId.has(record.id)) byId.set(record.id, record);
   }
   const edges = edgesOf(records);
-  if (edges.length === 0) return [];
+  if (edges.length === 0) return { chains: [], total: 0 };
   const outgoing = new Map<string, Edge[]>();
   const incoming = new Map<string, number>();
   for (const edge of edges) {
@@ -327,15 +337,25 @@ export function buildChains(
     chains.push(chain);
     for (const node of chain.nodes) cycleSeen.add(node.id);
   }
-  return chains
-    .sort((left, right) => {
-      const symptoms = right.symptomIds.length - left.symptomIds.length;
-      if (symptoms !== 0) return symptoms;
-      const hops = right.hops.length - left.hops.length;
-      if (hops !== 0) return hops;
-      return left.originId.localeCompare(right.originId);
-    })
-    .slice(0, options.limit ?? DEFAULT_CHAIN_LIMIT);
+  const ranked = chains.sort((left, right) => {
+    const symptoms = right.symptomIds.length - left.symptomIds.length;
+    if (symptoms !== 0) return symptoms;
+    const hops = right.hops.length - left.hops.length;
+    if (hops !== 0) return hops;
+    return left.originId.localeCompare(right.originId);
+  });
+  return {
+    chains: ranked.slice(0, options.limit ?? DEFAULT_CHAIN_LIMIT),
+    total: ranked.length,
+  };
+}
+
+/** One chain per origin, capped to the display limit (see buildChainListing). */
+export function buildChains(
+  records: readonly EntityRecordView[],
+  options: ChainBuildOptions = {},
+): ChainView[] {
+  return buildChainListing(records, options).chains;
 }
 
 export interface HopInspection {

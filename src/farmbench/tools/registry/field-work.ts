@@ -307,6 +307,11 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             if (
               !carryoverPlantBackMet(field.herbicideCarryover ?? 0, elapsed)
             ) {
+              const remainingDays = Math.max(0, requiredDays - elapsed);
+              const waitUntilAbsolute =
+                lastChemicalOrdinal === undefined
+                  ? undefined
+                  : lastChemicalOrdinal + requiredDays;
               return {
                 state,
                 code: 'PRECONDITION_FAILED',
@@ -317,6 +322,15 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
                     'herbicide carryover plant-back interval has not elapsed',
                   requiredDays,
                   elapsedDays: Math.max(0, elapsed),
+                  remainingDays,
+                  ...(waitUntilAbsolute === undefined
+                    ? {}
+                    : {
+                        waitUntilYearIndex: Math.floor(
+                          (waitUntilAbsolute - 1) / 365,
+                        ),
+                        waitUntilDay: ((waitUntilAbsolute - 1) % 365) + 1,
+                      }),
                   carryover: field.herbicideCarryover ?? 0,
                   enablingTool: 'advance_one_day',
                 },

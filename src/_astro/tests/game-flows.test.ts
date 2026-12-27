@@ -41,6 +41,7 @@ describe('game flow primitives', () => {
     expect(text).toContain('estimate');
     expect(text).toContain('Gross');
     expect(text).toContain('$110.00');
+    expect(text).toContain('blocked');
     expect(text).toContain('Prices move until settlement.');
     const settled = textOf(
       createElement(PreviewPanel, {

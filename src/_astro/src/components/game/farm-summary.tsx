@@ -330,6 +330,16 @@ export function Hud({
                     {view.day}
                   </Badge>
                 </div>
+                {context.session.rulesetId === undefined ? null : (
+                  <p className="text-[11px] text-muted-foreground">
+                    {/realism/i.test(context.session.rulesetId)
+                      ? 'Zones and cells are simulated in Realism seasons.'
+                      : 'Standard seasons use whole-field values; zones and cells are not simulated.'}{' '}
+                    <a href="/settings" className="underline">
+                      Season setup
+                    </a>
+                  </p>
+                )}
                 {context.calendar === undefined ? null : (
                   <SeasonJourney calendar={context.calendar} />
                 )}
@@ -361,17 +371,59 @@ export function Hud({
                   </p>
                 )}
                 <GuardStrip guards={context.guards} />
+                {(() => {
+                  const missed = (context.parlourCrew ?? []).filter(
+                    (row) => row.milkingsMissed > 0,
+                  );
+                  if (missed.length === 0) return null;
+                  return (
+                    <p className="rounded border border-warning/50 bg-warning/10 px-2 py-1 text-[11px]">
+                      Milking due: {missed.length} herd
+                      {missed.length === 1 ? '' : 's'} -
+                      {missed
+                        .map(
+                          (row) =>
+                            ` ${row.herdId} ${row.milkingsDone}/${row.milkingsDue} done, ${row.milkingsMissed} missed`,
+                        )
+                        .join(';')}
+                    </p>
+                  );
+                })()}
                 {(context.weather?.days ?? []).length === 0 &&
                 context.desks?.weather?.climate === undefined ? null : (
                   <WeatherStrip
                     weather={context.weather}
                     climate={context.desks?.weather?.climate}
+                    fields={context.fields}
                   />
                 )}
               </div>
             </details>
           </div>
         </div>
+        {powerSeam === undefined ? null : (
+          <p
+            className={`rounded border px-2 py-1 text-[11px] ${
+              powerSeam.gridUp
+                ? 'text-muted-foreground'
+                : 'border-destructive/50 text-destructive'
+            }`}
+          >
+            Utilities:{' '}
+            {powerSeam.gridUp
+              ? 'grid up'
+              : `grid DOWN${powerSeam.cause === undefined ? '' : ` (${powerSeam.cause})`}`}
+            {powerSeam.gridUp
+              ? ''
+              : ` · ${powerSeam.outageDaysRemaining} day(s) left`}
+            {powerSeam.nightsLeft === undefined
+              ? ''
+              : ` · ~${powerSeam.nightsLeft} backup nights`}
+            {powerSeam.pausedAutomation.length === 0
+              ? ''
+              : ` · ${powerSeam.pausedAutomation.length} automation paused`}
+          </p>
+        )}
         {context.session.observability === undefined ||
         context.session.observability === 'full' ? null : (
           <p className="rounded border border-warning/50 bg-warning/10 px-2 py-1 text-[11px]">

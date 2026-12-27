@@ -3,6 +3,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { asRecord } from '@/game/format.ts';
+import { toolLabel } from '@/game/tool-labels';
+import { money } from '@/lib/format';
 import { CoverageReceipt } from './coverage-receipt';
 import type { DeskProps } from './desk-types';
 
@@ -14,9 +16,9 @@ type CapacityView = NonNullable<TurnContext['capacity']>;
 export interface PausedOrderRow {
   readonly id: string;
   readonly status: string;
-  readonly pausedDays: number;
-  readonly overdueDays: number;
-  readonly overdueBumps: number;
+  readonly pausedDays?: number;
+  readonly overdueDays?: number;
+  readonly overdueBumps?: number;
   readonly bumpCap?: number;
   readonly autoCancelDays?: number;
   readonly machineHoldRemainingDays?: number;
@@ -38,12 +40,15 @@ export function pausedOrderRows(carryover: unknown): PausedOrderRow[] {
     rows.push({
       id: entry['id'],
       status: typeof entry['status'] === 'string' ? entry['status'] : 'unknown',
-      pausedDays:
-        typeof entry['pausedDays'] === 'number' ? entry['pausedDays'] : 0,
-      overdueDays:
-        typeof entry['overdueDays'] === 'number' ? entry['overdueDays'] : 0,
-      overdueBumps:
-        typeof entry['overdueBumps'] === 'number' ? entry['overdueBumps'] : 0,
+      ...(typeof entry['pausedDays'] === 'number'
+        ? { pausedDays: entry['pausedDays'] }
+        : {}),
+      ...(typeof entry['overdueDays'] === 'number'
+        ? { overdueDays: entry['overdueDays'] }
+        : {}),
+      ...(typeof entry['overdueBumps'] === 'number'
+        ? { overdueBumps: entry['overdueBumps'] }
+        : {}),
       ...(typeof entry['bumpCap'] === 'number'
         ? { bumpCap: entry['bumpCap'] }
         : {}),
@@ -59,17 +64,15 @@ export function pausedOrderRows(carryover: unknown): PausedOrderRow[] {
       ...(typeof entry['operation'] === 'string'
         ? { operation: entry['operation'] }
         : {}),
-      ...(typeof entry['machineId'] === 'string' ||
-      entry['machineId'] === null
-        ? { machineId: (entry['machineId'] as string | null) }
+      ...(typeof entry['machineId'] === 'string' || entry['machineId'] === null
+        ? { machineId: entry['machineId'] as string | null }
         : {}),
       ...(typeof entry['pausedReason'] === 'string' ||
       entry['pausedReason'] === null
-        ? { pausedReason: (entry['pausedReason'] as string | null) }
+        ? { pausedReason: entry['pausedReason'] as string | null }
         : {}),
-      ...(typeof entry['pausedDay'] === 'number' ||
-      entry['pausedDay'] === null
-        ? { pausedDay: (entry['pausedDay'] as number | null) }
+      ...(typeof entry['pausedDay'] === 'number' || entry['pausedDay'] === null
+        ? { pausedDay: entry['pausedDay'] as number | null }
         : {}),
       ...(typeof entry['nextEnablingTool'] === 'string'
         ? { nextEnablingTool: entry['nextEnablingTool'] }
@@ -77,6 +80,48 @@ export function pausedOrderRows(carryover: unknown): PausedOrderRow[] {
     });
   }
   return rows.sort((left, right) => left.id.localeCompare(right.id));
+}
+
+/** Player-facing heading for an engine work-order status word. */
+export function workOrderStatusLabel(status: string): string {
+  const known: Readonly<Record<string, string>> = {
+    active: 'Running',
+    queued: 'Queued',
+    paused: 'Paused',
+    paused_weather: 'Paused - weather',
+    paused_machine: 'Paused - machine',
+    paused_operator: 'Paused - crew',
+    overdue: 'Overdue',
+    done: 'Done',
+    cancelled: 'Cancelled',
+    blocked: 'Blocked',
+  };
+  const label = known[status];
+  if (label !== undefined) return label;
+  const words = status.replace(/_/g, ' ').trim();
+  return words.length === 0
+    ? status
+    : words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** Player-facing wording for an engine paused-reason code. */
+export function pausedReasonLabel(reason: string): string {
+  const known: Readonly<Record<string, string>> = {
+    weather: 'Paused - weather window closed',
+    machine: 'Paused - machine unavailable',
+    operator: 'Paused - operator unavailable',
+    crew: 'Paused - crew unavailable',
+    parts: 'Paused - waiting on parts',
+    fuel: 'Paused - out of fuel',
+    funds: 'Paused - not enough cash',
+    capacity: 'Paused - no capacity',
+    maintenance: 'Paused - machine needs service',
+    service: 'Paused - machine needs service',
+  };
+  const label = known[reason];
+  if (label !== undefined) return label;
+  const words = reason.replace(/_/g, ' ').trim();
+  return words.length === 0 ? reason : `Paused - ${words}`;
 }
 
 /** Orders grouped by the engine's own status word, groups in name order. */
@@ -136,11 +181,20 @@ function orderLine(order: WorkOrderView) {
       key={order.id}
       className="flex flex-wrap items-baseline gap-1.5 rounded border px-2 py-1 text-xs"
     >
+      <span className="font-medium">{order.operation}</span>
       <span className="font-mono text-[10px] text-muted-foreground">
         {order.id}
       </span>
-      <span className="font-medium">{order.operation}</span>
       <span className="text-muted-foreground">{order.fieldId}</span>
+      {order.seedUnits === undefined ? null : (
+        <span className="tabular-nums text-muted-foreground">
+          seed {order.seedUnits} {order.seedUnit ?? ''}
+          {order.cropId === undefined ? '' : ` ${order.cropId}`}
+          {order.seedExpenseCents === undefined
+            ? ''
+            : ` · ${money(order.seedExpenseCents)}`}
+        </span>
+      )}
       {order.enterpriseId === undefined ? null : (
         <Badge variant="outline">{order.enterpriseId}</Badge>
       )}
@@ -162,9 +216,7 @@ function orderLine(order: WorkOrderView) {
           order.nextBumpPriority === null ? null : (
           <span className="tabular-nums">
             next bump {order.nextBumpPriority}
-            {order.bumpCap === undefined
-              ? ''
-              : ` (max +${order.bumpCap})`}
+            {order.bumpCap === undefined ? '' : ` (max +${order.bumpCap})`}
           </span>
         )}
         {order.status !== 'queued' ? null : (
@@ -178,7 +230,9 @@ function orderLine(order: WorkOrderView) {
           <span className="tabular-nums">due day {order.dueDay}</span>
         )}
         {order.pausedReason === null ? null : (
-          <span className="text-warning">{order.pausedReason}</span>
+          <span className="text-warning">
+            {pausedReasonLabel(order.pausedReason)}
+          </span>
         )}
         {order.operatorQualified === false ? (
           <span className="text-destructive">operator not qualified</span>
@@ -238,9 +292,9 @@ function CapacityBoard({
         </span>
         {capacity.totalMachines === undefined ? null : (
           <span className="tabular-nums text-muted-foreground">
-            fleet {capacity.totalMachines} · {capacity.outOfServiceMachines ?? 0}{' '}
-            out of service · {capacity.lowConditionMachines ?? 0} below 50%
-            condition
+            fleet {capacity.totalMachines} ·{' '}
+            {capacity.outOfServiceMachines ?? 0} out of service ·{' '}
+            {capacity.lowConditionMachines ?? 0} below 50% condition
           </span>
         )}
         <span className="tabular-nums text-muted-foreground">
@@ -325,7 +379,7 @@ function CapacityBoard({
         <Button
           size="sm"
           variant="outline"
-          title="get_action_capacity"
+          title={toolLabel('get_action_capacity')}
           onClick={() => onOpenTool('get_action_capacity')}
         >
           Open capacity details
@@ -395,7 +449,7 @@ export function WorkOrdersDesk({
             {groups.map((group) => (
               <details key={group.status} open>
                 <summary className="cursor-pointer text-xs font-medium">
-                  {group.status} ({group.orders.length})
+                  {workOrderStatusLabel(group.status)} ({group.orders.length})
                 </summary>
                 <ul className="mt-1 space-y-1">
                   {group.orders.map(orderLine)}
@@ -419,10 +473,10 @@ export function WorkOrdersDesk({
                   <span className="font-mono tabular-nums text-muted-foreground">
                     #{index + 1}
                   </span>
+                  <span className="font-medium">{order.operation}</span>
                   <span className="font-mono text-[10px] text-muted-foreground">
                     {order.id}
                   </span>
-                  <span className="font-medium">{order.operation}</span>
                   {order.enterpriseId === undefined ? null : (
                     <Badge variant="outline">{order.enterpriseId}</Badge>
                   )}
@@ -452,8 +506,11 @@ export function WorkOrdersDesk({
                   {order.fairness === undefined ? null : (
                     <>
                       <span className="tabular-nums text-[10px] text-muted-foreground">
-                        waited {order.fairness.waitDays ?? order.fairness.waitTicks}{' '}
-                        {order.fairness.waitDays === undefined ? 'ticks' : 'days'}
+                        waited{' '}
+                        {order.fairness.waitDays ?? order.fairness.waitTicks}{' '}
+                        {order.fairness.waitDays === undefined
+                          ? 'ticks'
+                          : 'days'}
                       </span>
                       {order.fairness.longestWaiting ? (
                         <Badge variant="secondary">longest waiting</Badge>
@@ -522,7 +579,8 @@ export function WorkOrdersDesk({
             <ul className="space-y-1">
               {paused.map((row) => {
                 const remaining =
-                  row.autoCancelDays === undefined
+                  row.autoCancelDays === undefined ||
+                  row.pausedDays === undefined
                     ? undefined
                     : Math.max(0, row.autoCancelDays - row.pausedDays);
                 return (
@@ -541,7 +599,7 @@ export function WorkOrdersDesk({
                       {row.pausedReason === undefined ||
                       row.pausedReason === null ? null : (
                         <span className="text-warning">
-                          {row.pausedReason}
+                          {pausedReasonLabel(row.pausedReason)}
                         </span>
                       )}
                       {remaining === 1 ? (
@@ -549,12 +607,13 @@ export function WorkOrdersDesk({
                           last day before auto-cancel
                         </Badge>
                       ) : null}
-                      {row.overdueDays > 0 ? (
+                      {(row.overdueDays ?? 0) > 0 ? (
                         <Badge variant="destructive">
                           overdue {row.overdueDays}d
                         </Badge>
                       ) : null}
-                      {row.overdueBumps === 0 ? null : (
+                      {row.overdueBumps === undefined ||
+                      row.overdueBumps === 0 ? null : (
                         <span className="text-[10px] text-muted-foreground">
                           bumps {row.overdueBumps}
                           {row.bumpCap === undefined ? '' : `/${row.bumpCap}`}
@@ -578,18 +637,21 @@ export function WorkOrdersDesk({
                     </div>
                     {remaining === undefined ? (
                       <p className="text-[10px] text-muted-foreground">
-                        Auto-cancel window not published.
-                        {row.pausedDay === undefined ||
-                        row.pausedDay === null
+                        {row.autoCancelDays === undefined
+                          ? 'Auto-cancel window not published.'
+                          : row.pausedDays === undefined
+                            ? `Auto-cancels after ${row.autoCancelDays} paused days; paused days not published.`
+                            : 'Auto-cancel window not published.'}
+                        {row.pausedDay === undefined || row.pausedDay === null
                           ? ''
                           : ` Paused since day ${row.pausedDay}.`}
                       </p>
                     ) : (
                       <div className="flex items-center gap-2">
                         <progress
-                          aria-label={`Paused ${row.pausedDays} of ${row.autoCancelDays} days before auto-cancel`}
+                          aria-label={`Paused ${row.pausedDays ?? 0} of ${row.autoCancelDays} days before auto-cancel`}
                           className="h-1.5 flex-1 overflow-hidden rounded accent-warning"
-                          value={row.pausedDays}
+                          value={row.pausedDays ?? 0}
                           max={Math.max(1, row.autoCancelDays ?? 1)}
                         />
                         <span className="tabular-nums text-[10px] text-muted-foreground">

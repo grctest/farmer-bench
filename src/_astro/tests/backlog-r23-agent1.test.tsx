@@ -86,7 +86,7 @@ describe('round-23 payable wall consumer', () => {
     expect(markup).toContain('$200.00');
     expect(markup).toContain('Shortfall');
     expect(markup).toContain('$460.00');
-    expect(markup).toContain('15d late');
+    expect(markup).toContain('15 days late');
     expect(markup).toContain('Lease rent home_place_40 installment 1');
     expect(markup).toContain('$540.00');
     expect(markup).toContain('due Y0 day 21');
@@ -103,5 +103,41 @@ describe('round-23 payable wall consumer', () => {
     );
     expect(markup).toContain('Payable wall');
     expect(markup).toContain('No payables reported');
+  });
+
+  test('shows the operating line review window and due day in obligations', () => {
+    const markup = renderToStaticMarkup(
+      createElement(FinanceDesk, {
+        context: context({
+          desks: {
+            finance: {},
+            lender: {
+              enforcementActive: false,
+              advanceCents: 0,
+              receiptedGrainCents: 0,
+              nextCovenantCheckDay: 0,
+              payoffReadyIds: [],
+              releasedLienIds: [],
+              pledgedCollateralIds: [],
+              pledgedLots: [],
+              covenants: [],
+              missingPackageDocuments: [],
+              reviewWindow: {
+                open: true,
+                openDay: 15,
+                closeDay: 30,
+                operatingLineDueDay: 45,
+              },
+            },
+          },
+        }),
+        detail: undefined,
+        actions: [],
+        onOpenAction: () => undefined,
+      }),
+    );
+    expect(markup).toContain('Operating line review window day 15-30');
+    expect(markup).toContain('(open now)');
+    expect(markup).toContain('line due day 45');
   });
 });

@@ -15,6 +15,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { salesDesk } from '@/game/desk-views';
 import { asRecord } from '@/game/format.ts';
+import { GLOSSARY } from '@/game/glossary';
 import { inputPriceSplitRows } from '@/game/input-price-split';
 import {
   closeTrend,
@@ -997,6 +998,10 @@ export function MarketDesk({
   const countKind = (pattern: RegExp) =>
     records.filter((record) => pattern.test(record.kind)).length;
   const sales = salesDesk(context);
+  const fuelTiers = [...(context.desks?.fuel?.bulkTiers ?? [])].sort(
+    (left, right) => right.minLitres - left.minLitres,
+  );
+  const fuelQuoteCentsPerL = context.desks?.fuel?.quoteCentsPerL;
   const quotedIds = new Set(prices.map((price) => price.productId));
   const unquotedStockIds = [...stock.keys()].filter(
     (id) => !quotedIds.has(id),
@@ -1120,6 +1125,17 @@ export function MarketDesk({
     defaultRowHeight: 32,
     key: stock.size,
   });
+  const marketTerms = [
+    'basis',
+    'futures',
+    'options',
+    'hedge',
+    'hta',
+    'warehouse-receipt',
+    'elevator',
+  ]
+    .map((id) => GLOSSARY.find((term) => term.id === id))
+    .filter((term): term is (typeof GLOSSARY)[number] => term !== undefined);
   return (
     <div className="space-y-3">
       <header className="flex flex-wrap items-center gap-2">
@@ -1134,6 +1150,22 @@ export function MarketDesk({
           </Badge>
         ))}
       </header>
+
+      {marketTerms.length === 0 ? null : (
+        <p className="flex flex-wrap items-baseline gap-1.5 text-[10px] text-muted-foreground">
+          <span className="uppercase tracking-wide">Glossary</span>
+          {marketTerms.map((term) => (
+            <span
+              key={term.id}
+              className="rounded bg-muted px-1.5 py-0.5"
+              title={term.definition}
+            >
+              {term.term}
+            </span>
+          ))}
+        </p>
+      )}
+
       <Card size="sm">
         <CardContent className="space-y-1.5">
           <h2 className="text-sm font-medium">Input prices</h2>
@@ -1309,6 +1341,42 @@ export function MarketDesk({
           )}
         </CardContent>
       </Card>
+      {fuelTiers.length === 0 ? null : (
+        <Card size="sm">
+          <CardContent className="space-y-1.5">
+            <h2 className="text-sm font-medium">Fuel tier ladder</h2>
+            <ul aria-label="Fuel bulk discount tiers" className="space-y-0.5 text-xs">
+              {fuelTiers.map((tier) => (
+                <li
+                  key={`${tier.minLitres}:${tier.discountRate}`}
+                  className="flex flex-wrap items-baseline gap-2"
+                >
+                  <span className="tabular-nums">
+                    {tier.minLitres.toLocaleString()} L and up
+                  </span>
+                  <Badge variant="outline">
+                    {Math.round(tier.discountRate * 100)}% off
+                  </Badge>
+                  {fuelQuoteCentsPerL === undefined ? null : (
+                    <span className="tabular-nums">
+                      {money(
+                        Math.round(
+                          fuelQuoteCentsPerL * (1 - tier.discountRate),
+                        ),
+                      )}
+                      /L
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+            <p className={`text-[10px] ${MUTED}`}>
+              Tier breaks apply to yard diesel deliveries; the two larger tiers
+              fall in $/L as the order grows.
+            </p>
+          </CardContent>
+        </Card>
+      )}
       <div className="grid gap-3 lg:grid-cols-2">
         <Card size="sm">
           <CardContent className="space-y-2">

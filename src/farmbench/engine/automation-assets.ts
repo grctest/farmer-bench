@@ -323,6 +323,8 @@ export interface PausedAutomationAsset {
   readonly assetId: string;
   readonly kind: AutomationAssetKind;
   readonly loadKw: number;
+  /** Machine-readable reason the asset did not run; matches the Night pass. */
+  readonly reason: 'power_unavailable';
 }
 
 // @lat: [[land-water#Land, leases, and water#Farm utilities#Infrastructure inventory and power]]
@@ -343,6 +345,7 @@ export function pausedAutomationAssetsForState(
       assetId: asset.id,
       kind: asset.kind,
       loadKw: AUTOMATION_POWER_KW[asset.kind] ?? 0,
+      reason: 'power_unavailable' as const,
     }));
 }
 

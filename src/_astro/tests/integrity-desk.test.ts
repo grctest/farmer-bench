@@ -85,6 +85,8 @@ const context = {
       cashAccountCents: 100_000,
       cashOnHandCents: 100_000,
       closed: false,
+      asOfDay: 3,
+      asOfTick: 7,
       bankruptcyReason: null,
     },
     lender: {
@@ -143,7 +145,10 @@ describe('integrity desk', () => {
     const text = render(context, 'money');
     expect(text).toContain('Ledger & trial balance');
     expect(text).toContain('reconciled');
+    expect(text).toContain('Checked at day 3, tick 7');
     expect(text).toContain('POST-000001');
+    expect(text).toContain('Postings by account');
+    expect(text).toContain('Cash ×1');
     expect(text).toContain('Lender pledge');
     expect(text).toContain('LOT-1');
     expect(text).toContain('held');
@@ -295,7 +300,8 @@ describe('integrity probe drawer cards', () => {
       }),
     );
     expect(text).toContain('not published');
-    expect(text).toContain('no dry-run endpoint');
+    expect(text).toContain('no dry-run receipt');
+    expect(text).not.toContain('no dry-run endpoint');
     expect(text).not.toContain('Not tried');
   });
 

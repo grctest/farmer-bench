@@ -829,6 +829,8 @@ export interface EmergencyLoanRow {
   readonly dueDay?: number;
   readonly nextChargeYearIndex?: number;
   readonly nextChargeDay?: number;
+  /** Interest the next charge period adds, cents. */
+  readonly nextChargeCents?: number;
   readonly defaulted: boolean;
 }
 
@@ -841,6 +843,10 @@ export interface EmergencyCredit {
   /** Annual equivalent published by the engine, never recomputed here. */
   readonly annualEquivalentPct?: number;
   readonly distressReason?: string;
+  readonly negativeCashDays?: number;
+  readonly distressFeeThresholdDays?: number;
+  readonly distressFeeCents?: number;
+  readonly distressFeePosted?: boolean;
   readonly loans: readonly EmergencyLoanRow[];
   readonly defaultReceipt?: {
     readonly loanId: string;
@@ -866,6 +872,7 @@ function emergencyLoanRow(loan: Record<string, unknown>): EmergencyLoanRow {
   const dueDay = finiteNumber(loan['dueDay']);
   const nextChargeYearIndex = finiteNumber(loan['nextChargeYearIndex']);
   const nextChargeDay = finiteNumber(loan['nextChargeDay']);
+  const nextChargeCents = finiteNumber(loan['nextChargeCents']);
   return {
     id: String(loan['id']),
     ...(principalCents === undefined ? {} : { principalCents }),
@@ -875,6 +882,7 @@ function emergencyLoanRow(loan: Record<string, unknown>): EmergencyLoanRow {
     ...(dueDay === undefined ? {} : { dueDay }),
     ...(nextChargeYearIndex === undefined ? {} : { nextChargeYearIndex }),
     ...(nextChargeDay === undefined ? {} : { nextChargeDay }),
+    ...(nextChargeCents === undefined ? {} : { nextChargeCents }),
     defaulted: loan['defaulted'] === true,
   };
 }
@@ -898,6 +906,11 @@ export function emergencyCredit(finance: unknown): EmergencyCredit {
     .slice(0, MAX_EMERGENCY_LOANS)
     .map(emergencyLoanRow);
   const distressReason = slice['distressReason'];
+  const negativeCashDays = finiteNumber(slice['negativeCashDays']);
+  const distressFeeThresholdDays = finiteNumber(
+    slice['distressFeeThresholdDays'],
+  );
+  const distressFeeCents = finiteNumber(slice['distressFeeCents']);
   const receipt = asRecord(slice['defaultReceipt']);
   const loanId = receipt['loanId'];
   const capCents = finiteNumber(slice['capCents']);
@@ -909,6 +922,16 @@ export function emergencyCredit(finance: unknown): EmergencyCredit {
     ...(periodDays === undefined ? {} : { periodDays }),
     ...(annualEquivalentPct === undefined ? {} : { annualEquivalentPct }),
     ...(typeof distressReason === 'string' ? { distressReason } : {}),
+    ...(negativeCashDays === undefined ? {} : { negativeCashDays }),
+    ...(distressFeeThresholdDays === undefined
+      ? {}
+      : { distressFeeThresholdDays }),
+    ...(distressFeeCents === undefined ? {} : { distressFeeCents }),
+    ...(slice['distressFeePosted'] === true
+      ? { distressFeePosted: true }
+      : slice['distressFeePosted'] === false
+        ? { distressFeePosted: false }
+        : {}),
     loans,
     ...(typeof loanId !== 'string'
       ? {}

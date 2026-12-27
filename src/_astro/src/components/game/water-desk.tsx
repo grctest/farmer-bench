@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { asRecord } from '@/game/format.ts';
 import { explainCode } from '@/game/language';
 import { fieldEntityLabel } from '@/game/entity-label';
+import { GLOSSARY } from '@/game/glossary';
 import { liveMetricsFor, type RecordMetric } from '@/game/record-context';
 import { toolLabel } from '@/game/tool-labels';
 import {
@@ -381,6 +382,36 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
   const count = (pattern: RegExp) =>
     waterRecords.filter((record) => pattern.test(record.kind)).length;
   const fieldRows = context.fields.map(asRecord);
+  const installTile = actions.find(
+    (action) => action.toolName === 'install_tile',
+  );
+  const pendingLabs = fieldRows.flatMap((row) => {
+    const pending = asRecord(row['pendingSoilTest']);
+    const testId =
+      typeof pending['testId'] === 'string' ? pending['testId'] : undefined;
+    if (testId === undefined) return [];
+    const rawId = row['id'] ?? row['fieldId'] ?? row['field_id'];
+    const fieldId = typeof rawId === 'string' ? rawId : 'field';
+    const displayName = row['displayName'];
+    const fieldName =
+      typeof displayName === 'string' && displayName.length > 0
+        ? displayName
+        : fieldEntityLabel({ fieldId });
+    const days = numberValue(pending['daysUntilAvailable']);
+    const availableDay = numberValue(pending['availableDay']);
+    const zoneId =
+      typeof pending['zoneId'] === 'string' ? pending['zoneId'] : undefined;
+    return [
+      {
+        key: `${fieldId}:${testId}`,
+        fieldName,
+        testId,
+        ...(days === undefined ? {} : { days }),
+        ...(availableDay === undefined ? {} : { availableDay }),
+        ...(zoneId === undefined ? {} : { zoneId }),
+      },
+    ];
+  });
   const isIrrigated = (value: unknown): boolean => {
     if (typeof value === 'boolean') return value;
     if (typeof value === 'number') return value > 0;
@@ -599,6 +630,17 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
     )
     .slice(0, 14);
 
+  const waterTerms = [
+    'flood-window',
+    'sandbagging',
+    'ditch',
+    'pump',
+    'setback',
+    'leaching',
+  ]
+    .map((id) => GLOSSARY.find((term) => term.id === id))
+    .filter((term): term is (typeof GLOSSARY)[number] => term !== undefined);
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -633,6 +675,21 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
           </Badge>
         ) : null}
       </div>
+
+      {waterTerms.length === 0 ? null : (
+        <p className="flex flex-wrap items-baseline gap-1.5 text-[10px] text-muted-foreground">
+          <span className="uppercase tracking-wide">Glossary</span>
+          {waterTerms.map((term) => (
+            <span
+              key={term.id}
+              className="rounded bg-muted px-1.5 py-0.5"
+              title={term.definition}
+            >
+              {term.term}
+            </span>
+          ))}
+        </p>
+      )}
 
       <FieldConditionCard context={context} />
 
@@ -1028,6 +1085,44 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
             )}
           </CardContent>
         </Card>
+
+        {pendingLabs.length === 0 ? null : (
+          <Card>
+            <CardContent className="space-y-2">
+              <CardTitle>Pending lab results</CardTitle>
+              <p className={`text-[11px] ${MUTED}`}>
+                Soil samples in the lab: the engine publishes the result day and
+                the wait, not an estimate.
+              </p>
+              <ul className="space-y-1 text-xs">
+                {pendingLabs.map((lab) => (
+                  <li
+                    key={lab.key}
+                    className="flex flex-wrap items-baseline gap-2"
+                  >
+                    <span>{lab.fieldName}</span>
+                    <span className={`font-mono ${MUTED}`}>{lab.testId}</span>
+                    <span className="tabular-nums">
+                      {lab.days === undefined
+                        ? 'result day not published'
+                        : lab.days === 0
+                          ? 'result due today'
+                          : `result in ${lab.days} day(s)`}
+                    </span>
+                    {lab.availableDay === undefined ? null : (
+                      <span className={`tabular-nums ${MUTED}`}>
+                        day {lab.availableDay}
+                      </span>
+                    )}
+                    {lab.zoneId === undefined ? null : (
+                      <span className={MUTED}>zone {lab.zoneId}</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </CardContent>
+          </Card>
+        )}
 
         <Card>
           <CardContent className="space-y-2">
@@ -1650,8 +1745,8 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
           <CardTitle>Irrigation planner</CardTitle>
           <p className={`text-[11px] ${MUTED}`}>
             One row per field, sorted by stage weight then driest soil. Days
-            left in the window and the suggested depth are not published until
-            the engine settles the pass, so neither is guessed here.
+            left in the window is not published; the suggested depth is the
+            engine&apos;s sensor-informed advice, tagged by source.
           </p>
           {plannerRows.length === 0 ? (
             <p className={`py-2 text-center text-sm ${MUTED}`}>
@@ -1673,6 +1768,9 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
                     </th>
                     <th scope="col" className="py-1 text-right font-medium">
                       Stress
+                    </th>
+                    <th scope="col" className="py-1 text-right font-medium">
+                      Advised
                     </th>
                     <th scope="col" className="py-1 text-right font-medium">
                       Source · tariff
@@ -1719,6 +1817,32 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
                         {row.stressPct === undefined
                           ? 'Not published'
                           : `${row.stressPct}%`}
+                      </td>
+                      <td className="py-1 text-right">
+                        {row.advisedMm === undefined ? (
+                          'Not published'
+                        ) : (
+                          <>
+                            {row.advisedMm} mm
+                            <Badge
+                              variant={
+                                row.adviceSensorDerived === true
+                                  ? 'secondary'
+                                  : 'outline'
+                              }
+                              className="ml-1"
+                              title={
+                                row.adviceConfidencePct === undefined
+                                  ? undefined
+                                  : `confidence ${row.adviceConfidencePct}%`
+                              }
+                            >
+                              {row.adviceSensorDerived === true
+                                ? 'sensor'
+                                : 'modelled'}
+                            </Badge>
+                          </>
+                        )}
                       </td>
                       <td className="py-1 text-right">
                         {row.sourceKind === undefined
@@ -2096,6 +2220,23 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
                         ? retention['basis']
                         : undefined;
                     const blowout = row['tileBlowout'] === true;
+                    const blowoutDetail = asRecord(row['tileBlowoutDetail']);
+                    const blowoutCause =
+                      typeof blowoutDetail['cause'] === 'string'
+                        ? blowoutDetail['cause']
+                        : undefined;
+                    const blowoutBefore = numberValue(
+                      blowoutDetail['drainageCoefficientBeforeMmPerDay'],
+                    );
+                    const blowoutAfter = numberValue(
+                      blowoutDetail['drainageCoefficientAfterMmPerDay'],
+                    );
+                    const blowoutWet = numberValue(
+                      blowoutDetail['wetSpotFraction'],
+                    );
+                    const blowoutRepair = numberValue(
+                      blowoutDetail['repairCostCents'],
+                    );
                     const tilePreview = asRecord(row['tileInstallPreview']);
                     const tilePreviewCost = numberValue(tilePreview['costCents']);
                     const tilePreviewCapacity = numberValue(
@@ -2145,6 +2286,37 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
                                     : ` · ${tilePreviewCapacity} mm/day`}
                                 </span>
                               )}
+                              {installTile === undefined ? null : (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="mt-0.5 min-h-11"
+                                  disabled={!installTile.available}
+                                  title={
+                                    installTile.reason ?? installTile.description
+                                  }
+                                  onClick={() =>
+                                    open(installTile.id, { field_id: id })
+                                  }
+                                >
+                                  Install tile
+                                </Button>
+                              )}
+                            </span>
+                          )}
+                          {blowoutCause === undefined ? null : (
+                            <span className="block text-[10px] text-destructive">
+                              {blowoutCause}
+                              {blowoutBefore === undefined ||
+                              blowoutAfter === undefined
+                                ? ''
+                                : `: ${blowoutBefore} → ${blowoutAfter} mm/day`}
+                              {blowoutWet === undefined
+                                ? ''
+                                : ` · wet ${Math.round(blowoutWet * 100)}%`}
+                              {blowoutRepair === undefined
+                                ? ''
+                                : ` · repair ${money(blowoutRepair)}`}
                             </span>
                           )}
                         </td>
@@ -2386,14 +2558,16 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
               {assetWatch.map((row) => {
                 const asset = infrastructureAssetById.get(row.assetId);
                 const dueDay =
-                  asset === undefined
+                  row.dueDay ??
+                  (asset === undefined
                     ? undefined
-                    : numberValue(asset['dueDay']);
+                    : numberValue(asset['dueDay']));
                 const action = watchActionFor(row.enablingTool);
                 const daysUntil =
-                  dueDay === undefined
+                  row.daysUntilDue ??
+                  (dueDay === undefined
                     ? undefined
-                    : dueDay - context.session.day;
+                    : dueDay - context.session.day);
                 return (
                   <li
                     key={row.assetId}

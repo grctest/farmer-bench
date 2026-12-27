@@ -34,6 +34,7 @@ import { theftDeterrenceFactor } from '../../engine/farm-security.ts';
 import {
   GENERATOR_LOW_RESERVE_NIGHTS,
   lowGeneratorReserveAlert,
+  MAX_OUTAGE_DAYS,
   powerAvailable,
   powerExportQuoteCents,
   reportGridOutage,
@@ -1016,6 +1017,7 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
               code: 'OK',
               data: {
                 days,
+                maxDays: MAX_OUTAGE_DAYS,
                 ...result.data,
                 // A cause the engine did not apply (unknown value, or an
                 // extend that keeps the prior cause) is disclosed rather than

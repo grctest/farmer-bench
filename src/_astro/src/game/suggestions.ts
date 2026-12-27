@@ -4,6 +4,12 @@ import type { TurnContext } from '@/api/types.ts';
 import { apiaryHives, ticksToDays } from './apiary-plan';
 import { wildlifeFieldChips } from './pest-plan';
 import { humanToolName } from './tool-labels';
+import {
+  outageRisk,
+  powerAlerts,
+  powerAssets,
+  powerSummary,
+} from './power-plan';
 
 // @lat: [[web-client#Web client#Game logic#Farm suggestions]]
 export interface GameSuggestion {
@@ -43,6 +49,34 @@ function finiteNumber(value: unknown): number | undefined {
 function humanLabel(value: unknown, fallback: string): string {
   if (typeof value !== 'string' || value.trim() === '') return fallback;
   return value.replaceAll('_', ' ');
+}
+
+const DEADLINE_TITLES: Readonly<Record<string, string>> = {
+  lease_notice: 'Rent notice window closing',
+  lease_rent: 'Rent due soon',
+  lease_renewal: 'Lease renewal due',
+  contract_delivery: 'Contract delivery due',
+  contract_payment: 'Contract payment due',
+  insurance_premium_due: 'Insurance premium due',
+  insurance_sales_closing: 'Insurance sales closing',
+  insurance_acreage_report: 'Acreage report due',
+  payroll: 'Payroll due',
+  tax_return: 'Tax return due',
+  estimated_tax_payment: 'Estimated tax payment due',
+  labour_filing: 'Labour filing due',
+  compliance_filing: 'Compliance filing due',
+  safety_inspection: 'Safety inspection due',
+  chain_window: 'Chain window closing',
+  certification_expiry: 'Certification expires',
+  herd_work: 'Herd work due',
+  due_service: 'Machine service due',
+  generator_refuel: 'Generator refuel due',
+};
+
+/** Name a deadline card after its kind, falling back to the generic ask. */
+function deadlineTitle(kind: unknown): string {
+  if (typeof kind !== 'string') return 'Review a deadline';
+  return DEADLINE_TITLES[kind] ?? 'Review a deadline';
 }
 
 function availableTool(context: TurnContext, name: string): boolean {
@@ -969,9 +1003,33 @@ export function buildSuggestions(
     suggestions.push(
       makeSuggestion({
         id: 'deadline',
-        title: 'Review a deadline',
+        title: deadlineTitle(soon['kind']),
         detail: `${humanLabel(soon['kind'], 'A deadline')} is due in ${String(soon['daysUntil'])} day(s)${amount === undefined ? '' : ` for $${(amount / 100).toFixed(2)}`}.`,
         priority: PRIORITY.timely,
+      }),
+    );
+  }
+
+  // Power reserve: the same assessment the Power panel shows, surfaced as a
+  // suggestion so a low reserve or an open alert is visible before a night run.
+  const powerReadout = powerSummary(
+    powerAssets(context.machines ?? [], context.records ?? []),
+  );
+  const powerRisk = outageRisk(powerReadout, powerAlerts(context.records ?? []));
+  if (powerRisk !== 'ok') {
+    suggestions.push(
+      makeSuggestion({
+        id: 'power-risk',
+        title:
+          powerRisk === 'risk'
+            ? 'Power supply is at risk'
+            : 'Check the power reserve',
+        detail:
+          powerRisk === 'risk'
+            ? 'A high-severity power alert is open; refuel or confirm backup before the next night run.'
+            : 'The fuel reserve is low or no backup is reported; refuel before an outage strands automation.',
+        actionId: 'refuel',
+        priority: powerRisk === 'risk' ? PRIORITY.risk : PRIORITY.timely,
       }),
     );
   }

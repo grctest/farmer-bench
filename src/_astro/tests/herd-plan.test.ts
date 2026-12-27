@@ -6,6 +6,7 @@ import {
   DEFAULT_DAILY_WATER_L_PER_HEAD,
   eggLayReadout,
   flockReadout,
+  flyRiskBandWord,
   type HerdSnapshot,
   herdAlerts,
   herdCareRows,
@@ -562,6 +563,13 @@ describe('species module registry', () => {
     expect(ids).not.toContain('breeding');
   });
 
+  test('a broiler gets the batch tab and no Eggs tab', () => {
+    const broiler = herdTabsFor('broiler').map((tab) => tab.id);
+    expect(broiler).toContain('batch');
+    expect(broiler).not.toContain('eggs');
+    expect(herdTabsFor('layer').map((tab) => tab.id)).not.toContain('batch');
+  });
+
   test('each species family adds its own tab', () => {
     expect(herdTabsFor('dairy_cow').map((tab) => tab.id)).toContain('milking');
     expect(herdTabsFor('sheep').map((tab) => tab.id)).toContain('wool');
@@ -674,6 +682,38 @@ describe('herd detail readers', () => {
     expect(
       flockReadout(herd({ flock: { registered: true, photoperiodHours: 14 } })),
     ).toMatchObject({ registered: true, photoperiodHours: 14 });
+  });
+
+  test('names the fly risk band with a one-line meaning', () => {
+    expect(flyRiskBandWord('high')).toEqual({
+      label: 'high - fly season with no recent control',
+      tone: 'danger',
+    });
+    expect(flyRiskBandWord('managed')?.tone).toBe('success');
+    expect(flyRiskBandWord('off')?.label).toContain('off season');
+    expect(flyRiskBandWord('custom')?.label).toBe('custom');
+  });
+
+  test('reads eggs per hen per day and the housing egg premium', () => {
+    const readout = eggLayReadout(
+      herd({
+        eggLay: {
+          uncollectedEggs: 12,
+          layingHead: 50,
+          layMultiplier: 0.9,
+          eggsPerHenPerDay: 0.765,
+          eggPremiumMultiplier: 1.12,
+          housingKind: 'freerange',
+          housingGradeLabel: 'free-range premium',
+        },
+      }),
+    );
+    expect(readout).toMatchObject({
+      eggsPerHenPerDay: 0.765,
+      eggPremiumMultiplier: 1.12,
+      housingKind: 'freerange',
+      housingGradeLabel: 'free-range premium',
+    });
   });
 
   test('standstill is read only when active', () => {

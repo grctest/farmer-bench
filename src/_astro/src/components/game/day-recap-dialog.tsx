@@ -1,10 +1,12 @@
 import type { TurnContext } from '@/api/types.ts';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { automationStatusSlice } from '@/game/automation-plan';
 import { describeFarmDelta, type FarmDelta } from '@/game/feedback';
 import { asRecord } from '@/game/format';
 import { phaseGlyph, phaseGradient } from '@/game/phase-style';
 import type { GameSuggestion } from '@/game/suggestions';
+import { toolLabel } from '@/game/tool-labels';
 import { farmhandLine } from '@/game/voice';
 import { useFocusTrap } from '@/hooks/use-focus-trap';
 import { money } from '@/lib/format';
@@ -76,6 +78,36 @@ const STATE_WORD: Record<NightCloseState, string> = {
   blocked: 'blocked',
   'not published': 'not published',
 };
+
+function NightGuards({ context }: { context: TurnContext }) {
+  const guards = context.guards;
+  if (guards === undefined) return null;
+  const locks = guards.locks ?? [];
+  return (
+    <section className="mt-3 space-y-1">
+      <h3 className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+        Night guard state
+      </h3>
+      {locks.length === 0 ? (
+        <p className="text-xs text-muted-foreground">
+          No repeated-failure guard locks are recorded.
+        </p>
+      ) : (
+        <ul className="space-y-0.5 text-xs text-muted-foreground">
+          {locks.map((lock) => (
+            <li key={lock.tool}>
+              {toolLabel(lock.tool)} · {lock.failures} identical failure
+              {lock.failures === 1 ? '' : 's'} ·{' '}
+              {lock.locked
+                ? `locked until ${lock.clearingPhase}`
+                : 'not locked'}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
 
 const STATE_CLASS: Record<NightCloseState, string> = {
   done: 'text-success',
@@ -149,6 +181,18 @@ function NightCloseSection({ context }: { context: TurnContext }) {
       <h3 className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
         Night close · fixed order
       </h3>
+      {night === undefined ? (
+        <p className="text-xs text-muted-foreground">
+          The Night close record is not published yet for the last day - that is
+          not the same as a quiet night.
+        </p>
+      ) : (
+        <p className="text-xs text-muted-foreground">
+          {night.notices.length === 0
+            ? 'Quiet night: no warnings waited for you.'
+            : `${night.notices.length} warning${night.notices.length === 1 ? '' : 's'} waited for you overnight.`}
+        </p>
+      )}
       {blocked.length === 0 ? null : (
         <p className="rounded border border-warning/60 bg-warning/10 px-2 py-1 text-xs">
           Nothing was settled for {blocked.map((row) => row.label).join(', ')}:{' '}
@@ -166,8 +210,11 @@ function NightCloseSection({ context }: { context: TurnContext }) {
             </span>
             <span className="text-xs text-muted-foreground">{row.detail}</span>
             {row.tool === undefined ? null : (
-              <code className="rounded bg-muted px-1 text-[10px]">
-                {row.tool}
+              <code
+                className="rounded bg-muted px-1 text-[10px]"
+                title={row.tool}
+              >
+                {toolLabel(row.tool)}
               </code>
             )}
           </li>
@@ -181,22 +228,90 @@ function NightCloseSection({ context }: { context: TurnContext }) {
       {night === undefined ? null : (
         <div className="space-y-1 rounded border p-2 text-xs">
           <p className="font-medium">Settled on day {night.day}</p>
+          {night.settlementRows === undefined ||
+          night.settlementRows.length === 0 ? null : (
+            <div>
+              <p className="font-medium">Settlement ticket · by category</p>
+              <ul className="space-y-0.5">
+                {night.settlementRows.map((row) => (
+                  <li
+                    key={row.postingId}
+                    className="flex flex-wrap items-baseline gap-1.5"
+                  >
+                    <Badge variant="outline">{row.category}</Badge>
+                    <span>{row.memo}</span>
+                    <span className="tabular-nums">{money(row.paidCents)}</span>
+                    <span className="ml-auto text-muted-foreground">
+                      order {row.postingId}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {night.orderChanges === undefined ||
+          night.orderChanges.length === 0 ? null : (
+            <div>
+              <p className="font-medium">Order changes · last Night</p>
+              <ul className="space-y-0.5">
+                {night.orderChanges.map((change) => (
+                  <li
+                    key={`${change.kind}:${change.orderId}`}
+                    className="flex flex-wrap items-baseline gap-1.5"
+                  >
+                    <Badge
+                      variant={
+                        change.kind === 'auto-cancelled'
+                          ? 'destructive'
+                          : 'outline'
+                      }
+                    >
+                      {change.kind}
+                    </Badge>
+                    <span title={change.orderId}>{change.orderId}</span>
+                    {change.detail === undefined ? null : (
+                      <span className="text-muted-foreground">
+                        {change.detail}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {night.completedWorkOrders.length === 0 ? null : (
             <p>
               Completed:{' '}
               {night.completedWorkOrders
-                .map(
-                  (order) =>
-                    `${order.operation} ${order.id} (${order.acres} ac${
-                      order.areaRateAcH === undefined
-                        ? ''
-                        : `, ${order.areaRateAcH} ac/h`
-                    }${
-                      order.lastProgressHours === undefined
-                        ? ''
-                        : `, ${order.lastProgressHours} h last tick`
-                    })`,
-                )
+                .map((order) => {
+                  const extras = [
+                    order.cropId === undefined
+                      ? undefined
+                      : `${order.seedUnits ?? '?'} ${order.seedUnit ?? ''} ${order.cropId}`.trim(),
+                    order.seedExpenseCents === undefined
+                      ? undefined
+                      : `cost ${money(order.seedExpenseCents)}`,
+                    order.terminalDay === undefined
+                      ? undefined
+                      : `settled day ${order.terminalDay}${
+                          order.terminalPhase === undefined
+                            ? ''
+                            : ` ${order.terminalPhase}`
+                        }`,
+                    order.receiptId === undefined
+                      ? undefined
+                      : `receipt ${order.receiptId}`,
+                  ].filter((entry): entry is string => entry !== undefined);
+                  return `${order.operation} ${order.id} (${order.acres} ac${
+                    order.areaRateAcH === undefined
+                      ? ''
+                      : `, ${order.areaRateAcH} ac/h`
+                  }${
+                    order.lastProgressHours === undefined
+                      ? ''
+                      : `, ${order.lastProgressHours} h last tick`
+                  }${extras.length === 0 ? '' : ` · ${extras.join(' · ')}`})`;
+                })
                 .join(', ')}
             </p>
           )}
@@ -255,13 +370,40 @@ function NightCloseSection({ context }: { context: TurnContext }) {
               {night.harvestsYesterday
                 .map(
                   (line) =>
-                    `${line.cropId} ${line.bushels} bu over ${line.acres} ac`,
+                    `${line.cropId} ${line.bushels} bu over ${line.acres} ac${
+                      line.exposureLossBushels === undefined
+                        ? ''
+                        : ` (exposure loss ${line.exposureLossBushels} bu)`
+                    }`,
                 )
                 .join(', ')}
             </p>
           )}
         </div>
       )}
+    </section>
+  );
+}
+
+function NightCrewMachines({ context }: { context: TurnContext }) {
+  const workers = context.workers ?? [];
+  const machines = context.machines ?? [];
+  if (workers.length === 0 && machines.length === 0) return null;
+  const onDuty = workers.filter(
+    (worker) => (worker.hoursUsedToday ?? 0) > 0,
+  ).length;
+  const resting = workers.length - onDuty;
+  const parked = machines.filter((machine) => machine.laidUp === true).length;
+  return (
+    <section className="mt-3 space-y-1">
+      <h3 className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+        Night crew &amp; machines
+      </h3>
+      <ul className="space-y-0.5 text-xs text-muted-foreground">
+        <li>On duty today: {onDuty}</li>
+        <li>Resting: {resting}</li>
+        <li>Parked (laid-up) machines: {parked}</li>
+      </ul>
     </section>
   );
 }
@@ -286,6 +428,11 @@ export function DayRecapDialog({
   const dialogRef = useFocusTrap<HTMLDivElement>(open);
   if (!open) return null;
   const lines = describeFarmDelta(delta);
+  const settledCashCents = context?.nightClose?.netCents;
+  const cashReconciles =
+    settledCashCents === undefined
+      ? undefined
+      : delta.cashDeltaCents === settledCashCents;
   const phase = context?.session.phase ?? 'morning';
   const voice = farmhandLine({
     day: nextDay,
@@ -303,6 +450,11 @@ export function DayRecapDialog({
         role="dialog"
         aria-modal="true"
         aria-label={`Day ${day} recap`}
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape') return;
+          event.stopPropagation();
+          onClose();
+        }}
         className="fb-rise max-h-[90vh] w-full max-w-lg overflow-auto rounded-xl border bg-background p-5 shadow-xl"
       >
         <div
@@ -336,7 +488,20 @@ export function DayRecapDialog({
             ))}
           </ul>
         )}
+        {settledCashCents === undefined || cashReconciles === undefined ? null : (
+          <p
+            className={`mt-2 text-[11px] ${
+              cashReconciles ? 'text-muted-foreground' : 'text-warning'
+            }`}
+          >
+            Reconciled: cash delta {money(delta.cashDeltaCents)} vs settled day
+            net {money(settledCashCents)} -{' '}
+            {cashReconciles ? 'matches' : 'differs'}.
+          </p>
+        )}
         {context === undefined ? null : <NightCloseSection context={context} />}
+        {context === undefined ? null : <NightCrewMachines context={context} />}
+        {context === undefined ? null : <NightGuards context={context} />}
         <h3 className="mt-4 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
           What to do next
         </h3>
@@ -348,7 +513,15 @@ export function DayRecapDialog({
             </li>
           ))}
         </ul>
-        <div className="mt-4 flex justify-end">
+        <div className="mt-4 flex items-center justify-end gap-3">
+          {context?.session.sessionId === undefined ? null : (
+            <a
+              className="text-xs underline"
+              href={`/game?session=${encodeURIComponent(context.session.sessionId)}`}
+            >
+              New day - full view
+            </a>
+          )}
           <Button size="sm" onClick={onClose}>
             Start day {nextDay}
           </Button>

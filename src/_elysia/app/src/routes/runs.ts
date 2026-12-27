@@ -1,8 +1,16 @@
+import { randomUUID } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Elysia } from 'elysia';
 import { pipe, sort, sortBy, take, unique } from 'remeda';
 import type { UnknownRecord } from 'type-fest';
+import {
+  stateInvariantVerdicts,
+  stateProbeAudit,
+  stateUniquenessChecks,
+} from '../../../../farmbench/engine/state/invariants.ts';
 import { secretExposureScan } from '../../../../farmbench/validity/capabilities.ts';
+import { PERFORMANCE_BUDGETS } from '../../../../farmbench/validity/performance.ts';
 import {
   accountBalanceCents,
   assertLedgerBalanced,
@@ -264,8 +272,7 @@ async function validitySummaryFor(
         hitCount: secretHits.length,
       },
       recordSource: release === undefined ? 'mixed' : 'measured',
-      gateState:
-        v9 === undefined ? 'not-evaluated' : v9.pass ? 'pass' : 'fail',
+      gateState: v9 === undefined ? 'not-evaluated' : v9.pass ? 'pass' : 'fail',
       gateDetail:
         v9?.evidence ??
         'The release report that evaluates V9 is not stored with this run, so no gate verdict exists here.',
@@ -425,7 +432,13 @@ async function loadCompareSide(
         autonomy: identity.provider === 'human' ? 'human' : 'ai',
         truncated: snapshots.length > limit,
         ...(rulesetId === undefined ? {} : { rulesetId }),
-        ...(run === null ? {} : { catalogHash: run.meta.catalogHash }),
+        ...(run === null
+          ? {}
+          : {
+              catalogHash: run.meta.catalogHash,
+              ...(run.meta.seed === undefined ? {} : { seed: run.meta.seed }),
+            }),
+        days: byDay.size,
       },
       byDay,
       ...(run === null ? {} : { seed: run.meta.seed }),
@@ -467,6 +480,18 @@ export function createRunRoutes(context: ServerContext) {
             continue;
           if (seasonId !== undefined && record?.seasonId !== seasonId) continue;
           const manifest = await readManifest(directory);
+          let seed: string | undefined;
+          try {
+            const inspected = inspectRun(
+              { dataDir: context.dataDir },
+              identity,
+            );
+            const runMeta = inspected.store.readRun(identity.runId);
+            seed = runMeta?.meta.seed;
+            inspected.store.close();
+          } catch {
+            seed = undefined;
+          }
           items.push({
             item: runListItem({
               identity,
@@ -476,6 +501,13 @@ export function createRunRoutes(context: ServerContext) {
               ...(manifest === undefined
                 ? {}
                 : { createdAt: manifest.createdAt }),
+              ...(manifest?.rulesetId === undefined
+                ? {}
+                : { mode: manifest.rulesetId }),
+              ...(seed === undefined ? {} : { seed }),
+              ...(record === undefined
+                ? {}
+                : { boardEligible: isRankable(record) }),
             }),
             createdAt: manifest?.createdAt ?? '',
           });
@@ -518,6 +550,13 @@ export function createRunRoutes(context: ServerContext) {
             ...(manifest === undefined
               ? {}
               : { createdAt: manifest.createdAt }),
+            ...(manifest?.rulesetId === undefined
+              ? {}
+              : { mode: manifest.rulesetId }),
+            ...(meta?.meta.seed === undefined ? {} : { seed: meta.meta.seed }),
+            ...(record === undefined
+              ? {}
+              : { boardEligible: isRankable(record) }),
           });
           const withStatus: RunListItem =
             meta === null ? item : { ...item, status: meta.meta.status };
@@ -659,7 +698,9 @@ export function createRunRoutes(context: ServerContext) {
             limit: 1,
           })[0];
           if (frame === undefined) throw notFound('Replay frame not found');
-          const observation = buildObservation(frame.state);
+          const observation = buildObservation(frame.state, {
+            catalog: context.catalog,
+          });
           const view: ReplayStateView = {
             tick: frame.tick,
             day: frame.clock.day,
@@ -758,6 +799,7 @@ export function createRunRoutes(context: ServerContext) {
             record,
             release,
           );
+          const reportSeed = store.readRun(identity.runId)?.meta.seed;
           const report: RunReportView = {
             item: runListItem({
               identity,
@@ -767,6 +809,13 @@ export function createRunRoutes(context: ServerContext) {
               ...(manifest === undefined
                 ? {}
                 : { createdAt: manifest.createdAt }),
+              ...(manifest?.rulesetId === undefined
+                ? {}
+                : { mode: manifest.rulesetId }),
+              ...(reportSeed === undefined ? {} : { seed: reportSeed }),
+              ...(record === undefined
+                ? {}
+                : { boardEligible: isRankable(record) }),
             }),
             ...(manifest === undefined ? {} : { manifest }),
             ...(storedScore !== null
@@ -777,6 +826,12 @@ export function createRunRoutes(context: ServerContext) {
             ...(provenance === undefined ? {} : { provenance }),
             validity,
             catalogProvenance: catalogProvenanceRegister(),
+            performanceBudgets: PERFORMANCE_BUDGETS.map((budget) => ({
+              label: budget.label,
+              maxMs: budget.maxMs,
+              description: budget.description,
+              ...(budget.provisional === true ? { provisional: true } : {}),
+            })),
           };
           return ok(request, report);
         } finally {
@@ -879,6 +934,13 @@ export function createRunRoutes(context: ServerContext) {
             commitRows,
             commitTotal: snapshots.length,
             ...(ledger === undefined ? {} : { ledger }),
+            ...(latest === null
+              ? {}
+              : { boundaryVerdicts: stateInvariantVerdicts(latest) }),
+            ...(latest === null
+              ? {}
+              : { uniquenessChecks: stateUniquenessChecks(latest) }),
+            ...(latest === null ? {} : { probeAudit: stateProbeAudit(latest) }),
             ...(meta === null
               ? { note: 'run metadata is absent from the store' }
               : runCatalogHash === undefined
@@ -922,6 +984,24 @@ export function createRunRoutes(context: ServerContext) {
               round: entry.round,
               toolCalls: [...entry.toolCalls],
               errorCode: entry.errorCode,
+              ...(entry.deltas === undefined
+                ? {}
+                : {
+                    deltas: entry.deltas.map((delta) => ({
+                      key: delta.key,
+                      label: delta.label,
+                      ...(delta.before === undefined
+                        ? {}
+                        : { before: delta.before }),
+                      ...(delta.after === undefined
+                        ? {}
+                        : { after: delta.after }),
+                      ...(delta.delta === undefined
+                        ? {}
+                        : { delta: delta.delta }),
+                      ...(delta.unit === undefined ? {} : { unit: delta.unit }),
+                    })),
+                  }),
             }));
           const promptBudget = promptBudgetView(providerTurns);
           const transcript: TranscriptView = {
@@ -985,7 +1065,63 @@ export function createRunRoutes(context: ServerContext) {
               stateHash: latest === null ? null : canonicalHash(latest),
             },
             ...(stateInvariants === undefined ? {} : { stateInvariants }),
+            ...(latest === null
+              ? {}
+              : { boundaries: stateInvariantVerdicts(latest) }),
+            ...(latest === null ? {} : { probeAudit: stateProbeAudit(latest) }),
           });
+        } finally {
+          store.close();
+        }
+      },
+      { params: RunRefParamsSchema },
+    )
+    .post(
+      '/api/runs/:runRef/mismatch-report',
+      async ({ request, params }: RouteContext) => {
+        const { identity, directory, store } = await openRun(
+          context,
+          routeParam(params, 'runRef'),
+        );
+        try {
+          let body: UnknownRecord = {};
+          try {
+            const parsed: unknown = await request.json();
+            if (
+              typeof parsed === 'object' &&
+              parsed !== null &&
+              !Array.isArray(parsed)
+            ) {
+              body = parsed as UnknownRecord;
+            }
+          } catch {
+            body = {};
+          }
+          const findingId =
+            typeof body['findingId'] === 'string'
+              ? body['findingId']
+              : undefined;
+          const title =
+            typeof body['title'] === 'string' ? body['title'] : undefined;
+          const detail =
+            typeof body['detail'] === 'string' ? body['detail'] : undefined;
+          const receiptId = `MISMATCH-${randomUUID()}`;
+          const receipt = {
+            receiptId,
+            runId: identity.runId,
+            ...(findingId === undefined ? {} : { findingId }),
+            ...(title === undefined ? {} : { title }),
+            ...(detail === undefined ? {} : { detail }),
+            reportedAt: new Date().toISOString(),
+          };
+          const reportDir = join(directory, 'mismatch-reports');
+          await mkdir(reportDir, { recursive: true });
+          await writeFile(
+            join(reportDir, `${receiptId}.json`),
+            `${JSON.stringify(receipt, null, 2)}\n`,
+            'utf8',
+          );
+          return ok(request, receipt);
         } finally {
           store.close();
         }

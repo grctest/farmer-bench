@@ -114,6 +114,29 @@ describe('WinterWheatCard', () => {
     expect(text).toContain('Horizon notice');
   });
 
+  test('shows the published frost hardiness with a not-published fallback', () => {
+    const rows = winterWheatRows(
+      [
+        {
+          id: 'F-1',
+          crop: { id: 'winter_wheat' },
+          frostHardinessC: -18,
+        },
+      ],
+      [],
+    );
+    expect(rows[0]?.frostHardinessC).toBe(-18);
+    const text = textOf(
+      createElement(WinterWheatCard, {
+        context: contextWith([
+          { id: 'F-1', crop: { id: 'winter_wheat' }, frostHardinessC: -18 },
+        ]),
+      }),
+    );
+    expect(text).toContain('Frost hardiness');
+    expect(text).toContain('-18');
+  });
+
   test('renders nothing when no winter wheat stands', () => {
     expect(
       textOf(

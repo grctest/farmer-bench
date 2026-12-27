@@ -58,6 +58,14 @@ describe('parcelRows', () => {
     ]);
     expect(rows[0]?.soilClass).toBe('B');
   });
+
+  test('carries the record label through for a name-first row', () => {
+    const rows = parcelRows([
+      { kind: 'parcel', id: 'P-9', label: 'North 80', fields: { acres: 80 } },
+    ]);
+    expect(rows[0]?.label).toBe('North 80');
+    expect(rows[0]?.id).toBe('P-9');
+  });
 });
 
 describe('leaseFiles', () => {
@@ -259,5 +267,133 @@ describe('land desk', () => {
     ]) {
       expect(markup).toContain(text);
     }
+  });
+
+  test('shows a notice countdown header when a notice deadline is present', () => {
+    const context = {
+      turnId: 'turn-1',
+      session: { day: 100, yearIndex: 0, phase: 'planning' },
+      observation: undefined,
+      weather: { today: {}, days: [] },
+      alerts: [],
+      deadlines: [
+        {
+          kind: 'lease_notice',
+          affectedIds: ['L-1'],
+          daysUntil: 12,
+        },
+      ],
+      fields: [],
+      herds: [],
+      workOrders: [],
+      machines: [],
+      workers: [],
+      housings: [],
+      inventory: [],
+      crops: [],
+      products: [],
+      records: [],
+      marketPrices: [],
+      finance: { cashCents: 0, debtCents: 0, operatingLineCents: 0 },
+      tools: [],
+      roundBudget: { used: 0, left: 3, max: 3 },
+    } as unknown as TurnContext;
+    const markup = renderToStaticMarkup(
+      createElement(LandDesk, {
+        context,
+        detail: undefined,
+        actions: [],
+        onOpenAction: () => undefined,
+      }),
+    );
+    expect(markup).toContain('Notice day in 12 days');
+  });
+
+  test('renders a disabled quick action reason as visible text', () => {
+    const context = {
+      turnId: 'turn-1',
+      session: { day: 100, yearIndex: 0, phase: 'planning' },
+      observation: undefined,
+      weather: { today: {}, days: [] },
+      alerts: [],
+      deadlines: [],
+      fields: [],
+      herds: [],
+      workOrders: [],
+      machines: [],
+      workers: [],
+      housings: [],
+      inventory: [],
+      crops: [],
+      products: [],
+      records: [],
+      marketPrices: [],
+      finance: { cashCents: 0, debtCents: 0, operatingLineCents: 0 },
+      tools: [],
+      roundBudget: { used: 0, left: 3, max: 3 },
+    } as unknown as TurnContext;
+    const markup = renderToStaticMarkup(
+      createElement(LandDesk, {
+        context,
+        detail: undefined,
+        actions: [
+          {
+            id: 'bid-land',
+            label: 'Bid on land',
+            toolName: 'bid_land',
+            verb: 'market',
+            available: false,
+            reason: 'Not enough cash for the reserve',
+            description: 'Place a bid.',
+          } as unknown as Parameters<typeof LandDesk>[0]['actions'][number],
+        ],
+        onOpenAction: () => undefined,
+      }),
+    );
+    expect(markup).toContain('Not enough cash for the reserve');
+  });
+
+  test('empty states offer the next available land action', () => {
+    const context = {
+      turnId: 'turn-1',
+      session: { day: 100, yearIndex: 0, phase: 'planning' },
+      observation: undefined,
+      weather: { today: {}, days: [] },
+      alerts: [],
+      deadlines: [],
+      fields: [],
+      herds: [],
+      workOrders: [],
+      machines: [],
+      workers: [],
+      housings: [],
+      inventory: [],
+      crops: [],
+      products: [],
+      records: [],
+      marketPrices: [],
+      finance: { cashCents: 0, debtCents: 0, operatingLineCents: 0 },
+      tools: [],
+      roundBudget: { used: 0, left: 3, max: 3 },
+    } as unknown as TurnContext;
+    const markup = renderToStaticMarkup(
+      createElement(LandDesk, {
+        context,
+        detail: undefined,
+        actions: [
+          {
+            id: 'bid-land',
+            label: 'Bid on land',
+            toolName: 'bid_land',
+            verb: 'market',
+            available: true,
+            description: 'Place a bid.',
+          } as unknown as Parameters<typeof LandDesk>[0]['actions'][number],
+        ],
+        onOpenAction: () => undefined,
+      }),
+    );
+    expect(markup).toContain('No parcel records reported.');
+    expect(markup).toContain('Bid on land');
   });
 });

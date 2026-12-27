@@ -25,6 +25,15 @@ const STATE_LABEL: Readonly<Record<ValidityGateRowView['state'], string>> = {
   'not-evaluated': 'not evaluated',
 };
 
+const STATE_ICON: Readonly<Record<ValidityGateRowView['state'], string>> = {
+  pass: '✓',
+  fail: '×',
+  'missing-verifier': '!',
+  'self-attested': 'i',
+  'not-reported': '?',
+  'not-evaluated': '–',
+};
+
 function stateVariant(
   state: ValidityGateRowView['state'],
 ): 'secondary' | 'destructive' | 'outline' {
@@ -74,6 +83,7 @@ function GateRow({
       </td>
       <td className="py-1.5 pr-2">
         <Badge variant={stateVariant(row.state)}>
+          <span aria-hidden="true">{STATE_ICON[row.state]}</span>{' '}
           {STATE_LABEL[row.state]}
         </Badge>
       </td>

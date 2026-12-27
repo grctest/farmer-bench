@@ -26,9 +26,16 @@ export interface ClaimLine {
   readonly tone?: ClaimTone;
 }
 
+export interface DuplicateClaim {
+  readonly key: string;
+  readonly value: string;
+}
+
 export interface InsurancePlan {
   readonly lines: readonly ClaimLine[];
   readonly warnings: readonly string[];
+  /** Set when the policy already carries a filed claim. */
+  readonly duplicateClaim?: DuplicateClaim;
 }
 
 export interface InsurancePlanInput {
@@ -36,6 +43,11 @@ export interface InsurancePlanInput {
   readonly acres: number;
   readonly cause: ClaimCause | undefined;
   readonly action?: GameActionView;
+  /** Engine claim-notice window after the loss, in days. */
+  readonly claimNoticeDays?: number;
+  /** Engine verdict on a reported claim's notice window. */
+  readonly claimNoticeMet?: boolean;
+  readonly claimTimelinessReason?: string;
 }
 
 const POLICY_KIND = /insurance|policy|certif|coverage/i;
@@ -175,6 +187,7 @@ export function insurancePlan(input: InsurancePlanInput): InsurancePlan {
   const { policy, acres, cause } = input;
   const lines: ClaimLine[] = [];
   const warnings: string[] = [];
+  let duplicateClaim: DuplicateClaim | undefined;
 
   if (policy !== undefined) {
     // The policy's own name is the label; the record id is technical detail.
@@ -205,6 +218,19 @@ export function insurancePlan(input: InsurancePlanInput): InsurancePlan {
     }
     lines.push({ label: 'Acres', value: String(acres) });
     if (cause !== undefined) lines.push({ label: 'Cause', value: cause.label });
+    if (input.claimNoticeDays !== undefined) {
+      lines.push({
+        label: 'Claim window',
+        value: `${input.claimNoticeDays} day${input.claimNoticeDays === 1 ? '' : 's'} after the loss`,
+        tone: input.claimNoticeMet === false ? 'danger' : 'info',
+      });
+      if (input.claimNoticeMet === false) {
+        warnings.push(
+          input.claimTimelinessReason ??
+            'The claim was reported outside the notice window and is refused.',
+        );
+      }
+    }
 
     if (policy.status !== undefined && BAD_STATUS.test(policy.status)) {
       warnings.push(
@@ -219,6 +245,10 @@ export function insurancePlan(input: InsurancePlanInput): InsurancePlan {
         /reported|open|pending|settled|paid/i.test(key) && !isEmpty(value),
     );
     if (recordedClaim !== undefined) {
+      duplicateClaim = {
+        key: recordedClaim[0],
+        value: formatValue(recordedClaim[0], recordedClaim[1]),
+      };
       warnings.push(
         `Already filed - see ${titleCase(recordedClaim[0])}: ${formatValue(recordedClaim[0], recordedClaim[1])}. A second claim is refused until it settles.`,
       );
@@ -291,5 +321,9 @@ export function insurancePlan(input: InsurancePlanInput): InsurancePlan {
     });
   }
 
-  return { lines, warnings };
+  return {
+    lines,
+    warnings,
+    ...(duplicateClaim === undefined ? {} : { duplicateClaim }),
+  };
 }

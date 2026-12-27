@@ -82,6 +82,11 @@ export interface InventoryLotState {
   readonly grainHumidityPct?: number;
   grade?: string | null;
   /**
+   * Grade the lot carried before a processing/grading step changed it.
+   * Written at the step that changes `grade`, so a readout can show was→now.
+   */
+  preProcessingGrade?: string | null;
+  /**
    * Disclosure-only settlement basis for perennial fruit lots: an instant sale
    * at recorded book value, with no cooler read and no holding-time discount.
    * Written at harvest, read at sale, never caller-supplied, so a lot cannot be

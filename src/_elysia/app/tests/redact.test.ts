@@ -140,4 +140,30 @@ describe('run list items', () => {
     });
     expect(item.status).toBeUndefined();
   });
+
+  test('publishes mode, autonomy, seed and board eligibility on the run row', () => {
+    const ai = runListItem({
+      identity: { provider: 'openrouter', modelKey: 'model-x', runId: 'run-2' },
+      record: record('completed'),
+      hasManifest: true,
+      hasArchive: true,
+      mode: 'realism_v1',
+      seed: 'seed-42',
+      boardEligible: true,
+    });
+    expect(ai.mode).toBe('realism_v1');
+    expect(ai.autonomy).toBe('ai');
+    expect(ai.seed).toBe('seed-42');
+    expect(ai.boardEligible).toBe(true);
+
+    const human = runListItem({
+      identity,
+      hasManifest: false,
+      hasArchive: false,
+    });
+    expect(human.autonomy).toBe('human');
+    expect(human.mode).toBeUndefined();
+    expect(human.seed).toBeUndefined();
+    expect(human.boardEligible).toBeUndefined();
+  });
 });

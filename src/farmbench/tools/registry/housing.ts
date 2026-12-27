@@ -1108,6 +1108,19 @@ export const housingToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Move a whole herd into a housing entry. Fails HOUSING_FULL over capacity, FENCE_DOWN through a broken paddock fence.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          herdId: { type: 'string' },
+          herd_id: { type: 'string' },
+          housingId: { type: 'string' },
+          housing_id: { type: 'string' },
+          toHousingId: { type: 'string' },
+          paddockId: { type: 'string' },
+          paddock_id: { type: 'string' },
+        },
+      },
       invoke: (state, args) => invokeMoveHerd(state, args),
     },
   },

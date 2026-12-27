@@ -8,6 +8,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import {
   binStrip,
+  calendarWindowRunDays,
   type CropGuide,
   cropGuide,
   cropHandlingProfile,
@@ -15,6 +16,8 @@ import {
   fieldHistoryRow,
   fieldRisk,
   fieldStress,
+  drydownSeriesOf,
+  gddCurveOf,
   harvestReadiness,
   lossExplanations,
   plantingWindows,
@@ -23,6 +26,7 @@ import {
   type StressChip,
 } from '@/game/crop-plan';
 import { fieldEntityLabel, toolCapabilityLabel } from '@/game/entity-label';
+import { GLOSSARY } from '@/game/glossary';
 import { asRecord } from '@/game/format.ts';
 import { attributeLosses, harvestLots } from '@/game/harvest-attribution';
 import {
@@ -55,6 +59,7 @@ import { FieldStandCard } from './field-stand-card';
 import { NurseryCard } from './nursery-card';
 import { SeedProductionCard } from './seed-production-card';
 import { WinterWheatCard } from './winter-wheat-card';
+import { WorkWindowStrip } from './work-window-strip';
 
 // @lat: [[web-client#Web client#Components#Crop desk]]
 const KIND = /crop|stand|variety|seed|rotation|field|zone|soil|perennial/i;
@@ -71,9 +76,14 @@ type Row = {
   readonly id: string;
   readonly raw: Record<string, unknown>;
   readonly cropId?: string;
+  readonly varietyId?: string;
   readonly stage?: string;
   readonly acres?: number;
   readonly gdd?: number;
+  readonly standAgeYears?: number;
+  readonly cutIndex?: number;
+  readonly expectedCutsPerYear?: number;
+  readonly forageStage?: string;
 };
 
 function pick(
@@ -109,13 +119,25 @@ function fieldRows(context: TurnContext): Row[] {
       pick(stand, ['id', 'cropId']) ?? pick(row, ['cropId', 'crop_id']);
     const stage =
       pick(stand, ['stage']) ?? pick(row, ['stage', 'growthStage', 'status']);
+    const varietyId = pick(stand, ['varietyId', 'variety_id']);
+    const cutIndex = pick(stand, ['cutIndex']);
+    const expectedCutsPerYear = pick(stand, ['expectedCutsPerYear']);
+    const standAgeYears = pick(stand, ['standAgeYears']);
+    const forageStage = pick(stand, ['forageStage']);
     const acres = pick(row, ['acres', 'areaAcres', 'sizeAcres']);
     const gdd = pick(row, ['gddFraction']);
     return {
       id: typeof id === 'string' ? id : `field-${index + 1}`,
       raw: row,
       ...(typeof cropId === 'string' ? { cropId } : {}),
+      ...(typeof varietyId === 'string' ? { varietyId } : {}),
       ...(typeof stage === 'string' ? { stage } : {}),
+      ...(typeof cutIndex === 'number' ? { cutIndex } : {}),
+      ...(typeof expectedCutsPerYear === 'number'
+        ? { expectedCutsPerYear }
+        : {}),
+      ...(typeof standAgeYears === 'number' ? { standAgeYears } : {}),
+      ...(typeof forageStage === 'string' ? { forageStage } : {}),
       ...(typeof acres === 'number' ? { acres } : {}),
       ...(typeof gdd === 'number' ? { gdd } : {}),
     };
@@ -538,6 +560,12 @@ function CropCard(props: {
               : 'not published'
           }
         />
+        {cropGuideEntry.yieldCeiling === undefined ? null : (
+          <Meta
+            label="Yield ceiling"
+            value={`${cropGuideEntry.yieldCeiling.quantity} ${cropGuideEntry.yieldCeiling.unit}`}
+          />
+        )}
         <Meta
           label="Stand life"
           value={typeof standLife === 'number' ? `${standLife} yr` : 'Annual'}
@@ -562,6 +590,21 @@ type SeedRateRow = {
   readonly unit?: string;
   readonly acres?: number;
   readonly population?: number;
+  readonly seedPopulation?: {
+    readonly band: {
+      readonly minSeedsPerAcre: number;
+      readonly maxSeedsPerAcre: number;
+      readonly basis: string;
+    };
+    readonly plantedSeedsPerAcre?: number | null;
+    readonly finalStandSeedsPerAcre?: number | null;
+    readonly accepted?: boolean;
+  };
+  /** Conversion basis behind the seeds/acre figure (seeds/lb, lb/bu). */
+  readonly seedCountBasis?: {
+    readonly seedsPerPound?: number;
+    readonly poundsPerBushel?: number;
+  };
 };
 
 function amendmentProfileLine(
@@ -607,11 +650,18 @@ function AmendmentDrawer({
   views,
   amendAction,
   currentYearIndex,
+  currentDay,
+  plantingWindowByField,
   onOpenAction,
 }: {
   views: readonly AmendmentProfileView[];
   amendAction: GameActionView | undefined;
   currentYearIndex: number;
+  currentDay?: number;
+  plantingWindowByField?: ReadonlyMap<
+    string,
+    { readonly startDay: number; readonly endDay: number }
+  >;
   onOpenAction: (
     id: string,
     prefill?: Record<string, unknown>,
@@ -704,6 +754,21 @@ function AmendmentDrawer({
                         {record.remainingDays} left
                       </span>
                     </div>
+                    {(() => {
+                      const window = plantingWindowByField?.get(view.fieldId);
+                      if (window === undefined || currentDay === undefined) {
+                        return null;
+                      }
+                      const expiresDay = currentDay + record.remainingDays;
+                      const covers = expiresDay >= window.startDay;
+                      return (
+                        <Badge variant={covers ? 'secondary' : 'outline'}>
+                          {covers
+                            ? `covers the planting window from day ${window.startDay}`
+                            : `expires day ${expiresDay}, before the planting window (day ${window.startDay})`}
+                        </Badge>
+                      );
+                    })()}
                     {(() => {
                       const carried =
                         record.appliedYearIndex !== currentYearIndex;
@@ -917,6 +982,19 @@ function CropInputsCard({
     ];
   });
   const amendmentViews = amendmentProfileViews(context.fields);
+  const plantingWindowByField = new Map<
+    string,
+    { readonly startDay: number; readonly endDay: number }
+  >();
+  for (const row of rows) {
+    if (row.cropId === undefined) continue;
+    const catalogue = context.crops.find(
+      (entry) => asRecord(entry)['cropId'] === row.cropId,
+    );
+    if (catalogue === undefined) continue;
+    const days = calendarWindowRunDays(plantingWindows(catalogue).window);
+    if (days !== undefined) plantingWindowByField.set(row.id, days);
+  }
   const amendAction = actions.find(
     (action) => action.toolName === 'apply_soil_amendment',
   );
@@ -940,12 +1018,58 @@ function CropInputsCard({
       typeof crop['seedRateUnit'] === 'string'
         ? crop['seedRateUnit']
         : undefined;
+    const seedPopulationRecord = asRecord(crop['seedPopulation']);
+    const band = asRecord(seedPopulationRecord['band']);
+    const seedPopulation =
+      typeof band['minSeedsPerAcre'] === 'number' &&
+      typeof band['maxSeedsPerAcre'] === 'number' &&
+      typeof band['basis'] === 'string'
+        ? {
+            band: {
+              minSeedsPerAcre: band['minSeedsPerAcre'],
+              maxSeedsPerAcre: band['maxSeedsPerAcre'],
+              basis: band['basis'],
+            },
+            ...(typeof seedPopulationRecord['plantedSeedsPerAcre'] ===
+            'number'
+              ? {
+                  plantedSeedsPerAcre:
+                    seedPopulationRecord['plantedSeedsPerAcre'],
+                }
+              : {}),
+            ...(typeof seedPopulationRecord['finalStandSeedsPerAcre'] ===
+            'number'
+              ? {
+                  finalStandSeedsPerAcre:
+                    seedPopulationRecord['finalStandSeedsPerAcre'],
+                }
+              : {}),
+            ...(typeof seedPopulationRecord['accepted'] === 'boolean'
+              ? { accepted: seedPopulationRecord['accepted'] }
+              : {}),
+          }
+        : undefined;
+    const seedCountBasisRecord = asRecord(crop['seedCountBasis']);
+    const seedCountBasis =
+      typeof seedCountBasisRecord['seedsPerPound'] === 'number' ||
+      typeof seedCountBasisRecord['poundsPerBushel'] === 'number'
+        ? {
+            ...(typeof seedCountBasisRecord['seedsPerPound'] === 'number'
+              ? { seedsPerPound: seedCountBasisRecord['seedsPerPound'] }
+              : {}),
+            ...(typeof seedCountBasisRecord['poundsPerBushel'] === 'number'
+              ? { poundsPerBushel: seedCountBasisRecord['poundsPerBushel'] }
+              : {}),
+          }
+        : undefined;
     seedRates.push({
       cropId,
       name: typeof crop['name'] === 'string' ? crop['name'] : titleCase(cropId),
       rate,
       ...(unit === undefined ? {} : { unit }),
       ...(acres > 0 ? { acres, population: rate * acres } : {}),
+      ...(seedPopulation === undefined ? {} : { seedPopulation }),
+      ...(seedCountBasis === undefined ? {} : { seedCountBasis }),
     });
   }
   const maxPopulation = Math.max(
@@ -1174,6 +1298,11 @@ function CropInputsCard({
 
         <NitrogenPlanner
           views={nitrogenPlannerViews(context.fields, context.marketPrices)}
+          orders={context.workOrders.filter(
+            (order) =>
+              order.operation === 'fertilize' &&
+              order.splitStaging !== undefined,
+          )}
         />
 
         <section>
@@ -1210,6 +1339,8 @@ function CropInputsCard({
           currentYearIndex={
             context.calendar?.yearIndex ?? context.session.yearIndex
           }
+          currentDay={context.session.day}
+          plantingWindowByField={plantingWindowByField}
           onOpenAction={onOpenAction}
         />
 
@@ -1282,6 +1413,50 @@ function CropInputsCard({
                       unit=""
                     />
                   )}
+                  {row.seedPopulation === undefined ? null : (
+                    <p className={`text-[10px] ${MUTED}`}>
+                      Target population band:{' '}
+                      {Math.round(
+                        row.seedPopulation.band.minSeedsPerAcre,
+                      ).toLocaleString('en-US')}
+                      –
+                      {Math.round(
+                        row.seedPopulation.band.maxSeedsPerAcre,
+                      ).toLocaleString('en-US')}{' '}
+                      {row.seedPopulation.band.basis === 'planted'
+                        ? 'seeded'
+                        : 'final-stand'}{' '}
+                      seeds/ac
+                      {row.seedPopulation.plantedSeedsPerAcre == null
+                        ? ''
+                        : ` · catalog ${Math.round(
+                            row.seedPopulation.plantedSeedsPerAcre,
+                          ).toLocaleString('en-US')} seeds/ac`}
+                      {row.seedPopulation.finalStandSeedsPerAcre == null
+                        ? ''
+                        : ` · final stand ${Math.round(
+                            row.seedPopulation.finalStandSeedsPerAcre,
+                          ).toLocaleString('en-US')} seeds/ac`}
+                      {row.seedPopulation.accepted === false
+                        ? ' · out of band'
+                        : ''}
+                    </p>
+                  )}
+                  {row.seedCountBasis === undefined ? null : (
+                    <p className={`text-[10px] ${MUTED}`}>
+                      Seed chain:{' '}
+                      {[
+                        row.seedCountBasis.seedsPerPound === undefined
+                          ? undefined
+                          : `${row.seedCountBasis.seedsPerPound.toLocaleString('en-US')} seeds/lb`,
+                        row.seedCountBasis.poundsPerBushel === undefined
+                          ? undefined
+                          : `${row.seedCountBasis.poundsPerBushel} lb/bu`,
+                      ]
+                        .filter(isDefined)
+                        .join(' · ')}
+                    </p>
+                  )}
                 </div>
               ))}
             </div>
@@ -1305,6 +1480,20 @@ function CropInputsCard({
                   const rate = seedRates.find(
                     (entry) => entry.cropId === cropId,
                   );
+                  const acresByVariety = new Map<string, number>();
+                  for (const row of rows) {
+                    if (
+                      row.cropId !== cropId ||
+                      row.varietyId === undefined ||
+                      row.acres === undefined
+                    ) {
+                      continue;
+                    }
+                    acresByVariety.set(
+                      row.varietyId,
+                      (acresByVariety.get(row.varietyId) ?? 0) + row.acres,
+                    );
+                  }
                   return (
                     <div key={cropId} className="space-y-0.5">
                       <div className="flex flex-wrap items-baseline gap-2 text-xs">
@@ -1362,6 +1551,24 @@ function CropInputsCard({
                                 className="py-0.5 pr-2 text-left font-normal"
                               >
                                 {variety.name}
+                                {acresByVariety.get(variety.id) ===
+                                undefined ? null : (
+                                  <span className="ml-1 text-muted-foreground">
+                                    · {round(acresByVariety.get(variety.id) ?? 0)}{' '}
+                                    ac planted
+                                    {rate === undefined
+                                      ? ''
+                                      : ` · seed ${round(
+                                          rate.rate *
+                                            (acresByVariety.get(variety.id) ??
+                                              0),
+                                        )}${
+                                          rate.unit === undefined
+                                            ? ''
+                                            : ` ${rate.unit.replace(/\/ac(?:re)?$/i, '')}`
+                                        }`}
+                                  </span>
+                                )}
                               </th>
                               <td className="py-0.5 pr-2 text-right">
                                 {variety.maturityOffsetDays >= 0 ? '+' : ''}
@@ -1386,6 +1593,11 @@ function CropInputsCard({
                           ))}
                         </tbody>
                       </table>
+                      <p className={`text-[10px] ${MUTED}`}>
+                        Seed cost vs base: a negative percentage is cheaper than
+                        the base variety; a dollar delta is not published
+                        because the base seed price is not in the slice.
+                      </p>
                     </div>
                   );
                 })}
@@ -1460,13 +1672,22 @@ function CropInputsCard({
   );
 }
 
-function NitrogenPlanner({ views }: { views: readonly NitrogenPlannerView[] }) {
+function NitrogenPlanner({
+  views,
+  orders,
+}: {
+  views: readonly NitrogenPlannerView[];
+  orders?: readonly TurnContext['workOrders'][number][];
+}) {
   if (views.length === 0) return null;
   return (
     <section>
       <h4 className={HEAD}>Nitrogen planner</h4>
       <ul className="space-y-1.5 text-xs">
         {views.map((row) => {
+          const splitOrders = (orders ?? []).filter(
+            (order) => order.fieldId === row.id,
+          );
           const credits = (
             [
               ['residue', row.credits?.residueLbAc],
@@ -1532,6 +1753,15 @@ function NitrogenPlanner({ views }: { views: readonly NitrogenPlannerView[] }) {
               {pool.length === 0 ? null : (
                 <p className={`tabular-nums ${MUTED}`}>
                   Soil pool kg/ha · {pool.join(' · ')}
+                </p>
+              )}
+              {row.notMeasured === undefined ||
+              row.notMeasured.length === 0 ? null : (
+                <p className={`text-[11px] ${MUTED}`}>
+                  Not measured:{' '}
+                  {row.notMeasured
+                    .map((entry) => `${entry.analyte} (${entry.reason})`)
+                    .join(' · ')}
                 </p>
               )}
               {row.mrtn === undefined ? null : (
@@ -1610,6 +1840,28 @@ function NitrogenPlanner({ views }: { views: readonly NitrogenPlannerView[] }) {
                     : ` · malting band ${row.maltingProteinBandPct[0]}–${row.maltingProteinBandPct[1]}%`}
                 </p>
               )}
+              {splitOrders.length === 0 ? null : (
+                <div className={`tabular-nums ${MUTED}`}>
+                  {splitOrders.map((order) => {
+                    const factor = order.splitStaging?.efficacyFactor;
+                    const warnings = order.splitStaging?.warnings ?? [];
+                    return (
+                      <p key={order.id}>
+                        Split N ({titleCase(order.status)}):{' '}
+                        {factor === undefined
+                          ? 'efficacy not published'
+                          : `${Math.round(factor * 100)}% N held`}
+                        {order.splitStaging?.note === undefined
+                          ? ''
+                          : ` · ${order.splitStaging.note.replace(/_/g, ' ')}`}
+                        {warnings.length === 0
+                          ? ''
+                          : ` · ${warnings.join('; ').replace(/_/g, ' ')}`}
+                      </p>
+                    );
+                  })}
+                </div>
+              )}
               <p className={`text-[10px] ${MUTED}`}>
                 Soil N is the engine&apos;s reading; MRTN and credits are
                 advisory. Split staging is decided in the fertilize work order
@@ -1639,6 +1891,30 @@ function FieldPerformanceCard({ context }: { context: TurnContext }) {
     if (id !== undefined && typeof residue === 'number') {
       residueByField.set(id, residue);
     }
+  }
+  const stoneByField = new Map<
+    string,
+    { load: number; limit?: number; bruisePct?: number }
+  >();
+  for (const raw of context.fields) {
+    const row = asRecord(raw);
+    const id =
+      typeof row['id'] === 'string'
+        ? row['id']
+        : typeof row['fieldId'] === 'string'
+          ? row['fieldId']
+          : undefined;
+    const load = row['stoneLoad'];
+    if (id === undefined || typeof load !== 'number') continue;
+    stoneByField.set(id, {
+      load,
+      ...(typeof row['stoneCeiling'] === 'number'
+        ? { limit: row['stoneCeiling'] }
+        : {}),
+      ...(typeof row['stoneBruiseRiskPct'] === 'number'
+        ? { bruisePct: row['stoneBruiseRiskPct'] }
+        : {}),
+    });
   }
   const attribution = attributeLosses({
     lots,
@@ -1690,6 +1966,24 @@ function FieldPerformanceCard({ context }: { context: TurnContext }) {
                       className={row.reportedLossPct === undefined ? 'ml-auto' : undefined}
                     >
                       residue {round(residueByField.get(row.fieldId) ?? 0)} kg/ha
+                    </Badge>
+                  )}
+                  {stoneByField.get(row.fieldId) === undefined ? null : (
+                    <Badge
+                      variant={
+                        stoneByField.get(row.fieldId)?.bruisePct !== undefined &&
+                        (stoneByField.get(row.fieldId)?.bruisePct ?? 0) >= 10
+                          ? 'destructive'
+                          : 'outline'
+                      }
+                    >
+                      stone load {stoneByField.get(row.fieldId)?.load}
+                      {stoneByField.get(row.fieldId)?.limit === undefined
+                        ? ''
+                        : ` of ${stoneByField.get(row.fieldId)?.limit}`}
+                      {stoneByField.get(row.fieldId)?.bruisePct === undefined
+                        ? ''
+                        : ` · bruise ${stoneByField.get(row.fieldId)?.bruisePct}%`}
                     </Badge>
                   )}
                 </div>
@@ -1850,6 +2144,23 @@ export function CropDesk({ context, actions, onOpenAction }: DeskProps) {
     activeField === undefined
       ? undefined
       : harvestReadiness(activeField.raw, activeCropEntry);
+  const activePhiRaw = asRecord(activeField?.raw['phiClock']);
+  const activePhiOpensInDays =
+    typeof activePhiRaw['opensInDays'] === 'number'
+      ? activePhiRaw['opensInDays']
+      : undefined;
+  const activePhiProduct =
+    typeof activePhiRaw['productId'] === 'string'
+      ? activePhiRaw['productId']
+      : undefined;
+  const activePhiDays =
+    typeof activePhiRaw['phiDays'] === 'number'
+      ? activePhiRaw['phiDays']
+      : undefined;
+  const activePhiOpensDay =
+    typeof activePhiRaw['opensDay'] === 'number'
+      ? activePhiRaw['opensDay']
+      : undefined;
   const activeHandling =
     activeCropEntry === undefined
       ? undefined
@@ -1926,6 +2237,9 @@ export function CropDesk({ context, actions, onOpenAction }: DeskProps) {
         l.label.localeCompare(r.label),
     )
     .slice(0, 16);
+  const cropTerms = ['cherry', 'chill', 'biennial', 'bloom-window', 'frost']
+    .map((id) => GLOSSARY.find((term) => term.id === id))
+    .filter((term): term is (typeof GLOSSARY)[number] => term !== undefined);
 
   return (
     <div className="space-y-4">
@@ -1947,6 +2261,21 @@ export function CropDesk({ context, actions, onOpenAction }: DeskProps) {
           />
         </div>
       </div>
+
+      {cropTerms.length === 0 ? null : (
+        <p className="flex flex-wrap items-baseline gap-1.5 text-[10px] text-muted-foreground">
+          <span className="uppercase tracking-wide">Glossary</span>
+          {cropTerms.map((term) => (
+            <span
+              key={term.id}
+              className="rounded bg-muted px-1.5 py-0.5"
+              title={term.definition}
+            >
+              {term.term}
+            </span>
+          ))}
+        </p>
+      )}
 
       {pausedHarvests.length === 0 ? null : (
         <div className="rounded border border-warning/50 bg-warning/10 p-2 text-xs">
@@ -2092,6 +2421,21 @@ export function CropDesk({ context, actions, onOpenAction }: DeskProps) {
                             {plantingWindowText(windows.window) ?? (
                               <span className={MUTED}>not published</span>
                             )}
+                            {(() => {
+                              const days = calendarWindowRunDays(
+                                windows.window,
+                              );
+                              return days === undefined ? null : (
+                                <WorkWindowStrip
+                                  id={`planting-window-${String(crop['cropId'] ?? index)}`}
+                                  kind="planting"
+                                  label={`${guide?.name ?? titleCase(String(crop['cropId'] ?? 'crop'))} planting`}
+                                  startDay={days.startDay}
+                                  endDay={days.endDay}
+                                  currentDay={context.session.day}
+                                />
+                              );
+                            })()}
                           </td>
                           <td className="py-1">
                             {plantingWindowText(windows.optimal) ?? (
@@ -2249,6 +2593,8 @@ export function CropDesk({ context, actions, onOpenAction }: DeskProps) {
               {rows.map((row) => {
                 const chips = fieldStress(row.raw);
                 const risks = fieldRisk(row.raw);
+                const gddCurve = gddCurveOf(row.raw);
+                const drydown = drydownSeriesOf(row.raw);
                 const hint = rotationHint(
                   row.raw,
                   context.records,
@@ -2308,6 +2654,39 @@ export function CropDesk({ context, actions, onOpenAction }: DeskProps) {
                         ))}
                       </div>
                     )}
+                    {gddCurve === undefined ? null : (
+                      <p className={`mt-1 text-[10px] ${MUTED}`}>
+                        GDD curve {gddCurve.accruedGdd} / {gddCurve.targetGdd}
+                        {gddCurve.dailyDemandGdd === undefined
+                          ? ''
+                          : ` · ~${gddCurve.dailyDemandGdd} GDD/day`}
+                        {gddCurve.stages.length === 0
+                          ? ''
+                          : ` · ${gddCurve.stages
+                              .map((stage) => `${stage.stage} ${stage.gdd}`)
+                              .join(' → ')}`}
+                      </p>
+                    )}
+                    {drydown === undefined ? null : (
+                      <p className={`mt-1 text-[10px] ${MUTED}`}>
+                        Drydown {drydown.todayMoisturePct}% today · equilibrium{' '}
+                        {drydown.equilibriumPct}%
+                        {drydown.safeStorageMaxPct === undefined
+                          ? ''
+                          : ` · safe ${drydown.safeStorageMinPct ?? '?'}-${drydown.safeStorageMaxPct}%`}
+                        {drydown.drydownPctPerDay === undefined
+                          ? ''
+                          : ` · ${drydown.drydownPctPerDay}%/day`}
+                        {drydown.series.length <= 1
+                          ? ''
+                          : ` · ${drydown.series
+                              .map(
+                                (point) =>
+                                  `d${point.dayOffset} ${point.moisturePct}%`,
+                              )
+                              .join(' → ')}`}
+                      </p>
+                    )}
                     {hint === undefined ? null : (
                       <p className="mt-1 text-[10px]">
                         After <span className="font-medium">{hint.after}</span>
@@ -2325,6 +2704,26 @@ export function CropDesk({ context, actions, onOpenAction }: DeskProps) {
                           : ` · diversity ${Math.round(history.diversityIndex * 100)}%`}
                       </p>
                     )}
+                    {asRecord(row.raw)['plowRequiredNext'] === true ? (
+                      <p className="mt-1 text-[11px] text-warning">
+                        Next-season plow required before planting.
+                      </p>
+                    ) : null}
+                    {typeof asRecord(row.raw)['waterStressKy'] === 'number' &&
+                    (asRecord(row.raw)['waterStressKy'] as number) > 0 ? (
+                      <p className={`mt-1 text-[10px] ${MUTED}`}>
+                        Water stress response Ky{' '}
+                        {String(asRecord(row.raw)['waterStressKy'])}
+                        {typeof asRecord(row.raw)['waterStressKyStage'] ===
+                        'string'
+                          ? ` · ${String(asRecord(row.raw)['waterStressKyStage'])} stage`
+                          : ''}
+                        {asRecord(row.raw)['waterStressKyStageFallback'] === true
+                          ? ' · stage fallback'
+                          : ''}
+                        .
+                      </p>
+                    ) : null}
                     {history?.rotation === undefined ? null : (
                       <p
                         className={`mt-1 text-[10px] ${
@@ -2470,6 +2869,18 @@ export function CropDesk({ context, actions, onOpenAction }: DeskProps) {
                   {activeHistory.rotation.advice === undefined ? null : (
                     <p className={MUTED}>{activeHistory.rotation.advice}</p>
                   )}
+                  {activeHistory.rotation.waitUntilYearIndex === undefined &&
+                  activeHistory.rotation.alternativeCropId === undefined ? null : (
+                    <p className={MUTED}>
+                      {activeHistory.rotation.waitUntilYearIndex === undefined
+                        ? ''
+                        : `Wait until year ${activeHistory.rotation.waitUntilYearIndex + 1}`}
+                      {activeHistory.rotation.alternativeCropId === undefined
+                        ? ''
+                        : `${activeHistory.rotation.waitUntilYearIndex === undefined ? '' : ' · '}or plant ${titleCase(activeHistory.rotation.alternativeCropId.replace(/_/g, ' '))} instead`}
+                      .
+                    </p>
+                  )}
                   <p className={MUTED}>
                     Sclerotinia host group: dry bean, sunflower, canola and cut
                     flowers share soilborne sclerotinia inoculum, so plan a
@@ -2539,7 +2950,39 @@ export function CropDesk({ context, actions, onOpenAction }: DeskProps) {
                     Stage {activeField.stage}
                   </span>
                 )}
+                {activeField.standAgeYears === undefined &&
+                activeField.cutIndex === undefined ? null : (
+                  <span className={`text-[10px] ${MUTED}`}>
+                    {activeField.standAgeYears === undefined
+                      ? ''
+                      : `Stand year ${activeField.standAgeYears}`}
+                    {activeField.cutIndex === undefined
+                      ? ''
+                      : `${activeField.standAgeYears === undefined ? '' : ' · '}Cut ${activeField.cutIndex}${
+                          activeField.expectedCutsPerYear === undefined
+                            ? ''
+                            : ` of ${activeField.expectedCutsPerYear}`
+                        }`}
+                    {activeField.forageStage === undefined
+                      ? ''
+                      : ` · ${activeField.forageStage}`}
+                  </span>
+                )}
               </div>
+              {activePhiOpensInDays === undefined ? null : (
+                <p className="mt-1 text-[11px] text-destructive">
+                  Pre-harvest interval: {activePhiProduct ?? 'the last spray'}{' '}
+                  keeps harvest shut for {activePhiOpensInDays} more day
+                  {activePhiOpensInDays === 1 ? '' : 's'}
+                  {activePhiOpensDay === undefined
+                    ? ''
+                    : ` (opens day ${activePhiOpensDay})`}
+                  {activePhiDays === undefined
+                    ? ''
+                    : ` · ${activePhiDays}-day PHI`}
+                  .
+                </p>
+              )}
               {readiness.moisture === undefined ? null : (
                 <div className="mt-1">
                   <MetricGauge
@@ -2589,6 +3032,23 @@ export function CropDesk({ context, actions, onOpenAction }: DeskProps) {
                       : `Field drydown ${activeHandling.drydownPctPerDay}%/day (estimate).`}
                   </p>
                 </div>
+              )}
+              {readiness.harvestHaircut === undefined ? null : (
+                <p className="mt-1 text-[11px] text-warning">
+                  Harvest quality haircut {readiness.harvestHaircut.haircutPct}%
+                  {' '}(value ×{readiness.harvestHaircut.valueFactor.toFixed(2)},
+                  quantity ×
+                  {readiness.harvestHaircut.quantityFactor.toFixed(2)})
+                  {readiness.harvestHaircut.grade === undefined
+                    ? ''
+                    : ` · grade ${readiness.harvestHaircut.grade}`}
+                  {readiness.harvestHaircut.daysDelayed > 0
+                    ? ` · ${readiness.harvestHaircut.daysDelayed} day(s) delayed`
+                    : ''}
+                  {readiness.harvestHaircut.rainDamagePct === undefined
+                    ? ''
+                    : ` · rain damage ${readiness.harvestHaircut.rainDamagePct}%`}
+                </p>
               )}
               {readiness.reasons.length === 0 ? (
                 <p className={`mt-1 text-xs ${MUTED}`}>

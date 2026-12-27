@@ -179,6 +179,8 @@ export interface EmergencyMicroLoanObservation {
   readonly dueDay: number;
   readonly nextChargeYearIndex: number;
   readonly nextChargeDay: number;
+  /** Interest the next charge period adds to the balance, cents. */
+  readonly nextChargeCents: number;
   readonly defaulted: boolean;
 }
 
@@ -190,6 +192,11 @@ export interface EmergencyMicroCreditObservation {
   readonly annualEquivalentPct: number;
   readonly annualEquivalentBps: number;
   readonly distressReason: string | null;
+  /** Consecutive days cash has been negative, and the forced-fee threshold. */
+  readonly negativeCashDays: number;
+  readonly distressFeeThresholdDays: number;
+  readonly distressFeeCents: number;
+  readonly distressFeePosted: boolean;
   readonly openLoans: readonly EmergencyMicroLoanObservation[];
   readonly defaultReceipt?: {
     readonly loanId: string;
@@ -233,6 +240,10 @@ export function emergencyMicroCreditObservation(
         dueDay: loan.dueDay,
         nextChargeYearIndex: nextCharge.yearIndex,
         nextChargeDay: nextCharge.day,
+        nextChargeCents: emergencyMicroLoanInterestCents(
+          loan.balanceCents,
+          1,
+        ),
         defaulted: loan.id === state.finance.defaultedLoanId,
       };
     });
@@ -243,6 +254,12 @@ export function emergencyMicroCreditObservation(
     annualEquivalentPct: EMERGENCY_MICRO_ANNUAL_EQUIVALENT_PCT,
     annualEquivalentBps: EMERGENCY_MICRO_ANNUAL_EQUIVALENT_BPS,
     distressReason,
+    negativeCashDays: state.finance.negativeCashDays ?? 0,
+    distressFeeThresholdDays: OVERDRAFT_DISTRESS_DAYS,
+    distressFeeCents: OVERDRAFT_DISTRESS_FEE_CENTS,
+    distressFeePosted: (state.programsState?.applications ?? []).includes(
+      `${OVERDRAFT_DISTRESS_FEE_MARKER_PREFIX}${state.clock.yearIndex}`,
+    ),
     openLoans,
     ...(defaulted === undefined
       ? {}

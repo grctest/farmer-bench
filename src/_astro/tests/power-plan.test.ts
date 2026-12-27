@@ -236,6 +236,24 @@ describe('power seam readout', () => {
     });
   });
 
+  test('keeps a paused asset skip reason when the seam publishes it', () => {
+    const readout = powerSeamReadout({
+      gridUp: false,
+      outageDaysRemaining: 1,
+      generatorFuelL: 0,
+      installedAutomationLoadKw: 3,
+      pausedAutomation: [
+        {
+          assetId: 'AUTO-1',
+          kind: 'auto_feeder',
+          loadKw: 3,
+          reason: 'power_unavailable',
+        },
+      ],
+    });
+    expect(readout?.pausedAutomation[0]?.reason).toBe('power_unavailable');
+  });
+
   test('keeps a healthy reserve above the two-night tick', () => {
     const readout = powerSeamReadout({
       gridUp: true,
@@ -275,6 +293,21 @@ describe('power seam readout', () => {
     expect(readout?.generatorReserveHours).toBeUndefined();
     expect(readout?.nightsLeft).toBeUndefined();
     expect(readout?.lowReserve).toBe(false);
+  });
+
+  test('keeps an absent generator fuel reading undefined, distinct from zero', () => {
+    const missing = powerSeamReadout({
+      gridUp: true,
+      outageDaysRemaining: 0,
+      installedAutomationLoadKw: 3,
+    });
+    expect(missing?.generatorFuelL).toBeUndefined();
+    expect('generatorFuelL' in (missing ?? {})).toBe(false);
+    const zero = powerSeamReadout({
+      gridUp: true,
+      generatorFuelL: 0,
+    });
+    expect(zero?.generatorFuelL).toBe(0);
   });
 
   test('is undefined without grid truth instead of guessing an outage', () => {

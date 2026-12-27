@@ -7,7 +7,7 @@ import {
   type SprayerHygieneView,
   sprayerHygieneDesk,
 } from '@/game/desk-views';
-import { fieldEntityLabel } from '@/game/entity-label';
+import { fieldEntityLabel, toolCapabilityLabel } from '@/game/entity-label';
 import { asRecord } from '@/game/format.ts';
 import { money } from '@/lib/format';
 import type { DeskProps } from './desk-types';
@@ -34,11 +34,28 @@ type LabelGateRow = NonNullable<SprayerHygieneView['labelCheckRows']>[number];
  * engine's published value; a null or a name in `notPublished` prints an
  * explicit not-published state, never a client-side gate or a fabricated zero.
  */
-function FieldLabelGates({ rows }: { rows: readonly LabelGateRow[] }) {
+function FieldLabelGates({
+  rows,
+  currentDay,
+}: {
+  rows: readonly LabelGateRow[];
+  currentDay?: number;
+}) {
   // The wire uses null for "engine published no value"; PublishedValue takes
   // undefined for the same state.
   const pub = (value: number | null): number | undefined => value ?? undefined;
-  const gates = (row: LabelGateRow): readonly (readonly [string, ReactNode])[] => [
+  const gates = (
+    row: LabelGateRow,
+  ): readonly (readonly [string, ReactNode])[] => {
+    const reentryHoursLeft =
+      row.reiHours !== null && row.hoursSinceApplication !== null
+        ? Math.max(0, row.reiHours - row.hoursSinceApplication)
+        : undefined;
+    const harvestDaysLeft =
+      row.harvestDay !== null && currentDay !== undefined
+        ? row.harvestDay - currentDay
+        : undefined;
+    return [
     [
       'Rate',
       <span className="tabular-nums">
@@ -96,7 +113,32 @@ function FieldLabelGates({ rows }: { rows: readonly LabelGateRow[] }) {
         elapsed
       </span>,
     ],
+    ...(reentryHoursLeft === undefined
+      ? []
+      : ([
+          [
+            'Earliest re-entry',
+            <span className="tabular-nums">
+              {reentryHoursLeft <= 0
+                ? 'cleared'
+                : `in ${reentryHoursLeft} h`}
+            </span>,
+          ],
+        ] as const)),
+    ...(harvestDaysLeft === undefined
+      ? []
+      : ([
+          [
+            'Earliest harvest',
+            <span className="tabular-nums">
+              {harvestDaysLeft <= 0
+                ? 'cleared'
+                : `in ${harvestDaysLeft} d`}
+            </span>,
+          ],
+        ] as const)),
   ];
+  };
   return (
     <section aria-label="Label gates by field" className="space-y-1.5">
       <h4 className={HEAD}>Label gates by field</h4>
@@ -182,6 +224,11 @@ export function SprayerHygieneCard({
   const residueLoads = sprayer.machines.filter(
     (machine) => machine.residueProductId !== undefined,
   ).length;
+  // Resolve an engine product id to its catalog name; the raw id stays in the
+  // row title so support can still match the wire value.
+  const productLabel = (productId: string): string =>
+    context.products.find((product) => product.productId === productId)?.name ??
+    plainId(productId);
   const expiredNotices = sprayer.notices.filter(
     (notice) => notice.expired,
   ).length;
@@ -245,8 +292,11 @@ export function SprayerHygieneCard({
                   {machine.residueProductId === undefined ? (
                     <Badge variant="outline">Clean to load</Badge>
                   ) : (
-                    <Badge variant="destructive">
-                      Residue: {machine.residueProductId}
+                    <Badge
+                      variant="destructive"
+                      title={machine.residueProductId}
+                    >
+                      Residue: {productLabel(machine.residueProductId)}
                       {machine.residueMode === undefined
                         ? ''
                         : ` (${machine.residueMode})`}
@@ -299,7 +349,11 @@ export function SprayerHygieneCard({
               </div>
               <div className="flex justify-between gap-2">
                 <dt className={MUTED}>Product</dt>
-                <dd>{sprayer.labelCheck.productId ?? 'None selected'}</dd>
+                <dd title={sprayer.labelCheck.productId}>
+                  {sprayer.labelCheck.productId === undefined
+                    ? 'None selected'
+                    : productLabel(sprayer.labelCheck.productId)}
+                </dd>
               </div>
               <div className="flex justify-between gap-2 tabular-nums">
                 <dt className={MUTED}>Rate</dt>
@@ -384,7 +438,10 @@ export function SprayerHygieneCard({
 
         {sprayer.labelCheckRows === undefined ||
         sprayer.labelCheckRows.length === 0 ? null : (
-          <FieldLabelGates rows={sprayer.labelCheckRows} />
+          <FieldLabelGates
+            rows={sprayer.labelCheckRows}
+            currentDay={context.session.day}
+          />
         )}
 
         <section aria-label="Stored pesticide">
@@ -398,7 +455,7 @@ export function SprayerHygieneCard({
                   key={`${item.productId}:${item.expiryYearIndex}:${item.expiryDay}`}
                   className="flex flex-wrap items-baseline gap-2 tabular-nums"
                 >
-                  <span title={item.productId}>{plainId(item.productId)}</span>
+                  <span title={item.productId}>{productLabel(item.productId)}</span>
                   <span>{item.quantityL} L</span>
                   <span className={MUTED}>
                     expires year {item.expiryYearIndex} day {item.expiryDay}
@@ -468,6 +525,11 @@ export function SprayerHygieneCard({
               ))}
             </ul>
           )}
+          <p className={`text-[10px] ${MUTED}`}>
+            A notice stays effective for {sprayer.noticeValidDays} days; notify
+            before the bloom spray - a notice issued after spraying is too
+            late.
+          </p>
           {open === undefined ? null : (
             <Button
               size="sm"
@@ -527,36 +589,46 @@ export function SprayerHygieneCard({
                   ))}
                 </ul>
               )}
-              {open === undefined ||
-              sprayer.machines[0] === undefined ? null : (
-                <div className="flex flex-wrap gap-1.5">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() =>
-                      run({
-                        action: 'rinsate',
-                        machineId: sprayer.machines[0]?.machineId,
-                        legal: true,
-                      })
-                    }
-                  >
-                    Dispose legally · {money(sprayer.rinsateDisposalCostCents)}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="destructive"
-                    onClick={() =>
-                      run({
-                        action: 'rinsate',
-                        machineId: sprayer.machines[0]?.machineId,
-                        legal: false,
-                      })
-                    }
-                  >
-                    Record an illegal dump
-                  </Button>
-                </div>
+              {open === undefined || sprayer.machines.length === 0 ? null : (
+                <ul className="space-y-1">
+                  {sprayer.machines.map((machine) => (
+                    <li
+                      key={`rinsate-${machine.machineId}`}
+                      className="flex flex-wrap items-center gap-1.5"
+                    >
+                      <span className={MUTED} title={machine.machineId}>
+                        {plainId(machine.machineId)}
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          run({
+                            action: 'rinsate',
+                            machineId: machine.machineId,
+                            legal: true,
+                          })
+                        }
+                      >
+                        Dispose legally ·{' '}
+                        {money(sprayer.rinsateDisposalCostCents)}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="destructive"
+                        onClick={() =>
+                          run({
+                            action: 'rinsate',
+                            machineId: machine.machineId,
+                            legal: false,
+                          })
+                        }
+                      >
+                        Record an illegal dump
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
               )}
             </div>
           </details>

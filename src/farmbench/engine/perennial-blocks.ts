@@ -1540,6 +1540,14 @@ export function perennialBlockView(
       readonly bearing: boolean;
       /** Undepreciated establishment cost carried as a NAV-bearing asset, cents. */
       readonly netBookValueCents: number;
+      /** True when the bearing year, yield and price are plan estimates. */
+      readonly provisional?: boolean;
+      /** Constant id of the provisional estimate, for the disclosure text. */
+      readonly provisionalConstantId?: string;
+      /** Haircut the engine applies to the provisional value, percent. */
+      readonly provisionalHaircutPct?: number;
+      /** Plain-language limitation of the provisional profile. */
+      readonly provisionalLimitation?: string;
       readonly standHealthPct: number;
       readonly diseasePressurePct: number;
       /** Persisted frost/winter injury 0..100. */
@@ -1557,9 +1565,25 @@ export function perennialBlockView(
       /** Dormant prune window, inclusive crop-year days. */
       readonly pruneStartDay: number;
       readonly pruneEndDay: number;
+      /** True while today falls inside the dormant prune window. */
+      readonly pruneWindowOpen: boolean;
+      /** First day the next prune window is open; null while it is open now. */
+      readonly pruneNextOpenDay: number | null;
+      /** Crop-year index the next prune window opens in. */
+      readonly pruneNextOpenYearIndex: number;
+      /** True until the block has been pruned for the current dormant season. */
+      readonly pruneDue: boolean;
       /** Fruit-thinning window, inclusive crop-year days. */
       readonly thinStartDay: number;
       readonly thinEndDay: number;
+      /** True while today falls inside the fruit-thinning window. */
+      readonly thinWindowOpen: boolean;
+      /** First day the next thin window is open; null while it is open now. */
+      readonly thinNextOpenDay: number | null;
+      /** Crop-year index the next thin window opens in. */
+      readonly thinNextOpenYearIndex: number;
+      /** True until the block has been thinned for the current crop year. */
+      readonly thinDue: boolean;
       /** Per-acre establishment cost from the crop profile, cents. */
       readonly establishmentCostCentsPerAcre: number;
       /** Bearing-year gross revenue per acre at profile yield and price, cents. */
@@ -1568,6 +1592,8 @@ export function perennialBlockView(
       readonly paybackYears: number;
       /** Whether payback lands after the scored run horizon. */
       readonly paybackBeyondHorizon: boolean;
+      /** Salvage, NAV basis and haircut a block removal would settle. */
+      readonly removal?: PerennialBlockRemovalPreview;
     }
   | undefined {
   const block = field.perennialBlock;
@@ -1618,6 +1644,16 @@ export function perennialBlockView(
     cropId,
     trainingSystem,
   );
+  const bearingYearIndex =
+    block.establishedYearIndex + profile.bearingAgeYears - 1;
+  const blockStructure = state.structures.find(
+    (candidate) => candidate.id === blockStructureId(field.id),
+  );
+  const structureValueCents =
+    blockStructure !== undefined &&
+    Number.isFinite(blockStructure.resaleValueCents)
+      ? blockStructure.resaleValueCents
+      : netBookValueCents;
   const bearingGrossRevenueCentsPerAcre = Math.round(
     profile.yieldLbPerAcreAtBearing * profile.priceCentsPerLb,
   );
@@ -1635,18 +1671,59 @@ export function perennialBlockView(
       entry.advisory !== true &&
       entry.skipped !== true,
   );
+  const day = state.clock.day;
+  const yearIndex = state.clock.yearIndex;
+  const pruneWindowOpen = inWindow(
+    day,
+    profile.dormantStartDay,
+    profile.dormantEndDay,
+  );
+  const pruneNext = nextWindowOpen(
+    day,
+    profile.dormantStartDay,
+    profile.dormantEndDay,
+    yearIndex,
+  );
+  const thinWindowOpen = inWindow(day, profile.thinStartDay, profile.thinEndDay);
+  const thinNext = nextWindowOpen(
+    day,
+    profile.thinStartDay,
+    profile.thinEndDay,
+    yearIndex,
+  );
+  const pruneDue =
+    lastPruneSeasonStartYear(block, profile) !==
+    careSeasonStartYear(
+      day,
+      profile.dormantStartDay,
+      profile.dormantEndDay,
+      yearIndex,
+    );
+  const thinDue = lastThin !== yearIndex;
+  const removal = perennialBlockRemovalPreview(state, field);
   return {
     cropId,
     ageYears,
     yearsToBearing,
+    bearingYearIndex,
     trainingSystem: block.trainingSystem,
+    trainingSystemYieldFactor:
+      TRAINING_SYSTEM_FACTORS[trainingSystem]?.yieldFactor ?? 1,
     horizonYears,
     bearsWithinHorizon,
     biennialStrengthPct: Math.round(profile.biennialStrength * 100),
     pruneStartDay: profile.dormantStartDay,
     pruneEndDay: profile.dormantEndDay,
+    pruneWindowOpen,
+    pruneNextOpenDay: pruneWindowOpen ? null : pruneNext.nextOpenDay,
+    pruneNextOpenYearIndex: pruneNext.nextOpenYearIndex,
+    pruneDue,
     thinStartDay: profile.thinStartDay,
     thinEndDay: profile.thinEndDay,
+    thinWindowOpen,
+    thinNextOpenDay: thinWindowOpen ? null : thinNext.nextOpenDay,
+    thinNextOpenYearIndex: thinNext.nextOpenYearIndex,
+    thinDue,
     establishmentCostCentsPerAcre: profile.establishmentCostCentsPerAcre,
     bearingGrossRevenueCentsPerAcre,
     paybackYears,
@@ -1657,6 +1734,17 @@ export function perennialBlockView(
     chillAccumulatedHours,
     bearing,
     netBookValueCents,
+    structureValueCents,
+    ...(cropId === FAST_BEARING_PERENNIAL_PROVISIONAL.cropId
+      ? {
+          provisional: true,
+          provisionalConstantId:
+            FAST_BEARING_PERENNIAL_PROVISIONAL.constantId,
+          provisionalHaircutPct: fastBearingProvisionalHaircutPct(),
+          provisionalLimitation:
+            FAST_BEARING_PERENNIAL_PROVISIONAL.limitation,
+        }
+      : {}),
     standHealthPct: Math.round(blockStandHealth01(block) * 100),
     diseasePressurePct: Math.max(
       0,
@@ -1686,6 +1774,54 @@ export function perennialBlockView(
         ? state.clock.yearIndex + 1
         : state.clock.yearIndex
       : block.establishedYearIndex + profile.bearingAgeYears - 1,
+    ...(removal === undefined ? {} : { removal }),
+  };
+}
+
+/** Salvage, NAV basis and haircut a block removal would settle, from state. */
+export interface PerennialBlockRemovalPreview {
+  readonly structureId: string;
+  readonly salvageValueCents: number;
+  readonly salvageBasis: 'structure-resale';
+  readonly navBasisCents: number;
+  readonly removalHaircutCents: number;
+  readonly sameYearRemovalChargeCents: number;
+}
+
+export function perennialBlockRemovalPreview(
+  state: FarmState,
+  field: FieldState,
+): PerennialBlockRemovalPreview | undefined {
+  const block = field.perennialBlock;
+  if (block === undefined) return undefined;
+  const structureId = blockStructureId(field.id);
+  const structure = state.structures.find(
+    (candidate) => candidate.id === structureId,
+  );
+  if (structure === undefined) return undefined;
+  const carriedSalvageCents = Math.max(0, structure.resaleValueCents);
+  const structureWithBasis = structure as typeof structure & {
+    readonly fullResaleValueCents?: number;
+  };
+  const navBasisCents = Math.max(
+    0,
+    structureWithBasis.fullResaleValueCents ??
+      structureWithBasis.resaleValueCents,
+  );
+  const harvestedThisYear =
+    field.lastPerennialHarvestYearIndex === state.clock.yearIndex;
+  const sameYearRemovalChargeCents =
+    block.establishedYearIndex === state.clock.yearIndex && harvestedThisYear
+      ? carriedSalvageCents
+      : 0;
+  const salvageValueCents = carriedSalvageCents - sameYearRemovalChargeCents;
+  return {
+    structureId,
+    salvageValueCents,
+    salvageBasis: 'structure-resale',
+    navBasisCents,
+    removalHaircutCents: Math.max(0, navBasisCents - salvageValueCents),
+    sameYearRemovalChargeCents,
   };
 }
 

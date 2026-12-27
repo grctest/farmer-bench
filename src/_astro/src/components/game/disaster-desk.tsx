@@ -1,5 +1,6 @@
 import { NotPublished, StatusCard } from '@/components/common/game-ui';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import type { DisasterDeskView } from '@/game/desk-views';
 import { toolLabel } from '@/game/tool-labels';
@@ -10,8 +11,110 @@ import type { DeskProps } from './desk-types';
 const MUTED = 'text-muted-foreground';
 const LABEL = `text-[11px] font-medium uppercase tracking-wide ${MUTED}`;
 
+/**
+ * Required aid documents with the engine source that backs each one and its
+ * filed/missing status. Falls back to the id lists when a fixture sends no
+ * checklist, so an older payload still renders.
+ */
+function DocumentChecklist({
+  checklist,
+  documents,
+  missing,
+  actions,
+  onOpenAction,
+}: {
+  checklist: DisasterDeskView['events'][number]['documentChecklist'];
+  documents: readonly string[];
+  missing: readonly string[];
+  actions?: DeskProps['actions'];
+  onOpenAction?: DeskProps['onOpenAction'];
+}) {
+  const rows =
+    checklist ??
+    [
+      ...documents.map((id) => ({
+        id,
+        label: titleCase(id.replaceAll('_', ' ')),
+        source: '',
+        status: 'filed' as const,
+      })),
+      ...missing.map((id) => ({
+        id,
+        label: titleCase(id.replaceAll('_', ' ')),
+        source: '',
+        status: 'missing' as const,
+      })),
+    ];
+  return (
+    <ul aria-label="Aid documents" className="space-y-0.5">
+      {rows.map((document) => {
+        const action =
+          document.status !== 'missing' ||
+          document.enablingTool === undefined ||
+          actions === undefined
+            ? undefined
+            : actions.find(
+                (entry) =>
+                  entry.toolName === document.enablingTool && entry.available,
+              );
+        return (
+          <li
+            key={document.id}
+            className="flex flex-wrap items-center gap-2"
+          >
+            <input
+              type="checkbox"
+              checked={document.status === 'filed'}
+              readOnly
+              tabIndex={-1}
+            />
+            <span title={document.id}>{document.label}</span>
+            <span className={`text-[10px] ${MUTED}`}>{document.id}</span>
+            {document.source.length === 0 ? null : (
+              <span className={MUTED}>source: {document.source}</span>
+            )}
+            <span
+              className={
+                document.status === 'filed' ? MUTED : 'text-destructive'
+              }
+            >
+              {document.status}
+            </span>
+            {document.status !== 'missing' ||
+            document.enablingTool === undefined ? null : (
+              <span className={MUTED}>
+                get it: {toolLabel(document.enablingTool)}
+              </span>
+            )}
+            {action === undefined || onOpenAction === undefined ? null : (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => onOpenAction(action.id, {})}
+              >
+                {action.label}
+              </Button>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 function Cents({ value }: { value: number }) {
   return <span className="tabular-nums">{money(value)}</span>;
+}
+
+/**
+ * Playbook label when the engine publishes one, else the shared tool label,
+ * so an incident action never reaches the player as a raw id.
+ */
+function actionLabel(
+  labels: DisasterDeskView['response']['incidents'][number]['actionLabels'],
+  action: string,
+): string {
+  return labels?.find((entry) => entry.id === action)?.label ?? toolLabel(action);
 }
 
 /**
@@ -29,9 +132,9 @@ export function RecoveryLedger({
     <div className="space-y-1 rounded border p-2 text-xs">
       <div className="flex flex-wrap items-baseline gap-2">
         <span className={LABEL}>Recovery ledger</span>
-        <Badge variant={met ? 'destructive' : 'outline'}>
+        <Badge variant={met ? 'secondary' : 'outline'}>
           {met
-            ? 'ceiling reached'
+            ? 'ceiling reached - recovery complete'
             : `${money(recovery.remainingCents)} room left`}
         </Badge>
       </div>
@@ -63,6 +166,10 @@ export function RecoveryLedger({
           </li>
         ))}
       </ul>
+      <p className={`text-[11px] ${MUTED}`}>
+        Recovery posts against this one shared ceiling per event, field and
+        year; aid and insurance draw from it and nothing can post above it.
+      </p>
     </div>
   );
 }
@@ -71,9 +178,13 @@ export function RecoveryLedger({
 export function DisasterEventCard({
   event,
   maxAcres,
+  actions,
+  onOpenAction,
 }: {
   event: DisasterDeskView['events'][number];
   maxAcres: number;
+  actions?: DeskProps['actions'];
+  onOpenAction?: DeskProps['onOpenAction'];
 }) {
   return (
     <StatusCard
@@ -91,6 +202,29 @@ export function DisasterEventCard({
       <p className={`text-xs ${MUTED}`}>
         Affects {event.affectedSystems.join(', ') || 'no system reported'}.
       </p>
+      <p className={`text-[10px] ${MUTED}`}>
+        Event id <span className="font-mono">{event.eventId}</span> - use this
+        id when filing a claim or aid form.
+      </p>
+      {event.contributingHazards.length === 0 ? null : (
+        <p className={`text-xs ${MUTED}`}>
+          Contributing hazards:{' '}
+          {event.contributingHazards
+            .map((hazard) => titleCase(hazard.replace(/[_-]+/g, ' ')))
+            .join(', ')}
+          {event.campaignName === undefined ? '' : ` (${event.campaignName})`}
+        </p>
+      )}
+      {event.compoundFactor === undefined ||
+      event.compoundActiveHazards === undefined ? null : (
+        <p className={`text-xs ${MUTED}`}>
+          Compound ×{event.compoundFactor} from{' '}
+          {event.compoundActiveHazards} active hazard
+          {event.compoundActiveHazards === 1 ? '' : 's'}: 1 + (n − 1) ×{' '}
+          {event.compoundFactorStep ?? 0.25}, capped at ×
+          {event.compoundFactorCap ?? 2}.
+        </p>
+      )}
       {event.filed ? (
         <>
           <div className="space-y-1 text-xs">
@@ -117,33 +251,13 @@ export function DisasterEventCard({
               max={Math.max(1, maxAcres)}
               value={Math.min(event.acres ?? 0, maxAcres)}
             />
-            <ul aria-label="Aid documents" className="space-y-0.5">
-              {(event.documents ?? []).map((document) => (
-                <li key={document} className="flex items-center gap-2">
-                  <input type="checkbox" checked readOnly tabIndex={-1} />
-                  <span title={document}>
-                    {titleCase(document.replaceAll('_', ' '))}
-                  </span>
-                  <span className={`text-[10px] ${MUTED}`}>{document}</span>
-                  <span className={MUTED}>filed</span>
-                </li>
-              ))}
-              {event.missingDocuments.map((document) => (
-                <li key={document} className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={false}
-                    readOnly
-                    tabIndex={-1}
-                  />
-                  <span title={document}>
-                    {titleCase(document.replaceAll('_', ' '))}
-                  </span>
-                  <span className={`text-[10px] ${MUTED}`}>{document}</span>
-                  <span className="text-destructive">missing</span>
-                </li>
-              ))}
-            </ul>
+            <DocumentChecklist
+              checklist={event.documentChecklist}
+              documents={event.documents ?? []}
+              missing={event.missingDocuments}
+              actions={actions}
+              onOpenAction={onOpenAction}
+            />
           </div>
           {event.recovery === undefined ? (
             <NotPublished
@@ -155,10 +269,19 @@ export function DisasterEventCard({
           )}
         </>
       ) : (
-        <p className="text-xs">
-          No state-backed filing yet. File the loss documents first; the ceiling
-          is computed from the filed acres, not from a claim.
-        </p>
+        <>
+          <p className="text-xs">
+            No state-backed filing yet. File the loss documents first; the
+            ceiling is computed from the filed acres, not from a claim.
+          </p>
+          <DocumentChecklist
+            checklist={event.documentChecklist}
+            documents={event.documents ?? []}
+            missing={event.missingDocuments}
+            actions={actions}
+            onOpenAction={onOpenAction}
+          />
+        </>
       )}
     </StatusCard>
   );
@@ -181,10 +304,17 @@ export function ResponseRecap({
         Share of incidents contained{' '}
         <span className="tabular-nums">{response.containmentRatePct}%</span> ·
         grade{' '}
-        <span className={MUTED}>
-          Not published - the engine publishes a response score, not a letter
-          grade
-        </span>
+        {response.grade === undefined ? (
+          <span className={MUTED}>
+            Not published - the engine publishes a response score, not a letter
+            grade
+          </span>
+        ) : (
+          <span>
+            <span className="font-medium">{response.grade.letter}</span>{' '}
+            <span className={MUTED}>{response.grade.words}</span>
+          </span>
+        )}
       </p>
       {response.incidents.length === 0 ? (
         <p className={`text-xs ${MUTED}`}>No incident is open this season.</p>
@@ -217,14 +347,51 @@ export function ResponseRecap({
               <p className={`${MUTED}`}>
                 Deadline day {incident.deadlineDay} · crew cost{' '}
                 <Cents value={incident.crewCostCents} /> · loss per day{' '}
-                <Cents value={incident.lossPerDayCents} />
+                <Cents value={incident.lossPerDayCents} /> · loss posted{' '}
+                <Cents value={incident.postedLossCents ?? 0} />
               </p>
               <p>
                 Taken:{' '}
-                {incident.actionsTaken.map(toolLabel).join(', ') || 'none'} ·
-                remaining:{' '}
-                {incident.remainingActions.map(toolLabel).join(', ') || 'none'}
+                {incident.actionsTaken.map((action) =>
+                  actionLabel(incident.actionLabels, action),
+                ).join(', ') || 'none'}{' '}
+                · remaining:{' '}
+                {incident.remainingActions.map((action) =>
+                  actionLabel(incident.actionLabels, action),
+                ).join(', ') || 'none'}
               </p>
+              {incident.playbook === undefined ? null : (
+                <div className="mt-1 space-y-1">
+                  <p className={MUTED}>Playbook</p>
+                  <ul aria-label="Incident playbook" className="space-y-0.5">
+                    {incident.playbook.map((step) => (
+                      <li
+                        key={step.id}
+                        className="flex flex-wrap items-baseline gap-2"
+                      >
+                        <span>{step.label}</span>
+                        <Cents value={step.costCents} />
+                        <span
+                          className={
+                            step.taken ? MUTED : 'text-destructive'
+                          }
+                        >
+                          {step.taken ? 'taken' : 'outstanding'}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className={MUTED}>
+                    Charge receipt: {incident.actionsTaken.length} step
+                    {incident.actionsTaken.length === 1 ? '' : 's'} charged{' '}
+                    <Cents value={incident.crewCostCents} />
+                    {incident.playbookTotalCostCents === undefined
+                      ? ''
+                      : ` of ${money(incident.playbookTotalCostCents)} full plan`}
+                    .
+                  </p>
+                </div>
+              )}
             </li>
           ))}
         </ul>
@@ -238,7 +405,15 @@ export function ResponseRecap({
 }
 
 /** The Disaster desk body, also rendered directly by tests. */
-export function DisasterBoard({ view }: { view: DisasterDeskView }) {
+export function DisasterBoard({
+  view,
+  actions,
+  onOpenAction,
+}: {
+  view: DisasterDeskView;
+  actions?: DeskProps['actions'];
+  onOpenAction?: DeskProps['onOpenAction'];
+}) {
   const maxAcres = view.aid[0]?.maxAcres ?? 0;
   return (
     <div className="space-y-4">
@@ -267,12 +442,39 @@ export function DisasterBoard({ view }: { view: DisasterDeskView }) {
                   key={event.eventId}
                   event={event}
                   maxAcres={maxAcres}
+                  actions={actions}
+                  onOpenAction={onOpenAction}
                 />
               ))}
             </div>
           )}
         </CardContent>
       </Card>
+
+      {actions === undefined || onOpenAction === undefined ? null : (
+        <div className="flex flex-wrap gap-2" aria-label="Disaster actions">
+          {[
+            'file_disaster_aid_documents',
+            'claim_disaster_aid',
+            'respond_to_incident',
+          ].map((tool) => {
+            const action = actions.find((entry) => entry.toolName === tool);
+            if (action === undefined) return null;
+            return (
+              <Button
+                key={tool}
+                size="sm"
+                variant="outline"
+                disabled={!action.available}
+                title={action.reason ?? action.description}
+                onClick={() => onOpenAction(action.id, {})}
+              >
+                {action.label}
+              </Button>
+            );
+          })}
+        </div>
+      )}
 
       <Card size="sm">
         <CardHeader>
@@ -285,6 +487,22 @@ export function DisasterBoard({ view }: { view: DisasterDeskView }) {
               <span>
                 Pool remaining <Cents value={aid.poolRemainingCents} />
               </span>
+              {aid.poolCapacityCents === undefined ||
+              aid.poolUsedCents === undefined ? null : (
+                <span className={MUTED}>
+                  <meter
+                    className="h-2 w-24 align-middle"
+                    min={0}
+                    max={aid.poolCapacityCents}
+                    value={aid.poolUsedCents}
+                    aria-label={`${aid.kind} aid pool used`}
+                  />{' '}
+                  <span className="tabular-nums">
+                    <Cents value={aid.poolUsedCents} /> of{' '}
+                    <Cents value={aid.poolCapacityCents} /> used
+                  </span>
+                </span>
+              )}
               <span>
                 Acre cap <span className="tabular-nums">{aid.maxAcres}</span> ac
               </span>
@@ -318,7 +536,7 @@ export function DisasterBoard({ view }: { view: DisasterDeskView }) {
   );
 }
 
-export function DisasterDesk({ context }: DeskProps) {
+export function DisasterDesk({ context, actions, onOpenAction }: DeskProps) {
   const view = context.desks?.disaster;
   if (view === undefined) {
     return (
@@ -328,5 +546,7 @@ export function DisasterDesk({ context }: DeskProps) {
       />
     );
   }
-  return <DisasterBoard view={view} />;
+  return (
+    <DisasterBoard view={view} actions={actions} onOpenAction={onOpenAction} />
+  );
 }

@@ -1585,6 +1585,12 @@ export function createPlantingWorkOrder(
           reasons: verdict.reasons,
           enablingTool: verdict.enablingTool,
           advice: verdict.advice,
+          ...(verdict.waitUntilYearIndex === undefined
+            ? {}
+            : { waitUntilYearIndex: verdict.waitUntilYearIndex }),
+          ...(verdict.alternativeCropId === undefined
+            ? {}
+            : { alternativeCropId: verdict.alternativeCropId }),
         },
       };
     }

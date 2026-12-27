@@ -202,6 +202,10 @@ describe('guided farm action catalog', () => {
     expect(
       fertilize?.inputs.find((input) => input.key === 'product_id')?.kind,
     ).toBe('select');
+    const rate = fertilize?.inputs.find((input) => input.key === 'rate_lb_ac');
+    expect(rate?.min).toBe(0);
+    expect(rate?.max).toBe(90);
+    expect(rate?.defaultValue).toBe(45);
   });
 
   test('asks for the product and quantity when ordering supplies', () => {
@@ -454,6 +458,8 @@ describe('guided farm language', () => {
     expect(toolCategory('manage_livestock')).toBe('animals');
     expect(toolCategory('sell_product')).toBe('money');
     expect(toolCategory('end_phase')).toBe('other');
+    expect(toolCategory('record_farm_plan')).toBe('money');
+    expect(toolCategory('get_farm_plan_variance')).toBe('money');
   });
 });
 

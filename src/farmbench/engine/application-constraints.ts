@@ -1808,6 +1808,9 @@ export const RESISTANCE_UNDERDOSE_INCREMENT = 0.15;
  * antagonistic over-mix adds a small increment. Reported back through
  * scouting so future efficacy visibly degrades.
  */
+/** Resistance level at or above which the spray gate refuses another pass. */
+export const RESISTANCE_SPRAY_GATE = 0.9;
+
 export function resistanceFactorAfterSpray(
   current: number,
   input: {

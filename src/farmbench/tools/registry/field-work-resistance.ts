@@ -1,5 +1,6 @@
 /** Shared spray booking and scouting resistance decisions for field work tools. */
 import { fieldMoaResistance } from '../../engine/agronomy.ts';
+import { RESISTANCE_SPRAY_GATE } from '../../engine/application-constraints.ts';
 import { consultationIsFresh } from '../../engine/consultation.ts';
 import { PEST_PROFILES, type PestKind } from '../../engine/pests.ts';
 import type { WorkOrderState } from '../../engine/scheduler/work-orders.ts';
@@ -22,7 +23,6 @@ export const SPRAY_SCOUT_FRESHNESS_DAYS = 45;
 export const SCOUT_REQUIRED = 'SCOUT_REQUIRED';
 
 /** Resistance level above which another chemistry pass is refused. */
-const SPRAY_RESISTANCE_GATE = 0.9;
 
 /**
  * One per-field same-mode resistance decision shared by the booking gate and
@@ -30,7 +30,7 @@ const SPRAY_RESISTANCE_GATE = 0.9;
  */
 export function sprayResistanceDecision(state: FarmState, fieldId: string) {
   const resistance = fieldMoaResistance(state.workOrders, fieldId);
-  return { resistance, blocked: resistance >= SPRAY_RESISTANCE_GATE };
+  return { resistance, blocked: resistance >= RESISTANCE_SPRAY_GATE };
 }
 
 /** Stores a booked spray's label mode of action on its effect for streak math. */

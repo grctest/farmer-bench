@@ -739,3 +739,13 @@ describe('worker readiness', () => {
     expect(fatigueBand(80)).toBe('Overloaded');
   });
 });
+
+describe('owner certification exemption', () => {
+  test('reads the published exemption flag and leaves it absent otherwise', () => {
+    expect(
+      workerReadiness({ owner: true, certificationExempt: true })
+        .certificationExempt,
+    ).toBe(true);
+    expect(workerReadiness({}).certificationExempt).toBeUndefined();
+  });
+});

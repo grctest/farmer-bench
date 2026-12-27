@@ -1,8 +1,19 @@
 import { asRecord } from './format';
+import { money } from '@/lib/format';
 import type { PlanLine } from './season-plan';
 import type { GameActionView } from './types';
 
 // @lat: [[web-client#Web client#Game logic#Machine plan]]
+/** One priced repair option the engine published for this machine. */
+export interface MachineRepairChoice {
+  readonly vendor?: string;
+  readonly express?: boolean;
+  readonly totalCents: number;
+  readonly days?: number;
+  readonly conditionAfter?: number;
+  readonly netNavCents?: number;
+}
+
 export interface MachineChoice {
   readonly id: string;
   readonly name?: string;
@@ -14,6 +25,7 @@ export interface MachineChoice {
   readonly serviceDue?: boolean;
   readonly coldStartRiskPct?: number;
   readonly resaleValueCents?: number;
+  readonly repairOptions?: readonly MachineRepairChoice[];
   readonly openJobQuoteCents?: number;
   readonly openJobConditionGain?: number;
   readonly openJobReadyDay?: number;
@@ -67,6 +79,32 @@ export function machineChoices(machines: readonly unknown[]): MachineChoice[] {
               record['resaleValueCents'],
             ) as number,
           }),
+      ...(() => {
+        const options = Array.isArray(record['repairOptions'])
+          ? record['repairOptions'].map(asRecord).flatMap((option) => {
+              const totalCents = numberValue(option['totalCents']);
+              if (totalCents === undefined) return [];
+              const vendor =
+                typeof option['vendor'] === 'string'
+                  ? option['vendor']
+                  : undefined;
+              const days = numberValue(option['days']);
+              const conditionAfter = numberValue(option['conditionAfter']);
+              const netNavCents = numberValue(option['netNavCents']);
+              return [
+                {
+                  ...(vendor === undefined ? {} : { vendor }),
+                  ...(option['express'] === true ? { express: true } : {}),
+                  totalCents,
+                  ...(days === undefined ? {} : { days }),
+                  ...(conditionAfter === undefined ? {} : { conditionAfter }),
+                  ...(netNavCents === undefined ? {} : { netNavCents }),
+                },
+              ];
+            })
+          : [];
+        return options.length === 0 ? {} : { repairOptions: options };
+      })(),
       ...(openJob === undefined
         ? {}
         : {
@@ -161,6 +199,30 @@ export function machinePlan(
         }`,
       });
     }
+    if (machine.repairOptions !== undefined) {
+      for (const option of machine.repairOptions.slice(0, 4)) {
+        lines.push({
+          label: `Repair deal · ${option.vendor ?? 'shop'}${
+            option.express === true ? ' express' : ''
+          }`,
+          value: `${money(option.totalCents)}${
+            option.days === undefined ? '' : ` · ${option.days} d`
+          }${
+            machine.condition === undefined || option.conditionAfter === undefined
+              ? ''
+              : ` · condition ${machine.condition}% → ${option.conditionAfter}%`
+          }${
+            option.netNavCents === undefined
+              ? ''
+              : ` · net NAV ${money(option.netNavCents)}`
+          }`,
+          ...(option.conditionAfter !== undefined &&
+          option.conditionAfter < 50
+            ? { tone: 'warning' as const }
+            : {}),
+        });
+      }
+    }
   }
   if (action !== undefined) {
     lines.push({ label: 'Operation', value: action.label });
@@ -175,6 +237,19 @@ export function machinePlan(
   }
   if (machine?.serviceDue === true) {
     warnings.push('Routine service is due; book it before the next pass.');
+  }
+  const repairCeiling = machine?.repairOptions?.reduce<
+    number | undefined
+  >((highest, option) => {
+    if (option.conditionAfter === undefined) return highest;
+    return highest === undefined || option.conditionAfter > highest
+      ? option.conditionAfter
+      : highest;
+  }, undefined);
+  if (repairCeiling !== undefined && repairCeiling < 100) {
+    warnings.push(
+      `Residual: the best repair only restores condition to ${repairCeiling}%, not 100%; plan for the remaining wear.`,
+    );
   }
   if (
     machine?.coldStartRiskPct !== undefined &&

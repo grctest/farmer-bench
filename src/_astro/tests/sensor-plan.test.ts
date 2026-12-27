@@ -162,6 +162,32 @@ describe('subscription status', () => {
     expect(rows[2]).toEqual({ id: 'SUB-3', active: true });
   });
 
+  test('compares expiry on the absolute day when the record carries a year index', () => {
+    const rows = subscriptionStatus(
+      [
+        sensor({
+          kind: 'subscription',
+          id: 'SUB-Y0',
+          fields: { expiresDay: 10, expiresYearIndex: 0 },
+        }),
+        sensor({
+          kind: 'subscription',
+          id: 'SUB-Y1',
+          fields: { expiresDay: 10, expiresYearIndex: 1 },
+        }),
+      ],
+      350,
+      [],
+      0,
+    );
+    // expiresYearIndex 0 day 10 is already past on year 0 day 350.
+    expect(rows[0]?.daysLeft).toBe(-340);
+    expect(rows[0]?.active).toBe(false);
+    // expiresYearIndex 1 day 10 is 25 days out.
+    expect(rows[1]?.daysLeft).toBe(25);
+    expect(rows[1]?.active).toBe(true);
+  });
+
   test('joins the plan catalogue for the term the record does not carry', () => {
     const plans = subscriptionPlans({
       availableSubscriptions: [
@@ -220,6 +246,25 @@ describe('subscription status', () => {
     );
     expect(rows[0]).toEqual({ id: 'SUB-9', active: true });
     expect(subscriptionPlans(undefined)).toEqual([]);
+  });
+
+  test('parses the expected noise narrowing the engine publishes', () => {
+    const plans = subscriptionPlans({
+      availableSubscriptions: [
+        {
+          id: 'market_news',
+          costCents: 24000,
+          noiseMultiplier: 0.65,
+          expectedNoiseMultiplier: 0.423,
+          expectedNoiseReductionPct: 35,
+          durationDays: 365,
+          coveredSourceIds: ['market_analyst'],
+          enablingTool: 'subscribe',
+        },
+      ],
+    });
+    expect(plans[0]?.expectedNoiseMultiplier).toBe(0.423);
+    expect(plans[0]?.expectedNoiseReductionPct).toBe(35);
   });
 });
 

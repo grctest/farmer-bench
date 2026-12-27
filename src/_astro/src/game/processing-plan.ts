@@ -331,6 +331,7 @@ export interface GradeLadder {
 export function gradeLadder(
   grade: string | null | undefined,
   ladder: readonly string[] = POSTHARVEST_GRADE_LADDER,
+  previousGrade?: string | null,
 ): GradeLadder {
   const needle =
     grade === null || grade === undefined ? undefined : grade.toLowerCase();
@@ -344,12 +345,23 @@ export function gradeLadder(
       sentence: `${grade ?? 'Ungraded'} is not on this ladder - read the lot stamp.`,
     };
   }
+  const previousNeedle =
+    previousGrade === null || previousGrade === undefined
+      ? undefined
+      : previousGrade.toLowerCase();
+  const previousIndex =
+    previousNeedle === undefined
+      ? -1
+      : ladder.findIndex((rung) => rung.toLowerCase() === previousNeedle);
+  const hasWas = previousIndex >= 0 && previousIndex !== index;
   return {
     rungs: ladder.map((label, rung) => ({
       label,
       state: rung < index ? 'below' : rung === index ? 'current' : 'above',
     })),
-    sentence: `Now ${ladder[index]} - the grade before processing is not published, so no was/now pair is shown.`,
+    sentence: hasWas
+      ? `Now ${ladder[index]} - was ${ladder[previousIndex]} before processing.`
+      : `Now ${ladder[index]} - the grade before processing is not published, so no was/now pair is shown.`,
   };
 }
 

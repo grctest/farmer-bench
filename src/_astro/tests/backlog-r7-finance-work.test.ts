@@ -153,6 +153,34 @@ describe('work orders round-7 renders', () => {
     expect(markup).toContain('0 free');
   });
 
+  test('titles the capacity control with a player label, not the raw tool id', () => {
+    const markup = renderToStaticMarkup(
+      createElement(WorkOrdersDesk, {
+        context: context({
+          capacity: {
+            active: 0,
+            queued: 0,
+            paused: 0,
+            machineSlots: 1,
+            crewSlots: 1,
+            serviceableTrucks: 0,
+          },
+        }),
+        actions: [
+          {
+            toolName: 'get_action_capacity',
+            available: true,
+            domain: 'scheduler',
+          } as never,
+        ],
+        onOpenAction: () => undefined,
+      }),
+    );
+    expect(markup).toContain('Open capacity details');
+    expect(markup).toContain('title="Check action capacity"');
+    expect(markup).not.toContain('title="get_action_capacity"');
+  });
+
   test('warns on the last day before auto-cancel', () => {
     const markup = renderToStaticMarkup(
       createElement(WorkOrdersDesk, {

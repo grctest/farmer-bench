@@ -9,7 +9,7 @@ import { deliveryBookings } from '@/game/integrity-plan';
 import { mixingWarning } from '@/game/lot-quality';
 import type { GameActionView } from '@/game/types';
 import { initialWizard, wizardReducer } from '@/game/wizard';
-import { money } from '@/lib/format';
+import { money, titleCase } from '@/lib/format';
 import { DestinationBoard } from './destination-board';
 
 // @lat: [[web-client#Web client#Components#Haul and settle wizard]]
@@ -42,9 +42,10 @@ export function HaulSettleWizard({
     quantityText === ''
       ? (lot?.quantity ?? 0)
       : Math.max(0, Number(quantityText) || 0);
-  const quantity = lot === undefined
-    ? Math.floor(rawQuantity)
-    : Math.min(lot.quantity, Math.floor(rawQuantity));
+  const quantity =
+    lot === undefined
+      ? Math.floor(rawQuantity)
+      : Math.min(lot.quantity, Math.floor(rawQuantity));
   const elevator = sales?.elevator;
   const estimate =
     lot === undefined
@@ -57,14 +58,25 @@ export function HaulSettleWizard({
             : { handlingCentsPerBu: elevator.handlingCentsPerBu }),
         });
   const mixing = lot === undefined ? undefined : mixingWarning(lot);
+  const quantityValid =
+    lot !== undefined && quantity > 0 && quantity <= lot.quantity;
+  const bookingStatusUnknown = booking !== undefined && stage === 'unknown';
   const nextActionId =
     booking === undefined
       ? DELIVERY_ACTION.schedule
-      : DELIVERY_ACTION[
-          stage === 'done' || stage === 'unknown' ? 'settle' : stage
-        ];
-  const action = actions.find((entry) => entry.id === nextActionId);
-  const canNext = state.step === 0 ? lot !== undefined : action !== undefined;
+      : stage === 'done'
+        ? DELIVERY_ACTION.settle
+        : stage === 'unknown'
+          ? undefined
+          : DELIVERY_ACTION[stage];
+  const action =
+    nextActionId === undefined
+      ? undefined
+      : actions.find((entry) => entry.id === nextActionId);
+  const canNext =
+    state.step === 0
+      ? lot !== undefined
+      : action !== undefined && quantityValid;
   const rankAction = actions.find(
     (entry) => entry.toolName === 'get_elevator_matrix',
   );
@@ -120,7 +132,15 @@ export function HaulSettleWizard({
             <p className="text-sm text-muted-foreground">Pick a lot first.</p>
           ) : (
             <SettlementTicket
-              subtitle={`${lot?.lotId ?? ''} → ${booking?.id ?? 'new delivery'}`}
+              subtitle={`${
+                lot === undefined
+                  ? 'no lot'
+                  : `${titleCase(lot.cropId)} lot · ${lot.quantity} ${lot.unit}`
+              } → ${
+                booking === undefined
+                  ? 'new delivery'
+                  : `booking ${booking.status}${booking.dueDay === undefined ? '' : ` day ${booking.dueDay}`}`
+              }`}
               rows={estimate.rows}
               netCents={estimate.netCents}
             />
@@ -132,6 +152,12 @@ export function HaulSettleWizard({
             {mixing === undefined ? null : (
               <li className="text-warning">{mixing}</li>
             )}
+            {bookingStatusUnknown ? (
+              <li className="text-warning">
+                Booking status &ldquo;{booking?.status}&rdquo; is not
+                recognised; check the booking before settling.
+              </li>
+            ) : null}
             <li className="text-muted-foreground">
               Next step:{' '}
               {action?.label ??
@@ -172,12 +198,14 @@ export function HaulSettleWizard({
                 <li key={entry.lotId}>
                   <button
                     type="button"
+                    title={entry.lotId}
                     aria-pressed={entry.lotId === lot?.lotId}
                     onClick={() => setLotId(entry.lotId)}
                     className="flex w-full flex-wrap items-baseline gap-2 rounded px-2 py-1 text-left text-xs hover:bg-muted aria-pressed:bg-muted"
                   >
-                    <span className="font-mono">{entry.lotId}</span>
-                    <span>{entry.cropId}</span>
+                    <span className="font-medium">
+                      {titleCase(entry.cropId)} lot
+                    </span>
                     <span className="tabular-nums">
                       {entry.quantity} {entry.unit}
                     </span>
@@ -224,6 +252,11 @@ export function HaulSettleWizard({
               <span className="text-muted-foreground">{lot.unit}</span>
             )}
           </label>
+          {quantityValid || lot === undefined ? null : (
+            <p className="text-xs text-destructive">
+              Quantity must be between 1 and {lot.quantity} {lot.unit}.
+            </p>
+          )}
           {bookings.length === 0 ? (
             <p className="text-xs text-muted-foreground">
               No delivery bookings yet; the form will book one.
@@ -236,11 +269,12 @@ export function HaulSettleWizard({
                   <li key={entry.id}>
                     <button
                       type="button"
+                      title={entry.id}
                       aria-pressed={entry.id === bookingId}
                       onClick={() => setBookingId(entry.id)}
                       className="flex w-full flex-wrap items-baseline gap-2 rounded px-2 py-1 text-left text-xs hover:bg-muted aria-pressed:bg-muted"
                     >
-                      <span className="font-mono">{entry.id}</span>
+                      <span className="font-medium">Booking</span>
                       <Badge variant="outline">{entry.status}</Badge>
                       {entry.dueDay === undefined ? null : (
                         <span className="text-muted-foreground">
@@ -274,6 +308,12 @@ export function HaulSettleWizard({
               Next: {action.label} - {action.description}
             </p>
           )}
+          {bookingStatusUnknown ? (
+            <p className="text-xs text-warning">
+              Booking status &ldquo;{booking?.status}&rdquo; is not recognised;
+              check the booking before settling.
+            </p>
+          ) : null}
         </div>
       )}
     </ChoreWizard>

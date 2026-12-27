@@ -292,7 +292,6 @@ function VerificationPanel(p: {
               <Badge
                 key={kind.value}
                 variant="secondary"
-                title={kind.value}
                 className={CHIP}
               >
                 {kind.label}
@@ -399,6 +398,22 @@ function PublishedBookings(p: {
                     : money(b.cancellationPenaltyCents)}
                 </dd>
               </div>
+              <div className="flex gap-1">
+                <dt className={MUTED}>Standing if settled</dt>
+                <dd className="tabular-nums">
+                  {b.standingOnSettle === undefined
+                    ? 'not published'
+                    : `${b.standingOnSettle > 0 ? '+' : ''}${b.standingOnSettle}`}
+                </dd>
+              </div>
+              <div className="flex gap-1">
+                <dt className={MUTED}>Standing if cancelled</dt>
+                <dd className="tabular-nums">
+                  {b.standingOnCancel === undefined
+                    ? 'not published'
+                    : `${b.standingOnCancel > 0 ? '+' : ''}${b.standingOnCancel}`}
+                </dd>
+              </div>
               {b.fieldId === undefined || b.fieldId === null ? null : (
                 <div className="flex gap-1">
                   <dt className={MUTED}>Field</dt>
@@ -463,6 +478,12 @@ export function ContractorDesk({ context, actions, onOpenAction }: DeskProps) {
   const spans = bookings.map(daySpan).filter(isDefined);
   const days = Array.from({ length: 14 }, (_v, i) => context.session.day + i);
   const contractor = contractorDesk(context);
+  const settledStanding = contractor?.bookings.find(
+    (booking) => booking.standingOnSettle !== undefined,
+  )?.standingOnSettle;
+  const cancelledStanding = contractor?.bookings.find(
+    (booking) => booking.standingOnCancel !== undefined,
+  )?.standingOnCancel;
   const quoteRows = contractorQuoteTable(contractor);
   const capacityDays = contractorCapacityDays(contractor, context.session.day);
   const claimed = new Set<string>();
@@ -819,9 +840,9 @@ export function ContractorDesk({ context, actions, onOpenAction }: DeskProps) {
                 full pool still refuses the booking.
               </p>
               <p className={`mt-1 text-[11px] ${MUTED}`}>
-                Standing delta per booking: not published. Only a cancelled or
-                expired booking reports its forfeited penalty and standing loss
-                in the notices feed.
+                {settledStanding === undefined || cancelledStanding === undefined
+                  ? 'Standing delta per booking: not published. Only a cancelled or expired booking reports its forfeited penalty and standing loss in the notices feed.'
+                  : `Each honoured booking posts ${settledStanding > 0 ? '+' : ''}${settledStanding} standing; a cancelled or lapsed booking posts ${cancelledStanding > 0 ? '+' : ''}${cancelledStanding}.`}
               </p>
             </>
           )}

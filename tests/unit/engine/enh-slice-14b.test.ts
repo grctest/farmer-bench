@@ -339,6 +339,17 @@ describe('perennial block hints and status pricing', () => {
     expect(block?.['paybackBeyondHorizon']).toBe(false);
     expect(block?.['warning']).toBeUndefined();
   });
+
+  test('a strawberry block carries the provisional disclosure', () => {
+    const state = establish(fundedBase(), 'strawberry');
+    const view = perennialBlockView(state, fieldOf(state));
+    expect(view?.provisional).toBe(true);
+    expect(view?.provisionalHaircutPct).toBeGreaterThan(0);
+    expect(view?.provisionalConstantId).toBe(
+      'perennial-fast-bearing-yield-price',
+    );
+    expect(view?.provisionalLimitation).toContain('provisional');
+  });
 });
 
 describe('structure sale book basis', () => {

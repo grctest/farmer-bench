@@ -175,12 +175,37 @@ const FIELD_OPTIONS: Readonly<Record<string, readonly GameOption[]>> = {
     { value: 'flower_cutter', label: 'Flower cutter' },
   ],
   certificationExam: [
-    { value: 'sprayer_applicator', label: 'Sprayer applicator' },
-    { value: 'wps_handler', label: 'WPS handler' },
-    { value: 'cdl', label: 'CDL' },
-    { value: 'equipment_training', label: 'Equipment training' },
-    { value: 'livestock_safety', label: 'Livestock safety' },
-    { value: 'vet_assistant', label: 'Vet assistant' },
+    {
+      value: 'sprayer_applicator',
+      label: 'Sprayer applicator',
+      detail: 'Pesticide applicator licence; gates the spray passes.',
+    },
+    {
+      value: 'wps_handler',
+      label: 'WPS handler',
+      detail: 'Worker Protection Standard handler card.',
+    },
+    {
+      value: 'cdl',
+      label: 'CDL',
+      detail:
+        "Commercial driver's licence; gates the heavy truck beyond the 150-mile farm exemption.",
+    },
+    {
+      value: 'equipment_training',
+      label: 'Equipment training',
+      detail: 'Machine setup and calibration training.',
+    },
+    {
+      value: 'livestock_safety',
+      label: 'Livestock safety',
+      detail: 'Safe handling and restraint of livestock.',
+    },
+    {
+      value: 'vet_assistant',
+      label: 'Vet assistant',
+      detail: 'Supports veterinary procedures and herd health.',
+    },
   ],
   storageAction: [
     { value: 'estimate', label: 'Estimate drying and storage' },
@@ -415,6 +440,7 @@ export const EXTRA_FIELDS: Readonly<Record<string, ExtraFields>> = {
     required: ['crop'],
     optional: ['lotId', 'quantity', 'signalRef'],
   },
+  'sell-perennial-fruit': { required: ['lotId'] },
   'schedule-delivery': {
     required: ['lotId', 'dest', 'quantity'],
     optional: ['deliveryDay'],
@@ -519,6 +545,7 @@ export const EXTRA_FIELDS: Readonly<Record<string, ExtraFields>> = {
     optional: ['year'],
   },
   refuel: { required: ['machineId', 'litres'], optional: ['source'] },
+  'refuel-generator': { required: ['litres'] },
   'quote-inspection': { required: ['lotId'], optional: ['quantityBu'] },
   inventory: { optional: ['limit'] },
   'futures-curve': { required: ['cropId'], optional: ['deliveryDays'] },
@@ -533,6 +560,13 @@ export const EXTRA_FIELDS: Readonly<Record<string, ExtraFields>> = {
   },
   'hire-contractor': { optional: ['startDay', 'bookOnly'] },
   'buy-livestock': { optional: ['housing', 'housingId'] },
+  'move-herd': { required: ['housingId'], optional: ['paddockId'] },
+  'inspect-infrastructure': { required: ['assetId'] },
+  'repair-infrastructure': {
+    required: ['assetId'],
+    optional: ['work_order_id'],
+  },
+  'dispose-infrastructure': { required: ['assetId'] },
   cull: { optional: ['head_count'] },
   'record-farm-plan': {
     required: [
@@ -627,10 +661,10 @@ const HINT_TABLE: Readonly<
     },
     planterDepthIn: {
       label: 'Planter depth (in)',
-      min: 0,
-      max: 12,
+      min: 0.25,
+      max: 10,
       step: 0.25,
-      hint: 'Inches, not centimetres. Check the crop guide for the recommended depth.',
+      hint: 'Inches, not centimetres. The engine accepts (0, 10] inches; check the crop guide for the recommended depth.',
     },
     replant: {
       kind: 'boolean',
@@ -714,9 +748,11 @@ const HINT_TABLE: Readonly<
     rate_lb_ac: {
       kind: 'number',
       min: 0,
+      max: 90,
       step: 1,
       unit: 'lb/ac',
-      hint: 'The product analysis says how much N each pound carries; the crop target and the product maximum cap the useful rate.',
+      defaultValue: 45,
+      hint: 'Agronomic band 0-90 lb N/ac (midpoint 45). The product analysis, crop target and product maximum still cap the useful rate.',
     },
     growthStageAtApplication: { label: 'Growth stage' },
     incorporation_planned: {
@@ -737,6 +773,17 @@ const HINT_TABLE: Readonly<
     incorporation_planned: {
       kind: 'boolean',
       label: 'Incorporate after applying',
+    },
+  },
+  irrigate_field: {
+    mm: {
+      kind: 'number',
+      label: 'Depth (mm)',
+      min: 1,
+      max: 100,
+      step: 1,
+      unit: 'mm',
+      hint: 'Water applied per order; the engine accepts (0, 100] mm.',
     },
   },
   harvest_field: {
@@ -1138,7 +1185,14 @@ const HINT_TABLE: Readonly<
       ],
     },
     quantity: { min: 1, step: 1, integer: true },
-    deliveryDay: { min: 1, max: 365, step: 1, integer: true },
+    deliveryDay: {
+      min: 1,
+      max: 365,
+      step: 1,
+      integer: true,
+      blankBehavior: 'today - the position expires at the next Night',
+      hint: 'The day the futures position expires. Pick a later day to hold it open.',
+    },
   },
   sell_direct: {
     lot_id: { label: 'Lot' },
@@ -1153,7 +1207,14 @@ const HINT_TABLE: Readonly<
       unit: 'cents',
       hint: 'Your price is a request; the engine quote settles the fill.',
     },
-    expiresDay: { min: 1, max: 365, step: 1, integer: true },
+    expiresDay: {
+      min: 1,
+      max: 365,
+      step: 1,
+      integer: true,
+      blankBehavior: 'today - the order expires at the next Night',
+      hint: 'The day the order stops working. A day before today rolls to next year.',
+    },
   },
   sample_lot: {
     lotId: { label: 'Lot' },
@@ -1512,8 +1573,8 @@ const HINT_TABLE: Readonly<
       step: 1,
       integer: true,
       unit: 'L',
-      quickValues: [10, 50, 100],
-      hint: 'Capped to the machine’s free tank capacity.',
+      quickValues: [10, 25, 50],
+      hint: 'Capped to the machine’s free tank capacity (a 70 L loader tank cannot take the top quick value).',
     },
     source: { options: FIELD_OPTIONS['fuelSource'] ?? [] },
   },

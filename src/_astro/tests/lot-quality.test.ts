@@ -676,3 +676,51 @@ describe('crop quality outlook', () => {
     ).toBe('86%');
   });
 });
+
+describe('test weight band', () => {
+  test('names the catalog typical and warns below 90% of it', () => {
+    const lines = lotQuality(
+      { ...lot, testWeightLbPerBu: 50, typicalTestWeightLbPerBu: 60 },
+      { currentDay: 12 },
+    );
+    const row = lines.find((line) => line.label === 'Test weight');
+    expect(row?.reason).toBe('catalog typical 60 lb/bu');
+    expect(row?.tone).toBe('warning');
+  });
+
+  test('says the typical is not published when the catalog omits it', () => {
+    const lines = lotQuality(
+      { ...lot, typicalTestWeightLbPerBu: undefined },
+      { currentDay: 12 },
+    );
+    expect(
+      lines.find((line) => line.label === 'Test weight')?.reason,
+    ).toBe('catalog typical test weight not published');
+  });
+});
+
+describe('grain guidance aeration equilibrium', () => {
+  test('states the equilibrium target question when the engine publishes it', () => {
+    const guidance = storageGuidance({
+      lotId: 'LOT-G',
+      productId: 'corn',
+      unit: 'bu',
+      moisturePct: 13.5,
+      aerationEquilibriumTargetPct: 14.5,
+    });
+    expect(guidance.drying).toContain('14.5% moisture equilibrium');
+  });
+});
+
+describe('storage lot passport pledge flags', () => {
+  test('flags pledged and payoff-ready collateral on the passport', () => {
+    const passport = storageLotPassport({
+      lotId: 'LOT-PLEDGE',
+      productId: 'corn',
+      pledged: true,
+      payoffReady: true,
+    });
+    expect(passport.flags).toContain('pledged');
+    expect(passport.flags).toContain('payoff ready');
+  });
+});

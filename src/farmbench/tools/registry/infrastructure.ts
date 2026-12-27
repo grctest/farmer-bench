@@ -276,6 +276,12 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Inspect an infrastructure asset and roll a condition/overdue driven failure. Requires a run seed for deterministic risk.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: { assetId: { type: 'string' } },
+        required: ['assetId'],
+      },
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const assetId = stringArg(input, 'assetId');
@@ -316,6 +322,16 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Repair a failed or worn infrastructure asset, restoring condition to 100 and posting the recorded repair cost. With a completed construct work order id, restore through that work order instead of charging a second cash repair.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          assetId: { type: 'string' },
+          work_order_id: { type: 'string' },
+          order_id: { type: 'string' },
+        },
+        required: ['assetId'],
+      },
       invoke: (state, args) => {
         const input = asRecord(args);
         const assetId = stringArg(input, 'assetId');

@@ -9,8 +9,9 @@ import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { fieldHintFor } from '@/game/action-fields';
 import { fieldRisk, type RiskChip } from '@/game/crop-plan';
-import { asRecord } from '@/game/format';
 import { toolCapabilityLabel } from '@/game/entity-label';
+import { asRecord } from '@/game/format';
+import { GLOSSARY } from '@/game/glossary';
 import { liveMetricsFor, type RecordMetric } from '@/game/record-context';
 import {
   adviceSourceRows,
@@ -61,7 +62,9 @@ const SUBJECT_LABELS: Readonly<Record<string, string>> = {
 
 /** A forecast subject or topic in player words, never a raw code. */
 function subjectLabel(id: string): string {
-  return SUBJECT_LABELS[id] ?? titleCase(id.replace(/([a-z])([A-Z])/g, '$1 $2'));
+  return (
+    SUBJECT_LABELS[id] ?? titleCase(id.replace(/([a-z])([A-Z])/g, '$1 $2'))
+  );
 }
 
 const PHASE_ORDER = ['morning', 'afternoon', 'evening'] as const;
@@ -158,6 +161,8 @@ interface AdviceSummary {
   readonly topic?: string;
   readonly value?: number;
   readonly errorBand?: number;
+  /** Unit the reading is expressed in, from the engine's topic table. */
+  readonly unit?: string;
   readonly expiresDay?: number;
   readonly expiresYearIndex?: number;
   /** Whole days since the read was observed; null when unknown. */
@@ -167,9 +172,15 @@ interface AdviceSummary {
   readonly observedDay?: number;
   readonly observedYearIndex?: number;
   readonly lagDays?: number;
+  /** Lag delivered after covering subscriptions; absent when not published. */
+  readonly deliveredLagDays?: number;
   readonly costCents?: number;
+  /** Fee actually charged after subscriptions; 0 means covered. */
+  readonly chargedCostCents?: number;
   readonly accuracy?: number;
   readonly bias?: number;
+  /** Per-source judgment: does the source fit the question asked. */
+  readonly questionFit?: string;
   readonly outcome?: AdviceOutcome;
 }
 
@@ -331,7 +342,9 @@ function ConsultReplyCard({
           ? `reply in ${daysToReply} day${daysToReply === 1 ? '' : 's'} (day ${row.arrivalDay})`
           : `reply was due ${-daysToReply} day${daysToReply === -1 ? '' : 's'} ago (day ${row.arrivalDay})`;
   const late =
-    daysToReply !== undefined && daysToReply < 0 && row.replyState !== 'expired';
+    daysToReply !== undefined &&
+    daysToReply < 0 &&
+    row.replyState !== 'expired';
   return (
     <li className="rounded border border-dashed p-1.5 text-xs">
       <div className="flex flex-wrap items-baseline gap-2">
@@ -429,8 +442,8 @@ function ConsultReplyCard({
       {next === undefined ? (
         row.enablingTool === undefined ? null : (
           <p className="mt-1 text-muted-foreground">
-            Next: {toolCapabilityLabel(row.enablingTool)} (the matching action is
-            not available in this phase).
+            Next: {toolCapabilityLabel(row.enablingTool)} (the matching action
+            is not available in this phase).
           </p>
         )
       ) : (
@@ -457,6 +470,10 @@ interface CalibrationRow {
   readonly meanAbsError?: number;
   readonly accuracy?: number;
   readonly bias?: number;
+  /** Published accuracy-minus-bias trust score from the source observation. */
+  readonly biasScore?: number;
+  /** Published fidelity multiplier the source applies to its band. */
+  readonly qualityMultiplier?: number;
 }
 
 /**
@@ -466,7 +483,13 @@ interface CalibrationRow {
  */
 function calibrationRows(
   adviceRows: readonly AdviceSummary[],
-  adviceSources: readonly { readonly id: string; readonly accuracy?: number; readonly bias?: number }[],
+  adviceSources: readonly {
+    readonly id: string;
+    readonly accuracy?: number;
+    readonly bias?: number;
+    readonly biasScore?: number;
+    readonly qualityMultiplier?: number;
+  }[],
 ): CalibrationRow[] {
   const rows = new Map<string, CalibrationRow>();
   const ensure = (sourceId: string): CalibrationRow => {
@@ -487,6 +510,12 @@ function calibrationRows(
       ...base,
       ...(source.accuracy === undefined ? {} : { accuracy: source.accuracy }),
       ...(source.bias === undefined ? {} : { bias: source.bias }),
+      ...(source.biasScore === undefined
+        ? {}
+        : { biasScore: source.biasScore }),
+      ...(source.qualityMultiplier === undefined
+        ? {}
+        : { qualityMultiplier: source.qualityMultiplier }),
     });
   }
   for (const row of adviceRows) {
@@ -498,8 +527,7 @@ function calibrationRows(
       ...base,
       reads: base.reads + 1,
       settled: base.settled + (settled ? 1 : 0),
-      bandHits:
-        base.bandHits + (row.outcome?.intervalHit === true ? 1 : 0),
+      bandHits: base.bandHits + (row.outcome?.intervalHit === true ? 1 : 0),
       ...(base.accuracy === undefined && row.accuracy !== undefined
         ? { accuracy: row.accuracy }
         : {}),
@@ -566,6 +594,9 @@ function adviceSummaries(
         ...(typeof read['errorBand'] === 'number'
           ? { errorBand: read['errorBand'] }
           : {}),
+        ...(typeof read['unit'] === 'string' && read['unit'].length > 0
+          ? { unit: read['unit'] }
+          : {}),
         ...(typeof expiresAt['day'] === 'number'
           ? { expiresDay: expiresAt['day'] }
           : {}),
@@ -588,14 +619,23 @@ function adviceSummaries(
         ...(typeof read['lagDays'] === 'number'
           ? { lagDays: read['lagDays'] }
           : {}),
+        ...(typeof read['deliveredLagDays'] === 'number'
+          ? { deliveredLagDays: read['deliveredLagDays'] }
+          : {}),
         ...(typeof read['costCents'] === 'number'
           ? { costCents: read['costCents'] }
+          : {}),
+        ...(typeof read['chargedCostCents'] === 'number'
+          ? { chargedCostCents: read['chargedCostCents'] }
           : {}),
         ...(typeof confidence['accuracy'] === 'number'
           ? { accuracy: confidence['accuracy'] }
           : {}),
         ...(typeof confidence['bias'] === 'number'
           ? { bias: confidence['bias'] }
+          : {}),
+        ...(typeof read['questionFit'] === 'string'
+          ? { questionFit: read['questionFit'] }
           : {}),
         ...(Object.keys(outcome).length === 0
           ? {}
@@ -710,7 +750,11 @@ function expiryDaysLeft(
   currentDay: number,
   currentYearIndex: number,
 ): number {
-  return (yearIndex ?? currentYearIndex) * 365 + day - (currentYearIndex * 365 + currentDay);
+  return (
+    (yearIndex ?? currentYearIndex) * 365 +
+    day -
+    (currentYearIndex * 365 + currentDay)
+  );
 }
 
 /** Expiry text with an explicit countdown, never a bare day number. */
@@ -1052,9 +1096,8 @@ function TownBoard({
                   {row.claim === undefined ? null : (
                     <p>
                       Word is {subjectLabel(row.claim.subjectId)} may go{' '}
-                      {row.claim.direction}{' '}
-                      between day {row.claim.fromDay} and day {row.claim.toDay}.
-                      It is a rumour, not a quote.
+                      {row.claim.direction} between day {row.claim.fromDay} and
+                      day {row.claim.toDay}. It is a rumour, not a quote.
                     </p>
                   )}
                   <div className="mt-1 flex flex-wrap items-center gap-2 text-muted-foreground">
@@ -1383,9 +1426,15 @@ export function InfoDesk({
     day: currentDay,
   });
   const coverage = coverageMatrix(sensors, context.fields);
+  const sensorCatalog = context.desks?.catalogues?.sensors ?? [];
   const information = asRecord(context.desks?.information);
   const plans = subscriptionPlans(information);
-  const subscriptions = subscriptionStatus(context.records, currentDay, plans);
+  const subscriptions = subscriptionStatus(
+    context.records,
+    currentDay,
+    plans,
+    currentYearIndex,
+  );
   const expiring = subscriptions.filter(
     (row) => row.daysLeft !== undefined && row.daysLeft <= 14,
   );
@@ -1465,9 +1514,33 @@ export function InfoDesk({
         left.label.localeCompare(right.label),
     )
     .slice(0, 14);
+  const infoTerms = [
+    'rumour',
+    'reliability-band',
+    'knowledge-flag',
+    'town-event',
+    'advisory',
+  ]
+    .map((id) => GLOSSARY.find((term) => term.id === id))
+    .filter((term): term is (typeof GLOSSARY)[number] => term !== undefined);
 
   return (
     <div className="space-y-4">
+      {infoTerms.length === 0 ? null : (
+        <p className="flex flex-wrap items-baseline gap-1.5 text-[10px] text-muted-foreground">
+          <span className="uppercase tracking-wide">Glossary</span>
+          {infoTerms.map((term) => (
+            <span
+              key={term.id}
+              className="rounded bg-muted px-1.5 py-0.5"
+              title={term.definition}
+            >
+              {term.term}
+            </span>
+          ))}
+        </p>
+      )}
+
       <Tabs defaultValue={defaultTab} className="space-y-3">
         <TabsList variant="line">
           <TabsTrigger value="inbox">Inbox</TabsTrigger>
@@ -1543,7 +1616,9 @@ export function InfoDesk({
                                   </span>
                                   {record.label === undefined ? null : (
                                     <span className="text-muted-foreground">
-                                      {titleCase(record.id.replaceAll('_', ' '))}
+                                      {titleCase(
+                                        record.id.replaceAll('_', ' '),
+                                      )}
                                     </span>
                                   )}
                                 </button>
@@ -1735,6 +1810,9 @@ export function InfoDesk({
                           >
                             Life left
                           </th>
+                          <th scope="col" className="py-1 font-medium">
+                            Noise
+                          </th>
                         </tr>
                       </thead>
                       <tbody>
@@ -1767,6 +1845,11 @@ export function InfoDesk({
                                     : `${row.lifetimeDays} days`
                                   : `${row.daysLeft} days`}
                             </td>
+                            <td className="py-1 tabular-nums">
+                              {row.noiseMultiplier === undefined
+                                ? 'not published'
+                                : `×${row.noiseMultiplier}`}
+                            </td>
                           </tr>
                         ))}
                       </tbody>
@@ -1779,6 +1862,80 @@ export function InfoDesk({
                     worth at most what you paid.
                   </p>
                 ) : null}
+                <div>
+                  <h3 className={HEADING}>Sensor shelf</h3>
+                  {sensorCatalog.length === 0 ? (
+                    <p className="text-xs text-muted-foreground">
+                      No sensor models are published for this farm.
+                    </p>
+                  ) : (
+                    <table className="w-full text-xs">
+                      <caption className="sr-only">
+                        Sensor models with price, coverage and noise band
+                      </caption>
+                      <thead>
+                        <tr className="border-b text-left text-muted-foreground">
+                          <th scope="col" className="py-1 font-medium">
+                            Model
+                          </th>
+                          <th
+                            scope="col"
+                            className="py-1 text-right font-medium"
+                          >
+                            Price
+                          </th>
+                          <th
+                            scope="col"
+                            className="py-1 text-right font-medium"
+                          >
+                            Coverage
+                          </th>
+                          <th
+                            scope="col"
+                            className="py-1 text-right font-medium"
+                          >
+                            Noise
+                          </th>
+                          <th
+                            scope="col"
+                            className="py-1 text-right font-medium"
+                          >
+                            Life
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {sensorCatalog.map((model) => (
+                          <tr
+                            key={model.id}
+                            className="border-t border-border/50"
+                          >
+                            <td className="py-1">
+                              <span className="font-medium">{model.name}</span>
+                              <Badge variant="outline" className="ml-1">
+                                {model.kind}
+                              </Badge>
+                            </td>
+                            <td className="py-1 text-right tabular-nums">
+                              {money(model.costCents)}
+                            </td>
+                            <td className="py-1 text-right tabular-nums">
+                              {model.coverageAcres === null
+                                ? 'farm-wide'
+                                : `${model.coverageAcres} ac`}
+                            </td>
+                            <td className="py-1 text-right tabular-nums">
+                              ×{model.noiseMultiplier}
+                            </td>
+                            <td className="py-1 text-right tabular-nums">
+                              {model.lifetimeDays} days
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
                 <div>
                   <h3 className={HEADING}>Coverage matrix</h3>
                   {coverage.length === 0 ? (
@@ -1863,9 +2020,34 @@ export function InfoDesk({
                               </span>
                             </div>
                             <p className="text-muted-foreground">
-                              <span title={`noise multiplier ${plan.noiseMultiplier}`}>
-                                {noiseBandWord(plan.noiseMultiplier)} advice band
+                              <span
+                                title={`noise multiplier ${plan.noiseMultiplier}`}
+                              >
+                                {noiseBandWord(plan.noiseMultiplier)} advice
+                                band
                               </span>
+                              {plan.expectedNoiseMultiplier ===
+                              undefined ? null : (
+                                <>
+                                  {' · '}
+                                  <span
+                                    title={`expected combined noise multiplier ${plan.expectedNoiseMultiplier}`}
+                                  >
+                                    expected band ×
+                                    {plan.expectedNoiseMultiplier}
+                                    {plan.expectedNoiseReductionPct ===
+                                    undefined
+                                      ? ''
+                                      : ` (−${plan.expectedNoiseReductionPct}%)`}
+                                  </span>
+                                </>
+                              )}
+                              {' · '}
+                              {plan.lagReductionDays === undefined
+                                ? 'lag reduction not published'
+                                : plan.lagReductionDays === 0
+                                  ? 'does not shorten advice lag'
+                                  : `shortens covered advice lag by ${plan.lagReductionDays} day${plan.lagReductionDays === 1 ? '' : 's'}`}
                               {plan.coveredSourceIds.length === 0
                                 ? ''
                                 : ` · covers ${plan.coveredSourceIds
@@ -1923,15 +2105,17 @@ export function InfoDesk({
                               const expiry =
                                 row.expiresDay === undefined
                                   ? ''
-                                  : ` on day ${row.expiresDay}`;
+                                  : row.expiresYearIndex === undefined
+                                    ? ` on day ${row.expiresDay}`
+                                    : ` on day ${row.expiresDay} of year ${row.expiresYearIndex + 1}`;
                               if (left === undefined) return '';
                               return left < 0
                                 ? `${titleCase(row.id.replaceAll('_', ' '))} expired${expiry}.`
                                 : `${titleCase(row.id.replaceAll('_', ' '))} expires in ${left} days${expiry}.`;
                             })
                             .join(' ')}{' '}
-                          Buy it again from the subscription shelf before covered
-                          reads lose the fee waiver and lag reduction.
+                          Buy it again from the subscription shelf before
+                          covered reads lose the fee waiver and lag reduction.
                         </div>
                       )}
                       <ul className="flex flex-wrap gap-1.5">
@@ -1957,7 +2141,9 @@ export function InfoDesk({
                             <span className="ml-2 tabular-nums">
                               {row.expiresDay === undefined
                                 ? 'expiry not published'
-                                : `day ${row.expiresDay}`}
+                                : row.expiresYearIndex === undefined
+                                  ? `day ${row.expiresDay}`
+                                  : `day ${row.expiresDay} of year ${row.expiresYearIndex + 1}`}
                               {row.daysLeft === undefined
                                 ? ''
                                 : ` · ${row.daysLeft} days left`}
@@ -1993,100 +2179,100 @@ export function InfoDesk({
                         <caption className="sr-only">
                           Advisor accuracy, bias, price and lag
                         </caption>
-                      <thead>
-                        <tr className="border-b text-left text-muted-foreground">
-                          <th scope="col" className="py-1 font-medium">
-                            Source
-                          </th>
-                          <th
-                            scope="col"
-                            className="py-1 text-right font-medium"
-                          >
-                            Accuracy
-                          </th>
-                          <th scope="col" className="py-1 font-medium">
-                            Bias
-                          </th>
-                          <th
-                            scope="col"
-                            className="py-1 text-right font-medium"
-                          >
-                            Cost
-                          </th>
-                          <th
-                            scope="col"
-                            className="py-1 text-right font-medium"
-                          >
-                            Lag
-                          </th>
-                          <th
-                            scope="col"
-                            className="py-1 text-right font-medium"
-                          >
-                            Owner h
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {adviceSources.map((source) => (
-                          <tr
-                            key={source.id}
-                            className="border-t border-border/50"
-                          >
-                            <th
-                              scope="row"
-                              className="py-1 text-left font-normal"
-                            >
-                              {titleCase(source.id)}{' '}
-                              <span className="text-muted-foreground">
-                                ({source.kind})
-                              </span>
-                              {coveredSourceIds.includes(source.id) ? (
-                                <Badge variant="secondary" className="ml-1">
-                                  covered
-                                </Badge>
-                              ) : null}
-                              {source.sellsRecommendation ? (
-                                <span className="ml-1 text-warning">
-                                  sells what it recommends
-                                </span>
-                              ) : null}
+                        <thead>
+                          <tr className="border-b text-left text-muted-foreground">
+                            <th scope="col" className="py-1 font-medium">
+                              Source
                             </th>
-                            <td className="py-1 text-right tabular-nums">
-                              {source.accuracy === undefined
-                                ? 'not published'
-                                : `${Math.round(source.accuracy * 100)}%`}
-                            </td>
-                            <td className="py-1">
-                              {source.bias === undefined
-                                ? 'not published'
-                                : source.bias === 0
-                                  ? 'neutral'
-                                  : source.bias > 0
-                                    ? `↑ optimistic +${source.bias}`
-                                    : `↓ cautious ${source.bias}`}
-                            </td>
-                            <td className="py-1 text-right tabular-nums">
-                              {source.costCents === undefined
-                                ? 'not published'
-                                : source.costCents === 0
-                                  ? 'free'
-                                  : money(source.costCents)}
-                            </td>
-                            <td className="py-1 text-right tabular-nums">
-                              {source.lagDays === undefined
-                                ? 'not published'
-                                : `${source.lagDays} d`}
-                            </td>
-                            <td className="py-1 text-right tabular-nums">
-                              {source.ownerHours === undefined
-                                ? 'not published'
-                                : `${source.ownerHours} h`}
-                            </td>
+                            <th
+                              scope="col"
+                              className="py-1 text-right font-medium"
+                            >
+                              Accuracy
+                            </th>
+                            <th scope="col" className="py-1 font-medium">
+                              Bias
+                            </th>
+                            <th
+                              scope="col"
+                              className="py-1 text-right font-medium"
+                            >
+                              Cost
+                            </th>
+                            <th
+                              scope="col"
+                              className="py-1 text-right font-medium"
+                            >
+                              Lag
+                            </th>
+                            <th
+                              scope="col"
+                              className="py-1 text-right font-medium"
+                            >
+                              Owner h
+                            </th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                        </thead>
+                        <tbody>
+                          {adviceSources.map((source) => (
+                            <tr
+                              key={source.id}
+                              className="border-t border-border/50"
+                            >
+                              <th
+                                scope="row"
+                                className="py-1 text-left font-normal"
+                              >
+                                {titleCase(source.id)}{' '}
+                                <span className="text-muted-foreground">
+                                  ({source.kind})
+                                </span>
+                                {coveredSourceIds.includes(source.id) ? (
+                                  <Badge variant="secondary" className="ml-1">
+                                    covered
+                                  </Badge>
+                                ) : null}
+                                {source.sellsRecommendation ? (
+                                  <span className="ml-1 text-warning">
+                                    sells what it recommends
+                                  </span>
+                                ) : null}
+                              </th>
+                              <td className="py-1 text-right tabular-nums">
+                                {source.accuracy === undefined
+                                  ? 'not published'
+                                  : `${Math.round(source.accuracy * 100)}%`}
+                              </td>
+                              <td className="py-1">
+                                {source.bias === undefined
+                                  ? 'not published'
+                                  : source.bias === 0
+                                    ? 'neutral'
+                                    : source.bias > 0
+                                      ? `↑ optimistic +${source.bias}`
+                                      : `↓ cautious ${source.bias}`}
+                              </td>
+                              <td className="py-1 text-right tabular-nums">
+                                {source.costCents === undefined
+                                  ? 'not published'
+                                  : source.costCents === 0
+                                    ? 'free'
+                                    : money(source.costCents)}
+                              </td>
+                              <td className="py-1 text-right tabular-nums">
+                                {source.lagDays === undefined
+                                  ? 'not published'
+                                  : `${source.lagDays} d`}
+                              </td>
+                              <td className="py-1 text-right tabular-nums">
+                                {source.ownerHours === undefined
+                                  ? 'not published'
+                                  : `${source.ownerHours} h`}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
                     </div>
                   )}
                   <p className="mt-1 text-[10px] text-muted-foreground">
@@ -2112,8 +2298,7 @@ export function InfoDesk({
                     <div className="overflow-x-auto">
                       <table className="w-full text-xs">
                         <caption className="sr-only">
-                          Per-source checked advice tips and mean absolute
-                          error
+                          Per-source checked advice tips and mean absolute error
                         </caption>
                         <thead>
                           <tr className="border-b text-left text-muted-foreground">
@@ -2143,6 +2328,12 @@ export function InfoDesk({
                               className="py-1 text-right font-medium"
                             >
                               Mean abs error
+                            </th>
+                            <th
+                              scope="col"
+                              className="py-1 text-right font-medium"
+                            >
+                              Trust
                             </th>
                           </tr>
                         </thead>
@@ -2178,6 +2369,11 @@ export function InfoDesk({
                                 {row.meanAbsError === undefined
                                   ? 'not scored'
                                   : row.meanAbsError}
+                              </td>
+                              <td className="py-1 text-right tabular-nums">
+                                {row.biasScore === undefined
+                                  ? 'not published'
+                                  : `${Math.round(row.biasScore * 100)}%`}
                               </td>
                             </tr>
                           ))}
@@ -2244,10 +2440,7 @@ export function InfoDesk({
                         className="rounded border border-dashed p-1.5 text-xs"
                       >
                         <div className="flex flex-wrap items-baseline gap-2">
-                          <span
-                            title={row.sourceId}
-                            className="font-medium"
-                          >
+                          <span title={row.sourceId} className="font-medium">
                             {row.sourceId === undefined
                               ? 'unknown source'
                               : titleCase(row.sourceId.replaceAll('_', ' '))}
@@ -2260,6 +2453,11 @@ export function InfoDesk({
                           {row.confidenceLabel === undefined ? null : (
                             <Badge variant="secondary">
                               {row.confidenceLabel} confidence in the estimate
+                            </Badge>
+                          )}
+                          {row.questionFit === undefined ? null : (
+                            <Badge variant="outline">
+                              question fit: {row.questionFit}
                             </Badge>
                           )}
                           {row.ageDays === undefined ? null : (
@@ -2296,8 +2494,8 @@ export function InfoDesk({
                           {row.value === undefined
                             ? 'No value published'
                             : row.errorBand === undefined
-                              ? `${row.value} (error band not published)`
-                              : `${row.value} ± ${row.errorBand}`}
+                              ? `${row.value}${row.unit === undefined ? '' : ` ${row.unit}`} (error band not published)`
+                              : `${row.value}${row.unit === undefined ? '' : ` ${row.unit}`} ± ${row.errorBand}`}
                         </p>
                         <p className="text-muted-foreground">
                           {row.expiresDay === undefined
@@ -2331,17 +2529,31 @@ export function InfoDesk({
                             </dd>
                             <dt className="text-muted-foreground">Lag</dt>
                             <dd className="text-right tabular-nums">
-                              {row.lagDays === undefined
-                                ? 'not published'
-                                : `${row.lagDays} day${row.lagDays === 1 ? '' : 's'} behind the field`}
+                              {row.deliveredLagDays === undefined
+                                ? row.lagDays === undefined
+                                  ? 'not published'
+                                  : `${row.lagDays} day${row.lagDays === 1 ? '' : 's'} behind the field`
+                                : row.lagDays === undefined ||
+                                    row.deliveredLagDays === row.lagDays
+                                  ? `${row.deliveredLagDays} day${row.deliveredLagDays === 1 ? '' : 's'} behind the field`
+                                  : `${row.deliveredLagDays} day${row.deliveredLagDays === 1 ? '' : 's'} delivered (list ${row.lagDays})`}
                             </dd>
                             <dt className="text-muted-foreground">
-                              Source price
+                              Fee charged
                             </dt>
                             <dd className="text-right tabular-nums">
-                              {row.costCents === undefined
-                                ? 'not published'
-                                : money(row.costCents)}
+                              {row.chargedCostCents === undefined
+                                ? row.costCents === undefined
+                                  ? 'not published'
+                                  : `list ${money(row.costCents)}`
+                                : row.chargedCostCents === 0
+                                  ? row.costCents === undefined
+                                    ? 'waived'
+                                    : `waived (list ${money(row.costCents)})`
+                                  : row.costCents === undefined ||
+                                      row.chargedCostCents === row.costCents
+                                    ? money(row.chargedCostCents)
+                                    : `${money(row.chargedCostCents)} (list ${money(row.costCents)})`}
                             </dd>
                             <dt className="text-muted-foreground">Accuracy</dt>
                             <dd className="text-right tabular-nums">
@@ -2559,7 +2771,8 @@ export function InfoDesk({
                     </table>
                     {unscoredVariables.length === 0 ? null : (
                       <p className="mt-1 text-[10px] text-muted-foreground">
-                        Never scored: {unscoredVariables
+                        Never scored:{' '}
+                        {unscoredVariables
                           .map((option) => option.label)
                           .join(', ')}
                         . These variables are accepted by the forecast form but
@@ -2701,8 +2914,8 @@ export function InfoDesk({
                         adviceEvidence.value === undefined
                           ? 'not published'
                           : adviceEvidence.errorBand === undefined
-                            ? String(adviceEvidence.value)
-                            : `${adviceEvidence.value} ± ${adviceEvidence.errorBand}`,
+                            ? `${adviceEvidence.value}${adviceEvidence.unit === undefined ? '' : ` ${adviceEvidence.unit}`}`
+                            : `${adviceEvidence.value}${adviceEvidence.unit === undefined ? '' : ` ${adviceEvidence.unit}`} ± ${adviceEvidence.errorBand}`,
                       basis: 'estimated',
                     },
                     {

@@ -467,6 +467,6 @@ describe('virtualized market surfaces', () => {
     const rows = listItems();
     expect(rows.length).toBeGreaterThan(0);
     expect(rows.length).toBeLessThanOrEqual(7);
-    expect(document.body.textContent).toContain('SLOT-000');
+    expect(document.body.textContent).toContain('Slot 000');
   });
 });
