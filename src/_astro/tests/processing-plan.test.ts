@@ -151,6 +151,27 @@ describe('processing line decisions', () => {
     expect(preview.warnings.join(' ')).toContain('380 kg stays in the lot');
   });
 
+  test('the batch preview prices labour, energy and the margin from the line profile', () => {
+    const preview = batchPreview({
+      lotKg: 100,
+      lotProductId: 'milk',
+      line: {
+        ...cheese,
+        labourMinutesPerKg: 18,
+        energyCentsPerKg: 420,
+        labourCentsPerMinute: 25,
+      },
+    });
+    expect(preview.costCents).toBe(87_000);
+    expect(preview.marginCents).toBe(6_500);
+    expect(
+      preview.lines.find((line) => line.label === 'Est. cost')?.value,
+    ).toContain('$870.00');
+    expect(
+      preview.lines.find((line) => line.label === 'Est. margin')?.value,
+    ).toContain('$65.00');
+  });
+
   test('the batch preview refuses an incompatible lot with a reason', () => {
     const preview = batchPreview({
       lotKg: 100,

@@ -6,6 +6,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { asRecord } from '@/game/format.ts';
 import { fieldEntityLabel } from '@/game/entity-label';
 import type { GameActionView } from '@/game/types';
+import { money } from '@/lib/format';
 import type { DeskProps } from './desk-types';
 
 // @lat: [[web-client#Web client#Components#Lime card]]
@@ -27,6 +28,60 @@ export interface LimeFieldRow {
   readonly limeStatus?: string;
   readonly limeAgeSeasons?: number;
   readonly staleReason?: string;
+}
+
+export interface LimePrice {
+  readonly productId: string;
+  readonly priceCents: number;
+  readonly unit?: string;
+}
+
+/** The shop price for the lime product, when the product shelf publishes it. */
+export function limeShopPrice(
+  products: readonly unknown[] | undefined,
+): LimePrice | undefined {
+  for (const raw of products ?? []) {
+    const product = asRecord(raw);
+    const productId = product['productId'];
+    const name = product['name'];
+    const price = product['basePriceCents'];
+    if (typeof price !== 'number' || !Number.isFinite(price) || price <= 0) {
+      continue;
+    }
+    const isLime =
+      (typeof productId === 'string' && /lime/i.test(productId)) ||
+      (typeof name === 'string' && /lime/i.test(name));
+    if (!isLime) continue;
+    return {
+      productId: typeof productId === 'string' ? productId : 'lime',
+      priceCents: price,
+      ...(typeof product['unit'] === 'string'
+        ? { unit: product['unit'] }
+        : {}),
+    };
+  }
+  return undefined;
+}
+
+export interface LimeScaleBar {
+  readonly label: string;
+  readonly value?: number;
+  /** Position on the pH scale, 0..100. */
+  readonly pct?: number;
+}
+
+/** Ceiling-versus-target pH scale bars for one field's lime row. */
+export function limeScaleBars(row: LimeFieldRow): readonly LimeScaleBar[] {
+  const scale = Math.max(14, row.bandMax ?? 0, row.targetPh ?? 0, row.ph ?? 0);
+  const pct = (value: number | undefined): number | undefined =>
+    value === undefined
+      ? undefined
+      : Math.round(Math.min(1, Math.max(0, value / scale)) * 100);
+  return [
+    { label: 'pH now', value: row.ph, pct: pct(row.ph) },
+    { label: 'Target', value: row.targetPh, pct: pct(row.targetPh) },
+    { label: 'Ceiling', value: row.bandMax, pct: pct(row.bandMax) },
+  ];
 }
 
 export interface LimeSpreaderRow {
@@ -247,6 +302,7 @@ export function LimeCard({
   const spreaders = limeSpreaderRows(context.machines);
   const kitted = spreaders.filter((spreader) => spreader.hasKit);
   const tonsOnHand = limeTonsOnHand(context.inventory);
+  const limePrice = limeShopPrice(context.products);
   const limeAction = actions.find((action) => action.toolName === 'apply_lime');
   const orderInputAction = actions.find(
     (action) => action.toolName === 'order_input',
@@ -371,23 +427,50 @@ export function LimeCard({
                     </p>
                   )}
                   {row.ph === undefined ? null : (
-                    <MetricGauge
-                      label={`pH · ${fieldEntityLabel({
-                        fieldId: row.fieldId,
-                        acres: row.acres,
-                      })}`}
-                      value={row.ph}
-                      max={14}
-                      unit=""
-                      target={row.targetPh}
-                      tone={
-                        row.status === 'acidic'
-                          ? 'warning'
-                          : row.status === 'at-ceiling'
-                            ? 'danger'
-                            : 'success'
-                      }
-                    />
+                    <>
+                      <MetricGauge
+                        label={`pH · ${fieldEntityLabel({
+                          fieldId: row.fieldId,
+                          acres: row.acres,
+                        })}`}
+                        value={row.ph}
+                        max={14}
+                        unit=""
+                        target={row.targetPh}
+                        tone={
+                          row.status === 'acidic'
+                            ? 'warning'
+                            : row.status === 'at-ceiling'
+                              ? 'danger'
+                              : 'success'
+                        }
+                      />
+                      <div
+                        role="img"
+                        aria-label={`pH ${row.ph} against the target ${row.targetPh ?? 'not published'} and ceiling ${row.bandMax ?? 'not published'}`}
+                        className="space-y-0.5"
+                      >
+                        {limeScaleBars(row).map((bar) => (
+                          <div
+                            key={bar.label}
+                            className="flex items-center gap-1 text-[10px] text-muted-foreground"
+                          >
+                            <span className="w-12 shrink-0">{bar.label}</span>
+                            <div className="h-1.5 flex-1 rounded bg-muted">
+                              {bar.pct === undefined ? null : (
+                                <div
+                                  className="h-1.5 rounded bg-primary/70"
+                                  style={{ width: `${bar.pct}%` }}
+                                />
+                              )}
+                            </div>
+                            <span className="w-10 text-right tabular-nums">
+                              {bar.value === undefined ? 'n/a' : bar.value}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </>
                   )}
                   <p className="text-[11px] text-muted-foreground">
                     {row.tonsPerAcre === undefined
@@ -405,6 +488,18 @@ export function LimeCard({
                       ? ''
                       : ` · pH ${row.ph} -> ${row.expectedPh} (forecast +${row.expectedPhDelta}, assuming incorporation)`}
                   </p>
+                  {limePrice === undefined ||
+                  row.totalTons === undefined ||
+                  row.tonsPerAcre === undefined ||
+                  row.tonsPerAcre <= 0 ? null : (
+                    <p className="text-[11px] text-muted-foreground">
+                      Cost preview: {row.totalTons} t ×{' '}
+                      {money(limePrice.priceCents)}/
+                      {limePrice.unit ?? 't'} ={' '}
+                      {money(Math.round(row.totalTons * limePrice.priceCents))}{' '}
+                      (estimate; the shop prices at order).
+                    </p>
+                  )}
                 </li>
               );
             })}

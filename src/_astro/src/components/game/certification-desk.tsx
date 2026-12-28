@@ -333,6 +333,8 @@ interface WelfareProgramRow {
   readonly recordsComplete: boolean;
   readonly recordCount?: number;
   readonly expectedRecords?: number;
+  readonly minimumStandard?: number;
+  readonly premiumFloor?: number;
   readonly herds: readonly WelfareHerdRow[];
 }
 
@@ -420,6 +422,12 @@ function welfareProgram(value: unknown): WelfareProgramRow | undefined {
     ...(number('expectedRecords') === undefined
       ? {}
       : { expectedRecords: number('expectedRecords') }),
+    ...(number('minimumStandard') === undefined
+      ? {}
+      : { minimumStandard: number('minimumStandard') }),
+    ...(number('premiumFloor') === undefined
+      ? {}
+      : { premiumFloor: number('premiumFloor') }),
     herds,
   };
 }
@@ -475,6 +483,14 @@ function WelfareCard({
             </Badge>
           )}
         </div>
+        {program.minimumStandard === undefined ||
+        program.premiumFloor === undefined ? null : (
+          <p className={`text-[11px] ${MUTED}`}>
+            Welfare bands: a herd at {program.premiumFloor}+ earns the premium;
+            at {program.minimumStandard}+ it meets the buyer minimum standard,
+            below that it is discounted.
+          </p>
+        )}
         {program.activationNote === undefined ? null : (
           <p className={`text-xs ${MUTED}`}>{program.activationNote}</p>
         )}
@@ -1542,18 +1558,42 @@ export function CertificationDesk({
               className="space-y-1"
               aria-label="Related certification deadlines"
             >
-              {relatedDeadlines.map((entry, index) => (
-                <li
-                  key={index}
-                  className="flex flex-wrap items-baseline gap-2 text-xs"
-                >
-                  <Badge variant="outline">
-                    {titleCase(String(asRecord(entry)['kind'] ?? 'deadline'))}
-                  </Badge>
-                  <span>{summaryOf(entry)}</span>
-                  <span className={MUTED}>{deadlineNote(entry)}</span>
-                </li>
-              ))}
+              {relatedDeadlines.map((entry, index) => {
+                const enablingTool = asRecord(entry)['enablingTool'];
+                const deadlineAction =
+                  typeof enablingTool === 'string'
+                    ? actions.find(
+                        (candidate) => candidate.toolName === enablingTool,
+                      )
+                    : undefined;
+                return (
+                  <li
+                    key={index}
+                    className="flex flex-wrap items-baseline gap-2 text-xs"
+                  >
+                    <Badge variant="outline">
+                      {titleCase(
+                        String(asRecord(entry)['kind'] ?? 'deadline'),
+                      )}
+                    </Badge>
+                    <span>{summaryOf(entry)}</span>
+                    <span className={MUTED}>{deadlineNote(entry)}</span>
+                    {deadlineAction === undefined ? null : (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={!deadlineAction.available}
+                        title={
+                          deadlineAction.reason ?? deadlineAction.description
+                        }
+                        onClick={() => onOpenAction(deadlineAction.id, {})}
+                      >
+                        {deadlineAction.label}
+                      </Button>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           )}
           <CardTitle>Quick actions</CardTitle>

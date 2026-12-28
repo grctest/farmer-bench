@@ -3,7 +3,7 @@ import type { EntityRecordView, TurnContext } from '@/api/types.ts';
 import { ChoreWizard } from '@/components/common/chore-wizard';
 import { type PreviewLine, PreviewPanel } from '@/components/common/game-flows';
 import { Input } from '@/components/ui/input';
-import { fieldChoices } from '@/game/entity-choices';
+import { fieldAcreLabel, fieldChoices } from '@/game/entity-choices';
 import { asRecord } from '@/game/format';
 import {
   beneficialRelease,
@@ -240,7 +240,9 @@ export function PestTriageWizard({
   if (field !== undefined) {
     lines.push({
       label: 'Field',
-      value: `${field.id} · ${field.crop ?? 'fallow'} · ${field.acres} ac`,
+      value: `${field.id} · ${field.crop ?? 'fallow'} · ${
+        field.acresKnown === false ? 'acres not published' : `${field.acres} ac`
+      }`,
     });
   }
   if (selected !== undefined) {
@@ -382,7 +384,7 @@ export function PestTriageWizard({
                       </span>
                     )}
                     <span className="ml-auto tabular-nums">
-                      {entry.acres} ac
+                      {fieldAcreLabel(entry)}
                     </span>
                   </button>
                 </li>

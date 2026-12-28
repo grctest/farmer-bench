@@ -177,6 +177,7 @@ import {
   pagingError,
   sensorScopeNote,
   zoneGrowingLines,
+  ZONE_ALERT_TYPES,
 } from '../../engine/zone-observability.ts';
 import {
   asRecord,
@@ -1675,7 +1676,7 @@ const getZoneAlerts: OrderedToolDefinition = {
     action: 'get_zone_alerts',
     phase: '*',
     description:
-      'Briefing deltas ZONE_COMPLETE / ZONE_STRESS_ALERT / PEN_HEALTH_ALERT / WITHDRAWAL_ACTIVE with cause chains. Paginated at 25.',
+      'Briefing deltas ZONE_COMPLETE / ZONE_STRESS_ALERT / PEN_HEALTH_ALERT / WITHDRAWAL_ACTIVE / FLOWER_CUT_STATUS with cause chains. Filter by type; paginated at 25.',
     invoke: (state, args) => {
       const input = asRecord(args);
       const err = pagingError(
@@ -1703,6 +1704,8 @@ const getZoneAlerts: OrderedToolDefinition = {
           alerts: page.rows,
           total: page.total,
           nextCursor: page.nextCursor,
+          types: [...ZONE_ALERT_TYPES],
+          ...(page.cursorReset ? { cursorReset: true } : {}),
         },
       };
     },

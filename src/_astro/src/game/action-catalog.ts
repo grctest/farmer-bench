@@ -1590,7 +1590,7 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
   {
     id: 'land-enterprise',
     verb: 'market',
-    label: 'Enroll an easement',
+    label: 'Enroll an easement or hunting lease',
     description: 'Sign a conservation or hunting easement.',
     toolName: 'enroll_land_enterprise',
   },

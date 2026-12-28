@@ -55,6 +55,17 @@ function DestinationRow({
           {row.farmBookedUnits.toLocaleString()} bu yours
         </span>
       ) : null}
+      {row.owners === undefined ? null : (
+        <span className={`text-[10px] ${MUTED}`}>
+          pooled{' '}
+          {row.owners
+            .map(
+              (owner) =>
+                `${owner.ownerId} ${owner.bookedUnits.toLocaleString()} bu`,
+            )
+            .join(' · ')}
+        </span>
+      )}
       <Badge variant={statusVariant(row.status)} className="ml-auto">
         {row.statusLabel}
       </Badge>
@@ -118,6 +129,26 @@ export function DestinationBoard({
     key: rows.length,
   });
   const receiver = elevatorName(context) ?? 'Elevator';
+  const saleable = salesDesk(context)?.saleableLots ?? [];
+  const boardLot = saleable.find((entry) => entry.lotId === lotId) ?? saleable[0];
+  const alternativeOutlets = (() => {
+    if (boardLot === undefined) return [];
+    const crop = context.crops
+      .map(asRecord)
+      .find((entry) => entry['cropId'] === boardLot.cropId);
+    const raw = crop === undefined ? undefined : asRecord(crop)['marketOutlets'];
+    if (!Array.isArray(raw)) return [];
+    return raw.flatMap((entry) => {
+      const outlet = asRecord(entry);
+      const name = outlet['name'];
+      if (typeof name !== 'string' || name.length === 0) return [];
+      const type =
+        typeof outlet['channelType'] === 'string'
+          ? outlet['channelType']
+          : undefined;
+      return [{ name, ...(type === undefined ? {} : { type }) }];
+    });
+  })();
   const gaugeTone =
     board.fillPct === undefined
       ? 'default'
@@ -161,7 +192,26 @@ export function DestinationBoard({
           <p className="tabular-nums">{board.capacityWords}</p>
         </>
       )}
-      {rows.length === 0 ? null : (
+      {rows.length === 0 ? (
+        <div className="space-y-1 text-xs">
+          <p className={MUTED}>
+            No elevators are buying {boardLot?.cropId ?? 'this crop'} right
+            now.
+          </p>
+          {alternativeOutlets.length === 0 ? null : (
+            <p className={`text-[11px] ${MUTED}`}>
+              Alternative outlets:{' '}
+              {alternativeOutlets
+                .map(
+                  (outlet) =>
+                    `${outlet.name}${outlet.type === undefined ? '' : ` (${outlet.type})`}`,
+                )
+                .join(' · ')}
+              .
+            </p>
+          )}
+        </div>
+      ) : (
         <>
           <p className="font-medium">{receiver}</p>
           {board.totalRows > rows.length ? (

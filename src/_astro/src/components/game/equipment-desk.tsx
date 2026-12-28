@@ -531,6 +531,27 @@ export function EquipmentDesk({
     typeof upkeep['debtProxyCents'] === 'number'
       ? upkeep['debtProxyCents']
       : undefined;
+  const upkeepDebtPoints =
+    typeof upkeep['debtPoints'] === 'number' ? upkeep['debtPoints'] : undefined;
+  const upkeepHaircutPct =
+    typeof upkeep['assetHaircutPct'] === 'number'
+      ? upkeep['assetHaircutPct']
+      : undefined;
+  const upkeepAccrualYtdCents =
+    typeof upkeep['accrualCentsYtd'] === 'number'
+      ? upkeep['accrualCentsYtd']
+      : undefined;
+  const upkeepAccrualCapCents =
+    typeof upkeep['accrualCapCents'] === 'number'
+      ? upkeep['accrualCapCents']
+      : undefined;
+  const upkeepNextAccrualCents =
+    typeof upkeep['nextAccrualCents'] === 'number'
+      ? upkeep['nextAccrualCents']
+      : undefined;
+  const upkeepDeferredItems = Array.isArray(upkeep['deferredItems'])
+    ? upkeep['deferredItems'].map(asRecord)
+    : [];
   const upkeepToolName =
     typeof upkeep['enablingTool'] === 'string'
       ? upkeep['enablingTool']
@@ -687,6 +708,12 @@ export function EquipmentDesk({
         );
   const fuel = context.desks?.equipment?.fuel;
   const refuelAction = actions.find((action) => action.toolName === 'refuel');
+  const cancelWorkOrderAction = actions.find(
+    (action) => action.toolName === 'cancel_work_order',
+  );
+  const cancelWorkOrderKey = cancelWorkOrderAction?.propertyKeys.find((key) =>
+    /order/i.test(key),
+  );
   const refuelMachineKey = refuelAction?.propertyKeys.find((key) =>
     /^machine(_id|Id)?$/i.test(key),
   );
@@ -2941,11 +2968,41 @@ export function EquipmentDesk({
                       </ul>
                     )}
                     {pausedOrderIds.length === 0 ? null : (
-                      <p className={`mt-1 text-[10px] ${MUTED}`}>
+                      <div className={`mt-1 text-[10px] ${MUTED}`}>
                         Repair completion resumes {pausedOrderIds.length} paused
-                        work order{pausedOrderIds.length === 1 ? '' : 's'}:{' '}
-                        {pausedOrderIds.join(', ')}.
-                      </p>
+                        work order{pausedOrderIds.length === 1 ? '' : 's'}:
+                        <ul className="mt-0.5 space-y-0.5">
+                          {pausedOrderIds.map((orderId) => (
+                            <li
+                              key={orderId}
+                              className="flex flex-wrap items-center gap-1.5"
+                            >
+                              <span className="font-mono">{orderId}</span>
+                              {cancelWorkOrderAction === undefined ? null : (
+                                <Button
+                                  size="xs"
+                                  variant="outline"
+                                  className="min-h-11"
+                                  disabled={!cancelWorkOrderAction.available}
+                                  title={
+                                    cancelWorkOrderAction.available
+                                      ? `Cancel work order ${orderId}`
+                                      : (cancelWorkOrderAction.reason ??
+                                        cancelWorkOrderAction.description)
+                                  }
+                                  onClick={() =>
+                                    onOpenAction(cancelWorkOrderAction.id, {
+                                      [cancelWorkOrderKey ?? 'orderId']: orderId,
+                                    })
+                                  }
+                                >
+                                  Cancel order
+                                </Button>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
                     )}
                     {onOpenDesk === undefined ? null : (
                       <Button
@@ -3432,6 +3489,23 @@ export function EquipmentDesk({
               const loaderMachine = context.machines.find(
                 (entry) => entry.machineId === loader.id,
               );
+              const loaderResale =
+                typeof fields['resaleValueCents'] === 'number'
+                  ? fields['resaleValueCents']
+                  : loaderMachine?.resaleValueCents;
+              const attachmentResaleTotal = attachmentRecords.reduce(
+                (total, record) => {
+                  const recordFields = asRecord(record.fields);
+                  const resale =
+                    typeof recordFields['resaleValueCents'] === 'number'
+                      ? recordFields['resaleValueCents']
+                      : context.machines.find(
+                          (entry) => entry.machineId === record.id,
+                        )?.resaleValueCents;
+                  return total + (resale ?? 0);
+                },
+                0,
+              );
               const attachmentGroups = new Map<string, EntityRecordView[]>();
               for (const record of attachmentRecords) {
                 const recordFields = asRecord(record.fields);
@@ -3509,6 +3583,11 @@ export function EquipmentDesk({
                         {loaderMachine.workingSpeedKph} km/h
                       </Badge>
                     )}
+                    {loaderResale === undefined ? null : (
+                      <Badge variant="outline">
+                        resale {money(loaderResale)}
+                      </Badge>
+                    )}
                     <span className={`ml-auto ${MUTED}`}>
                       {mountedId === undefined ? (
                         'No attachment mounted'
@@ -3525,6 +3604,19 @@ export function EquipmentDesk({
                       ? ' Switch cost is not published in this session.'
                       : ' The configure action quotes the switch hours and travel before it confirms.'}
                   </p>
+                  {loaderResale === undefined &&
+                  attachmentResaleTotal <= 0 ? null : (
+                    <p className={`text-[10px] ${MUTED}`}>
+                      Bay resale{' '}
+                      {money(
+                        (loaderResale ?? 0) + attachmentResaleTotal,
+                      )}{' '}
+                      (loader {loaderResale === undefined
+                        ? 'not published'
+                        : money(loaderResale)}{' '}
+                      + attachments {money(attachmentResaleTotal)})
+                    </p>
+                  )}
                   {loaderCatalog === undefined ||
                   loaderCatalog.capabilities.length === 0 ? null : (
                     <p className={`text-[10px] ${MUTED}`}>
@@ -4350,8 +4442,69 @@ export function EquipmentDesk({
                   : money(upkeepDebtCents)}
               </p>
               <p className={`text-[10px] ${MUTED}`}>
-                Haircut threshold and next accrual: not published.
+                {upkeepDebtPoints === undefined &&
+                upkeepHaircutPct === undefined ? (
+                  'Haircut threshold and next accrual: not published.'
+                ) : (
+                  <>
+                    {upkeepDebtPoints === undefined
+                      ? ''
+                      : `${upkeepDebtPoints} debt point${upkeepDebtPoints === 1 ? '' : 's'} · `}
+                    {upkeepHaircutPct === undefined
+                      ? ''
+                      : `asset haircut ${Math.round(upkeepHaircutPct * 10000) / 100}%`}
+                    {upkeepNextAccrualCents === undefined
+                      ? ''
+                      : ` · next Night accrual ${money(upkeepNextAccrualCents)}`}
+                    {upkeepAccrualYtdCents === undefined
+                      ? ''
+                      : ` · YTD ${money(upkeepAccrualYtdCents)}${upkeepAccrualCapCents === undefined ? '' : ` of ${money(upkeepAccrualCapCents)}`}`}
+                  </>
+                )}
               </p>
+              {upkeepDeferredItems.length === 0 ? null : (
+                <ul className="mt-1 space-y-0.5 text-[11px]">
+                  {upkeepDeferredItems.map((entry, index) => {
+                    const id =
+                      typeof entry['id'] === 'string'
+                        ? entry['id']
+                        : `deferred-${index + 1}`;
+                    const kind =
+                      typeof entry['kind'] === 'string'
+                        ? entry['kind']
+                        : 'upkeep';
+                    const category =
+                      typeof entry['category'] === 'string'
+                        ? entry['category']
+                        : undefined;
+                    const points =
+                      typeof entry['debtPoints'] === 'number'
+                        ? entry['debtPoints']
+                        : undefined;
+                    const fromDay =
+                      typeof entry['deferredFromDay'] === 'number'
+                        ? entry['deferredFromDay']
+                        : undefined;
+                    const consequence =
+                      typeof entry['consequenceIfDeferred'] === 'string'
+                        ? entry['consequenceIfDeferred']
+                        : undefined;
+                    return (
+                      <li key={id}>
+                        <span>{kind}</span>
+                        {category === undefined ? '' : ` · ${category}`}
+                        {points === undefined ? '' : ` · ${points} debt pt`}
+                        {fromDay === undefined
+                          ? ''
+                          : ` · deferred from day ${fromDay}`}
+                        {consequence === undefined
+                          ? ''
+                          : ` · ${consequence}`}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
               {upkeepAction === undefined ? null : (
                 <Button
                   size="sm"

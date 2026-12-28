@@ -15,6 +15,25 @@ function pct(value: number | undefined): string {
 }
 
 /**
+ * The seed contract id a lot's programme settles against, so the Sell form
+ * can be prefilled instead of asking the player to find a contract id.
+ */
+export function seedContractForLot(
+  lot: { readonly programmeId?: string },
+  tickets: readonly {
+    readonly contractId: string;
+    readonly programmeId: string;
+    readonly status: string;
+  }[],
+): string | undefined {
+  if (lot.programmeId === undefined) return undefined;
+  return tickets.find(
+    (entry) =>
+      entry.programmeId === lot.programmeId && entry.status !== 'cancelled',
+  )?.contractId;
+}
+
+/**
  * Seed board: one row per seed lot with its SKU, purity, isolation, refuge and
  * licence state, then the saved-seed alert with the relicense path. Every gate
  * value comes from the server projection; a breach consequence the engine
@@ -74,6 +93,12 @@ export function SeedProductionCard({
             ...(lot.refugeMet === false ? ['refuge'] : []),
             ...(lot.offTypeMet === false ? ['off-type'] : []),
           ];
+          const ticket = (() => {
+            const contractId = seedContractForLot(lot, seed.tickets);
+            return contractId === undefined
+              ? undefined
+              : { contractId };
+          })();
           return (
             <div key={lot.lotId} className="space-y-1 rounded border p-2">
               <div className="flex flex-wrap items-baseline gap-1.5">
@@ -213,9 +238,17 @@ export function SeedProductionCard({
                           ? undefined
                           : (sell.reason ?? sell.description)
                       }
-                      onClick={() => onOpenAction(sell.id, { lot_id: lot.lotId })}
+                      onClick={() =>
+                        onOpenAction(sell.id, {
+                          lot_id: lot.lotId,
+                          ...(ticket === undefined
+                            ? {}
+                            : { contract_id: ticket.contractId }),
+                        })
+                      }
                     >
                       Sell lot
+                      {ticket === undefined ? '' : ` · ${ticket.contractId}`}
                     </Button>
                     {sell.available || sell.reason === undefined ? null : (
                       <p className={MUTED}>{sell.reason}</p>
@@ -227,6 +260,34 @@ export function SeedProductionCard({
           );
         })}
       </div>
+      {seed.lots.length === 0 ? null : (
+        <div className="mt-2 rounded border p-2 text-[11px]">
+          <h5 className="font-medium">Refuge advisory</h5>
+          <p className={MUTED}>
+            Trait seed must plant a refuge of{' '}
+            {(() => {
+              const required = seed.lots.find(
+                (lot) => lot.refugeRequiredPct > 0,
+              )?.refugeRequiredPct;
+              return required === undefined
+                ? 'the required share'
+                : `${Math.round(required * 100)}% of the field`;
+            })()}
+            .{' '}
+            {(() => {
+              const short = seed.lots.filter(
+                (lot) => lot.refugeMet === false,
+              ).length;
+              return short === 0
+                ? 'No lot is short today.'
+                : `${short} lot${short === 1 ? '' : 's'} short - a short refuge is a breach and the lot may be refused at settlement.`;
+            })()}
+          </p>
+          <p className={MUTED}>
+            Opportunity credit for the refuge: not published by the engine.
+          </p>
+        </div>
+      )}
       {seed.tickets.length === 0 ? null : (
         <div className="mt-2 space-y-1.5">
           <h5 className="text-[11px] font-medium">Seed ticket</h5>
@@ -256,16 +317,19 @@ export function SeedProductionCard({
                 {ticket.committedQuantity === undefined
                   ? 'Committed quantity not published'
                   : `Committed ${ticket.committedQuantity} ${ticket.unit}`}
-                {` · Premium ${money(ticket.premiumCentsPerBu)}/${ticket.unit} over the grain bid`}
+                {seed.purityBreaches > 0
+                  ? ' · Premium void while a purity breach is on file'
+                  : ` · Premium ${money(ticket.premiumCentsPerBu)}/${ticket.unit} over the grain bid`}
                 {ticket.shortfallPenaltyCentsPerUnit === undefined
                   ? ''
                   : ` · shortfall ${money(ticket.shortfallPenaltyCentsPerUnit)}/${ticket.unit}`}
                 {` · ${ticket.settledLots} lot${ticket.settledLots === 1 ? '' : 's'} settled`}
               </p>
               <p className={`text-[10px] ${MUTED}`}>
-                Settles through the specialty path via {ticket.enablingTool} -
-                the net is priced at delivery, so the premium line stays an
-                estimate until the receipt posts.
+                Settles through the specialty path via {ticket.enablingTool} -{' '}
+                {seed.purityBreaches > 0
+                  ? 'a purity breach voids the premium line until it clears.'
+                  : 'the net is priced at delivery, so the premium line stays an estimate until the receipt posts.'}
               </p>
             </div>
           ))}

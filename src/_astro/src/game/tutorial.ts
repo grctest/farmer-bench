@@ -17,6 +17,24 @@ export interface ObjectiveProgress {
   readonly bees: boolean;
   /** A fish pond harvested into a saleable lot. */
   readonly pond: boolean;
+  /** An irrigation pass submitted from a field. */
+  readonly irrigated: boolean;
+  /** A paddock grazed from the grazing tool. */
+  readonly grazed: boolean;
+  /** A disaster incident response submitted from the Disaster desk. */
+  readonly responded: boolean;
+  /** A cut-flower lot moved into cooler holding. */
+  readonly cooled: boolean;
+  /** An EQIP cost-share preapproval submitted from the Programs desk. */
+  readonly eqip: boolean;
+  /** A biogas digester built from the energy actions. */
+  readonly digester: boolean;
+  /** A machine bought from the dealer (first row-crop tractor). */
+  readonly tractor: boolean;
+  /** The variety ranking was opened to compare seed varieties. */
+  readonly varietyCompared: boolean;
+  /** A crop was planted with a population rate set. */
+  readonly populationSet: boolean;
 }
 
 export interface GameObjective {
@@ -38,6 +56,15 @@ const EMPTY_PROGRESS: ObjectiveProgress = {
   scouted: false,
   bees: false,
   pond: false,
+  irrigated: false,
+  grazed: false,
+  responded: false,
+  cooled: false,
+  eqip: false,
+  digester: false,
+  tractor: false,
+  varietyCompared: false,
+  populationSet: false,
 };
 
 function storageKey(sessionId: string): string {
@@ -62,6 +89,15 @@ export function readProgress(sessionId: string): ObjectiveProgress {
       scouted: record['scouted'] === true,
       bees: record['bees'] === true,
       pond: record['pond'] === true,
+      irrigated: record['irrigated'] === true,
+      grazed: record['grazed'] === true,
+      responded: record['responded'] === true,
+      cooled: record['cooled'] === true,
+      eqip: record['eqip'] === true,
+      digester: record['digester'] === true,
+      tractor: record['tractor'] === true,
+      varietyCompared: record['varietyCompared'] === true,
+      populationSet: record['populationSet'] === true,
     };
   } catch {
     return EMPTY_PROGRESS;
@@ -85,6 +121,18 @@ export function recordProgress(
     scouted: current.scouted || actionId === 'scout-wildlife',
     bees: current.bees || actionId === 'manage-bees',
     pond: current.pond || actionId === 'harvest-fish-pond',
+    irrigated: current.irrigated || actionId === 'irrigate',
+    grazed: current.grazed || actionId === 'pasture-graze',
+    responded: current.responded || actionId === 'respond-incident',
+    cooled: current.cooled || actionId === 'hold-flowers',
+    eqip:
+      current.eqip ||
+      actionId === 'tool:apply_eqip_preapproval' ||
+      actionId === 'apply_eqip_preapproval',
+    digester: current.digester || actionId === 'digester',
+    tractor: current.tractor || actionId === 'buy-machine',
+    varietyCompared: current.varietyCompared || actionId === 'variety-ranking',
+    populationSet: current.populationSet || actionId === 'plant',
   };
   if (typeof window !== 'undefined') {
     try {
@@ -159,11 +207,81 @@ export function buildObjectives(
       actionId: 'release-beneficials',
     },
     {
+      id: 'biodiversity',
+      label: 'Support biodiversity',
+      hint: 'Release a beneficial from the Pest desk so habitat supports the crop.',
+      done: progress.released,
+      actionId: 'release-beneficials',
+    },
+    {
       id: 'pond',
       label: 'Harvest a fish pond',
       hint: 'Harvest a mature pond from the Animals desk into a fish lot.',
       done: progress.pond,
       actionId: 'harvest-fish-pond',
+    },
+    {
+      id: 'irrigate',
+      label: 'Irrigate a field',
+      hint: 'Run an irrigation pass from a field with a working water right.',
+      done: progress.irrigated,
+      actionId: 'irrigate',
+    },
+    {
+      id: 'graze',
+      label: 'Graze a paddock',
+      hint: 'Move the herd onto a paddock with enough residual height and rest days.',
+      done: progress.grazed,
+      actionId: 'pasture-graze',
+    },
+    {
+      id: 'disaster',
+      label: 'Respond to a disaster incident',
+      hint: 'Open the Disaster desk and take one playbook action on an open incident.',
+      done: progress.responded,
+      actionId: 'respond-incident',
+    },
+    {
+      id: 'cold-chain',
+      label: 'Hold cut flowers in the cooler',
+      hint: 'Cut a bloom bunch, then move it into cooler holding from the Florist bench.',
+      done: progress.cooled,
+      actionId: 'hold-flowers',
+    },
+    {
+      id: 'eqip',
+      label: 'Apply for EQIP cost-share',
+      hint: 'File an EQIP preapproval from the Programs desk before starting the practice.',
+      done: progress.eqip,
+      actionId: 'tool:apply_eqip_preapproval',
+    },
+    {
+      id: 'energy',
+      label: 'Build a biogas digester',
+      hint: 'Install a digester from the energy actions to turn waste into biogas.',
+      done: progress.digester,
+      actionId: 'digester',
+    },
+    {
+      id: 'tractor',
+      label: 'Get a row-crop tractor',
+      hint: 'Buy a tractor from the machinery dealer, then assign it to a field pass.',
+      done: progress.tractor,
+      actionId: 'buy-machine',
+    },
+    {
+      id: 'variety-compare',
+      label: 'Compare seed varieties',
+      hint: 'Open the seed variety ranking to compare yield potential, disease and seed cost.',
+      done: progress.varietyCompared,
+      actionId: 'variety-ranking',
+    },
+    {
+      id: 'population',
+      label: 'Set a planting population',
+      hint: 'Plant a crop with a target population rate inside the crop band.',
+      done: progress.populationSet,
+      actionId: 'plant',
     },
     {
       id: 'day7',

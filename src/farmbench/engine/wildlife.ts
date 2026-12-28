@@ -92,6 +92,36 @@ export const WILDLIFE_PROFILES = {
 /** One vertebrate pest id. */
 export type WildlifeId = keyof typeof WILDLIFE_PROFILES;
 
+/** Which part of its season a species is in on the run day. */
+export type WildlifeFlockPhase = 'arriving' | 'peak' | 'leaving' | 'absent';
+
+/**
+ * Flock phase for a species on a run day, from the same peak/spread and
+ * vulnerable window the pressure draw gates on. Purpose: the season wheel
+ * shows whether birds are arriving, at peak or leaving instead of only an
+ * in/out boolean. Owner: engine/wildlife.ts. Sync: keep the distance rule
+ * aligned with `wildlifePressure`.
+ */
+export function wildlifeFlockPhase(
+  profile: {
+    readonly peakDay: number;
+    readonly spreadDays: number;
+    readonly vulnerableFromDay: number;
+    readonly vulnerableToDay: number;
+  },
+  day: number,
+): WildlifeFlockPhase {
+  if (day < profile.vulnerableFromDay || day > profile.vulnerableToDay) {
+    return 'absent';
+  }
+  const distance = Math.abs(day - profile.peakDay);
+  if (distance > profile.spreadDays) return 'absent';
+  if (distance <= Math.max(1, Math.round(profile.spreadDays * 0.15))) {
+    return 'peak';
+  }
+  return day < profile.peakDay ? 'arriving' : 'leaving';
+}
+
 /** Stable id order used to address deterministic draws. */
 export const WILDLIFE_IDS = Object.keys(
   WILDLIFE_PROFILES,

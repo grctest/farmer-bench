@@ -52,6 +52,18 @@ const ACTION_HINTS: Readonly<Record<string, string>> = {
     'Answer a complaint with the priced mitigation, not silence: standing moves on the response.',
   get_zone_detail:
     'Zones split one field into management areas. The desk lists the published zone ids; a zone detail rolls their crops and values up.',
+  'release-beneficials':
+    'Release beneficial insects while a pest is present. They support biodiversity and suppress the pest without a spray.',
+  'pasture-graze':
+    'Grazing a paddock pays twice when residual height and rest days hold: the grass recovers (double recovery) and the herd gains. Check both before moving the herd.',
+  'respond-incident':
+    'A disaster incident takes a playbook action at the engine cost: answer it inside the notice window and the response is recorded.',
+  'hold-flowers':
+    'Cold chain: move cut stems into cooler holding quickly and set the target temperature. A warm bunch loses vase life even when the field looked fine.',
+  apply_eqip_preapproval:
+    'Get cost-share preapproval before starting the practice: work started without it may not be reimbursed.',
+  build_digester:
+    'A digester turns manure into biogas and digestate. Check the capital cost before building; the biogas revenue is collected separately.',
 };
 
 export function actionHint(action: {

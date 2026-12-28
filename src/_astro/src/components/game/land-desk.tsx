@@ -137,7 +137,7 @@ function deadlineLine(d: Record<string, unknown>): string {
     days === undefined
       ? undefined
       : days < 0
-        ? `${-days} day${-days === 1 ? '' : 's'} late`
+        ? `${-days} day${-days === 1 ? '' : 's'} late · missed`
         : `in ${days} day${days === 1 ? '' : 's'}`;
   return [
     titleCase(str(d['kind']) ?? 'deadline'),
@@ -185,6 +185,7 @@ export function LandDesk({ context, actions, onOpenAction }: DeskProps) {
   );
   const grouped = Map.groupBy(matched, (record) => record.kind);
   const parcelTable = parcelRows(context.records);
+  const rentBand = context.desks?.catalogues?.rentBand;
   const leases = leaseFiles(context.records);
   const easements = easementRows(context.records);
   const auctions = (() => {
@@ -518,9 +519,23 @@ export function LandDesk({ context, actions, onOpenAction }: DeskProps) {
                         )}
                       </td>
                       <td className="py-1">
-                        {row.soilClass === undefined
-                          ? NOT_REPORTED
-                          : row.soilClass}
+                        {row.soilClass === undefined ? (
+                          NOT_REPORTED
+                        ) : (
+                          <span className="inline-flex flex-wrap items-center gap-1">
+                            {row.soilClass}
+                            {row.productivityIndex === undefined ? null : (
+                              <Badge variant="outline">
+                                PI {row.productivityIndex}
+                              </Badge>
+                            )}
+                            {row.irrigation === undefined ? null : (
+                              <Badge variant="outline">
+                                {titleCase(row.irrigation)}
+                              </Badge>
+                            )}
+                          </span>
+                        )}
                       </td>
                       <td className="py-1 text-right">
                         {row.rentCentsPerAcre === undefined
@@ -540,6 +555,13 @@ export function LandDesk({ context, actions, onOpenAction }: DeskProps) {
                 </tbody>
               </table>
             </div>
+          )}
+          {rentBand === undefined ? null : (
+            <p className={`text-[11px] ${MUTED}`}>
+              Rent band {money(rentBand.minCentsPerAcre)}–
+              {money(rentBand.maxCentsPerAcre)} per acre: weaker soil carries a
+              lower rent band, stronger ground (CSR2 over 85) the top of it.
+            </p>
           )}
         </CardContent>
       </Card>
@@ -622,6 +644,9 @@ export function LandDesk({ context, actions, onOpenAction }: DeskProps) {
                     <th scope="col" className="py-1 text-right font-medium">
                       Expires
                     </th>
+                    <th scope="col" className="py-1 text-right font-medium">
+                      Payment
+                    </th>
                     <th scope="col" className="py-1 font-medium">
                       Obligations
                     </th>
@@ -654,6 +679,21 @@ export function LandDesk({ context, actions, onOpenAction }: DeskProps) {
                         {row.expiresDay === undefined
                           ? NOT_REPORTED
                           : `day ${row.expiresDay}`}
+                      </td>
+                      <td className="py-1 text-right">
+                        {row.paymentBand === undefined &&
+                        row.annualPaymentCents === undefined ? (
+                          NOT_REPORTED
+                        ) : (
+                          <>
+                            {row.annualPaymentCents === undefined
+                              ? ''
+                              : `${money(row.annualPaymentCents)}/yr`}
+                            {row.paymentBand === undefined
+                              ? ''
+                              : `${row.annualPaymentCents === undefined ? '' : ' · '}${row.paymentBand}`}
+                          </>
+                        )}
                       </td>
                       <td className="py-1">
                         <Obligations id={row.id} items={row.obligations} />
@@ -896,6 +936,14 @@ export function LandDesk({ context, actions, onOpenAction }: DeskProps) {
               ))}
             </ul>
           )}
+          {relatedDeadlines.some(
+            (deadline) => (num(deadline['daysUntil']) ?? 0) < 0,
+          ) ? (
+            <p className={`text-[11px] ${MUTED}`}>
+              A missed notice deadline does not come back: the window has closed
+              and the listed obligation applies now.
+            </p>
+          ) : null}
         </CardContent>
       </Card>
 

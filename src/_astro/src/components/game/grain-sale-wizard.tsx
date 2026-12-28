@@ -67,8 +67,12 @@ export function GrainSaleWizard({
   const [state, dispatch] = useReducer(wizardReducer, initialWizard(2));
   const [lotId, setLotId] = useState<string | undefined>(lots[0]?.lotId);
   const [actionId, setActionId] = useState<string | undefined>();
+  const [counterpartyId, setCounterpartyId] = useState<string | undefined>();
   const [quantityText, setQuantityText] = useState<string | undefined>();
   const lot = lots.find((entry) => entry.lotId === lotId);
+  const selectedCounterparty = counterparties.find(
+    (entry) => entry.counterpartyId === counterpartyId,
+  );
   const allChannels = actions.filter((entry) => CHANNEL.test(entry.toolName));
   const channels = allChannels.filter((entry) => entry.available);
   const action = channels.find((entry) => entry.id === actionId) ?? channels[0];
@@ -81,7 +85,10 @@ export function GrainSaleWizard({
     }
     return Math.round(parsed * 100) / 100;
   })();
-  const estimate = lot === undefined ? undefined : estimateSale(lot, quantity);
+  const estimate =
+    lot === undefined
+      ? undefined
+      : estimateSale(lot, quantity, selectedCounterparty?.priceMultiplier);
   const remainder =
     lot === undefined || quantity === undefined
       ? undefined
@@ -313,17 +320,23 @@ export function GrainSaleWizard({
               <ul className="flex flex-wrap gap-1">
                 {counterparties.map((entry) => (
                   <li key={entry.counterpartyId}>
-                    <Badge
-                      variant="outline"
-                      className="gap-1 font-normal"
+                    <button
+                      type="button"
                       title={entry.counterpartyId}
+                      aria-pressed={entry.counterpartyId === counterpartyId}
+                      onClick={() =>
+                        setCounterpartyId(
+                          entry.counterpartyId === counterpartyId
+                            ? undefined
+                            : entry.counterpartyId,
+                        )
+                      }
+                      className="rounded border px-1.5 py-0.5 text-[11px] hover:bg-muted aria-pressed:bg-muted"
                     >
-                      <span>
-                        {titleCase(entry.counterpartyId.replaceAll('_', ' '))}
-                      </span>
+                      {titleCase(entry.counterpartyId.replaceAll('_', ' '))}{' '}
                       {entry.band} · {entry.score} · ×
                       {Math.round(entry.priceMultiplier * 100) / 100}
-                    </Badge>
+                    </button>
                   </li>
                 ))}
               </ul>

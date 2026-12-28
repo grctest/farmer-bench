@@ -19,6 +19,13 @@ export interface ProgramPlan {
   readonly lines: readonly PlanLine[];
   readonly warnings: readonly string[];
   readonly checklist: readonly string[];
+  /** Each checklist item with whether the evidence field is on file. */
+  readonly checklistStatus?: readonly ProgramChecklistItem[];
+}
+
+export interface ProgramChecklistItem {
+  readonly label: string;
+  readonly status: 'on file' | 'missing';
 }
 
 export interface ProgramPlanInput {
@@ -34,6 +41,10 @@ const PROGRAM_KIND =
   /program|application|certif|contract|enrollment|ecosystem/i;
 const FEE = /fee|cost|payment|grant|premium|rate/i;
 const DEADLINE = /due|deadline|daysUntil|endDay/i;
+/** Early-exit repayment terms read straight off the program record. */
+const EARLY_EXIT = /early.?exit|clawback|repay|recapture/i;
+/** Permanence / term keys that say how long the commitment runs. */
+const PERMANENCE = /permanen|term.?years|enrollment.?years|contract.?years/i;
 const DAYS_LEFT = /daysUntil|daysLeft|daysRemaining|dueIn/i;
 const EVIDENCE = /record|evidence|document|audit|inspect|verify/i;
 const FIELD_ID = /field/i;
@@ -181,6 +192,24 @@ export function programPlan(input: ProgramPlanInput): ProgramPlan {
     );
   }
 
+  for (const [key, value] of Object.entries(program.fields)) {
+    if (EARLY_EXIT.test(key)) {
+      lines.push({
+        label: labelFor(key),
+        value: valueText(key, value),
+        tone: 'warning',
+      });
+      continue;
+    }
+    if (PERMANENCE.test(key)) {
+      lines.push({
+        label: labelFor(key),
+        value: valueText(key, value),
+        tone: 'info',
+      });
+    }
+  }
+
   const ownFieldIds = new Set(fieldIdsOf(program.fields));
   if (fieldId !== undefined) ownFieldIds.add(fieldId);
   for (const other of records) {
@@ -208,11 +237,23 @@ export function programPlan(input: ProgramPlanInput): ProgramPlan {
     warnings.push('No supporting evidence is on file for this program.');
     checklist.push('Signed application', 'Acreage map', 'Practice records');
   }
+  const checklistStatus: ProgramChecklistItem[] =
+    evidence.length === 0
+      ? [
+          { label: 'Signed application', status: 'missing' },
+          { label: 'Acreage map', status: 'missing' },
+          { label: 'Practice records', status: 'missing' },
+        ]
+      : evidence.map((key) => ({
+          label: labelFor(key),
+          status: 'on file' as const,
+        }));
 
   return {
     lines,
     warnings: unique(warnings),
     checklist,
+    checklistStatus,
   };
 }
 

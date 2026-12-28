@@ -36,6 +36,11 @@ export interface InsurancePlan {
   readonly warnings: readonly string[];
   /** Set when the policy already carries a filed claim. */
   readonly duplicateClaim?: DuplicateClaim;
+  /** Set when a claim would be refused: cancelled policy or a claim on file. */
+  readonly claimBlock?: {
+    readonly reason: 'policy-inactive' | 'claim-filed';
+    readonly message: string;
+  };
 }
 
 export interface InsurancePlanInput {
@@ -45,8 +50,14 @@ export interface InsurancePlanInput {
   readonly action?: GameActionView;
   /** Engine claim-notice window after the loss, in days. */
   readonly claimNoticeDays?: number;
+  /** Engine claim-notice window after the loss, in hours. */
+  readonly claimNoticeHours?: number;
+  /** Hours left in the notice window for an already reported loss. */
+  readonly claimNoticeHoursLeft?: number;
   /** Engine verdict on a reported claim's notice window. */
   readonly claimNoticeMet?: boolean;
+  /** Engine verdict on the claim's required documents. */
+  readonly claimDocumentsComplete?: boolean;
   readonly claimTimelinessReason?: string;
 }
 
@@ -188,6 +199,7 @@ export function insurancePlan(input: InsurancePlanInput): InsurancePlan {
   const lines: ClaimLine[] = [];
   const warnings: string[] = [];
   let duplicateClaim: DuplicateClaim | undefined;
+  let claimBlock: InsurancePlan['claimBlock'];
 
   if (policy !== undefined) {
     // The policy's own name is the label; the record id is technical detail.
@@ -231,11 +243,26 @@ export function insurancePlan(input: InsurancePlanInput): InsurancePlan {
         );
       }
     }
+    if (input.claimNoticeHoursLeft !== undefined) {
+      lines.push({
+        label: 'Notice clock',
+        value:
+          input.claimNoticeHoursLeft === 0
+            ? '0 h left'
+            : `${input.claimNoticeHoursLeft} h left`,
+        tone: input.claimNoticeHoursLeft === 0 ? 'danger' : 'warning',
+      });
+    }
+    if (input.claimDocumentsComplete === false) {
+      warnings.push(
+        'Claim documents are incomplete - attach every required document before filing.',
+      );
+    }
 
     if (policy.status !== undefined && BAD_STATUS.test(policy.status)) {
-      warnings.push(
-        `Policy status is ${policy.status}; a cancelled or lapsed policy cannot accept a claim. Renew it first.`,
-      );
+      const message = `Policy status is ${policy.status}; a cancelled or lapsed policy cannot accept a claim. Renew it first.`;
+      warnings.push(message);
+      claimBlock = { reason: 'policy-inactive', message };
     }
     const claimEntries = Object.entries(policy.fields).filter(([key]) =>
       /claim/i.test(key),
@@ -249,9 +276,9 @@ export function insurancePlan(input: InsurancePlanInput): InsurancePlan {
         key: recordedClaim[0],
         value: formatValue(recordedClaim[0], recordedClaim[1]),
       };
-      warnings.push(
-        `Already filed - see ${titleCase(recordedClaim[0])}: ${formatValue(recordedClaim[0], recordedClaim[1])}. A second claim is refused until it settles.`,
-      );
+      const message = `Already filed - see ${titleCase(recordedClaim[0])}: ${formatValue(recordedClaim[0], recordedClaim[1])}. A second claim is refused until it settles.`;
+      warnings.push(message);
+      claimBlock = { reason: 'claim-filed', message };
     }
     for (const [key, value] of entriesMatching(policy.fields, DEADLINE_KEY)) {
       const days = daysUntil(value);
@@ -325,5 +352,6 @@ export function insurancePlan(input: InsurancePlanInput): InsurancePlan {
     lines,
     warnings,
     ...(duplicateClaim === undefined ? {} : { duplicateClaim }),
+    ...(claimBlock === undefined ? {} : { claimBlock }),
   };
 }

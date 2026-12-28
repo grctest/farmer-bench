@@ -1392,7 +1392,11 @@ const HINT_TABLE: Readonly<
   },
   list_machine_auction: {
     machineId: { label: 'Machine' },
-    reservePriceCents: { min: 0, unit: 'cents' },
+    reservePriceCents: {
+      min: 0,
+      unit: 'cents',
+      hint: 'Reserve is in cents; the engine settles 3% commission and $150 transport on sale, and a reserve miss relists for $75. The seeded hammer estimate is the reference band.',
+    },
   },
   sell_land: {
     parcelId: { label: 'Parcel' },

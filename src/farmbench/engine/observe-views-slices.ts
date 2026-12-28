@@ -454,6 +454,9 @@ export function grainStorageView(state: FarmState): StorageObservation {
       ...(lot.fieldId === undefined ? {} : { fieldId: lot.fieldId }),
       ...(lot.zoneId === undefined ? {} : { zoneId: lot.zoneId }),
       ...(lot.cutNumber === undefined ? {} : { cutNumber: lot.cutNumber }),
+      ...(lot.quarantined === true
+        ? { quarantined: true, holdReason: 'quarantined' }
+        : {}),
       ...(quality === undefined || !rootLot
         ? {}
         : {

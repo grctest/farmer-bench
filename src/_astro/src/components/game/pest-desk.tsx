@@ -22,6 +22,7 @@ import {
   efficacyHonesty,
   PEST_GROUP_KINDS,
   type PlantBackGate,
+  pestIdLabel,
   type ProtectionOption,
   pestGroups,
   plantBackGate,
@@ -197,6 +198,10 @@ export function PestDesk({ context, actions, onOpenAction }: DeskProps) {
     : matchedReleaseRows.length === 0
       ? releasePlanner.slice(0, 1)
       : matchedReleaseRows;
+  const lowestReleaseEfficacy =
+    shownReleaseRows.length === 0
+      ? undefined
+      : Math.min(...shownReleaseRows.map((row) => row.efficacy));
   const releaseProgress = new Map(
     (context.desks?.beneficials?.releases ?? []).map(
       (release) => [release.id, release] as const,
@@ -745,7 +750,10 @@ export function PestDesk({ context, actions, onOpenAction }: DeskProps) {
                                       ? ''
                                       : ` ${factor.unit}`
                                   }`}
-                              <span className={MUTED}> · {factor.id}</span>
+                              <span className={MUTED} title={factor.id}>
+                                {' '}
+                                · {pestIdLabel(factor.id)}
+                              </span>
                             </li>
                           ))}
                         </ul>
@@ -784,6 +792,11 @@ export function PestDesk({ context, actions, onOpenAction }: DeskProps) {
                               : ` of year ${row.lastScoutedYearIndex + 1}`
                           }`}
                     </span>
+                    {row.predictedFloweringDay === undefined ? null : (
+                      <span className={`text-[10px] ${MUTED}`}>
+                        predicted flowering day {row.predictedFloweringDay}
+                      </span>
+                    )}
                   </div>
                   <ul className="mt-1 flex flex-wrap gap-1">
                     {row.profiles.map((profile) => (
@@ -797,6 +810,11 @@ export function PestDesk({ context, actions, onOpenAction }: DeskProps) {
                         )}% yield loss (estimate band)`}
                       >
                         <span>{profile.name}</span>
+                        {profile.present === true ? (
+                          <Badge variant="secondary" className="ml-1">
+                            present
+                          </Badge>
+                        ) : null}
                         {profile.provisional ? (
                           <span className={`ml-1 ${MUTED}`}>provisional</span>
                         ) : null}
@@ -953,7 +971,10 @@ export function PestDesk({ context, actions, onOpenAction }: DeskProps) {
                 <p className="text-xs text-warning">
                   Expiring within 7 days:{' '}
                   {expiring
-                    .map((card) => `${card.id} day ${card.expiresDay}`)
+                    .map(
+                      (card) =>
+                        `${pestIdLabel(card.id)} day ${card.expiresDay}`,
+                    )
                     .join(', ')}
                   . Re-release only while the pest is still present.
                 </p>
@@ -1011,6 +1032,11 @@ export function PestDesk({ context, actions, onOpenAction }: DeskProps) {
                   >
                     <div className="flex flex-wrap items-baseline gap-1.5">
                       <span className="font-medium">{row.name}</span>
+                      {shownReleaseRows.length > 1 &&
+                      lowestReleaseEfficacy !== undefined &&
+                      row.efficacy === lowestReleaseEfficacy ? (
+                        <Badge variant="outline">lowest band</Badge>
+                      ) : null}
                       <span className={MUTED}>
                         {Math.round(row.efficacy * 100)}% efficacy ·{' '}
                         {money(row.costCentsPerAcre)}/ac · {row.persistenceDays}{' '}
@@ -1297,6 +1323,11 @@ export function PestDesk({ context, actions, onOpenAction }: DeskProps) {
                       <Badge variant={card.inSeason ? 'secondary' : 'outline'}>
                         {card.inSeason ? 'In season' : 'Off season'}
                       </Badge>
+                      {card.flockPhase === undefined ? null : (
+                        <Badge variant="outline">
+                          {titleCase(card.flockPhase)} flock
+                        </Badge>
+                      )}
                       <Badge
                         variant={card.capReached ? 'destructive' : 'outline'}
                       >
@@ -1311,6 +1342,26 @@ export function PestDesk({ context, actions, onOpenAction }: DeskProps) {
                       )}
                     </div>
                     <p className={MUTED}>{card.seasonSummary}</p>
+                    <div
+                      role="img"
+                      aria-label={`Season wheel for ${card.name}: vulnerable day ${card.vulnerableFromDay}-${card.vulnerableToDay}, peak day ${card.peakDay}, today day ${context.session.day}`}
+                      title={`Vulnerable day ${card.vulnerableFromDay}-${card.vulnerableToDay} · peak day ${card.peakDay} · today day ${context.session.day}`}
+                      className="relative h-2 w-full overflow-hidden rounded bg-muted"
+                    >
+                      <span
+                        className="absolute inset-y-0 bg-primary/25"
+                        style={{
+                          left: `${(card.vulnerableFromDay / 365) * 100}%`,
+                          width: `${((card.vulnerableToDay - card.vulnerableFromDay) / 365) * 100}%`,
+                        }}
+                      />
+                      <span
+                        className="absolute inset-y-0 w-px bg-primary"
+                        style={{
+                          left: `${(context.session.day / 365) * 100}%`,
+                        }}
+                      />
+                    </div>
                     <p>
                       Break-even pressure{' '}
                       <span className="tabular-nums">
@@ -1861,6 +1912,11 @@ function OptionCard({
     <div className={`space-y-1 rounded border p-2 text-xs ${border}`}>
       <div className="flex flex-wrap items-baseline gap-1.5">
         <span className="font-medium">{option.label}</span>
+        {option.provisionalReason === undefined ? null : (
+          <span className="text-[10px] text-destructive">
+            {option.provisionalReason}
+          </span>
+        )}
         {costUnsettled ? (
           <span className={MUTED}>cost not settled · provisional</span>
         ) : option.costCents === undefined ? (
@@ -2070,6 +2126,16 @@ function CropProtectionDrawer({
             <Badge variant="destructive">provisional · no settlement</Badge>
           ) : null}
         </div>
+
+        {selected.bloomSprayHiveRisk ? (
+          <p
+            role="alert"
+            className="rounded border border-destructive/40 px-2 py-1 text-xs text-destructive"
+          >
+            Pre-spray warning: foraging hives are beside this field at bloom. Do
+            not spray at bloom; release or wait instead.
+          </p>
+        ) : null}
 
         {!hasCanopyConditions ? null : (
           <div className="space-y-1 rounded border p-2 text-xs">

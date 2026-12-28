@@ -501,8 +501,31 @@ export function PublishedValue({
   );
 }
 
-export type MoneyState = 'estimate' | 'settled' | 'range';
+/**
+ * A shared source label for numeric readouts: marks whether a number is a
+ * live farm read, a baseline reference or an estimate, so two numbers side by
+ * side are never read as the same source.
+ */
+export function SourceLabel({ source }: { source: 'live' | 'baseline' | 'estimate' }) {
+  const text =
+    source === 'live' ? 'live' : source === 'baseline' ? 'baseline' : 'estimate';
+  const title =
+    source === 'live'
+      ? 'Read from the live farm state'
+      : source === 'baseline'
+        ? 'Reference baseline, not a live reading'
+        : 'Advisory estimate, not settled';
+  return (
+    <span
+      title={title}
+      className="rounded bg-muted px-1 text-[10px] uppercase tracking-wide text-muted-foreground"
+    >
+      {text}
+    </span>
+  );
+}
 
+export type MoneyState = 'estimate' | 'settled' | 'range';
 export function MoneyValue({
   cents,
   state = 'settled',

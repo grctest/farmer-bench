@@ -195,7 +195,26 @@ function WeedRow({
   );
 }
 
-function CoverMixRow({ credit }: { credit: CoverMixCredit }) {
+function CoverMixRow({
+  credit,
+  today,
+  onOpen,
+}: {
+  credit: CoverMixCredit;
+  today?: number;
+  onOpen?: (id: string, prefill: Record<string, unknown>) => void;
+}) {
+  const window = credit.terminationWindow;
+  const inWindow =
+    window === undefined || today === undefined
+      ? true
+      : today >= window.startDay && today <= window.endDay;
+  const blockedReason =
+    window === undefined
+      ? 'No termination window is published for this cover stand.'
+      : inWindow
+        ? undefined
+        : `Outside the termination window (day ${window.startDay}-${window.endDay}).`;
   return (
     <li className="rounded border p-2 text-xs">
       <div className="flex flex-wrap items-baseline gap-1.5">
@@ -220,6 +239,24 @@ function CoverMixRow({ credit }: { credit: CoverMixCredit }) {
           {credit.nextTool === undefined ? '' : ` · next: ${credit.nextTool}`}
         </p>
       )}
+      {onOpen === undefined ? null : (
+        <div className="mt-1">
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!inWindow}
+            title={blockedReason}
+            onClick={() => onOpen('terminate', { field_id: credit.fieldId })}
+          >
+            Terminate cover
+          </Button>
+          {blockedReason === undefined || inWindow ? null : (
+            <p className="mt-0.5 text-[10px] text-destructive">
+              {blockedReason}
+            </p>
+          )}
+        </div>
+      )}
     </li>
   );
 }
@@ -227,9 +264,12 @@ function CoverMixRow({ credit }: { credit: CoverMixCredit }) {
 /** Stone-survey and weed-window planners for every field that reports them. */
 export function FieldPassPlanner({
   fields,
+  today,
   onOpen,
 }: {
   fields: readonly unknown[];
+  /** Current crop-year day for window guards. */
+  today?: number;
   onOpen?: (id: string, prefill: Record<string, unknown>) => void;
 }) {
   const rows = fields.map(asRecord);
@@ -273,7 +313,12 @@ export function FieldPassPlanner({
         ) : (
           <ul className="space-y-1.5">
             {cover.map((credit) => (
-              <CoverMixRow key={credit.fieldId} credit={credit} />
+              <CoverMixRow
+                key={credit.fieldId}
+                credit={credit}
+                {...(today === undefined ? {} : { today })}
+                {...(onOpen === undefined ? {} : { onOpen })}
+              />
             ))}
           </ul>
         )}

@@ -187,6 +187,8 @@ export interface FlowerEnterpriseBudget {
   readonly marginCents: number;
   readonly costStack: readonly FlowerCostProvenance[];
   readonly cutCount: number;
+  /** Total budget cost divided by completed cuts, when any cut was recorded. */
+  readonly costPerCutCents?: number;
   readonly bunchesOnHand: number;
   readonly cullBunches: number;
   readonly cullSharePct: number;
@@ -217,6 +219,8 @@ export interface FlowerEnterpriseObservation {
   readonly cullLossCents: number;
   readonly costCents: number;
   readonly marginCents: number;
+  /** Aggregate budget cost divided by completed cuts, when any cut exists. */
+  readonly costPerCutCents?: number;
   readonly cullSharePct: number;
   readonly demandCapBunches: number;
   readonly settledBunches: number;
@@ -910,6 +914,7 @@ export function flowerEnterpriseBudget(
     0,
   );
   const headroom = flowerDemandHeadroom(state, cropId, yearIndex);
+  const cutCount = Math.max(fieldCuts, postedCuts);
   return {
     cropId,
     yearIndex,
@@ -922,7 +927,8 @@ export function flowerEnterpriseBudget(
     costCents,
     marginCents: revenueCents - costCents,
     costStack,
-    cutCount: Math.max(fieldCuts, postedCuts),
+    cutCount,
+    ...(cutCount > 0 ? { costPerCutCents: Math.round(costCents / cutCount) } : {}),
     bunchesOnHand,
     cullBunches,
     cullSharePct:
@@ -954,6 +960,7 @@ export function flowerEnterpriseObservation(
   const costCents = total((budget) => budget.costCents);
   const bunchesOnHand = total((budget) => budget.bunchesOnHand);
   const cullBunches = total((budget) => budget.cullBunches);
+  const totalCuts = total((budget) => budget.cutCount);
   return {
     byCrop,
     gradeLadder: FLOWER_GRADES.map((grade) => ({
@@ -967,6 +974,9 @@ export function flowerEnterpriseObservation(
     cullLossCents: cullLossCentsTotal,
     costCents,
     marginCents: revenueCents - costCents,
+    ...(totalCuts > 0
+      ? { costPerCutCents: Math.round(costCents / totalCuts) }
+      : {}),
     cullSharePct:
       bunchesOnHand > 0
         ? Math.round((cullBunches / bunchesOnHand) * 1000) / 10

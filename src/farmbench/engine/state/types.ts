@@ -432,6 +432,10 @@ export interface ElevatorSettlementRecord {
   readonly grossCents?: number;
   /** Sum of the deduction lines (zero or negative), as printed on the ticket. */
   readonly deductionsCents?: number;
+  /** Grade the elevator applied at settlement (after mixing/inspection). */
+  readonly appliedGrade?: string;
+  /** Grade the lot was harvested at, before any settlement downgrade. */
+  readonly harvestGrade?: string;
 }
 
 /**

@@ -662,7 +662,10 @@ export function createRunRoutes(context: ServerContext) {
             tick: entry.tick,
             day: entry.clock.day,
             phase: entry.clock.phase,
-            stateHash: entry.stateHash,
+            ...(typeof entry.stateHash === 'string' &&
+            entry.stateHash.length > 0
+              ? { stateHash: entry.stateHash }
+              : { hashUnavailableReason: 'the stored snapshot has no state hash' }),
           }));
           const replay: ReplayPage = {
             frames,

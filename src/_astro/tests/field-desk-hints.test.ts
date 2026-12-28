@@ -7,6 +7,7 @@ import {
   fieldEnvironmentRows,
   fieldStripOverlays,
   ZoneBoard,
+  yieldPotentialBand,
   zoneRows,
 } from '../src/components/game/field-desk.tsx';
 
@@ -408,6 +409,99 @@ describe('zone board rows', () => {
     expect(rows[0]?.coverageComplete).toBe(true);
     expect(rows[0]?.coverageProduct).toBe('glyphosate');
   });
+  test('carries per-zone crop and planted acres onto the zone board', () => {
+    const cropContext = {
+      fields: [
+        {
+          id: 'F-001',
+          acres: 100,
+          zones: [
+            { id: 'Z-1', acres: 60, cropId: 'corn', standStage: 'V6' },
+            { id: 'Z-2', acres: 40, cropId: 'soybean' },
+          ],
+        },
+      ],
+    } as unknown as TurnContext;
+    const rows = zoneRows(cropContext);
+    expect(rows.find((row) => row.id === 'Z-1')?.cropId).toBe('corn');
+    expect(rows.find((row) => row.id === 'Z-2')?.cropId).toBe('soybean');
+    const html = renderToStaticMarkup(
+      createElement(ZoneBoard, {
+        context: cropContext,
+        actions: [],
+        onOpenAction: () => undefined,
+      }),
+    );
+    expect(html).toContain('100 ac planted');
+    expect(html).toContain('Corn');
+  });
+
+  test('maps zone yield potential to a readable band and shows it', () => {
+    expect(yieldPotentialBand(112)).toBe('Excellent');
+    expect(yieldPotentialBand(82)).toBe('Good');
+    expect(yieldPotentialBand(65)).toBe('Fair');
+    expect(yieldPotentialBand(40)).toBe('Poor');
+    const rows = zoneRows({
+      fields: [
+        {
+          id: 'F-001',
+          acres: 100,
+          zones: [{ id: 'Z-1', acres: 60, yieldPotentialPct: 82 }],
+        },
+      ],
+    } as unknown as TurnContext);
+    expect(rows[0]?.yieldPotentialPct).toBe(82);
+    const html = renderToStaticMarkup(
+      createElement(ZoneBoard, {
+        context: {
+          fields: [
+            {
+              id: 'F-001',
+              acres: 100,
+              zones: [{ id: 'Z-1', acres: 60, yieldPotentialPct: 82 }],
+            },
+          ],
+        } as unknown as TurnContext,
+        actions: [],
+        onOpenAction: () => undefined,
+      }),
+    );
+    expect(html).toContain('yield potential 82% · Good');
+  });
+
+  test('carries per-zone season history onto the zone board', () => {
+    const historyContext = {
+      fields: [
+        {
+          id: 'F-001',
+          acres: 100,
+          zones: [
+            {
+              id: 'Z-1',
+              acres: 60,
+              history: [
+                { cropId: 'corn', yearIndex: 0 },
+                { cropId: 'soybean', yearIndex: 1, yieldPerAcre: 48 },
+              ],
+            },
+          ],
+        },
+      ],
+    } as unknown as TurnContext;
+    const rows = zoneRows(historyContext);
+    expect(rows[0]?.history).toEqual([
+      { cropId: 'corn', yearIndex: 0 },
+      { cropId: 'soybean', yearIndex: 1, yieldPerAcre: 48 },
+    ]);
+    const html = renderToStaticMarkup(
+      createElement(ZoneBoard, {
+        context: historyContext,
+        actions: [],
+        onOpenAction: () => undefined,
+      }),
+    );
+    expect(html).toContain('corn Y0 → soybean Y1');
+  });
 });
 
 describe('zone strip overlay', () => {
@@ -504,6 +598,39 @@ describe('field desk erosion loss row', () => {
       fields: [{ id: 'F-001', soilLostKgHa: 1250 }],
     } as unknown as TurnContext);
     expect(row?.soilLostKgHa).toBe(1250);
+  });
+});
+
+describe('field desk hail damage row', () => {
+  test('carries the hail damage band and replant flag onto the environment row', () => {
+    const [row] = fieldEnvironmentRows({
+      fields: [
+        {
+          id: 'F-001',
+          hailDamagePct: 0.4,
+          hailDamageBand: 'severe',
+          hailReplantRecommended: true,
+        },
+      ],
+    } as unknown as TurnContext);
+    expect(row?.hailDamagePct).toBe(0.4);
+    expect(row?.hailDamageBand).toBe('severe');
+    expect(row?.hailReplantRecommended).toBe(true);
+  });
+
+  test('carries the engine harvest quality value factor and haircut', () => {
+    const [row] = fieldEnvironmentRows({
+      fields: [
+        {
+          id: 'F-001',
+          explain: {
+            harvestHaircut: { valueFactor: 1.05, haircutPct: -5 },
+          },
+        },
+      ],
+    } as unknown as TurnContext);
+    expect(row?.qualityValueFactor).toBe(1.05);
+    expect(row?.qualityHaircutPct).toBe(-5);
   });
 });
 

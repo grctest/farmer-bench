@@ -63,4 +63,44 @@ describe('pest desk canopy conditions', () => {
     const markup = renderDesk({});
     expect(markup).not.toContain('Canopy conditions');
   });
+
+  test('marks a scouted target as present on its profile chip', () => {    const markup = renderToStaticMarkup(
+      createElement(PestDesk, {
+        context: {
+          ...harnessContext(),
+          fields: [{ fieldId: 'F-001', id: 'F-001', cropId: 'corn' }],
+          desks: {
+            pest: {
+              fieldPests: [
+                {
+                  fieldId: 'F-001',
+                  cropId: 'corn',
+                  profiles: [
+                    {
+                      profileId: 'gray_leaf_spot',
+                      name: 'Gray leaf spot',
+                      kind: 'disease',
+                      actionThreshold: 0.2,
+                      maxYieldLossPct: 0.18,
+                      provisional: false,
+                      present: true,
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+        } as unknown as TurnContext,
+        detail: undefined,
+        actions: [],
+        onOpenAction: () => undefined,
+      }),
+    );
+    expect(markup).toContain('present');
+  });
+
+  test('shows the predicted flowering day on the field pest card', () => {
+    const markup = renderDesk({ predictedFloweringDay: 215 });
+    expect(markup).toContain('predicted flowering day 215');
+  });
 });

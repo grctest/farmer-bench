@@ -36,6 +36,7 @@ function multiplier(value: number): string {
 export function estimateSale(
   lot: SaleableLotView,
   quantity = lot.quantity,
+  standingOverride?: number,
 ): SaleEstimate {
   const base = lot.basePriceCentsPerUnit;
   const net = lot.netQuoteCentsPerUnit;
@@ -44,7 +45,7 @@ export function estimateSale(
   const grossCents = Math.round(shownQuantity * base);
   const netCents = Math.round(shownQuantity * net);
   const gradeRate = lot.gradeDiscountRate ?? 0;
-  const standing = lot.buyerStandingMultiplier;
+  const standing = standingOverride ?? lot.buyerStandingMultiplier;
   const moistureDiscount = lot.moistureDiscountCents ?? null;
   const rows: ReceiptRow[] = [
     { label: 'Quantity', value: `${shownQuantity} ${lot.unit}` },
@@ -151,6 +152,9 @@ export function estimateSale(
 export interface GrainMoistureGate {
   readonly severeMoisturePct?: number;
   readonly dryingGatePct?: number;
+  /** Catalog commodity reference price for the crop, when published. */
+  readonly referencePriceCentsPerUnit?: number;
+  readonly referencePriceUnit?: string;
 }
 
 /**
@@ -175,10 +179,30 @@ export function grainMoistureGates(
         : undefined;
     const drying =
       typeof h['dryingGatePct'] === 'number' ? h['dryingGatePct'] : undefined;
-    if (severe === undefined && drying === undefined) continue;
+    const reference =
+      typeof row['referencePriceCentsPerUnit'] === 'number'
+        ? row['referencePriceCentsPerUnit']
+        : undefined;
+    const referenceUnit =
+      typeof row['referencePriceUnit'] === 'string'
+        ? row['referencePriceUnit']
+        : undefined;
+    if (
+      severe === undefined &&
+      drying === undefined &&
+      reference === undefined
+    ) {
+      continue;
+    }
     gates.set(cropId, {
       ...(severe === undefined ? {} : { severeMoisturePct: severe }),
       ...(drying === undefined ? {} : { dryingGatePct: drying }),
+      ...(reference === undefined
+        ? {}
+        : { referencePriceCentsPerUnit: reference }),
+      ...(referenceUnit === undefined
+        ? {}
+        : { referencePriceUnit: referenceUnit }),
     });
   }
   return gates;
@@ -201,7 +225,10 @@ export function grainSaleGate(
       label: 'Buyer contract',
       status: 'not-published',
       detail:
-        'Contract requirements are resolved by the sale outlet, not the lot row; a refusal names the contract it needs.',
+        'Contract requirements are resolved by the sale outlet, not the lot row; a refusal names the contract it needs.' +
+        (gate.referencePriceCentsPerUnit === undefined
+          ? ''
+          : ` Commodity reference ${money(gate.referencePriceCentsPerUnit)}/${gate.referencePriceUnit ?? lot.unit}.`),
     },
     ...(lot.pledged === true ||
     lot.lienReleased === true ||
@@ -310,6 +337,34 @@ export function grainSaleGate(
             'The engine suspects a sample grade; inspection may re-grade this lot.',
         }
       : { id: 'sample-grade', label: 'Sample grade', status: 'open' },
+    lot.fusariumRejected === true
+      ? {
+          id: 'don',
+          label: 'Fusarium / DON',
+          status: 'blocked',
+          detail:
+            'The head-blight window rejected this lot for DON risk at harvest; it cannot be staged for a malting sale.',
+        }
+      : lot.donRiskPct === undefined || lot.donRiskPct === null
+        ? {
+            id: 'don',
+            label: 'Fusarium / DON',
+            status: 'not-published',
+            detail: 'No DON risk reading is published for this lot.',
+          }
+        : lot.donRiskPct > 0
+          ? {
+              id: 'don',
+              label: 'Fusarium / DON',
+              status: 'warn',
+              detail: `Fusarium/DON risk ${lot.donRiskPct}% at harvest; a malting buyer may discount or reject it.`,
+            }
+          : {
+              id: 'don',
+              label: 'Fusarium / DON',
+              status: 'open',
+              detail: 'No fusarium/DON risk was recorded at harvest.',
+            },
     {
       id: 'buyer-test',
       label: 'Buyer residue test',

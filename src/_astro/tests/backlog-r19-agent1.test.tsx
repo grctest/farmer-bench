@@ -208,6 +208,46 @@ describe('round-19 grain drying desk', () => {
     ]);
   });
 
+  test('equipment desk shows the loader resale beside attachment resale', () => {
+    const base = equipmentContext();
+    const context = {
+      ...base,
+      machines: [
+        {
+          machineId: 'LOAD-1',
+          name: 'Loader',
+          resaleValueCents: 450_000,
+          attachmentId: 'ATT-1',
+          condition: 82,
+          fuelTankL: 40,
+          fuelCapacityL: 90,
+          engineHours: 120,
+        },
+        {
+          machineId: 'ATT-1',
+          name: 'Bucket',
+          resaleValueCents: 90_000,
+          condition: 80,
+          engineHours: 30,
+        },
+      ],
+      records: [],
+      workOrders: [],
+    } as unknown as TurnContext;
+    const html = renderToStaticMarkup(
+      React.createElement(EquipmentDesk, {
+        context,
+        detail: undefined,
+        actions: [],
+        onOpenAction: () => undefined,
+      }),
+    );
+    expect(html).toContain('resale $4,500.00');
+    expect(html).toContain('Bay resale');
+    expect(html).toContain('loader $4,500.00');
+    expect(html).toContain('attachments $900.00');
+  });
+
   test('equipment desk renders the air ceiling and persisted batch queue', () => {
     const html = renderToStaticMarkup(
       React.createElement(EquipmentDesk, {
@@ -221,5 +261,109 @@ describe('round-19 grain drying desk', () => {
     expect(html).toContain('Drying batches');
     expect(html).toContain('DRY-BATCH-R19');
     expect(html).not.toContain('Batch queue is not persisted yet');
+  });
+
+  test('equipment desk renders upkeep debt points, haircut and deferred rows', () => {    const base = equipmentContext() as unknown as {
+      desks?: Record<string, unknown>;
+    };
+    const context = {
+      ...equipmentContext(),
+      desks: {
+        ...base.desks,
+        infrastructure: {
+          upkeep: {
+            itemCount: 2,
+            dueCount: 1,
+            deferredCount: 1,
+            debtProxyCents: 12_000,
+            debtPoints: 4,
+            assetHaircutPct: 0.004,
+            accrualCentsYtd: 350,
+            accrualCapCents: 21_200,
+            nextAccrualCents: 57,
+            deferredItems: [
+              {
+                id: 'UP-1',
+                kind: 'fence_repair',
+                category: 'fencing',
+                deferredFromDay: 10,
+                debtPoints: 4,
+                consequenceIfDeferred: 'Storm loss rises',
+              },
+            ],
+            enablingTool: 'get_upkeep',
+          },
+        },
+      },
+    } as unknown as TurnContext;
+    const html = renderToStaticMarkup(
+      React.createElement(EquipmentDesk, {
+        context,
+        detail: undefined,
+        actions: [],
+        onOpenAction: () => undefined,
+      }),
+    );
+    expect(html).toContain('4 debt points');
+    expect(html).toContain('0.4%');
+    expect(html).toContain('$0.57');
+    expect(html).toContain('fence_repair');
+    expect(html).toContain('Storm loss rises');
+  });
+
+  test('paused work orders expose a cancel action from the machine dossier', async () => {
+    const opened: Array<{
+      id: string;
+      prefill?: Record<string, unknown>;
+    }> = [];
+    const context = {
+      ...equipmentContext(),
+      machines: [
+        {
+          machineId: 'M-PAUSED',
+          name: 'Paused tractor',
+          condition: 80,
+          resaleValueCents: 1_000_000,
+          fuelCapacityL: 100,
+          fuelTankL: 50,
+          pausedWorkOrderIds: ['WO-9'],
+        },
+      ],
+      records: [],
+      workOrders: [],
+    } as unknown as TurnContext;
+    const cancelAction = {
+      id: 'cancel-work-order',
+      toolName: 'cancel_work_order',
+      label: 'Cancel a work order',
+      description: 'Cancel an active work order.',
+      available: true,
+      propertyKeys: ['order_id'],
+      suggestedValues: {},
+      targets: [],
+      inputs: [],
+    } as unknown as GameActionView;
+    const container = await render(
+      React.createElement(EquipmentDesk, {
+        context,
+        detail: undefined,
+        actions: [cancelAction],
+        onOpenAction: (id, prefill) => opened.push({ id, prefill }),
+      }),
+    );
+    const selectButton = container.querySelector(
+      'button[aria-label^="Select machine Paused tractor"]',
+    );
+    expect(selectButton).not.toBeNull();
+    await interact(() => fireEvent.click(selectButton as HTMLElement));
+    const cancelButton = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent?.includes('Cancel order'),
+    );
+    expect(cancelButton).toBeDefined();
+    await interact(() => fireEvent.click(cancelButton as HTMLElement));
+    expect(opened[0]).toEqual({
+      id: 'cancel-work-order',
+      prefill: { order_id: 'WO-9' },
+    });
   });
 });

@@ -43,6 +43,7 @@ import {
   withCallIds,
 } from '@/game/plan';
 import { useEventStream } from '@/hooks/use-event-stream';
+import { clampSeed, randomSeed, SEED_MAX_LENGTH } from '@/game/play-seed';
 import { useFocusTrap } from '@/hooks/use-focus-trap';
 import { useStore } from '@/hooks/use-store';
 import { money } from '@/lib/format';
@@ -148,6 +149,7 @@ function PlayScreenInner() {
   const [practice, setPractice] = useState(false);
   const [blindSeed, setBlindSeed] = useState(false);
   const [seed, setSeed] = useState('');
+  const [seedLocked, setSeedLocked] = useState(false);
   const [days, setDays] = useState('365');
 
   const [selectedTool, setSelectedTool] = useState<ToolView | undefined>();
@@ -466,13 +468,36 @@ function PlayScreenInner() {
               </label>
               <div className="text-sm">
                 <span className="mb-1 block text-muted-foreground">
-                  Seed (optional)
+                  Seed (optional, up to {SEED_MAX_LENGTH} characters)
                 </span>
-                <Input
-                  aria-label="Seed"
-                  value={seed}
-                  onChange={(event) => setSeed(event.target.value)}
-                />
+                <div className="flex items-center gap-1.5">
+                  <Input
+                    aria-label="Seed"
+                    value={seed}
+                    maxLength={SEED_MAX_LENGTH}
+                    readOnly={seedLocked}
+                    onChange={(event) =>
+                      setSeed(clampSeed(event.target.value))
+                    }
+                  />
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={seedLocked}
+                    onClick={() => setSeed(randomSeed())}
+                    aria-label="Roll a random seed"
+                  >
+                    Dice
+                  </Button>
+                </div>
+                <label className="mt-1 flex items-center gap-2 text-xs">
+                  <input
+                    type="checkbox"
+                    checked={seedLocked}
+                    onChange={(event) => setSeedLocked(event.target.checked)}
+                  />
+                  Lock seed (same seed stays fixed)
+                </label>
               </div>
               <label className="flex items-center gap-2 pt-6 text-sm">
                 <input

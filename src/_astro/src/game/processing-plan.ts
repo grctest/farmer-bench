@@ -205,6 +205,12 @@ export interface ProcessingLineInput {
   readonly salePriceCentsPerKg: number;
   readonly inputProductId: string;
   readonly inputAliases: readonly string[];
+  /** Engine labour minutes per kg of input, when the line profile publishes it. */
+  readonly labourMinutesPerKg?: number;
+  /** Engine energy charge per kg of input, cents, when published. */
+  readonly energyCentsPerKg?: number;
+  /** Published value-added labour rate, cents per minute. */
+  readonly labourCentsPerMinute?: number;
 }
 
 /** True when a line's published input ids accept the lot's product. */
@@ -537,6 +543,8 @@ export interface BatchPreview {
   readonly plannedKg?: number;
   readonly outputKg?: number;
   readonly grossCents?: number;
+  readonly costCents?: number;
+  readonly marginCents?: number;
   readonly cappedByCapacity: boolean;
   readonly lines: readonly ProcessingLine[];
   readonly warnings: readonly string[];
@@ -598,6 +606,21 @@ export function batchPreview(input: {
     outputKg === undefined
       ? undefined
       : Math.round(outputKg * line.salePriceCentsPerKg);
+  const costCents =
+    plannedKg !== undefined &&
+    line.labourMinutesPerKg !== undefined &&
+    line.energyCentsPerKg !== undefined &&
+    line.labourCentsPerMinute !== undefined
+      ? Math.round(
+          plannedKg *
+            (line.labourMinutesPerKg * line.labourCentsPerMinute +
+              line.energyCentsPerKg),
+        )
+      : undefined;
+  const marginCents =
+    grossCents !== undefined && costCents !== undefined
+      ? grossCents - costCents
+      : undefined;
   const lines: ProcessingLine[] = [];
   if (plannedKg !== undefined && outputKg !== undefined) {
     lines.push({
@@ -613,15 +636,32 @@ export function batchPreview(input: {
       tone: 'muted',
     });
   }
-  lines.push({
-    label: 'Cost',
-    value: 'posted by the engine (labour + energy)',
-    tone: 'muted',
-  });
+  if (costCents === undefined) {
+    lines.push({
+      label: 'Cost',
+      value: 'posted by the engine (labour + energy)',
+      tone: 'muted',
+    });
+  } else {
+    lines.push({
+      label: 'Est. cost',
+      value: `${money(costCents)} (labour + energy, estimate)`,
+      tone: 'muted',
+    });
+  }
+  if (marginCents !== undefined) {
+    lines.push({
+      label: 'Est. margin',
+      value: `${money(marginCents)} (estimate)`,
+      tone: marginCents < 0 ? 'warning' : 'muted',
+    });
+  }
   return {
     plannedKg,
     ...(outputKg === undefined ? {} : { outputKg }),
     ...(grossCents === undefined ? {} : { grossCents }),
+    ...(costCents === undefined ? {} : { costCents }),
+    ...(marginCents === undefined ? {} : { marginCents }),
     cappedByCapacity,
     lines,
     warnings,

@@ -168,6 +168,7 @@ export function LeaseRenewalWizard({
       {...(action === undefined ? {} : { onConfirm: confirm })}
       onClose={onClose}
       canNext={canNext}
+      canConfirm={action !== undefined && action.available}
       confirmLabel="Open renewal form"
       closeLabel="Close"
       preview={
@@ -190,6 +191,13 @@ export function LeaseRenewalWizard({
           }
           footer={
             <div className="space-y-1 text-[11px]">
+              {action !== undefined && !action.available ? (
+                <p className="text-destructive">
+                  First unmet obligation:{' '}
+                  {action.reason ??
+                    `${action.label} is not available in this phase.`}
+                </p>
+              ) : null}
               {plan.warnings.map((warning) => (
                 <p key={warning} className="text-destructive">
                   {warning}

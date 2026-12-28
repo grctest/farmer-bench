@@ -215,4 +215,60 @@ describe('round-18 flower cooler card', () => {
     expect(markup).toContain('2400');
     expect(markup).toContain('spoilage ×1.4');
   });
+
+  test('renders the published flower budget cost per cut', async () => {
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { FloristBench } = await import(
+      '../src/components/game/florist-bench.tsx'
+    );
+    const markup = renderToStaticMarkup(
+      React.createElement(FloristBench, {
+        context: {
+          records: [],
+          marketPrices: [],
+          domains: ['flower'],
+          desks: {
+            flowerEnterprise: {
+              revenueCents: 120_000,
+              labourCents: 30_000,
+              coolerCents: 5_000,
+              packingCents: 2_000,
+              cullLossCents: 3_000,
+              costCents: 40_000,
+              marginCents: 80_000,
+              costPerCutCents: 8_000,
+              cullSharePct: 5,
+              demandCapBunches: 100,
+              settledBunches: 20,
+              headroomBunches: 80,
+              byCrop: [
+                {
+                  cropId: 'sunflower',
+                  yearIndex: 0,
+                  revenueCents: 120_000,
+                  labourCents: 30_000,
+                  coolerCents: 5_000,
+                  packingCents: 2_000,
+                  cullLossCents: 3_000,
+                  costCents: 40_000,
+                  marginCents: 80_000,
+                  cutCount: 5,
+                  costPerCutCents: 8_000,
+                  bunchesOnHand: 10,
+                  cullBunches: 1,
+                  cullSharePct: 5,
+                  demandCapBunches: 100,
+                  settledBunches: 20,
+                  headroomBunches: 80,
+                  costStack: [],
+                },
+              ],
+            },
+          },
+        } as unknown as TurnContext,
+      }),
+    );
+    expect(markup).toContain('cost per cut $80.00');
+    expect(markup).toContain('cost/cut $80.00');
+  });
 });

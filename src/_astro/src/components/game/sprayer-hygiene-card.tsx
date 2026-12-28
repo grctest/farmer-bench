@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Clock, PublishedValue } from '@/components/common/game-ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -41,6 +41,10 @@ function FieldLabelGates({
   rows: readonly LabelGateRow[];
   currentDay?: number;
 }) {
+  const [plannedBufferText, setPlannedBufferText] = useState('');
+  const plannedBufferM = plannedBufferText.trim() === ''
+    ? undefined
+    : Number(plannedBufferText);
   // The wire uses null for "engine published no value"; PublishedValue takes
   // undefined for the same state.
   const pub = (value: number | null): number | undefined => value ?? undefined;
@@ -89,6 +93,15 @@ function FieldLabelGates({
       <span className="tabular-nums">
         <PublishedValue value={pub(row.observedWindMph)} unit="mph" /> / max{' '}
         <PublishedValue value={pub(row.windMaxMph)} unit="mph" />
+        {row.observedWindMph !== null &&
+        row.windMaxMph !== null &&
+        row.windMaxMph > 0 &&
+        row.observedWindMph > row.windMaxMph ? (
+          <span className="ml-1 text-destructive">
+            · over the limit: widen the setback ×
+            {Math.round((row.observedWindMph / row.windMaxMph) * 100) / 100}
+          </span>
+        ) : null}
       </span>,
     ],
     [
@@ -142,6 +155,21 @@ function FieldLabelGates({
   return (
     <section aria-label="Label gates by field" className="space-y-1.5">
       <h4 className={HEAD}>Label gates by field</h4>
+      <p className="text-[11px] text-muted-foreground">
+        Label rates are published in lb/ac; the spray form's rate is in L/ac.
+        Convert with the product label before entering the rate.
+      </p>
+      <label className="flex items-center gap-2 text-[11px]">
+        Plan a buffer (m)
+        <input
+          type="number"
+          min={0}
+          aria-label="Plan a buffer in metres"
+          value={plannedBufferText}
+          onChange={(event) => setPlannedBufferText(event.target.value)}
+          className="w-20 rounded border bg-background px-1.5 py-0.5"
+        />
+      </label>
       {rows.map((row) => (
         <div key={row.fieldId} className="rounded border p-2 text-xs">
           <p className="font-medium">
@@ -173,6 +201,17 @@ function FieldLabelGates({
             {row.strict ? 'Strict label mode' : 'Standard label mode'} · next
             step: {toolCapabilityLabel(row.enablingTool)}
           </p>
+          {plannedBufferM !== undefined &&
+          Number.isFinite(plannedBufferM) &&
+          row.distanceToSensitiveM !== null ? (
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              Planned buffer {plannedBufferM} m vs {row.distanceToSensitiveM} m
+              to the sensitive site -{' '}
+              {plannedBufferM <= row.distanceToSensitiveM
+                ? 'clears.'
+                : 'too close; widen the buffer.'}
+            </p>
+          ) : null}
         </div>
       ))}
     </section>
@@ -190,6 +229,9 @@ export function SprayerHygieneCard({
   actions,
   onOpenAction,
 }: Pick<DeskProps, 'context' | 'actions' | 'onOpenAction'>) {
+  const [pendingIllegal, setPendingIllegal] = useState<string | undefined>(
+    undefined,
+  );
   const sprayer = sprayerHygieneDesk(context);
   const open = actions.find(
     (action) => action.id === 'tool:manage_sprayer' && action.available,
@@ -342,6 +384,10 @@ export function SprayerHygieneCard({
         {sprayer.labelCheck === undefined ? null : (
           <section aria-label="Label pre-flight">
             <h4 className={HEAD}>Label pre-flight</h4>
+            <p className="text-[11px] text-muted-foreground">
+              Rates here are lb/ac; the spray form takes L/ac. Convert with the
+              product label before typing the form rate.
+            </p>
             <dl className="grid gap-x-3 gap-y-0.5 sm:grid-cols-2">
               <div className="flex justify-between gap-2">
                 <dt className={MUTED}>Crop stage</dt>
@@ -616,19 +662,55 @@ export function SprayerHygieneCard({
                       <Button
                         size="sm"
                         variant="destructive"
-                        onClick={() =>
-                          run({
-                            action: 'rinsate',
-                            machineId: machine.machineId,
-                            legal: false,
-                          })
-                        }
+                        onClick={() => setPendingIllegal(machine.machineId)}
                       >
                         Record an illegal dump
                       </Button>
                     </li>
                   ))}
                 </ul>
+              )}
+              {pendingIllegal === undefined ? null : (
+                <div
+                  role="alert"
+                  className="mt-1 space-y-1 rounded border border-destructive/40 p-2 text-[11px]"
+                >
+                  <p className="text-destructive">
+                    Confirm illegal dump for {plainId(pendingIllegal)}:
+                    {' '}
+                    {money(sprayer.illegalRinsateFineCents)} fine at{' '}
+                    {Math.round(sprayer.rinsateDetectionProbability * 100)}%
+                    detection, and the residue stays in the tank.
+                  </p>
+                  <p className={MUTED}>
+                    Pending disposal: {plainId(pendingIllegal)} — nothing is
+                    recorded until you confirm.
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    <Button
+                      size="sm"
+                      variant="destructive"
+                      onClick={() => {
+                        const machineId = pendingIllegal;
+                        setPendingIllegal(undefined);
+                        run({
+                          action: 'rinsate',
+                          machineId,
+                          legal: false,
+                        });
+                      }}
+                    >
+                      Confirm illegal dump
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setPendingIllegal(undefined)}
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                </div>
               )}
             </div>
           </details>

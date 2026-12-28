@@ -127,8 +127,19 @@ export function ProgramApplicationWizard({
               <div>
                 <p className="font-medium">Checklist</p>
                 <ul className="list-disc pl-4 text-muted-foreground">
-                  {plan.checklist.map((item) => (
-                    <li key={item}>{item}</li>
+                  {(plan.checklistStatus ?? []).map((item) => (
+                    <li key={item.label}>
+                      {item.label} —{' '}
+                      <span
+                        className={
+                          item.status === 'missing'
+                            ? 'text-destructive'
+                            : 'text-muted-foreground'
+                        }
+                      >
+                        {item.status}
+                      </span>
+                    </li>
                   ))}
                 </ul>
               </div>

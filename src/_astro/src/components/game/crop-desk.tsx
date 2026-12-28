@@ -2908,6 +2908,7 @@ export function CropDesk({ context, actions, onOpenAction }: DeskProps) {
           </div>
           <FieldPassPlanner
             fields={context.fields}
+            today={context.session.day}
             onOpen={(id, prefill) => onOpenAction(id, prefill)}
           />
         </CardContent>

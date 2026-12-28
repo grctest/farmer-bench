@@ -776,6 +776,11 @@ export interface PayrollDeadline {
   readonly amountCents: number;
   readonly severity?: string;
   readonly enablingTool?: string;
+  readonly unionHold?: {
+    readonly code: string;
+    readonly reason: string;
+    readonly enablingTool: string;
+  };
 }
 
 /**
@@ -801,6 +806,18 @@ export function payrollDeadline(
       ...(text(record['enablingTool']) === undefined
         ? {}
         : { enablingTool: text(record['enablingTool']) as string }),
+      ...(() => {
+        const unionHold = asRecord(record['unionHold']);
+        const reason = text(unionHold['reason']);
+        if (reason === undefined) return {};
+        return {
+          unionHold: {
+            code: text(unionHold['code']) ?? 'UNKNOWN',
+            reason,
+            enablingTool: text(unionHold['enablingTool']) ?? '',
+          },
+        };
+      })(),
     };
     if (best === undefined || candidate.dueInDays < best.dueInDays) {
       best = candidate;

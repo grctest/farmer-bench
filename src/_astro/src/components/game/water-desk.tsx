@@ -459,6 +459,10 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
   const forecastMinC = numberValue(winterView['forecastMinC']);
   const burstCostCents = numberValue(winterView['burstCostEstimateCents']);
   const freezeRisk = winterView['freezeRiskTonight'] === true;
+  const exposureBand =
+    typeof winterView['exposureBand'] === 'string'
+      ? winterView['exposureBand']
+      : undefined;
   const projectedFields = Array.isArray(winterView['projectedFields'])
     ? winterView['projectedFields'].filter(
         (field): field is string => typeof field === 'string',
@@ -550,6 +554,7 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
   const exportMeterKwh = numberValue(energyExport['exportMeterKwh']);
   const exportTariff = numberValue(energyExport['tariffCentsPerKwh']);
   const exportCreditCents = numberValue(energyExport['creditCents']);
+  const exportSharePct = numberValue(energyExport['exportSharePct']);
   const digesterAnnualRevenueCents = numberValue(
     energyExport['digesterAnnualRevenueCents'],
   );
@@ -637,6 +642,9 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
     'pump',
     'setback',
     'leaching',
+    'runoff',
+    'controlled-drainage',
+    'water-stress',
   ]
     .map((id) => GLOSSARY.find((term) => term.id === id))
     .filter((term): term is (typeof GLOSSARY)[number] => term !== undefined);
@@ -1396,6 +1404,9 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
               {forecastMinC === undefined ? null : (
                 <span className={MUTED}>forecast {forecastMinC} °C</span>
               )}
+              {exposureBand === undefined ? null : (
+                <Badge variant="outline">exposure {exposureBand}</Badge>
+              )}
               {deadlineDay === undefined ? null : (
                 <span className="ml-auto tabular-nums">
                   Winterise by day {deadlineDay}
@@ -1606,6 +1617,24 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
                         ? 'Not published'
                         : `${site.solarMjToday} MJ/m²`}
                     </dd>
+                    {(() => {
+                      const solarBand =
+                        site.fieldId === undefined
+                          ? undefined
+                          : context.desks?.weather?.fieldOutlooks
+                              ?.find((outlook) => outlook.fieldId === site.fieldId)
+                              ?.forecast.band?.solarMj;
+                      if (solarBand === undefined) return null;
+                      return (
+                        <>
+                          <dt className={MUTED}>Sun forecast (80%)</dt>
+                          <dd className="text-right tabular-nums">
+                            {solarBand.p10}–{solarBand.p90} MJ/m² · p50{' '}
+                            {solarBand.p50}
+                          </dd>
+                        </>
+                      );
+                    })()}
                     <dt className={MUTED}>Today&apos;s production</dt>
                     <dd className="text-right tabular-nums">
                       {site.todayKwh === undefined
@@ -1688,6 +1717,12 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
                       ? 'Not published'
                       : money(exportCreditCents)}
                   </dd>
+                  <dt className={MUTED}>Export share</dt>
+                  <dd className="text-right">
+                    {exportSharePct === undefined
+                      ? 'Not published'
+                      : `${exportSharePct}% of generation`}
+                  </dd>
                 </dl>
                 {gridUp !== false ? null : (
                   <p className="text-xs text-destructive">
@@ -1713,9 +1748,9 @@ export function WaterDesk({ context, actions, onOpenAction: open }: DeskProps) {
                   </Button>
                 )}
                 <p className={`text-[11px] ${MUTED}`}>
-                  The engine&apos;s export share and the exact quote are not
-                  published in this slice; the credit above is the engine's
-                  last published estimate.
+                  {exportSharePct === undefined
+                    ? "The engine's export share and the exact quote are not published in this slice; the credit above is the engine's last published estimate."
+                    : `The engine routes ${exportSharePct}% of generation to the grid; the credit above is the engine's last published estimate.`}
                 </p>
               </>
             )}

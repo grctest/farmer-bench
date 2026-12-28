@@ -104,6 +104,7 @@ describe('grain sale gate', () => {
       'traceability',
       'moisture',
       'sample-grade',
+      'don',
       'buyer-test',
     ]);
     expect(gate.blocked).toBe(true);
@@ -113,7 +114,9 @@ describe('grain sale gate', () => {
     expect(moisture?.status).toBe('blocked');
     expect(moisture?.remedy).toContain('dry_batch');
     expect(gate.blocks[0]?.status).toBe('not-published');
-    expect(gate.blocks[5]?.status).toBe('not-published');
+    expect(
+      gate.blocks.find((block) => block.id === 'buyer-test')?.status,
+    ).toBe('not-published');
   });
 
   test('above the drying gate warns, inside it stays clear', () => {

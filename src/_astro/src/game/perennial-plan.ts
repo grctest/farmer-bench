@@ -457,6 +457,16 @@ export function blockPlan(block: BlockChoice, currentDay: number): BlockPlan {
   if (bearingYear !== undefined) {
     lines.push({ label: 'Bearing year', value: `Year ${round(bearingYear)}` });
   }
+  const nextHarvestYear = findNumber(
+    fields,
+    /nextHarvestYearIndex|nextHarvestYear/i,
+  );
+  if (nextHarvestYear !== undefined) {
+    lines.push({
+      label: 'Next harvest year',
+      value: `Year ${round(nextHarvestYear)}`,
+    });
+  }
   const structureValue = findNumber(
     fields,
     /structureValueCents|structure.?value/i,

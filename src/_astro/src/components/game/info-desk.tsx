@@ -20,6 +20,7 @@ import {
   readBands,
   sensorRows,
   stripTrial,
+  subscriptionFreshness,
   subscriptionPlans,
   subscriptionStatus,
 } from '@/game/sensor-plan';
@@ -1439,6 +1440,13 @@ export function InfoDesk({
     (row) => row.daysLeft !== undefined && row.daysLeft <= 14,
   );
   const adviceRows = adviceSummaries(information, context.records);
+  const adviceExpiry = asRecord(information['adviceReadExpiry']);
+  const expiringReadIds = Array.isArray(adviceExpiry['expiring'])
+    ? adviceExpiry['expiring'].length
+    : 0;
+  const expiredReadIds = Array.isArray(adviceExpiry['expired'])
+    ? adviceExpiry['expired'].length
+    : 0;
   const consultRows = consultReplies(context.alerts);
   const pendingReads = pendingAdvice(information);
   const adviceSources = adviceSourceRows(information);
@@ -1523,9 +1531,47 @@ export function InfoDesk({
   ]
     .map((id) => GLOSSARY.find((term) => term.id === id))
     .filter((term): term is (typeof GLOSSARY)[number] => term !== undefined);
+  const standing = asRecord(information['standing']);
+  const standingBand =
+    typeof standing['standing'] === 'string' ? standing['standing'] : undefined;
 
   return (
     <div className="space-y-4">
+      {standingBand === undefined ? null : (
+        <p className="flex flex-wrap items-baseline gap-2 text-[11px] text-muted-foreground">
+          <span className="uppercase tracking-wide">Advisor standing</span>
+          <Badge
+            variant={
+              standingBand === 'good'
+                ? 'secondary'
+                : standingBand === 'poor'
+                  ? 'destructive'
+                  : 'outline'
+            }
+          >
+            {titleCase(standingBand)}
+          </Badge>
+          {typeof standing['cashCents'] === 'number' ? (
+            <span className="tabular-nums">
+              cash {money(standing['cashCents'])}
+            </span>
+          ) : null}
+          {typeof standing['debtCents'] === 'number' ? (
+            <span className="tabular-nums">
+              debt {money(standing['debtCents'])}
+            </span>
+          ) : null}
+          {typeof standing['operatingLineCents'] === 'number' ? (
+            <span className="tabular-nums">
+              line {money(standing['operatingLineCents'])}
+            </span>
+          ) : null}
+          <span>
+            A weaker band widens the cash-guidance precision band the engine
+            publishes.
+          </span>
+        </p>
+      )}
       {infoTerms.length === 0 ? null : (
         <p className="flex flex-wrap items-baseline gap-1.5 text-[10px] text-muted-foreground">
           <span className="uppercase tracking-wide">Glossary</span>
@@ -1621,6 +1667,26 @@ export function InfoDesk({
                                       )}
                                     </span>
                                   )}
+                                  {(() => {
+                                    if (!/forecast/i.test(record.kind)) {
+                                      return null;
+                                    }
+                                    const topic =
+                                      typeof record.fields?.['topic'] ===
+                                      'string'
+                                        ? record.fields['topic']
+                                        : record.kind;
+                                    const skill = skills.find(
+                                      (row) => row.topic === topic,
+                                    );
+                                    if (skill === undefined) return null;
+                                    return (
+                                      <span className="ml-auto text-[10px] tabular-nums text-muted-foreground">
+                                        {skill.resolved}/{skill.forecasts}{' '}
+                                        resolved
+                                      </span>
+                                    );
+                                  })()}
                                 </button>
                               </li>
                             );
@@ -1835,6 +1901,19 @@ export function InfoDesk({
                             </td>
                             <td className="py-1 tabular-nums">
                               {row.lastRead ?? 'not published'}
+                              {row.stale === true ? (
+                                <Badge
+                                  variant="destructive"
+                                  className="ml-1"
+                                  title={
+                                    row.readAgeDays === undefined
+                                      ? 'Stale reading'
+                                      : `Stale reading: ${row.readAgeDays} days old`
+                                  }
+                                >
+                                  stale
+                                </Badge>
+                              ) : null}
                             </td>
                             <td className="py-1 text-right tabular-nums">
                               {row.expired === true
@@ -2161,6 +2240,18 @@ export function InfoDesk({
                                   ? 'active'
                                   : 'expired'}
                             </Badge>
+                            {subscriptionFreshness(row) === 'fresh' ? null : (
+                              <Badge
+                                variant={
+                                  subscriptionFreshness(row) === 'expired'
+                                    ? 'destructive'
+                                    : 'outline'
+                                }
+                                className="ml-1"
+                              >
+                                {subscriptionFreshness(row)}
+                              </Badge>
+                            )}
                           </li>
                         ))}
                       </ul>
@@ -2427,6 +2518,13 @@ export function InfoDesk({
               </div>
               <div role="region" aria-label="Advice reads">
                 <h3 className={HEADING}>Advice reads</h3>
+                {expiringReadIds === 0 && expiredReadIds === 0 ? null : (
+                  <p className="text-[11px] text-muted-foreground">
+                    {expiringReadIds} expiring soon · {expiredReadIds} expired
+                    - expired reads stay in the engine record but are no longer
+                    active.
+                  </p>
+                )}
                 {adviceRows.length === 0 ? (
                   <p className="text-xs text-muted-foreground">
                     No active advice reads. Ask a source for advice to fill the

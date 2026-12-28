@@ -95,6 +95,13 @@ const GROUP_MATCHERS: readonly {
   { kind: 'pest', pattern: /pest|insect|aphid|mite|bug/i },
 ];
 
+/** Humanise a pest id for player-facing text; the raw id stays in the title. */
+export function pestIdLabel(id: string): string {
+  const spaced = id.replaceAll('_', ' ').trim();
+  if (spaced.length === 0) return id;
+  return spaced.replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
 export function groupKindFor(kind: string): PestGroupKind | undefined {
   return GROUP_MATCHERS.find((entry) => entry.pattern.test(kind))?.kind;
 }
@@ -1156,6 +1163,8 @@ export interface WildlifeSpeciesProfile {
   readonly vulnerableToDay: number;
   readonly damagePerAnimalDay: number;
   readonly economicThreshold: number;
+  /** Which part of its season the species is in on the run day. */
+  readonly flockPhase?: string;
 }
 
 export interface WildlifeCatalogue {
@@ -1220,6 +1229,10 @@ export function wildlifeCatalogue(source: unknown): WildlifeCatalogue {
             damagePerAnimalDay:
               numberField(fields, /damage.?per.?animal.?day/i) ?? 0,
             economicThreshold: numberField(fields, /economic.?threshold/i) ?? 0,
+            ...(() => {
+              const flockPhase = stringField(fields, /flock.?phase/i);
+              return flockPhase === undefined ? {} : { flockPhase };
+            })(),
           },
         ];
       })
@@ -1719,6 +1732,8 @@ export interface ProtectionOption {
   readonly resistance: string;
   readonly tone: 'danger' | 'success' | 'info';
   readonly note: string;
+  /** Why this option is only provisional; shown before its cost. */
+  readonly provisionalReason?: string;
 }
 
 export interface ProtectionCompareInput {
@@ -1760,6 +1775,12 @@ export function protectionCompare(
   options.push({
     id: 'spray',
     label: 'Spray',
+    ...(input.provisional === true
+      ? {
+          provisionalReason:
+            'Provisional profile: the loss band is estimate/low and never settles. Treat only on a scout reading.',
+        }
+      : {}),
     ...(costPerAcre === undefined ? {} : { costPerAcreCents: costPerAcre }),
     ...(costPerAcre === undefined || acres === undefined
       ? {}

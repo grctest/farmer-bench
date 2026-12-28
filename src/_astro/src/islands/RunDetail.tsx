@@ -25,6 +25,8 @@ import { ErrorState } from '@/components/common/states';
 import { DecisionTracePanel } from '@/components/game/decision-trace-panel';
 import { EvidenceCard } from '@/components/play/evidence-card';
 import { ReleasePanel } from '@/components/play/release-panel';
+import { replayFrameHashLabel } from '@/game/replay-hash';
+import { runOutcomeReadout } from '@/game/run-outcome';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -229,7 +231,19 @@ function SummaryPanel({
           <Row label="Model key" value={detail.item.modelKey} />
           <Row label="Run id" value={detail.item.runId} mono />
           <Row label="Season" value={detail.item.seasonId ?? '—'} mono />
-          <Row label="Outcome" value={detail.item.outcome ?? '—'} />
+          {(() => {
+            const outcome = runOutcomeReadout(detail.item);
+            return (
+              <Row
+                label="Outcome"
+                value={
+                  outcome.reason === undefined
+                    ? outcome.label
+                    : `${outcome.label} — ${outcome.reason}`
+                }
+              />
+            );
+          })()}
           <Row label="Created" value={shortTime(detail.item.createdAt)} />
           <Row label="Snapshots" value={String(detail.snapshotCount)} />
           {detail.latest === undefined ? null : (
@@ -445,7 +459,7 @@ function ReplayPanel({ runRef }: { runRef: string }) {
                   <Badge variant="outline">day {frame.day}</Badge>
                   <Badge variant="outline">{frame.phase}</Badge>
                   <span className="font-mono text-xs text-muted-foreground">
-                    {frame.stateHash}
+                    {replayFrameHashLabel(frame)}
                   </span>
                 </div>
               )}

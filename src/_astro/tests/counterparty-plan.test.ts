@@ -378,7 +378,7 @@ describe('counterparty causes', () => {
         kind: 'donation',
         delta: 1,
         source: 'donation',
-        detail: 'amount not published',
+        detail: 'amount not published · standing only, not added to the score',
       },
       { day: 4, kind: 'drift', delta: -6, source: 'complaint' },
       {
@@ -386,10 +386,40 @@ describe('counterparty causes', () => {
         kind: 'donation',
         delta: 2,
         source: 'donation',
-        detail: '$15.00',
+        detail: '$15.00 · standing only, not added to the score',
       },
       { day: 9, kind: 'sale settled', source: 'reputation' },
     ]);
+  });
+
+  test('names the receipt and destination on a donation cause', () => {
+    const causes = counterpartyCauses(
+      {
+        neighbours: [
+          {
+            id: 'NPC-1',
+            name: 'Acre & Co',
+            donationHistory: [
+              {
+                day: 5,
+                yearIndex: 0,
+                standingGain: 2,
+                transferId: 'DON-7',
+                lotId: 'LOT-9',
+                destinationName: 'Acre & Co',
+                quantity: 120,
+                amountCents: 2_400,
+              },
+            ],
+          },
+        ],
+      },
+      'NPC-1',
+    );
+    expect(causes[0]?.detail).toContain('receipt DON-7');
+    expect(causes[0]?.detail).toContain('lot LOT-9');
+    expect(causes[0]?.detail).toContain('to Acre & Co');
+    expect(causes[0]?.detail).toContain('120 units');
   });
 
   test('never attributes an unnamed notice to a counterparty', () => {

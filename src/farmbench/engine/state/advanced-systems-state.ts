@@ -186,6 +186,11 @@ export interface SharedElevatorSlotState {
   readonly farmBookedUnits?: number;
   /** Stable owner id for the booking (`farm` or an NPC competitor id). */
   readonly ownerId?: string;
+  /** Per-owner booked units behind the pooled slot total. */
+  readonly owners?: readonly {
+    readonly ownerId: string;
+    readonly bookedUnits: number;
+  }[];
 }
 
 /** NPC competitors sharing markets, labour, contractors and elevator capacity. */

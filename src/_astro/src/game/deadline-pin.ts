@@ -89,3 +89,12 @@ export function urgentDeadlineCount(deadlines: readonly unknown[]): number {
         pin !== undefined && pin.daysUntil !== undefined && pin.daysUntil <= 7,
     ).length;
 }
+
+/** The calendar day by which the player must act on a pinned deadline. */
+export function lastActionableDay(
+  pin: DeadlinePin | undefined,
+  currentDay: number,
+): number | undefined {
+  if (pin === undefined || pin.daysUntil === undefined) return undefined;
+  return currentDay + pin.daysUntil;
+}

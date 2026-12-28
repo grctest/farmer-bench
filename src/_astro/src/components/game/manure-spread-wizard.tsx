@@ -3,7 +3,7 @@ import type { TurnContext } from '@/api/types.ts';
 import { ChoreWizard } from '@/components/common/chore-wizard';
 import { PreviewPanel } from '@/components/common/game-flows';
 import { Button } from '@/components/ui/button';
-import { fieldChoices, herdChoices } from '@/game/entity-choices';
+import { fieldAcreLabel, fieldChoices, herdChoices } from '@/game/entity-choices';
 import { asRecord } from '@/game/format';
 import {
   carryPreviewedArgs,
@@ -16,6 +16,7 @@ import {
 } from '@/game/manure-plan';
 import type { GameActionView } from '@/game/types';
 import { initialWizard, wizardReducer } from '@/game/wizard';
+import { money } from '@/lib/format';
 
 // @lat: [[web-client#Web client#Components#Manure spread wizard]]
 function numericField(
@@ -55,7 +56,12 @@ export function ManureSpreadWizard({
     storages[0]?.id,
   );
   const [tonnes, setTonnes] = useState(10);
+  const [applicationMethod, setApplicationMethod] = useState(
+    'incorporated_within_1_to_4_days',
+  );
+  const [hoursToIncorporation, setHoursToIncorporation] = useState(24);
   const [applyAnyway, setApplyAnyway] = useState(false);
+  const [overrideArmed, setOverrideArmed] = useState(false);
   const [waterSetbackM, setWaterSetbackM] = useState('');
   const [houseSetbackM, setHouseSetbackM] = useState('');
   const field = fields.find((entry) => entry.id === fieldId);
@@ -70,6 +76,10 @@ export function ManureSpreadWizard({
     ),
   );
   const storageRecord = context.records.find((entry) => entry.id === storageId);
+  const storageBookValueCents = numericField(
+    storageRecord?.fields ?? {},
+    /book.?value|value.?cents|valueCents/i,
+  );
   const nutrients = nutrientPreview({
     tonnes,
     ...(storageRecord === undefined
@@ -136,7 +146,11 @@ export function ManureSpreadWizard({
     pick(/^(manure_kg|manureKg|kg)$/, Math.round(tonnes * 1000));
     pick(
       /^(application_method|applicationMethod|method)$/,
-      'incorporated_within_1_to_4_days',
+      applicationMethod,
+    );
+    pick(
+      /^(hours_to_incorporation|hoursToIncorporation)$/,
+      hoursToIncorporation,
     );
     // Keep the checks the preview read: snow cover and frozen ground carry
     // into the form under the tool's own names.
@@ -145,7 +159,7 @@ export function ManureSpreadWizard({
       carryPreviewedArgs(action.propertyKeys, setbackFields),
     );
     onOpenAction(action.id, prefill, field.id);
-    onClose();
+    dispatch('confirm');
   };
 
   return (
@@ -168,11 +182,34 @@ export function ManureSpreadWizard({
       preview={
         <PreviewPanel
           state="estimate"
-          lines={plan.lines.map((line) => ({
-            label: line.label,
-            value: line.value,
-            ...(line.tone === undefined ? {} : { tone: line.tone }),
-          }))}
+          lines={[
+            ...plan.lines.map((line) => ({
+              label: line.label,
+              value: line.value,
+              ...(line.tone === undefined ? {} : { tone: line.tone }),
+            })),
+            ...(storage === undefined
+              ? []
+              : [
+                  {
+                    label: 'Source lot',
+                    value: `${storage.label ?? storage.id}${
+                      storageBookValueCents === undefined
+                        ? ' · book value not published'
+                        : ` · ${money(storageBookValueCents)}`
+                    }`,
+                  },
+                ]),
+            {
+              label: 'Application method',
+              value:
+                applicationMethod === 'incorporated_within_1_to_4_days'
+                  ? `incorporated within 1-4 days · ${hoursToIncorporation} h timer`
+                  : applicationMethod === 'immediate_incorporation'
+                    ? 'immediate incorporation'
+                    : 'surface broadcast',
+            },
+          ]}
           note="The form opens with this field and herd selected, and carries the snow cover and frozen-ground values the preview read. Nutrient totals are estimates; the engine records the application."
           footer={
             plan.warnings.length === 0 ? null : (
@@ -184,6 +221,38 @@ export function ManureSpreadWizard({
             )
           }
         />
+      }
+      receipt={
+        <div className="space-y-1 text-xs">
+          <p className="font-medium">Application form opened</p>
+          <p className="text-muted-foreground">
+            {field?.id ?? 'field'} · {tonnes} t from {herd?.id ?? 'herd'}
+            {storage === undefined
+              ? ''
+              : ` · ${storage.label ?? storage.id}`}
+          </p>
+          <ul className="space-y-0.5 text-muted-foreground">
+            {nutrients.length === 0 ? (
+              <li>Nutrient totals not published for this storage.</li>
+            ) : (
+              nutrients.map((row) => (
+                <li key={row.label} className="flex justify-between gap-2">
+                  <span>{row.label}</span>
+                  <span className="tabular-nums">{row.value}</span>
+                </li>
+              ))
+            )}
+            {storage?.fillPct === undefined ? null : (
+              <li className="flex justify-between gap-2">
+                <span>Storage gauge</span>
+                <span className="tabular-nums">{storage.fillPct}% full</span>
+              </li>
+            )}
+          </ul>
+          <p className="text-muted-foreground">
+            The engine records the application and settles it.
+          </p>
+        </div>
       }
     >
       {state.step === 0 ? (
@@ -202,7 +271,7 @@ export function ManureSpreadWizard({
                 >
                   <span className="font-mono">{entry.id}</span>
                   <span>{entry.crop ?? 'fallow'}</span>
-                  <span className="ml-auto tabular-nums">{entry.acres} ac</span>
+                  <span className="ml-auto tabular-nums">{fieldAcreLabel(entry)}</span>
                 </button>
               </li>
             ))}
@@ -248,7 +317,14 @@ export function ManureSpreadWizard({
               <option value="">(none)</option>
               {storages.map((entry) => (
                 <option key={entry.id} value={entry.id}>
-                  {entry.id}
+                  {entry.label ?? entry.id}
+                  {entry.kind === undefined ? '' : ` · ${entry.kind}`}
+                  {entry.used === undefined
+                    ? ''
+                    : ` · ${entry.used}${entry.unit === undefined ? '' : ` ${entry.unit}`} stored`}
+                  {entry.capacity === undefined
+                    ? ''
+                    : ` / ${entry.capacity}${entry.unit === undefined ? '' : ` ${entry.unit}`}`}
                   {entry.fillPct === undefined ? '' : ` · ${entry.fillPct}%`}
                 </option>
               ))}
@@ -268,6 +344,43 @@ export function ManureSpreadWizard({
               className="w-24 rounded border bg-background px-2 py-1"
             />
           </label>
+          <label className="block text-sm">
+            <span className="mb-1 block text-muted-foreground">
+              Application method
+            </span>
+            <select
+              aria-label="Application method"
+              className="w-full rounded border bg-background px-2 py-1"
+              value={applicationMethod}
+              onChange={(event) => setApplicationMethod(event.target.value)}
+            >
+              <option value="immediate_incorporation">
+                Immediate incorporation
+              </option>
+              <option value="incorporated_within_1_to_4_days">
+                Incorporated within 1-4 days
+              </option>
+              <option value="surface_broadcast">Surface broadcast</option>
+            </select>
+          </label>
+          {applicationMethod === 'incorporated_within_1_to_4_days' ? (
+            <label className="flex items-center gap-2 text-sm">
+              Hours to incorporation
+              <input
+                type="number"
+                aria-label="Hours to incorporation"
+                min={1}
+                max={96}
+                value={hoursToIncorporation}
+                onChange={(event) =>
+                  setHoursToIncorporation(
+                    Math.max(1, Number(event.target.value) || 1),
+                  )
+                }
+                className="w-24 rounded border bg-background px-2 py-1"
+              />
+            </label>
+          ) : null}
           <div className="flex flex-wrap gap-1">
             {[10, 25, 50, 100].map((value) => (
               <Button
@@ -363,12 +476,38 @@ export function ManureSpreadWizard({
               <label className="flex items-center gap-2">
                 <input
                   type="checkbox"
-                  checked={applyAnyway}
-                  onChange={(event) => setApplyAnyway(event.target.checked)}
+                  checked={overrideArmed || applyAnyway}
+                  onChange={(event) => {
+                    setOverrideArmed(event.target.checked);
+                    if (!event.target.checked) setApplyAnyway(false);
+                  }}
                 />
                 Apply anyway - the engine reduces efficacy and records a
                 violation.
               </label>
+              {overrideArmed && !applyAnyway ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="destructive"
+                    onClick={() => {
+                      setApplyAnyway(true);
+                      setOverrideArmed(false);
+                    }}
+                  >
+                    Confirm override
+                  </Button>
+                  <span className="text-muted-foreground">
+                    The override stays off until you confirm it.
+                  </span>
+                </div>
+              ) : null}
+              {applyAnyway ? (
+                <p className="text-destructive">
+                  Override confirmed: the engine records a violation and
+                  reduces efficacy.
+                </p>
+              ) : null}
             </div>
           )}
         </div>

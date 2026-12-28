@@ -648,12 +648,20 @@ function DeterrenceBreakdown({ status }: { status: Record<string, unknown> }) {
 
 function GateAccessCard({
   infrastructure,
+  actions,
+  onOpenAction,
 }: {
   infrastructure: Record<string, unknown>;
+  actions: readonly GameActionView[];
+  onOpenAction: DeskProps['onOpenAction'];
 }) {
   const gates = Array.isArray(infrastructure['gates'])
     ? infrastructure['gates'].map(asRecord)
     : [];
+  const repair = actions.find(
+    (action) => action.toolName === 'repair_infrastructure_asset',
+  );
+  const failedGates = gates.filter((gate) => gate['failed'] === true);
   const perimeter = asRecord(infrastructure['perimeter']);
   const securityStatus = asRecord(infrastructure['securityStatus']);
   const exposure = numberValue(perimeter['theftExposureFactor']);
@@ -668,6 +676,43 @@ function GateAccessCard({
     <Card className="lg:col-span-2">
       <CardContent className="space-y-2">
         <CardTitle>Gate access</CardTitle>
+        {failedGates.length === 0 ? null : (
+          <div
+            role="alert"
+            className="space-y-1 rounded border border-destructive/50 bg-destructive/10 p-2 text-xs"
+          >
+            <p className="font-medium text-destructive">
+              {failedGates.length} gate{failedGates.length === 1 ? '' : 's'}{' '}
+              failed - the perimeter is compromised.
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {failedGates.map((gate) => {
+                const gateId =
+                  typeof gate['id'] === 'string' ? gate['id'] : 'gate';
+                return (
+                  <Button
+                    key={gateId}
+                    size="sm"
+                    variant="outline"
+                    disabled={repair === undefined || !repair.available}
+                    title={
+                      repair === undefined
+                        ? 'No repair action is available in this phase.'
+                        : (repair.reason ?? repair.description)
+                    }
+                    onClick={() =>
+                      repair === undefined
+                        ? undefined
+                        : onOpenAction(repair.id, { assetId: gateId })
+                    }
+                  >
+                    Repair {plainId(gateId)}
+                  </Button>
+                );
+              })}
+            </div>
+          </div>
+        )}
         {gates.length === 0 ? (
           <p className={`text-sm ${MUTED}`}>
             No gates yet. Gates control who and what enters your farm.
@@ -1099,6 +1144,29 @@ export function SecurityDesk({
                         site {record.fields['siteId']}
                       </span>
                     ) : null}
+                    {investigated(record) === true
+                      ? null
+                      : (() => {
+                          const action = actions.find(
+                            (entry) =>
+                              entry.toolName === 'investigate_security_alarm' &&
+                              entry.available,
+                          );
+                          if (action === undefined) return null;
+                          return (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="ml-auto"
+                              title={action.reason ?? action.description}
+                              onClick={() =>
+                                open(action.id, prefillFor(action, record))
+                              }
+                            >
+                              {action.label}
+                            </Button>
+                          );
+                        })()}
                   </li>
                 ))}
                 {context.alerts
@@ -1142,7 +1210,11 @@ export function SecurityDesk({
           onOpenAction={open}
         />
 
-        <GateAccessCard infrastructure={infrastructure} />
+        <GateAccessCard
+          infrastructure={infrastructure}
+          actions={actions}
+          onOpenAction={open}
+        />
 
         <Card>
           <CardContent className="space-y-2">

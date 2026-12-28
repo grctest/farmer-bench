@@ -1360,6 +1360,9 @@ export function ManureDesk({
   const wasteDuties = [...context.deadlines, ...context.alerts].filter(
     (entry) => WASTE_DUTY.test(dutyText(entry)),
   ).length;
+  const digestateLots = (context.desks?.sales?.saleableLots ?? []).filter(
+    (lot) => /digestate/i.test(lot.blockedReason ?? ''),
+  );
   const needle = query.trim().toLowerCase();
   const grouped = new Map<string, EntityRecordView[]>();
   for (const record of manureRecords) {
@@ -1436,6 +1439,31 @@ export function ManureDesk({
           <Badge variant="secondary">Annual fee {money(mmpFeeCents)}</Badge>
         )}
       </header>
+      {digestateLots.length === 0 ? null : (
+        <Card>
+          <CardContent className="space-y-1.5">
+            <CardTitle>Digestate inventory</CardTitle>
+            <p className={`text-xs ${MUTED}`}>
+              Digestate is not a grain lot - it is applied to fields rather
+              than sold, so it carries no sale price.
+            </p>
+            <ul className="space-y-0.5 text-xs">
+              {digestateLots.map((lot) => (
+                <li
+                  key={lot.lotId}
+                  className="flex flex-wrap items-baseline gap-2"
+                >
+                  <span className="font-mono">{lot.lotId}</span>
+                  <span>
+                    {lot.quantity} {lot.unit}
+                  </span>
+                  <span className={MUTED}>{lot.blockedReason}</span>
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      )}
       {(() => {
         const overflowing = (hub?.facilities ?? []).filter(
           (facility) => facility.fillPct >= 90 || facility.daysToFull <= 7,

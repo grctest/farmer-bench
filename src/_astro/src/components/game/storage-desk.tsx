@@ -357,6 +357,14 @@ const STORAGE_CLASS_LABEL: Readonly<Record<StorageClass, string>> = {
 
 type StorageLot = NonNullable<ReturnType<typeof storageDesk>>['lots'][number];
 
+/** Engine-published hold state for a storage lot, when one is known. */
+export function lotHoldReason(
+  lot: { readonly quarantined?: boolean; readonly holdReason?: string } | undefined,
+): string | undefined {
+  if (lot?.holdReason !== undefined) return lot.holdReason;
+  return lot?.quarantined === true ? 'quarantined' : undefined;
+}
+
 function StorageHints({
   facts,
   lot,
@@ -382,7 +390,9 @@ function StorageHints({
     lot?.wetHoldingLimitHours ??
     numeric(factValue(facts, ['wetHoldingLimitHours']));
   const clamp = lot?.clampCondition ?? factValue(facts, ['clampCondition']);
-  const hold = factValue(facts, ['hold', 'onHold', 'held', 'holdReason']);
+  const hold =
+    lotHoldReason(lot) ??
+    factValue(facts, ['hold', 'onHold', 'held', 'holdReason']);
   const humidity =
     lot?.holdingRhPct ?? factValue(facts, ['holdingRhPct', 'humidity']);
   const storedDay = lot?.storedDay;

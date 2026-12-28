@@ -44,6 +44,8 @@ export interface TraceCall {
   readonly errorCode?: string;
   readonly explanation?: string;
   readonly deltas?: readonly TraceDelta[];
+  readonly rolledBack?: boolean;
+  readonly dedupeOutcome?: string;
 }
 
 export interface TraceRound {
@@ -93,6 +95,8 @@ interface ParsedTraceEntry {
   readonly day?: number;
   readonly phase?: string;
   readonly deltas: readonly TraceDelta[];
+  readonly rolledBack?: boolean;
+  readonly dedupeOutcome?: string;
 }
 
 function parseDelta(value: unknown): TraceDelta | undefined {
@@ -137,6 +141,10 @@ function parseTraceEntry(value: unknown): ParsedTraceEntry {
     day: numberAt(record, 'day'),
     phase: stringAt(record, 'phase'),
     deltas,
+    ...(record['rolledBack'] === true ? { rolledBack: true } : {}),
+    ...(stringAt(record, 'dedupeOutcome') === undefined
+      ? {}
+      : { dedupeOutcome: stringAt(record, 'dedupeOutcome') }),
   };
 }
 
@@ -196,6 +204,10 @@ export function buildRoundTrace(
         ...(toolIndex === 0 && entry.deltas.length > 0
           ? { deltas: entry.deltas }
           : {}),
+        ...(entry.rolledBack === true ? { rolledBack: true } : {}),
+        ...(entry.dedupeOutcome === undefined
+          ? {}
+          : { dedupeOutcome: entry.dedupeOutcome }),
       });
       if (rejected) round.rejected += 1;
     });
@@ -406,6 +418,12 @@ function CallRow({ call }: { call: TraceCall }) {
           </span>
         </>
       ) : null}
+      {call.rolledBack === true ? (
+        <Badge variant="outline">rolled back</Badge>
+      ) : null}
+      {call.dedupeOutcome === undefined ? null : (
+        <Badge variant="secondary">dedupe: {call.dedupeOutcome}</Badge>
+      )}
       {call.deltas === undefined || call.deltas.length === 0 ? null : (
         <span className="flex basis-full flex-wrap gap-x-2 gap-y-0.5 text-[10px] text-muted-foreground">
           {call.deltas.map((delta) => (

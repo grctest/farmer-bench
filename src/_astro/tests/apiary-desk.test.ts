@@ -3,7 +3,7 @@ import { Window } from 'happy-dom';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { TurnContext } from '../src/api/types.ts';
-import { ApiaryDesk } from '../src/components/game/apiary-desk.tsx';
+import { ApiaryDesk, forageRainCaution } from '../src/components/game/apiary-desk.tsx';
 
 // @lat: [[unit-dashboard-web#Web dashboard tests#apiary-desk]]
 function context(overrides: Record<string, unknown> = {}): TurnContext {
@@ -120,5 +120,31 @@ describe('apiary desk', () => {
     }).document.body.textContent;
     expect(text).toContain('Honey: 0 kg');
     expect(text).not.toContain('undefined');
+  });
+});
+
+describe('apiary rain-on-bloom caution', () => {
+  test('names the rain gate when blooms are open and rain settled', () => {
+    const caution = forageRainCaution(
+      { rain: 0.4, grounded: false },
+      3,
+      true,
+    );
+    expect(caution).toContain('rain gate ×40%');
+    expect(caution).toContain('settled 3 mm');
+  });
+
+  test('warns that driving rain grounds foragers', () => {
+    const caution = forageRainCaution(
+      { rain: 0, grounded: true },
+      8,
+      true,
+    );
+    expect(caution).toContain('driving rain grounds foragers');
+  });
+
+  test('stays silent without bloom or rain', () => {
+    expect(forageRainCaution({ rain: 1, grounded: false }, 0, true)).toBeUndefined();
+    expect(forageRainCaution({ rain: 0.4, grounded: false }, 3, false)).toBeUndefined();
   });
 });

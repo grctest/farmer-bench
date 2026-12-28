@@ -458,6 +458,24 @@ export function ContractorDesk({ context, actions, onOpenAction }: DeskProps) {
   const tools = actions.filter((a) =>
     TOOL.test(`${a.toolName} ${a.description}`),
   );
+  const hireAction = tools.find((a) => a.toolName === 'hire_contractor');
+  const bookWeek = (service: string, startDay: number) => {
+    if (hireAction === undefined) return;
+    const prefill: Record<string, unknown> = {};
+    const serviceKey = hireAction.propertyKeys.find(
+      (key) => key === 'service',
+    );
+    const startKey = hireAction.propertyKeys.find(
+      (key) => key === 'startDay' || key === 'start_day',
+    );
+    const bookOnlyKey = hireAction.propertyKeys.find(
+      (key) => key === 'bookOnly' || key === 'book_only',
+    );
+    if (serviceKey !== undefined) prefill[serviceKey] = service;
+    if (startKey !== undefined) prefill[startKey] = startDay;
+    if (bookOnlyKey !== undefined) prefill[bookOnlyKey] = true;
+    onOpenAction(hireAction.id, prefill);
+  };
   const enabled = SERVICES.filter(([, , re]) =>
     tools.some((a) => a.available && re.test(`${a.toolName} ${a.label}`)),
   ).length;
@@ -740,9 +758,27 @@ export function ContractorDesk({ context, actions, onOpenAction }: DeskProps) {
                               scope="row"
                               className="py-1 text-left font-normal"
                             >
-                              <span className="font-mono">
+                              <button
+                                type="button"
+                                className="fb-focus rounded px-1 font-mono underline-offset-2 hover:underline disabled:no-underline disabled:opacity-60"
+                                disabled={
+                                  hireAction === undefined ||
+                                  !hireAction.available
+                                }
+                                title={
+                                  hireAction === undefined
+                                    ? 'hire_contractor is not offered in this phase'
+                                    : hireAction.available
+                                      ? `Book ${SERVICE_LABEL[row.service] ?? row.service} in week ${week.weekIndex} (day ${week.startDay}–${week.startDay + 6})`
+                                      : (hireAction.reason ??
+                                        hireAction.description)
+                                }
+                                onClick={() =>
+                                  bookWeek(row.service, week.startDay)
+                                }
+                              >
                                 W{week.weekIndex}
-                              </span>{' '}
+                              </button>{' '}
                               {SERVICE_LABEL[row.service] ??
                                 titleCase(row.service)}
                               {cheapest ? (

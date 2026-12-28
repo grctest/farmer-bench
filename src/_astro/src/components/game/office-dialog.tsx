@@ -24,6 +24,8 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { summaryOf } from '@/game/format.ts';
+import { buildSuggestions } from '@/game/suggestions';
+import { toolLabel } from '@/game/tool-labels';
 import {
   linkedRecordsFromText,
   type MentionSource,
@@ -237,18 +239,56 @@ const TABS: readonly OfficeTab[] = [
     kind: /disaster|emergency|incident|aid|recovery|indemnity/i,
     tool: /disaster|aid|incident|emergency|recovery|respond|grant/i,
   },
+  {
+    id: 'planning',
+    label: 'Planning',
+    kind: /plan|suggestion|deadline|work order|task/i,
+    tool: /plan|suggest|deadline|task|order|chore/i,
+  },
+  {
+    id: 'audit',
+    label: 'Audit',
+    kind: /audit|integrity|invariant|boundary|uniqueness|probe|verification/i,
+    tool: /audit|probe|integrity|invariant|verify|boundary|uniqueness/i,
+  },
   { id: 'history', label: 'History' },
   { id: 'records', label: 'All records' },
 ];
 
 function CounterpartyDesk({ context, actions, onOpenAction }: DeskProps) {
+  const standings =
+    context.desks?.sales?.buyerStanding?.counterparties ?? [];
   return (
-    <CounterpartyPanel
-      records={context.records}
-      community={context.desks?.community}
-      actions={actions}
-      onOpenAction={onOpenAction}
-    />
+    <div className="space-y-3">
+      {standings.length === 0 ? null : (
+        <section aria-label="Reputation panel" className="rounded border p-2 text-xs">
+          <h3 className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+            Reputation
+          </h3>
+          <ul className="space-y-0.5">
+            {standings.map((standing) => (
+              <li
+                key={standing.counterpartyId}
+                className="flex flex-wrap gap-x-2"
+              >
+                <span className="font-mono">{standing.counterpartyId}</span>
+                <span>score {standing.score}</span>
+                <span>{standing.band}</span>
+                <span className="tabular-nums">
+                  ×{Math.round(standing.priceMultiplier * 100) / 100}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      <CounterpartyPanel
+        records={context.records}
+        community={context.desks?.community}
+        actions={actions}
+        onOpenAction={onOpenAction}
+      />
+    </div>
   );
 }
 
@@ -261,7 +301,98 @@ function ChainDesk({ context }: DeskProps) {
   );
 }
 
+function PlanningDesk({ context }: DeskProps) {
+  const suggestions = buildSuggestions(context, 8);
+  return (
+    <section aria-label="Planning desk" className="space-y-2 text-xs">
+      <h3 className="text-sm font-medium">Planning</h3>
+      {suggestions.length === 0 ? (
+        <p className="text-muted-foreground">
+          No planning suggestions right now.
+        </p>
+      ) : (
+        <ol className="space-y-1">
+          {suggestions.map((entry) => (
+            <li key={entry.id}>
+              <span className="font-medium">{entry.title}</span>
+              <span className="block text-muted-foreground">{entry.detail}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}
+
+function AuditDesk({ context }: DeskProps) {
+  const verdicts = context.boundaryVerdicts ?? [];
+  const uniqueness = context.uniquenessChecks ?? [];
+  const probes = context.probeAudit ?? [];
+  const empty =
+    verdicts.length === 0 && uniqueness.length === 0 && probes.length === 0;
+  return (
+    <section aria-label="Audit desk" className="space-y-2 text-xs">
+      <h3 className="text-sm font-medium">Audit</h3>
+      {empty ? (
+        <p className="text-muted-foreground">
+          No audit verdicts published for this state.
+        </p>
+      ) : (
+        <>
+          {verdicts.length === 0 ? null : (
+            <div>
+              <h4 className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                Boundary verdicts
+              </h4>
+              <ul className="space-y-0.5">
+                {verdicts.map((verdict) => (
+                  <li key={verdict.domain}>
+                    {verdict.ok ? 'pass' : 'fail'} · {verdict.domain}
+                    {verdict.error === undefined ? '' : ` — ${verdict.error}`}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {uniqueness.length === 0 ? null : (
+            <div>
+              <h4 className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                Uniqueness checks
+              </h4>
+              <ul className="space-y-0.5">
+                {uniqueness.map((check) => (
+                  <li key={check.collection}>
+                    {check.unique ? 'unique' : 'duplicates'} · {check.collection}{' '}
+                    ({check.count})
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {probes.length === 0 ? null : (
+            <div>
+              <h4 className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                Probe audit
+              </h4>
+              <ul className="space-y-0.5">
+                {probes.map((probe, index) => (
+                  <li key={`${probe.family}-${index}`}>
+                    {probe.ok ? 'pass' : 'fail'} · {probe.family} ·{' '}
+                    {probe.detail}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
 const DESKS: Readonly<Record<string, ComponentType<DeskProps>>> = {
+  planning: PlanningDesk,
+  audit: AuditDesk,
   counterparty: CounterpartyDesk,
   chains: ChainDesk,
   fields: FieldDesk,
@@ -655,6 +786,7 @@ export function OfficeDialog({
   actions,
   onOpenAction,
   onOpenToolIndex,
+  onOpenTool,
   onClose,
   focus,
 }: {
@@ -669,6 +801,8 @@ export function OfficeDialog({
     targetId?: string,
   ) => void;
   onOpenToolIndex: () => void;
+  /** Opens an enabling tool named by an alert, when the shell can host it. */
+  onOpenTool?: (tool: string, targetId?: string) => void;
   onClose: () => void;
 }) {
   const dialogRef = useFocusTrap<HTMLDivElement>(open);
@@ -698,6 +832,10 @@ export function OfficeDialog({
     setSelected({ kind: focusKind, id: focusId });
   }, [open, focusKind, focusId, focusTab]);
   if (!open || context === undefined) return null;
+  const rumourCount = (() => {
+    const raw = context.desks?.information?.['rumours'];
+    return Array.isArray(raw) ? raw.length : 0;
+  })();
   const config = TABS.find((entry) => entry.id === tab) ?? TABS[0];
   const CLOSED_RECORD_STATUSES = new Set([
     'closed',
@@ -804,6 +942,19 @@ export function OfficeDialog({
     .slice(0, 18);
   const prices = (context.marketPrices ?? []).slice(0, 10);
   const alerts = context.alerts.slice(0, 6);
+  const deadlineAuthorities = new Map<string, string[]>();
+  for (const raw of context.deadlines) {
+    const record = asRecord(raw);
+    const kind = typeof record['kind'] === 'string' ? record['kind'] : undefined;
+    const tool =
+      typeof record['enablingTool'] === 'string'
+        ? record['enablingTool']
+        : undefined;
+    if (kind === undefined || tool === undefined) continue;
+    const list = deadlineAuthorities.get(kind) ?? [];
+    if (!list.includes(tool)) list.push(tool);
+    deadlineAuthorities.set(kind, list);
+  }
   const deadlines = context.deadlines.slice(0, 6);
   const openRecord = (kind: string, id: string) => {
     setSelected({ kind, id });
@@ -924,6 +1075,14 @@ export function OfficeDialog({
               }`}
             >
               {entry.label}
+              {entry.id === 'info' && rumourCount > 0 ? (
+                <span
+                  aria-label={`${rumourCount} new rumour${rumourCount === 1 ? '' : 's'}`}
+                  className="ml-1 rounded-full bg-destructive px-1 text-[10px] text-destructive-foreground"
+                >
+                  {rumourCount}
+                </span>
+              ) : null}
             </button>
           ))}
         </div>
@@ -1108,12 +1267,21 @@ export function OfficeDialog({
                                   context.records,
                                 )}
                                 onOpenRecord={openRecord}
+                                {...(onOpenTool === undefined
+                                  ? {}
+                                  : { onOpenTool })}
                               />
                             </li>
                           );
                         })}
                       </ul>
                     )}
+                    {context.alerts.length > alerts.length ? (
+                      <p className="mt-1 text-[10px] text-muted-foreground">
+                        Showing {alerts.length} of {context.alerts.length}{' '}
+                        alerts.
+                      </p>
+                    ) : null}
                   </div>
                   <div>
                     <h3 className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
@@ -1127,14 +1295,25 @@ export function OfficeDialog({
                       <ul className="space-y-0.5 text-xs">
                         {deadlines.map((deadline, index) => {
                           const record = asRecord(deadline);
+                          const deadlineKind = String(
+                            record['kind'] ?? 'deadline',
+                          );
+                          const authorities =
+                            deadlineAuthorities.get(deadlineKind) ?? [];
                           return (
                             <li key={`${String(record['kind'])}-${index}`}>
-                              {titleCase(String(record['kind'] ?? 'deadline'))}
+                              {titleCase(deadlineKind)}
                               {typeof record['daysUntil'] === 'number'
                                 ? ` · in ${record['daysUntil']}d`
                                 : ''}
                               {typeof record['amountCents'] === 'number'
                                 ? ` · ${money(record['amountCents'])}`
+                                : ''}
+                              {authorities.length === 1
+                                ? ` · ${toolLabel(authorities[0] ?? '')}`
+                                : ''}
+                              {authorities.length > 1
+                                ? ` · authorities disagree: ${authorities.map((tool) => toolLabel(tool)).join(' vs ')}`
                                 : ''}
                             </li>
                           );

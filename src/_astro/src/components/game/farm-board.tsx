@@ -482,17 +482,41 @@ export function FarmBoard({
   herds,
   buildings,
   apiary,
+  orchard,
+  power,
+  machines,
+  nursery,
+  neighbours,
   season,
   phase,
   crest,
   selection,
   onSelect,
   onOpenApiary,
+  onOpenOrchard,
+  onOpenPower,
+  onOpenMachines,
+  onOpenNursery,
+  onOpenNeighbours,
 }: {
   fields: readonly FieldTile[];
   herds: readonly HerdTile[];
   buildings: readonly BuildingTile[];
   apiary?: ApiaryTileSummary;
+  orchard?: {
+    readonly blocks: number;
+    readonly bearing: number;
+    readonly establishing?: number;
+  };
+  power?: {
+    readonly assets: number;
+    readonly totalKw?: number;
+    readonly fuelPct?: number;
+    readonly backupCount: number;
+  };
+  nursery?: { readonly batches: number; readonly ready: number };
+  machines?: { readonly ordered: number; readonly delivered: number };
+  neighbours?: { readonly count: number; readonly averageStanding?: number };
   /** Season word for the board header. */
   season?: string;
   /** Time of day, drawn as a thin ribbon above the board. */
@@ -502,6 +526,11 @@ export function FarmBoard({
   selection: FarmSelection;
   onSelect: (kind: 'field' | 'herd' | 'building', id: string) => void;
   onOpenApiary?: () => void;
+  onOpenOrchard?: () => void;
+  onOpenPower?: () => void;
+  onOpenMachines?: () => void;
+  onOpenNursery?: () => void;
+  onOpenNeighbours?: () => void;
 }) {
   const [inspected, setInspected] = useState<string | undefined>(undefined);
   const acres = fields.reduce((total, field) => total + (field.acres ?? 0), 0);
@@ -568,6 +597,113 @@ export function FarmBoard({
             onOpen={onOpenApiary}
             onInspect={setInspected}
           />
+        )}
+        {orchard === undefined || onOpenOrchard === undefined ? null : (
+          <button
+            type="button"
+            className="fb-focus rounded-lg border bg-background p-2 text-left text-xs hover:border-primary/60"
+            title="Open the Perennial desk"
+            onClick={onOpenOrchard}
+          >
+            <span className="flex items-baseline justify-between gap-2">
+              <span className="font-medium">Orchard &amp; vine blocks</span>
+              <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                perennial
+              </span>
+            </span>
+            <span className="mt-1 block text-muted-foreground">
+              {orchard.blocks} block{orchard.blocks === 1 ? '' : 's'} ·{' '}
+              {orchard.bearing} bearing
+              {orchard.establishing === undefined || orchard.establishing === 0
+                ? ''
+                : ` · ${orchard.establishing} establishing`}
+            </span>
+          </button>
+        )}
+        {power === undefined || onOpenPower === undefined ? null : (
+          <button
+            type="button"
+            className="fb-focus rounded-lg border bg-background p-2 text-left text-xs hover:border-primary/60"
+            title="Open the Power panel"
+            onClick={onOpenPower}
+          >
+            <span className="flex items-baseline justify-between gap-2">
+              <span className="font-medium">Power &amp; backup</span>
+              <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                power
+              </span>
+            </span>
+            <span className="mt-1 block text-muted-foreground">
+              {power.assets} asset{power.assets === 1 ? '' : 's'}
+              {power.totalKw === undefined ? '' : ` · ${power.totalKw} kW`}
+              {power.fuelPct === undefined
+                ? ''
+                : ` · fuel ${power.fuelPct}%`}
+              {power.backupCount === 0
+                ? ''
+                : ` · ${power.backupCount} backup`}
+            </span>
+          </button>
+        )}
+        {machines === undefined || onOpenMachines === undefined ? null : (
+          <button
+            type="button"
+            className="fb-focus rounded-lg border bg-background p-2 text-left text-xs hover:border-primary/60"
+            title="Open the equipment panel"
+            onClick={onOpenMachines}
+          >
+            <span className="flex items-baseline justify-between gap-2">
+              <span className="font-medium">Machines</span>
+              <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                equipment
+              </span>
+            </span>
+            <span className="mt-1 block text-muted-foreground">
+              {machines.delivered} delivered
+              {machines.ordered === 0 ? '' : ` · ${machines.ordered} ordered`}
+            </span>
+          </button>
+        )}
+        {nursery === undefined || onOpenNursery === undefined ? null : (
+          <button
+            type="button"
+            className="fb-focus rounded-lg border bg-background p-2 text-left text-xs hover:border-primary/60"
+            title="Open the Nursery card on the Field desk"
+            onClick={onOpenNursery}
+          >
+            <span className="flex items-baseline justify-between gap-2">
+              <span className="font-medium">Nursery</span>
+              <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                transplants
+              </span>
+            </span>
+            <span className="mt-1 block text-muted-foreground">
+              {nursery.batches} batch
+              {nursery.batches === 1 ? '' : 'es'} · {nursery.ready} ready
+            </span>
+          </button>
+        )}
+        {neighbours === undefined || onOpenNeighbours === undefined ? null : (
+          <button
+            type="button"
+            className="fb-focus rounded-lg border bg-background p-2 text-left text-xs hover:border-primary/60"
+            title="Open the Neighbours desk"
+            onClick={onOpenNeighbours}
+          >
+            <span className="flex items-baseline justify-between gap-2">
+              <span className="font-medium">Neighbours</span>
+              <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                community
+              </span>
+            </span>
+            <span className="mt-1 block text-muted-foreground">
+              {neighbours.count} neighbour
+              {neighbours.count === 1 ? '' : 's'}
+              {neighbours.averageStanding === undefined
+                ? ''
+                : ` · avg standing ${neighbours.averageStanding}`}
+            </span>
+          </button>
         )}
       </div>
       <p

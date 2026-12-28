@@ -2161,6 +2161,10 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           lines: settlementTicket.lines,
           grossCents: settlementTicket.grossCents,
           deductionsCents: settlementTicket.deductionsCents,
+          appliedGrade: effectiveGrade,
+          ...(typeof lot.grade === 'string' && lot.grade.length > 0
+            ? { harvestGrade: lot.grade }
+            : {}),
         });
         return {
           state: {

@@ -8,6 +8,8 @@ type Scalar = string | number | boolean;
 type Facts = Readonly<Record<string, Scalar>>;
 
 const SENSOR_KIND = /sensor|station|probe/i;
+/** Advisory: days after which an old sensor reading is flagged stale. */
+export const SENSOR_STALE_AFTER_DAYS = 7;
 const SUBSCRIPTION_KIND = /subscription/i;
 const TRIAL_KIND = /trial/i;
 const FORECAST_KIND = /forecast/i;
@@ -71,6 +73,11 @@ export interface SensorRow {
   /** Whole days until expiry; negative once expired. Needs a current date. */
   readonly daysLeft?: number;
   readonly expired?: boolean;
+  /** The published read day (0-based absolute day parts) and its age. */
+  readonly lastReadDay?: number;
+  readonly readAgeDays?: number;
+  /** True when the last read is older than the stale floor. */
+  readonly stale?: boolean;
   readonly noiseMultiplier?: number;
   readonly coverageAcres?: number;
   readonly value?: string | number;
@@ -143,6 +150,14 @@ export function sensorRows(
           : expiresYearIndex * 365 +
             expiresDay -
             (current.yearIndex * 365 + current.day);
+      const lastReadAbsolute =
+        lastReadDay === undefined
+          ? undefined
+          : (lastReadYearIndex ?? current?.yearIndex ?? 0) * 365 + lastReadDay;
+      const readAgeDays =
+        lastReadAbsolute === undefined || current === undefined
+          ? undefined
+          : current.yearIndex * 365 + current.day - lastReadAbsolute;
       return {
         id: record.id,
         kind: record.kind,
@@ -156,6 +171,12 @@ export function sensorRows(
         ...(expiresDay === undefined ? {} : { expiresDay }),
         ...(daysLeft === undefined ? {} : { daysLeft }),
         ...(daysLeft === undefined ? {} : { expired: daysLeft < 0 }),
+        ...(lastReadDay === undefined ? {} : { lastReadDay }),
+        ...(readAgeDays === undefined ? {} : { readAgeDays }),
+        ...(readAgeDays !== undefined &&
+        readAgeDays > SENSOR_STALE_AFTER_DAYS
+          ? { stale: true }
+          : {}),
         ...(noiseMultiplier === undefined ? {} : { noiseMultiplier }),
         ...(coverageAcres === undefined ? {} : { coverageAcres }),
         ...(value === undefined ? {} : { value }),
@@ -321,6 +342,19 @@ export interface SubscriptionStatusRow {
   readonly lagReductionDays?: number;
   readonly noiseMultiplier?: number;
   readonly costCents?: number;
+}
+
+export type SubscriptionFreshness = 'fresh' | 'expiring' | 'expired' | 'unknown';
+
+/** Advisory freshness band for a subscription row, from its published daysLeft. */
+export function subscriptionFreshness(
+  row: SubscriptionStatusRow,
+): SubscriptionFreshness {
+  if (row.active !== true) return 'expired';
+  if (row.daysLeft === undefined) return 'unknown';
+  if (row.daysLeft < 0) return 'expired';
+  if (row.daysLeft <= 14) return 'expiring';
+  return 'fresh';
 }
 
 /**

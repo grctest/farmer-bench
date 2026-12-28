@@ -5,9 +5,13 @@ import { SettlementTicket } from '@/components/common/game-flows';
 import { MetricGauge } from '@/components/common/game-ui';
 import { Button } from '@/components/ui/button';
 import { asRecord } from '@/game/format';
+import { fatigueBand } from '@/game/crew-plan';
+import { workerOptions } from '@/game/entity-options';
 import type { GameActionView } from '@/game/types';
 import { initialWizard, wizardReducer } from '@/game/wizard';
 import {
+  alternativeWorkers,
+  fatigueAfterHours,
   skillShortfall,
   taskWageEstimate,
   workerChoices,
@@ -52,7 +56,19 @@ export function WorkerTaskWizard({
   onClose: () => void;
 }) {
   const [state, dispatch] = useReducer(wizardReducer, initialWizard(3));
-  const workers = workerChoices(context.workers);
+  const workers = (() => {
+    const order = new Map(
+      workerOptions(context.workers ?? []).map((option, index) => [
+        option.value,
+        index,
+      ]),
+    );
+    return [...workerChoices(context.workers)].sort(
+      (left, right) =>
+        (order.get(left.id) ?? Number.MAX_SAFE_INTEGER) -
+        (order.get(right.id) ?? Number.MAX_SAFE_INTEGER),
+    );
+  })();
   const [chore, setChore] = useState<string>(CHORES[0][0]);
   const [workerId, setWorkerId] = useState<string | undefined>(workers[0]?.id);
   const [hours, setHours] = useState(4);
@@ -69,11 +85,12 @@ export function WorkerTaskWizard({
   const shortfall = skillShortfall(worker, minSkill);
   const skillShort = shortfall !== undefined;
   const wage = taskWageEstimate(worker, hours);
-  const wageCents = wage.baseCents;
+  const wageCents = wage.totalCents ?? wage.baseCents;
   const hoursToday = worker?.hoursToday;
   const shiftHours = worker?.shiftHours;
   const fatigueNow = worker?.fatigue;
   const workerExhausted = fatigueNow !== undefined && fatigueNow >= 80;
+  const alternatives = alternativeWorkers(workers, worker?.id);
   const action = actions.find((entry) => entry.toolName === 'assign_task');
   const canNext =
     state.step === 0
@@ -137,23 +154,54 @@ export function WorkerTaskWizard({
                   ]),
               ...(fatigueNow === undefined
                 ? []
-                : [{ label: 'Fatigue now', value: `${fatigueNow}%` }]),
+                : [
+                    {
+                      label: 'Fatigue',
+                      value: `${fatigueNow}% (${fatigueBand(fatigueNow)}) → ${fatigueAfterHours(
+                        fatigueNow,
+                        hours,
+                      )}% (${fatigueBand(fatigueAfterHours(fatigueNow, hours))})`,
+                    },
+                  ]),
               {
                 label: 'Wage / hour',
                 value: money(worker?.wageCentsPerHour ?? 0),
               },
+              ...(wage.overtimeCents === undefined
+                ? []
+                : [
+                    {
+                      label: 'Overtime',
+                      value: `${wage.overtimeHours} h × ${wage.overtimeMultiplier}× = +${money(wage.overtimeCents)}`,
+                    },
+                  ]),
               ...(instructions.trim().length === 0
                 ? []
                 : [{ label: 'Instructions', value: instructions.trim() }]),
             ]}
             netCents={wageCents}
-            netLabel="Base wage"
+            netLabel={
+              wage.totalCents === undefined ? 'Base wage' : 'Wage incl. overtime'
+            }
           />
           <ul className="space-y-0.5 text-[11px] text-muted-foreground">
             <li>
               Estimate only: the engine applies skill, fatigue, overtime and
               vague-instruction modifiers.
             </li>
+            <li>
+              Fatigue scale: Rested under 50%, Tired at 50-79%, Overloaded at
+              80% and above.
+            </li>
+            {alternatives.length === 0 ? null : (
+              <li>
+                Rested alternatives:{' '}
+                {alternatives
+                  .map((entry) => `${entry.name} (${entry.fatigue}% fatigue)`)
+                  .join(', ')}
+                .
+              </li>
+            )}
             {skillShort ? (
               <li className="text-destructive">
                 {worker?.name ?? 'This worker'} has skill{' '}
@@ -313,8 +361,11 @@ export function WorkerTaskWizard({
             ))}
           </div>
           <p className="text-xs text-muted-foreground">
-            Base wage: {money(wageCents)} ({hours}h ×{' '}
+            Base wage: {money(wage.baseCents)} ({hours}h ×{' '}
             {money(worker?.wageCentsPerHour ?? 0)}/h).
+            {wage.overtimeCents === undefined
+              ? ''
+              : ` Plus ${money(wage.overtimeCents)} overtime for ${wage.overtimeHours} h above the ${shiftHours} h shift at ${wage.overtimeMultiplier}×.`}
           </p>
           <label className="block space-y-1 text-xs">
             <span className="text-muted-foreground">

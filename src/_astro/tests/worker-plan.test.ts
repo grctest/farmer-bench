@@ -39,9 +39,12 @@ describe('worker plan', () => {
     expect(estimate.baseCents).toBe(20_000);
     expect(estimate.overtime).toBe(true);
     expect(estimate.warnings).toContain('overtime may apply above 8 hours');
-    expect(estimate.warnings).toContain(
-      'fatigued: hours may be capped or refused',
-    );
+    expect(
+      estimate.warnings.some((warning) =>
+        warning.includes('fatigued') &&
+        warning.includes('hours may be capped or refused'),
+      ),
+    ).toBe(true);
   });
 
   test('handles a missing worker', () => {

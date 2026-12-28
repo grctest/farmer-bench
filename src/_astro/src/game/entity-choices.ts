@@ -5,6 +5,8 @@ import { asRecord } from './format';
 export interface FieldChoice {
   readonly id: string;
   readonly acres: number;
+  /** False when the field publishes no acreage, so a picker can say so instead of 0. */
+  readonly acresKnown?: boolean;
   readonly crop?: string;
   readonly stage?: string;
   readonly soilTemperatureC?: number;
@@ -44,8 +46,16 @@ function numberIn(
   return undefined;
 }
 
-export function fieldChoices(context: TurnContext): FieldChoice[] {
-  return context.fields.map((raw, index) => {
+/** Acreage wording for a field choice: never prints 0 when the field has no acres. */
+export function fieldAcreLabel(
+  choice: Pick<FieldChoice, 'acres' | 'acresKnown'>,
+): string {
+  return choice.acresKnown === false
+    ? 'acres not published'
+    : `${choice.acres} ac`;
+}
+
+export function fieldChoices(context: TurnContext): FieldChoice[] {  return context.fields.map((raw, index) => {
     const record = asRecord(raw);
     const cropRecord = asRecord(record['crop']);
     const crop =
@@ -62,9 +72,11 @@ export function fieldChoices(context: TurnContext): FieldChoice[] {
         : typeof cropRecord['stage'] === 'string'
           ? cropRecord['stage']
           : undefined;
+    const acres = numberIn(record, ['acres']);
     return {
       id: idOf(record, ['fieldId', 'field_id', 'id'], `field-${index + 1}`),
-      acres: numberIn(record, ['acres']) ?? 0,
+      acres: acres ?? 0,
+      ...(acres === undefined ? { acresKnown: false } : {}),
       ...(crop === undefined ? {} : { crop }),
       ...(stage === undefined ? {} : { stage }),
       ...(numberIn(record, ['soilTemperatureC', 'soil_temperature_c']) ===

@@ -3,6 +3,7 @@ import type { TurnContext } from '@/api/types.ts';
 import { ChoreWizard } from '@/components/common/chore-wizard';
 import { SettlementTicket } from '@/components/common/game-flows';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { salesDesk } from '@/game/desk-views';
 import { DELIVERY_ACTION, deliveryStage, haulEstimate } from '@/game/haul-plan';
 import { deliveryBookings } from '@/game/integrity-plan';
@@ -38,6 +39,17 @@ export function HaulSettleWizard({
   const lot = lots.find((entry) => entry.lotId === lotId) ?? lots[0];
   const booking = bookings.find((entry) => entry.id === bookingId);
   const stage = deliveryStage(booking?.status);
+  const elevator = sales?.elevator;
+  const receiverFreeUnits =
+    elevator?.capacityUnits === undefined
+      ? undefined
+      : Math.max(0, elevator.capacityUnits - (elevator.bookedUnits ?? 0));
+  const quantityCap =
+    lot === undefined
+      ? undefined
+      : receiverFreeUnits === undefined
+        ? lot.quantity
+        : Math.min(lot.quantity, receiverFreeUnits);
   const rawQuantity =
     quantityText === ''
       ? (lot?.quantity ?? 0)
@@ -45,8 +57,7 @@ export function HaulSettleWizard({
   const quantity =
     lot === undefined
       ? Math.floor(rawQuantity)
-      : Math.min(lot.quantity, Math.floor(rawQuantity));
-  const elevator = sales?.elevator;
+      : Math.min(quantityCap ?? lot.quantity, Math.floor(rawQuantity));
   const estimate =
     lot === undefined
       ? undefined
@@ -106,7 +117,7 @@ export function HaulSettleWizard({
     pick(/^(day|delivery_day|deliveryDay)$/, booking?.dueDay);
     pick(/^(ticket_id|ticketId)$/, booking?.id);
     onOpenAction(action.id, prefill);
-    onClose();
+    dispatch('confirm');
   };
 
   return (
@@ -126,6 +137,71 @@ export function HaulSettleWizard({
       canNext={canNext}
       confirmLabel={action === undefined ? 'Open form' : action.label}
       closeLabel="Close"
+      receipt={
+        <div className="space-y-1 text-xs">
+          <p className="font-medium">Haul form opened</p>
+          <p className="text-muted-foreground">
+            {lot === undefined
+              ? 'No lot selected'
+              : `${lot.cropId} · ${quantity ?? lot.quantity} ${lot.unit}`}
+            {booking === undefined
+              ? ''
+              : ` · booking ${booking.id} on day ${booking.dueDay}`}
+          </p>
+          {booking === undefined ? null : (
+            <p className="flex items-center gap-1 text-muted-foreground">
+              <span aria-hidden="true">✓</span> Booking reference: {booking.id}
+              {booking.dueDay === undefined
+                ? ''
+                : ` · day ${booking.dueDay}`}
+            </p>
+          )}
+          {booking === undefined ? null : (() => {
+            const deliveryStageValue = deliveryStage(booking.status);
+            const hauled =
+              deliveryStageValue === 'settle' ||
+              deliveryStageValue === 'done';
+            const settled = deliveryStageValue === 'done';
+            return (
+              <ul className="space-y-0.5 text-muted-foreground">
+                <li>
+                  <span aria-hidden="true">✓</span> Booked
+                </li>
+                <li>
+                  <span aria-hidden="true">{hauled ? '✓' : '○'}</span> Hauled
+                </li>
+                <li>
+                  <span aria-hidden="true">{settled ? '✓' : '○'}</span> Settled
+                </li>
+              </ul>
+            );
+          })()}
+          <p className="text-muted-foreground">
+            The engine settles the delivery and any penalty after the ticket is
+            posted.
+          </p>
+          <p className="text-muted-foreground">
+            {lot === undefined
+              ? ''
+              : `Bushels: ${quantity ?? lot.quantity} ${lot.unit}`}
+            {estimate === undefined ? '' : ` · net ${money(estimate.netCents)}`}
+            {booking?.truckId === undefined
+              ? ''
+              : ` · truck ${booking.truckId}`}
+          </p>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              dispatch('restart');
+              setBookingId(undefined);
+              setQuantityText('');
+            }}
+          >
+            Post another load
+          </Button>
+        </div>
+      }
       preview={
         <div className="space-y-2">
           {estimate === undefined ? (
@@ -242,9 +318,13 @@ export function HaulSettleWizard({
               type="number"
               aria-label="Quantity to deliver"
               min={0}
-              max={lot?.quantity ?? undefined}
+              max={quantityCap ?? lot?.quantity ?? undefined}
               step={1}
-              value={quantityText === '' ? (lot?.quantity ?? '') : quantityText}
+              value={
+                quantityText === ''
+                  ? (quantityCap ?? lot?.quantity ?? '')
+                  : quantityText
+              }
               onChange={(event) => setQuantityText(event.target.value)}
               className="w-28 rounded border bg-background px-2 py-1"
             />
@@ -256,6 +336,32 @@ export function HaulSettleWizard({
             <p className="text-xs text-destructive">
               Quantity must be between 1 and {lot.quantity} {lot.unit}.
             </p>
+          )}
+          {receiverFreeUnits === undefined || lot === undefined ? null : (
+            <p className="text-[11px] text-muted-foreground">
+              Receiver free capacity: {receiverFreeUnits} {lot.unit}; the
+              quantity is capped there.
+            </p>
+          )}
+          {elevator?.queueDays === undefined &&
+          elevator?.queueWaitHours === undefined ? null : (
+            <div className="rounded border p-2 text-xs">
+              <p className="font-medium">Delivery queue</p>
+              <p className="text-muted-foreground">
+                {elevator?.queueDays === undefined
+                  ? ''
+                  : `Queue ${elevator.queueDays} day${
+                      elevator.queueDays === 1 ? '' : 's'
+                    }`}
+                {elevator?.queueDays === undefined ||
+                elevator?.queueWaitHours === undefined
+                  ? ''
+                  : ' · '}
+                {elevator?.queueWaitHours === undefined
+                  ? ''
+                  : `ETA ${elevator.queueWaitHours} h`}
+              </p>
+            </div>
           )}
           {bookings.length === 0 ? (
             <p className="text-xs text-muted-foreground">

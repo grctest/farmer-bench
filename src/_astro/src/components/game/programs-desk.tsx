@@ -453,6 +453,43 @@ function NavDeltaSection({ delta }: { delta: ReturnType<typeof navDelta> }) {
   );
 }
 
+/** CRP contract terms read straight from the program record. */
+function CrpContractCard({ record }: { record: EntityRecordView }) {
+  const fields = record.fields ?? {};
+  const isCrp =
+    /crp/i.test(record.kind) ||
+    Object.keys(fields).some((key) => /crp/i.test(key));
+  if (!isCrp) return null;
+  const rows = Object.entries(fields)
+    .filter(([key]) =>
+      /crp|contract|payment|practice|acres|expire|term|year/i.test(key),
+    )
+    .slice(0, 12);
+  if (rows.length === 0) return null;
+  return (
+    <StatusCard title="CRP contract">
+      <dl className="space-y-0.5 text-xs">
+        {rows.map(([key, value]) => (
+          <div key={key} className="flex flex-wrap justify-between gap-2">
+            <dt className={MUTED}>
+              {titleCase(
+                key
+                  .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+                  .replaceAll('_', ' '),
+              )}
+            </dt>
+            <dd className="tabular-nums">
+              {typeof value === 'number' && /cents/i.test(key)
+                ? money(value)
+                : String(value)}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </StatusCard>
+  );
+}
+
 /** Financials, timeline, spot-check, audit and NAV sections for one record. */
 export function ProgramRecordSections({
   record,
@@ -469,6 +506,7 @@ export function ProgramRecordSections({
   const delta = navDelta(fields);
   return (
     <div className="space-y-2">
+      <CrpContractCard record={record} />
       <FinancialsSection financials={financials} />
       <TimelineSection entries={timeline} currentDay={currentDay} />
       <SpotCheckSection spot={spot} />
@@ -482,6 +520,7 @@ export function ProgramsDesk({ context, actions, onOpenAction }: DeskProps) {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<EntityRecordView | undefined>();
   const [wizardOpen, setWizardOpen] = useState(false);
+  const [timelineFilter, setTimelineFilter] = useState('');
 
   const programRecords = context.records.filter((record) =>
     PROGRAM_KIND.test(record.kind),
@@ -548,6 +587,25 @@ export function ProgramsDesk({ context, actions, onOpenAction }: DeskProps) {
     list.push(record);
     grouped.set(record.kind, list);
   }
+  const timelineEntries = programRecords
+    .flatMap((record) =>
+      programTimeline(record).flatMap((entry) =>
+        entry.day === undefined
+          ? []
+          : [
+              {
+                ...entry,
+                recordId: record.id,
+                recordLabel: record.label ?? record.id,
+              },
+            ],
+      ),
+    )
+    .sort((left, right) => (left.day ?? 0) - (right.day ?? 0));
+  const filteredTimeline =
+    timelineFilter === ''
+      ? timelineEntries
+      : timelineEntries.filter((entry) => entry.recordId === timelineFilter);
 
   const fields = Object.entries(selected?.fields ?? {}) as [
     string,
@@ -630,6 +688,14 @@ export function ProgramsDesk({ context, actions, onOpenAction }: DeskProps) {
                 verified
               </span>
             </p>
+            {biodiversityRecords.some(
+              (record) => record.measurementAdvisory === true,
+            ) ? (
+              <p className="text-warning">
+                Advisory measurement: no fresh imagery backs at least one
+                record, so the verification carries added uncertainty.
+              </p>
+            ) : null}
             <p className={MUTED}>
               {biodiversityProgram.creditRatePerAcreYear}{' '}
               {biodiversityProgram.creditUnit} per acre-year ·{' '}
@@ -774,6 +840,42 @@ export function ProgramsDesk({ context, actions, onOpenAction }: DeskProps) {
           </CardContent>
         </Card>
       )}
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Evidence timeline</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-2 text-xs">
+          <select
+            aria-label="Timeline program filter"
+            className="rounded border bg-background px-2 py-1"
+            value={timelineFilter}
+            onChange={(event) => setTimelineFilter(event.target.value)}
+          >
+            <option value="">All programs</option>
+            {programRecords.map((record) => (
+              <option key={record.id} value={record.id}>
+                {record.label ?? record.id}
+              </option>
+            ))}
+          </select>
+          {filteredTimeline.length === 0 ? (
+            <p className={MUTED}>No dated entries.</p>
+          ) : (
+            <ul className="space-y-0.5">
+              {filteredTimeline.map((entry, index) => (
+                <li key={`${entry.recordId}-${entry.label}-${index}`}>
+                  <span className="tabular-nums">day {entry.day}</span> ·{' '}
+                  {entry.recordLabel} · {entry.label}
+                  {entry.consequence === undefined
+                    ? ''
+                    : ` · ${entry.consequence}`}
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>

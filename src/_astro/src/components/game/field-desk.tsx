@@ -563,10 +563,19 @@ export interface ZoneRow {
   readonly fieldAcres?: number;
   /** Zone acres as a share of the field, in percent; undefined when unknown. */
   readonly weightSharePct?: number;
+  readonly cropId?: string;
   readonly standStage?: string;
+  /** Persisted zone yield-potential index (100 = field average). */
+  readonly yieldPotentialPct?: number;
   readonly gddAccrued?: number;
   readonly gddTarget?: number;
   readonly status?: string;
+  /** Persisted per-zone crop history, oldest first (bounded to four seasons). */
+  readonly history?: readonly {
+    readonly cropId: string;
+    readonly yearIndex: number;
+    readonly yieldPerAcre?: number;
+  }[];
   /** Settled Night-close quality mean (0-1); undefined until it settles. */
   readonly quality?: number;
   /** True when a work order recorded this zone's commit bit. */
@@ -592,6 +601,15 @@ export interface ZoneRow {
   readonly coverageProduct?: string;
   /** True when the latest pass worked the whole zone. */
   readonly coverageComplete?: boolean;
+}
+
+/** Presentation band for the persisted 0..200% zone yield-potential index. */
+export function yieldPotentialBand(value: number | undefined): string | undefined {
+  if (value === undefined) return undefined;
+  if (value >= 100) return 'Excellent';
+  if (value >= 80) return 'Good';
+  if (value >= 60) return 'Fair';
+  return 'Poor';
 }
 
 function stripRangeText(
@@ -737,8 +755,14 @@ export function zoneRows(context: TurnContext): ZoneRow[] {
         ...(fieldAcres === undefined || fieldAcres <= 0
           ? {}
           : { weightSharePct: Math.round((acres / fieldAcres) * 1000) / 10 }),
+        ...(typeof zone['cropId'] === 'string'
+          ? { cropId: zone['cropId'] }
+          : {}),
         ...(typeof zone['standStage'] === 'string'
           ? { standStage: zone['standStage'] }
+          : {}),
+        ...(typeof zone['yieldPotentialPct'] === 'number'
+          ? { yieldPotentialPct: zone['yieldPotentialPct'] }
           : {}),
         ...(typeof zone['gddAccrued'] === 'number'
           ? { gddAccrued: zone['gddAccrued'] }
@@ -748,6 +772,30 @@ export function zoneRows(context: TurnContext): ZoneRow[] {
           : {}),
         ...(typeof zone['status'] === 'string'
           ? { status: zone['status'] }
+          : {}),
+        ...(Array.isArray(zone['history'])
+          ? {
+              history: zone['history'].flatMap((entry) => {
+                const record = asRecord(entry);
+                const cropId = record['cropId'];
+                const yearIndex = record['yearIndex'];
+                if (
+                  typeof cropId !== 'string' ||
+                  typeof yearIndex !== 'number'
+                ) {
+                  return [];
+                }
+                return [
+                  {
+                    cropId,
+                    yearIndex,
+                    ...(typeof record['yieldPerAcre'] === 'number'
+                      ? { yieldPerAcre: record['yieldPerAcre'] }
+                      : {}),
+                  },
+                ];
+              }),
+            }
           : {}),
       });
     }
@@ -891,6 +939,9 @@ export function ZoneBoard({
   const totalStripCells = rows.some((row) => row.stripCells !== undefined)
     ? rows.reduce((sum, row) => sum + (row.stripCells ?? 0), 0)
     : undefined;
+  const plantedAcres = rows
+    .filter((row) => row.cropId !== undefined)
+    .reduce((sum, row) => sum + row.acres, 0);
   const settledQuality = rows
     .flatMap((row) => (row.quality === undefined ? [] : [row.quality]))
     .sort((left, right) => left - right);
@@ -944,6 +995,9 @@ export function ZoneBoard({
           {totalStripCells === undefined
             ? ''
             : ` · ${totalStripCells.toLocaleString('en-US')} cells`}
+          {plantedAcres > 0
+            ? ` · ${Math.round(plantedAcres * 10) / 10} ac planted`
+            : ''}
         </p>
         {settledQuality.length <= 1 ||
         lowestQuality === undefined ||
@@ -1008,7 +1062,26 @@ export function ZoneBoard({
                   <td className="px-1 py-0.5">
                     {fieldEntityLabel({ fieldId: row.fieldId })}
                   </td>
-                  <td className="px-1 py-0.5">Zone {row.id}</td>
+                  <td className="px-1 py-0.5">
+                    Zone {row.id}
+                    {row.yieldPotentialPct === undefined ? null : (
+                      <span className="block text-[10px] text-muted-foreground">
+                        yield potential {row.yieldPotentialPct}% ·{' '}
+                        {yieldPotentialBand(row.yieldPotentialPct)}
+                      </span>
+                    )}
+                    {row.history === undefined ? null : (
+                      <span className="block text-[10px] text-muted-foreground">
+                        {row.history.length === 0
+                          ? 'no seasons recorded'
+                          : row.history
+                              .map(
+                                (entry) => `${entry.cropId} Y${entry.yearIndex}`,
+                              )
+                              .join(' → ')}
+                      </span>
+                    )}
+                  </td>
                   <td className="px-1 py-0.5 text-right tabular-nums">
                     {row.acres}
                   </td>
@@ -1032,7 +1105,14 @@ export function ZoneBoard({
                   <td className="px-1 py-0.5 font-mono">
                     {row.stripRange ?? '—'}
                   </td>
-                  <td className="px-1 py-0.5">{row.standStage ?? '—'}</td>
+                  <td className="px-1 py-0.5">
+                    {row.cropId === undefined ? null : (
+                      <Badge variant="outline" className="mr-1">
+                        {titleCase(row.cropId)}
+                      </Badge>
+                    )}
+                    {row.standStage ?? '—'}
+                  </td>
                   <td className="px-1 py-0.5 text-right tabular-nums">
                     {row.gddAccrued === undefined
                       ? '—'
@@ -1329,6 +1409,8 @@ export interface FieldEnvironmentRow {
   readonly wiltingPointMm?: number;
   readonly pondedMm?: number;
   readonly pondedModelled?: boolean;
+  /** Saturation band word derived from the filled-pore-space reading. */
+  readonly saturationBand?: string;
   readonly drainageRetainedFraction?: number;
   readonly drainageBasis?: string;
   readonly effectiveDrainageMmPerDay?: number;
@@ -1365,6 +1447,12 @@ export interface FieldEnvironmentRow {
     readonly hailRiskMultiplier?: number;
     readonly explicit: boolean;
   };
+  readonly hailDamagePct?: number;
+  readonly hailDamageBand?: string;
+  readonly hailReplantRecommended?: boolean;
+  /** Engine harvest quality value factor and the haircut it implies, in percent. */
+  readonly qualityValueFactor?: number;
+  readonly qualityHaircutPct?: number;
   readonly trafficable?: boolean;
   readonly trafficabilityReason?: string;
   /** Catalogue harvest window for the standing crop, when the engine publishes one. */
@@ -1624,6 +1712,17 @@ export function fieldEnvironmentRows(
           }
         : undefined;
     const explain = asRecord(row['explain']);
+    const harvestHaircut = asRecord(explain['harvestHaircut']);
+    const qualityValueFactor =
+      typeof harvestHaircut['valueFactor'] === 'number' &&
+      Number.isFinite(harvestHaircut['valueFactor'])
+        ? harvestHaircut['valueFactor']
+        : undefined;
+    const qualityHaircutPct =
+      typeof harvestHaircut['haircutPct'] === 'number' &&
+      Number.isFinite(harvestHaircut['haircutPct'])
+        ? harvestHaircut['haircutPct']
+        : undefined;
     const limiters = Array.isArray(explain['yieldLimiters'])
       ? explain['yieldLimiters']
       : [];
@@ -1669,6 +1768,9 @@ export function fieldEnvironmentRows(
         ? {}
         : { wiltingPointMm: number('wiltingPointMm') }),
       ...(pondedMm === undefined ? {} : { pondedMm }),
+      ...(text('saturationBand') === undefined
+        ? {}
+        : { saturationBand: text('saturationBand') }),
       ...(persistedPonded !== undefined
         ? {}
         : modelledPonded === undefined
@@ -1757,6 +1859,17 @@ export function fieldEnvironmentRows(
               explicit: micro['explicit'] === true,
             },
           }),
+      ...(number('hailDamagePct') === undefined
+        ? {}
+        : { hailDamagePct: number('hailDamagePct') }),
+      ...(text('hailDamageBand') === undefined
+        ? {}
+        : { hailDamageBand: text('hailDamageBand') }),
+      ...(row['hailReplantRecommended'] === true
+        ? { hailReplantRecommended: true }
+        : {}),
+      ...(qualityValueFactor === undefined ? {} : { qualityValueFactor }),
+      ...(qualityHaircutPct === undefined ? {} : { qualityHaircutPct }),
       ...(typeof row['trafficable'] === 'boolean'
         ? { trafficable: row['trafficable'] as boolean }
         : {}),
@@ -2057,6 +2170,11 @@ export function FieldEnvironmentBoard({ context }: { context: TurnContext }) {
                     clayier one holds more and drains slower.
                   </p>
                 )}
+                {row.saturationBand === undefined ? null : (
+                  <p className={ENV_ROW}>
+                    Saturation band: {row.saturationBand}.
+                  </p>
+                )}
                 <p className={ENV_ROW}>
                   {row.pondedMm === undefined || row.pondedMm <= 0
                     ? 'No ponding reported.'
@@ -2140,6 +2258,27 @@ export function FieldEnvironmentBoard({ context }: { context: TurnContext }) {
                     . Elevation and the frost pocket shift this field&apos;s low
                     temperature; drydown is how fast it dries; hail multiplies
                     storm loss.
+                  </p>
+                )}
+                {row.hailDamagePct === undefined ? null : (
+                  <p className={ENV_ROW}>
+                    Hail damage{' '}
+                    {Math.round(row.hailDamagePct * 100)}%
+                    {row.hailDamageBand === undefined
+                      ? ''
+                      : ` · ${row.hailDamageBand}`}
+                    {row.hailReplantRecommended === true
+                      ? ' · replant recommended'
+                      : ''}
+                  </p>
+                )}
+                {row.qualityValueFactor === undefined ? null : (
+                  <p className={ENV_ROW}>
+                    Harvest quality factor ×{row.qualityValueFactor}
+                    {row.qualityHaircutPct === undefined
+                      ? ''
+                      : ` (${row.qualityHaircutPct}% haircut)`}
+                    . Above 1 is an estimate, not a promise.
                   </p>
                 )}
                 {row.trafficabilityReason === undefined ? null : (
@@ -2448,6 +2587,11 @@ export function FieldDesk({ context, actions, onOpenAction }: DeskProps) {
           ))}
         </p>
       )}
+
+      <p className="text-[11px] text-muted-foreground">
+        Planting receipt and planting log: not published by the engine - the
+        desk reads the planted crop and stage from the field record instead.
+      </p>
 
       <CompanionRibbon
         context={context}

@@ -80,7 +80,19 @@ export const $jobs = createFetcherStore<{ jobs: JobView[] }>(['jobs'], {
 });
 
 export function invalidateAll(): void {
-  for (const store of [$config, $catalog, $runs, $jobs, $runDetail]) {
+  for (const store of [
+    $config,
+    $catalog,
+    $runs,
+    $jobs,
+    $runDetail,
+    $replay,
+  ]) {
     store.revalidate();
   }
+}
+
+/** Refresh the replay page without touching the other query caches. */
+export function refreshReplay(): void {
+  $replay.revalidate();
 }

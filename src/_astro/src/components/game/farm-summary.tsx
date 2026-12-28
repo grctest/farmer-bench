@@ -240,6 +240,7 @@ export function Hud({
               {clock.boundaryLine}
             </p>
           </div>
+          <PhaseStrip phase={view.phase} roundsLeft={roundsLeft} />
           <RoundPips
             left={roundsLeft}
             {...(budget === undefined ? {} : { max: budget.max })}
@@ -321,7 +322,7 @@ export function Hud({
                     <Badge variant="outline">
                       world {context.spatial.worldScope}
                       {context.spatial.cacheVersion === undefined
-                        ? ''
+                        ? ' · cache version not published'
                         : ` · cache v${context.spatial.cacheVersion}`}
                     </Badge>
                   )}
@@ -343,7 +344,6 @@ export function Hud({
                 {context.calendar === undefined ? null : (
                   <SeasonJourney calendar={context.calendar} />
                 )}
-                <PhaseStrip phase={view.phase} roundsLeft={roundsLeft} />
                 <div className="space-y-0.5 font-mono text-[11px]">
                   {farmHeaderLines(view).map((line) => (
                     <p key={line}>{line}</p>
@@ -442,6 +442,15 @@ export function Hud({
                 <li key={line}>{line}</li>
               ))}
             </ul>
+            {onSleep === undefined ? null : (
+              <button
+                type="button"
+                onClick={onSleep}
+                className="mt-1 rounded border px-1.5 py-0.5 text-[11px] hover:bg-muted"
+              >
+                Sleep again
+              </button>
+            )}
           </div>
         )}
       </CardContent>

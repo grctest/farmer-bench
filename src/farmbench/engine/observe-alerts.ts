@@ -294,6 +294,7 @@ import type {
 } from './state/types.ts';
 import { stripTrialAlerts } from './strip-trials.ts';
 import { stateDerivedTaxPosition } from './tax.ts';
+import { unionRepLabourBlock } from './consultation.ts';
 import {
   advisoryLossFactorLabel,
   FLOWERING_HEAT_RULES,
@@ -309,6 +310,7 @@ import {
   MAX_PROCESSING_LINES,
   PROCESSING_LINES,
   SHELF_LIFE_SPOILAGE_SHARE,
+  VALUE_ADDED_LABOUR_CENTS_PER_MINUTE,
   type ValueAddedState,
 } from './value-added-processing.ts';
 import { verificationFieldsFor } from './verification.ts';
@@ -788,6 +790,7 @@ export function namedDeadlines(
     dueDay: number,
     amountCents: number | null,
     enablingTool?: string,
+    extra?: Partial<DeadlineObservation>,
   ) => {
     if (
       id.startsWith('projection:') ||
@@ -818,6 +821,7 @@ export function namedDeadlines(
           : daysUntil <= 3
             ? 'medium'
             : 'low',
+      ...(extra ?? {}),
     });
   };
   for (const contract of state.market?.contracts ?? []) {
@@ -1128,6 +1132,7 @@ export function namedDeadlines(
     );
   }
   if ((state.labour?.workers.length ?? 0) > 0) {
+    const unionHold = unionRepLabourBlock(state);
     push(
       `payroll:${yearIndex}`,
       'payroll',
@@ -1135,6 +1140,15 @@ export function namedDeadlines(
       state.labour?.payrollDueDay ?? 7,
       state.labour?.wagesPayableCents ?? 0,
       'pay_payroll',
+      unionHold === null
+        ? undefined
+        : {
+            unionHold: {
+              code: unionHold.code,
+              reason: unionHold.reason,
+              enablingTool: unionHold.enablingTool,
+            },
+          },
     );
   }
   const safetyDone = (state.programsState?.applications ?? []).some((entry) =>
@@ -2638,6 +2652,9 @@ export function valueAddedObservation(
       inputProductId: profile.inputProductId,
       inputAliases: profile.inputAliases,
       capitalCents: profile.capitalCents,
+      labourMinutesPerKg: profile.labourMinutesPerKg,
+      energyCentsPerKg: profile.energyCentsPerKg,
+      labourCentsPerMinute: VALUE_ADDED_LABOUR_CENTS_PER_MINUTE,
     };
   });
   const batches = valueAdded.batches.map((batch) => {
@@ -2771,6 +2788,7 @@ export function valueAddedObservation(
       inputAliases: profile.inputAliases,
       labourMinutesPerKg: profile.labourMinutesPerKg,
       energyCentsPerKg: profile.energyCentsPerKg,
+      labourCentsPerMinute: VALUE_ADDED_LABOUR_CENTS_PER_MINUTE,
     })),
   };
 }

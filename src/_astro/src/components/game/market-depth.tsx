@@ -944,6 +944,13 @@ export function BuyerBoard({
       {comparison.length === 0 ? null : (
         <div>
           <h4 className={HEADING}>Net by buyer · estimate</h4>
+          {bestOpen === undefined ? null : (
+            <p className="text-[11px] text-muted-foreground">
+              Buyer brand: {bestOpen.counterpartyId} · {bestOpen.band} · score{' '}
+              {bestOpen.score} · ×{bestOpen.priceMultiplier} — tops the net
+              estimate today.
+            </p>
+          )}
           {lot === undefined ? null : (
             <p className={`text-[10px] ${MUTED}`}>
               Price stamp: {titleCase(lot.cropId)} base{' '}
@@ -1068,7 +1075,8 @@ export function BuyerBoard({
           <p className={`mt-1 text-[10px] ${MUTED}`}>
             Estimates scale this lot's net quote by each buyer's standing
             multiplier relative to yours; standing is the only modelled
-            difference between buyers.
+            difference between buyers. Hauling, commission, shrink and drying
+            settle at the ticket.
           </p>
         </div>
       )}
@@ -1297,6 +1305,13 @@ export function settlementReceiptText(receipt: SettlementReceiptView): string {
     `lot ${receipt.lotId}`,
     `Y${receipt.yearIndex} day ${receipt.day}`,
     `net ${money(receipt.netCents)}`,
+    ...(receipt.appliedGrade === undefined
+      ? []
+      : [`grade ${receipt.appliedGrade}`]),
+    ...(receipt.harvestGrade === undefined ||
+    receipt.harvestGrade === receipt.appliedGrade
+      ? []
+      : [`harvest grade ${receipt.harvestGrade}`]),
     ...(receipt.workOrderId === undefined
       ? []
       : [`work order ${receipt.workOrderId}`]),
@@ -1399,6 +1414,20 @@ export function SettlementReceiptBoard({
                   ? ''
                   : ` · ${receipt.workOrderId}`}
               </p>
+              {receipt.appliedGrade === undefined &&
+              receipt.harvestGrade === undefined ? null : (
+                <p className={MUTED}>
+                  Grade{' '}
+                  {receipt.appliedGrade === undefined
+                    ? 'not published'
+                    : receipt.appliedGrade}
+                  {receipt.harvestGrade === undefined
+                    ? ''
+                    : receipt.harvestGrade === receipt.appliedGrade
+                      ? ' · same as harvest'
+                      : ` · harvest ${receipt.harvestGrade}`}
+                </p>
+              )}
               <ReceiptLines receipt={receipt} />
               <div className="mt-0.5 flex flex-wrap gap-1">
                 <button
@@ -2663,7 +2692,8 @@ export function MarketEventBoard({
                   {Object.entries(event.preSpikeCloseCents)
                     .slice(0, 4)
                     .map(([crop, cents]) => `${crop} ${money(cents)}`)
-                    .join(' · ')}
+                    .join(' · ')}{' '}
+                  · reverts to list when the shock expires
                 </span>
               )}
               {event.startDay === undefined ? null : (

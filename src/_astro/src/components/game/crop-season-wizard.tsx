@@ -4,7 +4,7 @@ import { ChoreWizard } from '@/components/common/chore-wizard';
 import { PreviewPanel } from '@/components/common/game-flows';
 import { Button } from '@/components/ui/button';
 import { fieldHistoryRow } from '@/game/crop-plan';
-import { fieldChoices } from '@/game/entity-choices';
+import { fieldAcreLabel, fieldChoices } from '@/game/entity-choices';
 import { asRecord } from '@/game/format.ts';
 import { plantBackGate } from '@/game/pest-plan';
 import { cropPlan } from '@/game/season-plan';
@@ -128,7 +128,7 @@ export function CropSeasonWizard({
                       </span>
                     )}
                     <span className="ml-auto tabular-nums">
-                      {entry.acres} ac
+                      {fieldAcreLabel(entry)}
                     </span>
                   </button>
                 </li>

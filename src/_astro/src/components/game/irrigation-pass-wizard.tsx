@@ -449,10 +449,20 @@ export function IrrigationPassWizard({
       </div>
     );
 
+  const weatherToday = context.weather?.today ?? undefined;
   const preview = (
     <PreviewPanel
       state="estimate"
       lines={[
+        ...(weatherToday === undefined
+          ? []
+          : [
+              {
+                label: 'Weather',
+                value: `Rain ${weatherToday.precipMm} mm · ET0 ${weatherToday.et0Mm} mm · wind ${weatherToday.windMs} m/s`,
+                tone: 'muted' as const,
+              },
+            ]),
         {
           label: 'Machine',
           value: machineText,
@@ -796,9 +806,11 @@ export function IrrigationPassWizard({
           field !== undefined &&
           installedPivotField !== field.id ? (
             <p className="text-xs text-warning">
-              A pivot is installed on field {installedPivotField}. Reinstall
-              it with configure_machine before irrigating {field.id}, or the
-              engine will refuse the pass.
+              A pivot is installed on field{' '}
+              {fieldName(context.fields, installedPivotField)}. Reinstall it
+              with configure_machine before irrigating{' '}
+              {fieldName(context.fields, field.id)}, or the engine will refuse
+              the pass.
             </p>
           ) : null}
           <div className="space-y-1">

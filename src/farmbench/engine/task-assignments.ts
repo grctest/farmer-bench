@@ -195,6 +195,8 @@ export function onboardingPhaseForDay(day: number): string {
 
 /** Vague instructions waste capacity: surcharge applied to effective hours. */
 export const VAGUE_HOURS_MULTIPLIER = 1.5;
+/** Overtime band: hours above a hand's shift are paid at this multiple. */
+export const TASK_OVERTIME_MULTIPLIER = 1.5;
 /** Minimum instruction wording: fewer words is always vague. */
 export const MIN_INSTRUCTION_WORDS = 4;
 /** Minimum instruction wording: shorter text is always vague. */
@@ -1108,14 +1110,17 @@ export function planChore(input: {
         reason:
           'daily shift-hour limit would be exceeded; reduce hours or assign another worker',
         requestedHours: effectiveHours,
-        maximumDailyHours: input.worker.shiftHours * 1.5,
+        maximumDailyHours:
+          input.worker.shiftHours * TASK_OVERTIME_MULTIPLIER,
       },
     };
   }
   const overtimeHours = Math.max(0, effectiveHours - input.worker.shiftHours);
   const basePayCents = Math.round(
     (effectiveHours - overtimeHours) * input.worker.hourlyWageCents +
-      overtimeHours * input.worker.hourlyWageCents * 1.5,
+      overtimeHours *
+        input.worker.hourlyWageCents *
+        TASK_OVERTIME_MULTIPLIER,
   );
   const nightPremiumMultiplier = spec.nightPremiumMultiplier ?? 1;
   const nightPremiumCents = Math.round(

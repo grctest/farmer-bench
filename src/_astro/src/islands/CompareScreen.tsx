@@ -8,7 +8,7 @@ import {
   YAxis,
 } from 'recharts';
 import { api } from '@/api/client';
-import type { CompareView } from '@/api/types.ts';
+import type { CompareView, RunListItem } from '@/api/types.ts';
 import { withErrorBoundary } from '@/components/common/error-boundary';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -30,6 +30,20 @@ function CompareScreenInner() {
   const [view, setView] = useState<CompareView | undefined>(undefined);
   const [error, setError] = useState<unknown>(undefined);
   const [loading, setLoading] = useState(false);
+  const [runs, setRuns] = useState<readonly RunListItem[]>([]);
+
+  useEffect(() => {
+    let alive = true;
+    api
+      .listRuns({ limit: 20 })
+      .then((page) => {
+        if (alive) setRuns(page.items);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   useEffect(() => {
     const query = parseCompareQuery(window.location.search);
@@ -60,7 +74,9 @@ function CompareScreenInner() {
         <h1 className="text-2xl font-semibold tracking-tight">Compare</h1>
         <p className="text-sm text-muted-foreground">
           Two completed runs aligned by simulation day. No combined rank is
-          computed and live cell-diff is not available.
+          computed and live cell-diff is not available. Equal NAV does not
+          prove an equivalent farm: the two runs can differ in ruleset, seed,
+          budget or decisions.
         </p>
       </div>
 
@@ -90,6 +106,46 @@ function CompareScreenInner() {
               onChange={(event) => setRight(event.target.value)}
             />
           </div>
+          {runs.length === 0 ? null : (
+            <div className="flex flex-wrap gap-2 text-sm">
+              <label>
+                <span className="mb-1 block text-muted-foreground">
+                  Pick left run
+                </span>
+                <select
+                  aria-label="Pick the left run"
+                  className="rounded border bg-background px-2 py-1 text-xs"
+                  value={left}
+                  onChange={(event) => setLeft(event.target.value)}
+                >
+                  <option value="">Choose a run…</option>
+                  {runs.map((run) => (
+                    <option key={run.runRef} value={run.runRef}>
+                      {run.provider}/{run.modelKey} · {run.runRef}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                <span className="mb-1 block text-muted-foreground">
+                  Pick right run
+                </span>
+                <select
+                  aria-label="Pick the right run"
+                  className="rounded border bg-background px-2 py-1 text-xs"
+                  value={right}
+                  onChange={(event) => setRight(event.target.value)}
+                >
+                  <option value="">Choose a run…</option>
+                  {runs.map((run) => (
+                    <option key={run.runRef} value={run.runRef}>
+                      {run.provider}/{run.modelKey} · {run.runRef}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          )}
           <Button
             onClick={compare}
             disabled={loading || left.trim() === '' || right.trim() === ''}

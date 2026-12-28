@@ -249,8 +249,10 @@ export function ActionWizard({
   onConfirm,
   onClose,
   canNext = true,
+  canConfirm = true,
   busy = false,
   nextLabel = 'Review',
+  nextBlockedReason,
   confirmLabel = 'Confirm',
   closeLabel = 'Done',
 }: {
@@ -267,8 +269,11 @@ export function ActionWizard({
   onConfirm?: () => void;
   onClose?: () => void;
   canNext?: boolean;
+  canConfirm?: boolean;
   busy?: boolean;
   nextLabel?: string;
+  /** Why the Next button is disabled, shown beside it on the step. */
+  nextBlockedReason?: string;
   confirmLabel?: string;
   closeLabel?: string;
 }) {
@@ -333,12 +338,20 @@ export function ActionWizard({
             {nextLabel}
           </Button>
         ) : null}
+        {stage === 'step' &&
+        onNext !== undefined &&
+        !canNext &&
+        nextBlockedReason !== undefined ? (
+          <span className="text-[11px] text-muted-foreground">
+            {nextBlockedReason}
+          </span>
+        ) : null}
         {stage === 'preview' && onConfirm !== undefined ? (
           <Button
             size="sm"
             className="min-h-11"
             onClick={onConfirm}
-            disabled={busy}
+            disabled={busy || !canConfirm}
             autoFocus
           >
             {busy ? 'Working…' : confirmLabel}

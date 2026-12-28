@@ -127,6 +127,27 @@ describe('destination board', () => {
     expect(board.rows[1]?.availableUnits).toBe(200);
   });
 
+  test('carries per-owner pooled bookings on each slot', () => {
+    const board = destinationBoard({
+      ...elevator,
+      slots: elevator.slots.map((slot) =>
+        slot.day === 10
+          ? {
+              ...slot,
+              owners: [
+                { ownerId: 'npc-1', bookedUnits: 600 },
+                { ownerId: 'npc-2', bookedUnits: 400 },
+              ],
+            }
+          : slot,
+      ),
+    });
+    expect(board.rows.find((row) => row.day === 10)?.owners).toEqual([
+      { ownerId: 'npc-1', bookedUnits: 600 },
+      { ownerId: 'npc-2', bookedUnits: 400 },
+    ]);
+  });
+
   test('names the matrix fields it cannot publish instead of guessing them', () => {
     const board = destinationBoard(elevator);
     const fields = board.notPublished.map((entry) => entry.field);

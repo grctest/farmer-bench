@@ -212,6 +212,10 @@ function applyCashLedger(
   };
 }
 
+/** Explicit receipt line for a donated product: one retirement, no cash. */
+export const DONATION_RECEIPT_LINE =
+  'The donated lot is retired once and no cash is paid.';
+
 /** A non-destructive donation rejection with a specific, actionable code. */
 interface DonationRejection {
   readonly code: string;
@@ -1555,6 +1559,7 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
               lotId: lot.id,
               transferId,
               standingGain: donated.appliedGain,
+              receiptLine: DONATION_RECEIPT_LINE,
               droughtOutletAdvisory: resolveDroughtOutlets(
                 state,
                 state.clock,

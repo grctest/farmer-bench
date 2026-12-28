@@ -63,7 +63,7 @@ export function JournalPanel({
   journal: readonly JournalEntry[];
   devMode: boolean;
   onOpenRecord?: (kind: string, id: string) => void;
-  onOpenTool?: (tool: string) => void;
+  onOpenTool?: (tool: string, targetId?: string) => void;
 }) {
   const [tab, setTab] = useState<Tab>('turns');
   const [filter, setFilter] = useState<Filter>('all');
@@ -170,6 +170,7 @@ export function JournalPanel({
             <NoticesTab
               notices={notices}
               total={context?.noticeCount ?? context?.notices?.length ?? 0}
+              {...(context === undefined ? { loading: true } : {})}
               {...(context?.noticesDropped === undefined
                 ? {}
                 : { dropped: context.noticesDropped })}
@@ -822,7 +823,7 @@ export function AlertsTab({
   alerts: readonly unknown[];
   records: readonly EntityRecordView[];
   onOpenRecord?: (kind: string, id: string) => void;
-  onOpenTool?: (tool: string) => void;
+  onOpenTool?: (tool: string, targetId?: string) => void;
 }) {
   const [showAll, setShowAll] = useState(false);
   const [zoneFilter, setZoneFilter] = useState('all');
@@ -912,7 +913,9 @@ export function AlertsTab({
                 {...(onOpenRecord === undefined ? {} : { onOpenRecord })}
                 {...(alertTool === undefined || onOpenTool === undefined
                   ? {}
-                  : { onOpenTool: () => onOpenTool?.(alertTool ?? '') })}
+                  : {
+                      onOpenTool: () => onOpenTool?.(alertTool ?? '', zone),
+                    })}
               />
               {zone === undefined &&
               chain.length === 0 &&
@@ -1079,6 +1082,7 @@ const NOTICE_LIMIT = 10;
 export function NoticesTab({
   notices,
   total,
+  loading,
   dropped,
   actionable,
   onOpenTool,
@@ -1093,6 +1097,7 @@ export function NoticesTab({
     readonly enablingTool?: string;
   }[];
   total: number;
+  loading?: boolean;
   dropped?: number;
   actionable?: number;
   onOpenTool?: (tool: string) => void;
@@ -1176,7 +1181,9 @@ export function NoticesTab({
       </div>
       {notices.length === 0 ? (
         <p className="text-muted-foreground">
-          No notices yet. Events appear here as the farm runs.
+          {loading === true
+            ? 'Loading notices...'
+            : 'No notices yet. Events appear here as the farm runs.'}
         </p>
       ) : matching.length === 0 ? (
         <p className="text-muted-foreground">

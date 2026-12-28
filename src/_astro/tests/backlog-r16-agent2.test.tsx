@@ -397,6 +397,7 @@ describe('water desk winterisation projected fields', () => {
             burstCostEstimateCents: 50_000,
             forecastMinC: -3,
             freezeRiskTonight: true,
+            exposureBand: 'high',
             basis: 'engine',
             settlementInput: true,
             projectedFields: ['F-001', 'F-002'],
@@ -413,6 +414,7 @@ describe('water desk winterisation projected fields', () => {
       }),
     );
     expect(html).toContain('Projected fields: F-001, F-002');
+    expect(html).toContain('exposure high');
   });
 });
 
@@ -611,6 +613,31 @@ describe('contractor desk booking stand stage', () => {
     expect(container.textContent).toContain('vegetative');
     expect(container.textContent).toContain('$50.00');
     expect(queryAllByText(container, 'Stand').length).toBe(2);
+  });
+});
+
+describe('contractor desk week booking', () => {
+  test('a quote week opens hire_contractor preflagged to that week', async () => {
+    const opened: Array<{
+      id: string;
+      prefill?: Record<string, unknown>;
+    }> = [];
+    const container = await render(
+      React.createElement(ContractorDesk, {
+        context: context(),
+        detail: undefined,
+        actions: [hireAction],
+        onOpenAction: (id, prefill) => opened.push({ id, prefill }),
+      }),
+    );
+    const weekButtons = queryAllByText(container, 'W7');
+    expect(weekButtons.length).toBeGreaterThan(0);
+    await interact(() => fireEvent.click(weekButtons[0] as HTMLElement));
+    expect(opened[0]?.id).toBe('hire_contractor');
+    expect(opened[0]?.prefill).toEqual({
+      service: 'spraying',
+      start_day: 50,
+    });
   });
 });
 

@@ -88,6 +88,11 @@ export interface DestinationSlotRow {
   readonly fillPct: number;
   readonly status: DestinationStatus;
   readonly statusLabel: 'Open' | 'Nearly full' | 'Full today';
+  /** Per-owner pooled bookings behind the slot total. */
+  readonly owners?: readonly {
+    readonly ownerId: string;
+    readonly bookedUnits: number;
+  }[];
 }
 
 export interface DestinationUnpublished {
@@ -134,12 +139,12 @@ const MATRIX_NOT_PUBLISHED: readonly DestinationUnpublished[] = [
   {
     field: 'Destination net estimates',
     reason:
-      'get_elevator_matrix ranks each buyer by net revenue after basis, premium, drying, freight and queue cost, but the tool result is not projected into the turn context.',
+      'The elevator ranking tool ranks each buyer by net revenue after basis, premium, drying, freight and queue cost, but its result is not projected into the turn context.',
   },
   {
     field: 'Per-buyer receiving capacity',
     reason:
-      'The context publishes the shared elevator slots; each buyer has its own receiving band inside get_elevator_matrix.',
+      'The context publishes the shared elevator slots; each buyer has its own receiving band inside the elevator ranking tool.',
   },
   {
     field: 'Buyer distance and terms',
@@ -215,6 +220,14 @@ export function destinationBoard(
       fillPct: rowFill,
       status,
       statusLabel: STATUS_LABEL[status],
+      ...(slot.owners === undefined || slot.owners.length === 0
+        ? {}
+        : {
+            owners: slot.owners.map((owner) => ({
+              ownerId: owner.ownerId,
+              bookedUnits: owner.bookedUnits,
+            })),
+          }),
     };
   });
   const allRows = sortBy(slots, (left) => left.day);

@@ -280,6 +280,10 @@ export function PerennialDesk({ context, actions, onOpenAction }: DeskProps) {
   const lots = fruitLots(context.records);
   const careWindows = windowAlerts(context.records, currentDay);
   const offerings = context.desks?.catalogues?.agritourismOfferings ?? [];
+  const perennialProfiles = context.desks?.catalogues?.perennialCrops ?? [];
+  const fastBearing = [...perennialProfiles].sort(
+    (left, right) => left.bearingAgeYears - right.bearingAgeYears,
+  )[0];
   const quick = actions
     .filter((a) => TOOL.test(`${a.toolName} ${a.description}`))
     .sort(
@@ -329,9 +333,11 @@ export function PerennialDesk({ context, actions, onOpenAction }: DeskProps) {
                       onClick={() => setSelected(record)}
                       className={`flex w-full flex-wrap items-baseline gap-2 rounded px-2 py-1 text-left text-xs hover:bg-muted ${active(record) ? 'bg-muted' : ''}`}
                     >
-                      <span className="font-mono">{record.id}</span>
+                      <span className="font-mono" title={record.id}>
+                        {record.label ?? record.id}
+                      </span>
                       {record.label === undefined ? null : (
-                        <span className={MUTED}>{record.label}</span>
+                        <span className={MUTED}>{record.id}</span>
                       )}
                     </button>
                   ))}
@@ -348,7 +354,9 @@ export function PerennialDesk({ context, actions, onOpenAction }: DeskProps) {
             <div className="space-y-3">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="outline">{selected.kind}</Badge>
-                <span className="font-mono text-sm">{selected.id}</span>
+                <span className="font-mono text-sm" title={selected.id}>
+                  {selected.label ?? selected.id}
+                </span>
                 <Button
                   variant="outline"
                   className="ml-auto"
@@ -619,9 +627,12 @@ export function PerennialDesk({ context, actions, onOpenAction }: DeskProps) {
         {blockPlans.length === 0 ? (
           <p className={`text-sm ${MUTED}`}>
             No perennial block reported. Establish one to start an orchard,
-            vineyard or strawberry stand. Establishment is a multi-year
-            horizon: the block bears from its fourth year and later, so a short
-            run may end before it pays back.
+            vineyard or strawberry stand.{' '}
+            {fastBearing === undefined
+              ? 'Each block publishes its own next harvest year.'
+              : `${fastBearing.label} is fast-bearing (bears in year ${fastBearing.bearingAgeYears}), while the slower blocks bear later; each block publishes its next harvest year.`}{' '}
+            Establishment is a multi-year horizon, so a short run may end
+            before it pays back.
           </p>
         ) : (
           <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
@@ -680,9 +691,11 @@ export function PerennialDesk({ context, actions, onOpenAction }: DeskProps) {
                         ? 'block'
                         : titleCase(block.kind)}
                     </Badge>
-                    <span className="font-mono font-semibold">{block.id}</span>
+                    <span className="font-mono font-semibold" title={block.id}>
+                      {block.label ?? block.id}
+                    </span>
                     {block.label === undefined ? null : (
-                      <span className={MUTED}>{block.label}</span>
+                      <span className={MUTED}>{block.id}</span>
                     )}
                   </div>
                   <dl className="mt-1 grid grid-cols-2 gap-x-2 gap-y-0.5">

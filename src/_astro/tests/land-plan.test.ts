@@ -144,6 +144,7 @@ describe('easementRows', () => {
         id: 'EN-1',
         kind: 'conservation_easement',
         acres: 35,
+        annualPaymentCents: 227_500,
         obligations: [],
       },
       {

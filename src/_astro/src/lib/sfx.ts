@@ -1,7 +1,7 @@
 import { soundStore } from '@/state/ui-state';
 
 // @lat: [[web-client#Web client#API client and state#Shared helpers#Formatting and media helpers]]
-export type SfxKind = 'success' | 'failure' | 'milestone' | 'click';
+export type SfxKind = 'success' | 'failure' | 'milestone' | 'click' | 'phase';
 
 interface Note {
   readonly hz: number;
@@ -25,6 +25,10 @@ const NOTES: Record<SfxKind, readonly Note[]> = {
     { hz: 1046.5, atMs: 270, ms: 240 },
   ],
   click: [{ hz: 660, atMs: 0, ms: 40 }],
+  phase: [
+    { hz: 440, atMs: 0, ms: 70 },
+    { hz: 587.33, atMs: 70, ms: 90 },
+  ],
 };
 
 let audio: AudioContext | undefined;

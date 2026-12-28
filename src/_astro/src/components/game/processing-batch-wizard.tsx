@@ -98,6 +98,19 @@ export function ProcessingBatchWizard({
     lot?.productId,
     lines,
   );
+  const saleableLot = context.desks?.sales?.saleableLots?.find(
+    (entry) => entry.lotId === lot?.id,
+  );
+  const sellRaw = (() => {
+    const quote = saleableLot?.netQuoteCentsPerUnit;
+    const lotQuantity = lot?.quantity;
+    if (quote === undefined || lotQuantity === undefined) return undefined;
+    return {
+      quoteCentsPerUnit: quote,
+      totalCents: Math.round(lotQuantity * quote),
+      unit: saleableLot?.unit ?? lot?.unit,
+    };
+  })();
   const canNext =
     state.step === 0
       ? true
@@ -268,6 +281,17 @@ export function ProcessingBatchWizard({
                 tone: 'muted' as const,
               },
             ]),
+        sellRaw === undefined
+          ? {
+              label: 'Sell raw instead',
+              value: 'market quote not published for this lot',
+              tone: 'muted' as const,
+            }
+          : {
+              label: 'Sell raw instead',
+              value: `${money(sellRaw.totalCents)} at ${money(sellRaw.quoteCentsPerUnit)}/${sellRaw.unit ?? 'unit'}`,
+              tone: 'muted' as const,
+            },
       ]}
       note="The processing form opens with this line and lot. The engine settles yield, grade and value when the batch runs."
       footer={

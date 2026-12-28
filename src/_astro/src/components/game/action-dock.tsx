@@ -8,6 +8,8 @@ import {
   CardTitle,
 } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { useStore } from '@/hooks/use-store';
+import { favoriteToolsStore } from '@/state/ui-state';
 import type { GameActionGroup } from '@/game/action-catalog';
 import {
   ACTION_INTENTS,
@@ -50,26 +52,31 @@ function sortedActions(
 function ActionChip({
   action,
   onOpen,
+  pinned,
+  onTogglePin,
 }: {
   action: GameActionView;
   onOpen: (action: GameActionView, source?: 'chip' | 'recommendation') => void;
+  pinned?: boolean;
+  onTogglePin?: () => void;
 }) {
   const line = action.available
     ? consequenceLine(action.description)
     : (action.reason ?? 'Not available right now');
   return (
-    <button
-      type="button"
-      disabled={!action.available}
-      data-game-action={action.id}
-      title={action.reason ?? action.description}
-      onClick={() => onOpen(action)}
-      className={`fb-focus fb-press rounded-lg border px-2.5 py-1.5 text-left transition-colors ${
-        action.available
-          ? 'bg-background hover:border-primary/60 hover:bg-muted/60'
-          : 'cursor-not-allowed opacity-60'
-      }`}
-    >
+    <div className="flex flex-col">
+      <button
+        type="button"
+        disabled={!action.available}
+        data-game-action={action.id}
+        title={action.reason ?? action.description}
+        onClick={() => onOpen(action)}
+        className={`fb-focus fb-press rounded-lg border px-2.5 py-1.5 text-left transition-colors ${
+          action.available
+            ? 'bg-background hover:border-primary/60 hover:bg-muted/60'
+            : 'cursor-not-allowed opacity-60'
+        }`}
+      >
       <span className="flex items-baseline justify-between gap-2">
         <span className="text-sm font-medium leading-tight">
           {action.label}
@@ -116,7 +123,20 @@ function ActionChip({
           {costLine(action)}
         </span>
       ) : null}
-    </button>
+      </button>
+      {onTogglePin === undefined ? null : (
+        <button
+          type="button"
+          aria-label={
+            pinned === true ? `Unpin ${action.label}` : `Pin ${action.label}`
+          }
+          onClick={onTogglePin}
+          className="mt-0.5 self-end rounded px-1 text-[10px] text-muted-foreground hover:bg-muted"
+        >
+          {pinned === true ? '★ Pinned' : '☆ Pin'}
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -134,6 +154,7 @@ export function ActionDock({
   onDismissCoach,
   busy,
   onOpen,
+  onOpenToolIndex,
 }: {
   groups: readonly GameActionGroup[];
   advanceActions: readonly GameActionView[];
@@ -145,10 +166,20 @@ export function ActionDock({
   onDismissCoach?: () => void;
   busy: boolean;
   onOpen: (action: GameActionView, source?: 'chip' | 'recommendation') => void;
+  /** Opens the full tool index for actions the dock does not surface. */
+  onOpenToolIndex?: () => void;
 }) {
   const [query, setQuery] = useState('');
   const [intent, setIntent] = useState<ActionIntentId | undefined>();
   const [expandedFor, setExpandedFor] = useState<string | undefined>();
+  const favorites = useStore(favoriteToolsStore);
+  const toggleFavorite = (toolName: string): void => {
+    favoriteToolsStore.set(
+      favorites.includes(toolName)
+        ? favorites.filter((entry) => entry !== toolName)
+        : [toolName, ...favorites],
+    );
+  };
   const intentGroups = useMemo(() => groupActionsByIntent(groups), [groups]);
   const timeActions = advanceActions;
   const searching = query.trim().length > 0;
@@ -303,7 +334,13 @@ export function ActionDock({
         ) : searching ? (
           <div className="grid gap-1.5 sm:grid-cols-2">
             {sorted.map((action) => (
-              <ActionChip key={action.id} action={action} onOpen={onOpen} />
+              <ActionChip
+                key={action.id}
+                action={action}
+                onOpen={onOpen}
+                pinned={favorites.includes(action.toolName)}
+                onTogglePin={() => toggleFavorite(action.toolName)}
+              />
             ))}
           </div>
         ) : (
@@ -321,6 +358,8 @@ export function ActionDock({
                       key={action.id}
                       action={action}
                       onOpen={onOpen}
+                      pinned={favorites.includes(action.toolName)}
+                      onTogglePin={() => toggleFavorite(action.toolName)}
                     />
                   ))}
                 </div>
@@ -347,12 +386,24 @@ export function ActionDock({
                       key={action.id}
                       action={action}
                       onOpen={onOpen}
+                      pinned={favorites.includes(action.toolName)}
+                      onTogglePin={() => toggleFavorite(action.toolName)}
                     />
                   ))}
                 </div>
               </details>
             )}
           </>
+        )}
+        {onOpenToolIndex === undefined ? null : (
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t pt-2">
+            <span className="text-[11px] text-muted-foreground">
+              Need a specialist or rare action?
+            </span>
+            <Button size="sm" variant="outline" onClick={onOpenToolIndex}>
+              All tools
+            </Button>
+          </div>
         )}
       </CardContent>
     </Card>

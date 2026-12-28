@@ -471,6 +471,12 @@ export function PowerPanel({
   const backups = [...new Set([...recordBackups, ...assetBackups])];
   const risk = outageRisk(summary, alerts);
   const seam = powerSeamReadout(powerSeam);
+  const fuelExhausted = assets.filter((asset) => asset.fuelL === 0);
+  const failedAssets = assets.filter(
+    (asset) =>
+      asset.status !== undefined &&
+      /fail|out.?of.?service|breakdown|broken|grounded/i.test(asset.status),
+  );
   const empty =
     assets.length === 0 &&
     alerts.length === 0 &&
@@ -564,6 +570,39 @@ export function PowerPanel({
               </div>
             )}
           </div>
+
+          {fuelExhausted.length === 0 && failedAssets.length === 0 ? null : (
+            <div className="space-y-1.5">
+              {fuelExhausted.length === 0 ? null : (
+                <div className="rounded border border-destructive/40 p-2 text-xs">
+                  <p className="font-medium">Fuel exhaustion</p>
+                  <p className={`text-[11px] ${MUTED}`}>
+                    {fuelExhausted
+                      .map((asset) => asset.label ?? asset.id)
+                      .join(', ')}{' '}
+                    reported 0 L of fuel on hand. Next: refuel the tank before
+                    the next outage.
+                  </p>
+                </div>
+              )}
+              {failedAssets.length === 0 ? null : (
+                <div className="rounded border border-destructive/40 p-2 text-xs">
+                  <p className="font-medium">Generator failure</p>
+                  <ul className={`space-y-0.5 text-[11px] ${MUTED}`}>
+                    {failedAssets.map((asset) => (
+                      <li key={asset.id}>
+                        {asset.label ?? asset.id}: {asset.status}
+                      </li>
+                    ))}
+                  </ul>
+                  <p className={`text-[11px] ${MUTED}`}>
+                    Next: repair or replace the failed unit before the next
+                    outage.
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
 
           <div>
             <h4 className={HEADING}>Assets ({assets.length})</h4>

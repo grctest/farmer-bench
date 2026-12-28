@@ -41,6 +41,8 @@ export interface PageResult<T> {
   readonly total: number;
   readonly nextCursor: number | null;
   readonly limit: number;
+  /** True when an invalid or out-of-range cursor was reset to the first page. */
+  readonly cursorReset?: true;
 }
 
 // @lat: [[engine-support#Engine support utilities#Zones and spatial readers]]
@@ -52,6 +54,8 @@ export function paginate<T>(
   limit: number = OBS_PAGE_MAX,
 ): PageResult<T> {
   const safeCursor = Number.isSafeInteger(cursor) && cursor >= 0 ? cursor : 0;
+  const cursorReset =
+    !Number.isSafeInteger(cursor) || cursor < 0 || cursor > rows.length;
   const safeLimit =
     Number.isSafeInteger(limit) && limit > 0
       ? Math.min(limit, OBS_PAGE_MAX)
@@ -66,6 +70,7 @@ export function paginate<T>(
     total: rows.length,
     nextCursor: next,
     limit: safeLimit,
+    ...(cursorReset ? { cursorReset: true as const } : {}),
   };
 }
 
@@ -556,6 +561,15 @@ export function livestockNavLines(
     ),
   };
 }
+
+/** Every zone alert type the builder can emit, in the documented order. */
+export const ZONE_ALERT_TYPES: readonly ZoneAlert['type'][] = [
+  'ZONE_COMPLETE',
+  'ZONE_STRESS_ALERT',
+  'PEN_HEALTH_ALERT',
+  'WITHDRAWAL_ACTIVE',
+  'FLOWER_CUT_STATUS',
+];
 
 /** Structured zone alert exchanged between zone observability callers. */
 export interface ZoneAlert {

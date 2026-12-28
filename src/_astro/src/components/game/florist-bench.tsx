@@ -279,6 +279,11 @@ export function FloristBench({
             {money(enterprise.costCents)} · margin{' '}
             {money(enterprise.marginCents)}
           </p>
+          {enterprise.costPerCutCents === undefined ? null : (
+            <p className={`tabular-nums ${MUTED}`}>
+              cost per cut {money(enterprise.costPerCutCents)}
+            </p>
+          )}
           <p className={`tabular-nums ${MUTED}`}>
             labour {money(enterprise.labourCents)} · cooler{' '}
             {money(enterprise.coolerCents)} · packing{' '}
@@ -350,6 +355,9 @@ export function FloristBench({
               className={`tabular-nums ${MUTED}`}
             >
               {productWord(row.cropId)}: {row.cutCount} cuts ·{' '}
+              {row.costPerCutCents === undefined
+                ? ''
+                : `cost/cut ${money(row.costPerCutCents)} · `}
               {row.bunchesOnHand} on hand · cull {row.cullSharePct}% · cap{' '}
               {row.demandCapBunches} · headroom {row.headroomBunches}
               {row.costStack.length === 0

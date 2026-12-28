@@ -16,6 +16,15 @@ describe('plant_field depth bound', () => {
   });
 });
 
+describe('machine auction reserve hint', () => {
+  test('names the commission, transport and relist fee', () => {
+    const hint = fieldHintFor('list_machine_auction', 'reservePriceCents');
+    expect(hint?.hint).toContain('3% commission');
+    expect(hint?.hint).toContain('$150 transport');
+    expect(hint?.hint).toContain('$75');
+  });
+});
+
 describe('work order status labels', () => {
   test('names engine status words for the player', () => {
     expect(workOrderStatusLabel('active')).toBe('Running');

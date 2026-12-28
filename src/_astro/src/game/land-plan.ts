@@ -16,6 +16,10 @@ export interface ParcelRow {
   readonly rentCentsPerAcre?: number;
   readonly owner?: string;
   readonly expiresDay?: number;
+  /** Productivity index / CSR the parcel publishes, when present. */
+  readonly productivityIndex?: number;
+  /** Irrigation or pivot feature named on the parcel. */
+  readonly irrigation?: string;
 }
 
 /** One lease agreement with its terms and obligation lines. */
@@ -37,6 +41,9 @@ export interface EasementRow {
   readonly acres?: number;
   readonly widthM?: number;
   readonly expiresDay?: number;
+  /** Published payment band (e.g. a conservation program tier). */
+  readonly paymentBand?: string;
+  readonly annualPaymentCents?: number;
   readonly obligations: readonly string[];
 }
 
@@ -141,17 +148,50 @@ function tenureOf(fields: Facts): string | undefined {
   return undefined;
 }
 
+function obligationDetails(key: string, fields: Facts): readonly string[] {
+  const stem = key.replace(/[^a-z0-9]/gi, '').toLowerCase().slice(0, 6);
+  if (stem.length === 0) return [];
+  const details: string[] = [];
+  for (const [otherKey, otherValue] of Object.entries(fields)) {
+    if (otherKey === key) continue;
+    const otherStem = otherKey.replace(/[^a-z0-9]/gi, '').toLowerCase();
+    if (!otherStem.startsWith(stem)) continue;
+    if (/due|deadline/i.test(otherKey) && typeof otherValue === 'number') {
+      details.push(`due day ${otherValue}`);
+    } else if (/ack/i.test(otherKey)) {
+      details.push(
+        `acknowledged: ${
+          typeof otherValue === 'boolean'
+            ? otherValue
+              ? 'yes'
+              : 'no'
+            : otherValue
+        }`,
+      );
+    } else if (/consequence|penalt|clawback|repay/i.test(otherKey)) {
+      details.push(`consequence: ${String(otherValue)}`);
+    }
+  }
+  return details;
+}
+
 function obligationsOf(fields: Facts): string[] {
   const obligations: string[] = [];
   for (const [key, value] of Object.entries(fields)) {
     if (!OBLIGATION_KEY.test(key)) continue;
+    let text: string | undefined;
     if (typeof value === 'string' && value.trim().length > 0) {
-      obligations.push(`${key}: ${value}`);
+      text = `${key}: ${value}`;
     } else if (typeof value === 'number' && Number.isFinite(value)) {
-      obligations.push(`${key}: ${/cents$/i.test(key) ? money(value) : value}`);
+      text = `${key}: ${/cents$/i.test(key) ? money(value) : value}`;
     } else if (value === true) {
-      obligations.push(key);
+      text = key;
     }
+    if (text === undefined) continue;
+    const details = obligationDetails(key, fields);
+    obligations.push(
+      details.length === 0 ? text : `${text} · ${details.join(' · ')}`,
+    );
   }
   return unique(obligations);
 }
@@ -172,6 +212,11 @@ export function parcelRows(records: readonly EntityRecordView[]): ParcelRow[] {
     const rentCentsPerAcre = pickNumber(fields, RENT_PER_ACRE_KEY);
     const owner = pickString(fields, OWNER_KEY);
     const expiresDay = pickNumber(fields, EXPIRES_KEY, DAY_EXCLUDE);
+    const productivityIndex = pickNumber(
+      fields,
+      /productivity|pindex|^csr$|csr.?rating/i,
+    );
+    const irrigation = pickString(fields, /irrigation|pivot/i);
     rows.push({
       id: record.id,
       ...(record.label === undefined ? {} : { label: record.label }),
@@ -181,6 +226,8 @@ export function parcelRows(records: readonly EntityRecordView[]): ParcelRow[] {
       ...(rentCentsPerAcre === undefined ? {} : { rentCentsPerAcre }),
       ...(owner === undefined ? {} : { owner }),
       ...(expiresDay === undefined ? {} : { expiresDay }),
+      ...(productivityIndex === undefined ? {} : { productivityIndex }),
+      ...(irrigation === undefined ? {} : { irrigation }),
     });
   }
   return rows;
@@ -239,6 +286,11 @@ export function easementRows(
     const width = pickNumber(fields, WIDTH_KEY);
     const widthM = width === undefined ? undefined : round2(width);
     const expiresDay = pickNumber(fields, EXPIRES_KEY, DAY_EXCLUDE);
+    const paymentBand = pickString(fields, /payment.*band|band.*payment/i);
+    const annualPaymentCents = pickNumber(
+      fields,
+      /annual.?payment|payment.*cents|paymentCents/i,
+    );
     rows.push({
       id: record.id,
       ...(record.label === undefined ? {} : { label: record.label }),
@@ -246,6 +298,8 @@ export function easementRows(
       ...(acres === undefined ? {} : { acres }),
       ...(widthM === undefined ? {} : { widthM }),
       ...(expiresDay === undefined ? {} : { expiresDay }),
+      ...(paymentBand === undefined ? {} : { paymentBand }),
+      ...(annualPaymentCents === undefined ? {} : { annualPaymentCents }),
       obligations: obligationsOf(fields),
     });
   }

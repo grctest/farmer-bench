@@ -19,6 +19,7 @@ import {
   counterpartyGroups,
   counterpartyHistory,
   counterpartyPlan,
+  nextBandThreshold,
 } from '@/game/counterparty-plan';
 import type { GameActionView } from '@/game/types';
 import { titleCase } from '@/lib/format';
@@ -101,10 +102,12 @@ function standingTone(row: CounterpartyRow): Tone {
 function RowButton({
   row,
   active,
+  complaintDelta,
   onPick,
 }: {
   row: CounterpartyRow;
   active: boolean;
+  complaintDelta?: number;
   onPick: () => void;
 }) {
   return (
@@ -118,12 +121,24 @@ function RowButton({
         <span className="font-mono" title={row.id}>
           {row.name ?? row.id}
         </span>
+        {complaintDelta === undefined ? null : (
+          <span
+            className={`tabular-nums ${complaintDelta < 0 ? 'text-destructive' : MUTED}`}
+            title="Latest complaint delta"
+          >
+            {complaintDelta > 0 ? '+' : ''}
+            {complaintDelta} standing
+          </span>
+        )}
         <span className={MUTED}>{row.name === undefined ? row.role ?? row.kind : row.kind}</span>
         {row.distanceKm === undefined ? null : (
           <span className={`tabular-nums ${MUTED}`}>
             {Math.round(row.distanceKm * 10) / 10} km
             {row.bearing === undefined ? '' : ` · ${Math.round(row.bearing)}°`}
           </span>
+        )}
+        {row.acres === undefined ? null : (
+          <span className={`tabular-nums ${MUTED}`}>{row.acres} ac</span>
         )}
         {row.standing === undefined ? null : (
           <span className={`ml-auto tabular-nums ${MUTED}`}>
@@ -210,18 +225,30 @@ function SelectedCounterparty({
         }
       >
         {row.standing === undefined ? null : (
-          <MetricGauge
-            label="Standing"
-            value={row.standing}
-            unit="/100"
-            tone={
-              row.standing < 35
-                ? 'danger'
-                : row.standing < 65
-                  ? 'warning'
-                  : 'success'
-            }
-          />
+          <>
+            <MetricGauge
+              label="Standing"
+              value={row.standing}
+              unit="/100"
+              tone={
+                row.standing < 35
+                  ? 'danger'
+                  : row.standing < 65
+                    ? 'warning'
+                    : 'success'
+              }
+            />
+            {(() => {
+              const next = nextBandThreshold(row.standing);
+              return (
+                <p className="text-[11px] text-muted-foreground">
+                  {next === undefined
+                    ? 'Top band reached.'
+                    : `Next band: ${next.band} at ${next.at} - higher bands unlock better terms.`}
+                </p>
+              );
+            })()}
+          </>
         )}
         <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs">
           {standingLines.map((line) => (
@@ -410,6 +437,14 @@ export function CounterpartyPanel({
       : undefined;
   const causes =
     selected === undefined ? [] : counterpartyCauses(community, selected.id);
+  const complaintDeltaFor = (id: string): number | undefined => {
+    const entries = counterpartyCauses(community, id).filter(
+      (cause) => cause.source === 'complaint' && cause.delta !== undefined,
+    );
+    return entries.length === 0
+      ? undefined
+      : entries[entries.length - 1]?.delta;
+  };
 
   return (
     <Card size="sm">
@@ -463,6 +498,9 @@ export function CounterpartyPanel({
                         key={`${row.kind}:${row.id}`}
                         row={row}
                         active={selected?.id === row.id}
+                        {...(complaintDeltaFor(row.id) === undefined
+                          ? {}
+                          : { complaintDelta: complaintDeltaFor(row.id) })}
                         onPick={() => setSelected(row)}
                       />
                     ))}

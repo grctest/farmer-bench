@@ -804,6 +804,24 @@ export function rotationHint(
         ? 'canola gets no +2% legume rotation quality credit'
         : `legume N credit possible${creditSuffix}`;
   }
+  const previousHostsSclerotinia =
+    normalized === 'sunflower' ||
+    normalized === 'drybean' ||
+    normalized === 'canola' ||
+    normalized === 'sunflowerflowers' ||
+    normalized === 'cutflowers';
+  const currentHostsSclerotinia =
+    current !== undefined &&
+    (normalizeCrop(current) === 'sunflower' ||
+      normalizeCrop(current) === 'drybean' ||
+      normalizeCrop(current) === 'canola' ||
+      normalizeCrop(current) === 'sunflowerflowers' ||
+      normalizeCrop(current) === 'cutflowers');
+  if (previousHostsSclerotinia && currentHostsSclerotinia) {
+    const sclerotinia =
+      'sclerotinia host follows a sclerotinia host - rotate away for 2 years';
+    note = note === undefined ? sclerotinia : `${note}; ${sclerotinia}`;
+  }
   return { after: previous, ...(note === undefined ? {} : { note }) };
 }
 
@@ -1078,6 +1096,8 @@ export interface HarvestReadiness {
   };
   /** Field-side Fusarium/DON risk percent for barley, when published. */
   readonly donRiskPct?: number;
+  /** Settlement shatter-loss share (percent) from the harvest explain block. */
+  readonly shatterLossPct?: number;
 }
 
 export function harvestReadiness(
@@ -1121,6 +1141,16 @@ export function harvestReadiness(
   const haircutGrade = textIn(haircutRecord, ['grade']);
   const haircutRain = numberIn(haircutRecord, ['rainDamagePct']);
   const donRiskPct = numberIn(explain, ['donRiskPct']);
+  const shatterLimiter = (Array.isArray(explain['yieldLimiters'])
+    ? explain['yieldLimiters']
+    : []
+  )
+    .map(asRecord)
+    .find((entry) => entry['factor'] === 'shatter-loss');
+  const shatterLossPct =
+    shatterLimiter === undefined
+      ? undefined
+      : numberIn(shatterLimiter, ['magnitudePct']);
   const harvestHaircut =
     haircutValueFactor === undefined ||
     haircutQuantityFactor === undefined ||
@@ -1248,6 +1278,11 @@ export function harvestReadiness(
       `Fusarium/DON risk ${round(donRiskPct)}% at harvest; a high reading rejects malting barley to sample.`,
     );
   }
+  if (shatterLossPct !== undefined && shatterLossPct > 0) {
+    reasons.push(
+      `Grain-set shatter loss ${round(shatterLossPct)}% of yield from the engine harvest explain block.`,
+    );
+  }
 
   if (stage === undefined && gddFraction === undefined) {
     reasons.push('No stage or GDD reported for this field.');
@@ -1258,6 +1293,7 @@ export function harvestReadiness(
     reasons,
     ...(harvestHaircut === undefined ? {} : { harvestHaircut }),
     ...(donRiskPct === undefined ? {} : { donRiskPct }),
+    ...(shatterLossPct === undefined ? {} : { shatterLossPct }),
     ...(moisturePct === undefined
       ? {}
       : {

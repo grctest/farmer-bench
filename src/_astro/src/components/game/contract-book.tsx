@@ -754,13 +754,21 @@ type RowAria = {
   role: 'listitem';
 };
 
+function relationshipBand(score: number): string {
+  if (score >= 75) return 'strong';
+  if (score >= 50) return 'fair';
+  return 'strained';
+}
+
 function NegotiationSessionCard({
   session,
+  sessionCount,
   onOpenTool,
   style,
   ariaAttributes,
 }: {
   session: NegotiationSessionView;
+  sessionCount?: number;
   onOpenTool?: (tool: string, prefill?: Record<string, unknown>) => void;
   style?: CSSProperties;
   ariaAttributes?: RowAria;
@@ -845,11 +853,14 @@ function NegotiationSessionCard({
           : ` · expires ${cropDay(session.expiresYearIndex ?? 0, session.expiresDay)}`}
         {session.relationshipScore === undefined
           ? ''
-          : ` · relationship ${session.relationshipScore}/100${
+          : ` · relationship ${session.relationshipScore}/100 (${relationshipBand(session.relationshipScore)})${
               session.relationshipFactor === undefined
                 ? ''
-                : ` (${session.relationshipFactor}× pricing factor)`
+                : ` · ${session.relationshipFactor}× pricing factor`
             }`}
+        {sessionCount === undefined || sessionCount <= 1
+          ? ''
+          : ` · ${sessionCount} sessions`}
       </p>
       {session.tradeBlock === undefined ? null : (
         <p className="mt-0.5 text-[10px] text-destructive">
@@ -982,9 +993,13 @@ function NegotiationSessionRow({
 }: RowComponentProps<NegotiationRowProps>) {
   const session = sessions[index];
   if (session === undefined) return null;
+  const sessionCount = sessions.filter(
+    (entry) => entry.counterpartyId === session.counterpartyId,
+  ).length;
   return (
     <NegotiationSessionCard
       session={session}
+      sessionCount={sessionCount}
       style={style}
       ariaAttributes={ariaAttributes}
       {...(onOpenTool === undefined ? {} : { onOpenTool })}

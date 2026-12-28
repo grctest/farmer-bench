@@ -577,6 +577,26 @@ describe('payroll deadline and withheld pay', () => {
     expect(payrollDeadline([{ kind: 'payroll' }])).toBeUndefined();
   });
 
+  test('carries the published union-rep hold', () => {
+    const row = payrollDeadline([
+      {
+        kind: 'payroll',
+        daysUntil: 3,
+        amountCents: 90_000,
+        unionHold: {
+          code: 'ADVICE_EXPIRED',
+          reason: 'union-rep advice is stale; rebook',
+          enablingTool: 'manage_consultation',
+        },
+      },
+    ]);
+    expect(row?.unionHold).toEqual({
+      code: 'ADVICE_EXPIRED',
+      reason: 'union-rep advice is stale; rebook',
+      enablingTool: 'manage_consultation',
+    });
+  });
+
   test('sums withheld and accrued pay and keeps the worst overdue days', () => {
     expect(
       payrollHold([

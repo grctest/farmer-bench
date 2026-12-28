@@ -1,5 +1,6 @@
 import type { PreviewResult } from '@/api/types.ts';
 import { PreviewResults } from '@/components/play/preview-results';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   Card,
@@ -9,7 +10,8 @@ import {
   CardTitle,
 } from '@/components/ui/card';
 import type { GamePlan } from '@/game/plan';
-import { planCallCount, planRounds } from '@/game/plan';
+import { planCallCount, planPreviewTotals, planRounds } from '@/game/plan';
+import { money } from '@/lib/format';
 
 // @lat: [[web-client#Web client#Components#Plan tray]]
 export function PlanTray({
@@ -122,6 +124,48 @@ export function PlanTray({
             Clear
           </Button>
         </div>
+        {(() => {
+          const totals = planPreviewTotals(preview);
+          if (totals === undefined) return null;
+          return (
+            <p className="text-xs text-muted-foreground">
+              Batch preview: {totals.ok} ok
+              {totals.failed > 0 ? ` · ${totals.failed} failed` : ''}
+              {totals.acres === undefined ? '' : ` · ${totals.acres} acres`}
+              {totals.costCents === undefined
+                ? ''
+                : ` · ${money(totals.costCents)} cost`}
+            </p>
+          );
+        })()}
+        {preview.length === 0 ? null : (
+          <>
+            <ul
+              className="flex flex-wrap gap-1"
+              aria-label="Plan step verdicts"
+            >
+              {preview.map((result, index) => (
+                <li key={`${result.name}-${index}`}>
+                  <Badge
+                    variant={result.ok ? 'outline' : 'destructive'}
+                    title={result.message}
+                  >
+                    {result.name} · {result.ok ? 'allowed' : 'blocked'}
+                  </Badge>
+                </li>
+              ))}
+            </ul>
+            {preview.some((result) => !result.ok) ? (
+              <p className="text-xs text-destructive">
+                Blocked steps:{' '}
+                {preview
+                  .filter((result) => !result.ok)
+                  .map((result) => result.name)
+                  .join(', ')}
+              </p>
+            ) : null}
+          </>
+        )}
         <PreviewResults results={preview} />
       </CardContent>
     </Card>

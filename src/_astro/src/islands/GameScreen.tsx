@@ -15,7 +15,11 @@ import { pushToast } from '@/components/common/toast-store';
 import { AchievementsPanel } from '@/components/game/achievements-panel';
 import { ActionDialog } from '@/components/game/action-dialog';
 import { ActionDock } from '@/components/game/action-dock';
-import { boundaryReceiptLines, SleepDialog } from '@/components/game/day-clock';
+import {
+  boundaryReceiptLines,
+  clampSleepDays,
+  SleepDialog,
+} from '@/components/game/day-clock';
 import { DayRecapDialog } from '@/components/game/day-recap-dialog';
 import { FarmBoard, type FarmSelection } from '@/components/game/farm-board';
 import { FarmDesk } from '@/components/game/farm-desk';
@@ -65,7 +69,11 @@ import {
 } from '@/game/action-catalog';
 import { apiaryHives, apiarySummary } from '@/game/apiary-plan';
 import { crestTint, seasonRank } from '@/game/cosmetics';
-import { nearestDeadline, urgentDeadlineCount } from '@/game/deadline-pin';
+import {
+  lastActionableDay,
+  nearestDeadline,
+  urgentDeadlineCount,
+} from '@/game/deadline-pin';
 import { clearDraft, loadDraft, saveDraft } from '@/game/drafts';
 import {
   computeFarmDelta,
@@ -74,7 +82,9 @@ import {
   snapshotFromContext,
 } from '@/game/feedback';
 import { actionHint } from '@/game/hints';
+import { ignoredArgNotes } from '@/game/journal-lines';
 import { juiceClass, juiceLevel } from '@/game/juice';
+import { wakeAlertRows } from '@/game/wake-card';
 import {
   appendJournal,
   explainCode,
@@ -139,6 +149,38 @@ const SESSION_EVENTS = [
   'stream_closed',
 ] as const;
 
+/**
+ * The night card's queue line, from the published logistics desk counts. An
+ * empty queue says so explicitly instead of leaving the player to guess.
+ */
+export function nightQueueLine(
+  logistics:
+    | {
+        readonly workOrderCount?: number;
+        readonly queuedWorkOrders?: number;
+        readonly pausedWorkOrders?: number;
+        readonly pendingDeliveries?: number;
+      }
+    | undefined,
+): string | undefined {
+  if (logistics === undefined) return undefined;
+  const queued = logistics.queuedWorkOrders;
+  const total = logistics.workOrderCount;
+  if (queued === undefined || total === undefined) return undefined;
+  const paused = logistics.pausedWorkOrders ?? 0;
+  const deliveries = logistics.pendingDeliveries ?? 0;
+  if (queued === 0 && total === 0 && paused === 0 && deliveries === 0) {
+    return 'Nothing queued for tonight - no work orders or deliveries are waiting.';
+  }
+  return `Tonight: ${queued} work order${queued === 1 ? '' : 's'} queued${
+    paused > 0 ? ` · ${paused} paused` : ''
+  }${
+    deliveries > 0
+      ? ` · ${deliveries} deliver${deliveries === 1 ? 'y' : 'ies'} pending`
+      : ''
+  }.`;
+}
+
 function GameScreenInner() {
   const [sessionId, setSessionId] = useState<string | undefined>();
   const [detail, setDetail] = useState<SessionDetail | undefined>();
@@ -163,6 +205,9 @@ function GameScreenInner() {
   >();
   const [recapOpen, setRecapOpen] = useState(false);
   const [sleepOpen, setSleepOpen] = useState(false);
+  const [sleepReceipt, setSleepReceipt] = useState<
+    { requestedDays: number; days: number; pinned: boolean } | undefined
+  >();
   const [recapScore, setRecapScore] = useState<FarmScoreView | undefined>();
   const shownRecaps = useRef<Set<string>>(new Set());
   const [onboardingOpen, setOnboardingOpen] = useState(false);
@@ -192,6 +237,15 @@ function GameScreenInner() {
     scouted: false,
     bees: false,
     pond: false,
+    irrigated: false,
+    grazed: false,
+    responded: false,
+    cooled: false,
+    eqip: false,
+    digester: false,
+    tractor: false,
+    varietyCompared: false,
+    populationSet: false,
   });
   const [farmName, setFarmName] = useState('Sunrise Acres');
   const devMode = useStore(devModeStore);
@@ -502,9 +556,9 @@ function GameScreenInner() {
     return 'product';
   })();
 
-  const useToolByName = (name: string): void => {
+  const useToolByName = (name: string, targetId?: string): void => {
     const action = actions.find((entry) => entry.toolName === name);
-    if (action !== undefined) openAction(action);
+    if (action !== undefined) openAction(action, {}, targetId);
   };
 
   const startFarm = (body: CreateSessionRequest, name: string): void => {
@@ -542,12 +596,15 @@ function GameScreenInner() {
         lines:
           result.results.length === 0
             ? [explainCode(result.code)]
-            : result.results.map((entry) => {
+            : result.results.map((entry, index) => {
                 const ignored =
                   entry.ignoredArgs === undefined ||
                   entry.ignoredArgs.length === 0
                     ? ''
-                    : ` (the farm ignored: ${entry.ignoredArgs.join(', ')})`;
+                    : ` (the farm ignored: ${ignoredArgNotes(
+                        entry.ignoredArgs,
+                        (calls[index]?.args ?? {}) as Record<string, unknown>,
+                      )})`;
                 return `${entry.name === undefined ? 'action' : toolCapabilityLabel(entry.name)}: ${explainCode(
                   entry.code,
                 )}${entry.message === undefined ? '' : ` - ${entry.message}`}${ignored}`;
@@ -731,9 +788,11 @@ function GameScreenInner() {
   const advance = (to: 'phase' | 'day'): void => {
     if (sessionId === undefined || busy) return;
     setSleepOpen(false);
+    setSleepReceipt(undefined);
     void act(async () => {
       const response = await api.advanceSession(sessionId, to);
       setLastResult(response.result);
+      playSfx('phase');
       await refresh(sessionId);
     });
   };
@@ -743,6 +802,7 @@ function GameScreenInner() {
     interrupt: 'critical' | 'none',
   ): void => {
     if (sessionId === undefined || context === undefined || busy) return;
+    const clamped = clampSleepDays(context, requestedDays);
     void act(async () => {
       const calls: BatchCall[] = withCallIds(
         [
@@ -763,6 +823,11 @@ function GameScreenInner() {
         calls,
         'other',
       );
+      setSleepReceipt({
+        requestedDays,
+        days: clamped.days,
+        pinned: clamped.pinned,
+      });
       await refresh(sessionId);
       // Close only after the sleep resolves, so a failed request keeps the
       // dialog and its entered values instead of silently discarding them.
@@ -853,8 +918,46 @@ function GameScreenInner() {
             : { cashDeltaCents: farmDelta.cashDeltaCents })}
           onAdvancePhase={() => advance('phase')}
           onSleep={() => setSleepOpen(true)}
-          receipt={boundaryReceiptLines(farmDelta, context.nightClose)}
+          receipt={boundaryReceiptLines(
+            farmDelta,
+            context.nightClose,
+            sleepReceipt,
+          )}
         />
+      )}
+
+      {sleepReceipt === undefined || context === undefined ? null : (
+        <section
+          aria-label="Wake card"
+          className="rounded border bg-background p-2 text-xs"
+        >
+          <p className="font-medium">
+            You woke on day {context.session.day}
+          </p>
+          {(() => {
+            const rows = wakeAlertRows(context.alerts, context.session.day);
+            if (rows.length === 0) {
+              return (
+                <p className="text-muted-foreground">No alerts waiting.</p>
+              );
+            }
+            return (
+              <ul className="space-y-0.5">
+                {rows.map((row) => (
+                  <li key={row.id}>
+                    {row.message}
+                    {row.source === undefined ? '' : ` · ${row.source}`}
+                    {row.severity === undefined ? '' : ` · ${row.severity}`}
+                    {row.day === undefined ? '' : ` · day ${row.day}`}
+                    {row.enablingTool === undefined
+                      ? ''
+                      : ` · ${row.enablingTool}`}
+                  </li>
+                ))}
+              </ul>
+            );
+          })()}
+        </section>
       )}
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-xs text-muted-foreground">
@@ -959,6 +1062,28 @@ function GameScreenInner() {
                 </button>
               );
             })()}
+        {context === undefined
+          ? null
+          : (() => {
+              const lastDay = lastActionableDay(
+                pinnedDeadline,
+                context.session.day,
+              );
+              return lastDay === undefined ? null : (
+                <span className="text-[11px] text-muted-foreground">
+                  Last day to act: day {lastDay}
+                </span>
+              );
+            })()}
+        {pinnedDeadline === undefined ||
+        !(
+          pinnedDeadline.severity === 'critical' ||
+          pinnedDeadline.late === true
+        ) ? null : (
+          <span role="alert" className="text-[11px] text-destructive">
+            Severe deadline: {titleCase(pinnedDeadline.kind)}
+          </span>
+        )}
         <button
           type="button"
           className="fb-focus ml-auto rounded text-destructive hover:underline disabled:opacity-50"
@@ -980,6 +1105,12 @@ function GameScreenInner() {
                     Changes wait until morning. Reads, previews and the journal
                     stay open.
                   </p>
+                  {(() => {
+                    const line = nightQueueLine(context.desks?.logistics);
+                    return line === undefined ? null : (
+                      <p className="text-xs text-muted-foreground">{line}</p>
+                    );
+                  })()}
                   {(() => {
                     const locked = actions
                       .filter(
@@ -1046,6 +1177,21 @@ function GameScreenInner() {
                   herds={view?.herds ?? []}
                   buildings={view?.buildings ?? []}
                   apiary={apiary}
+                  {...(view?.orchard === undefined
+                    ? {}
+                    : { orchard: view.orchard })}
+                  {...(view?.power === undefined
+                    ? {}
+                    : { power: view.power })}
+                  {...(view?.machines === undefined
+                    ? {}
+                    : { machines: view.machines })}
+                  {...(view?.nursery === undefined
+                    ? {}
+                    : { nursery: view.nursery })}
+                  {...(view?.neighbours === undefined
+                    ? {}
+                    : { neighbours: view.neighbours })}
                   {...(context.calendar === undefined
                     ? {}
                     : { season: context.calendar.season })}
@@ -1055,6 +1201,26 @@ function GameScreenInner() {
                   onSelect={(kind, id) => setSelection({ kind, id })}
                   onOpenApiary={() => {
                     setOfficeFocus({ tab: 'apiary' });
+                    setOfficeOpen(true);
+                  }}
+                  onOpenOrchard={() => {
+                    setOfficeFocus({ tab: 'perennial' });
+                    setOfficeOpen(true);
+                  }}
+                  onOpenPower={() => {
+                    setOfficeFocus({ tab: 'equipment' });
+                    setOfficeOpen(true);
+                  }}
+                  onOpenMachines={() => {
+                    setOfficeFocus({ tab: 'equipment' });
+                    setOfficeOpen(true);
+                  }}
+                  onOpenNursery={() => {
+                    setOfficeFocus({ tab: 'fields' });
+                    setOfficeOpen(true);
+                  }}
+                  onOpenNeighbours={() => {
+                    setOfficeFocus({ tab: 'neighbours' });
                     setOfficeOpen(true);
                   }}
                 />
@@ -1087,6 +1253,7 @@ function GameScreenInner() {
                   }
                   openAction(action);
                 }}
+                onOpenToolIndex={() => setToolIndexOpen(true)}
               />
             </div>
 
@@ -1311,6 +1478,10 @@ function GameScreenInner() {
         onOpenToolIndex={() => {
           setOfficeOpen(false);
           setToolIndexOpen(true);
+        }}
+        onOpenTool={(tool, targetId) => {
+          setOfficeOpen(false);
+          useToolByName(tool, targetId);
         }}
         onClose={() => {
           setOfficeOpen(false);

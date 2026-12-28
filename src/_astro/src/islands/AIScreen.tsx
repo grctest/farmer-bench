@@ -6,7 +6,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { match } from 'ts-pattern';
 import { api } from '@/api/client';
-import { $config, $jobs, $runs } from '@/api/queries';
+import { $catalog, $config, $jobs, $runs } from '@/api/queries';
 import type {
   JobEvent,
   JobProgressView,
@@ -34,6 +34,7 @@ import {
 } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { useEventStream } from '@/hooks/use-event-stream';
+import { catalogProvenanceLine } from '@/game/catalog-provenance';
 import { useStore } from '@/hooks/use-store';
 import { parseJobsQuery, serializeJobsQuery } from '@/lib/route-query';
 
@@ -62,6 +63,7 @@ function AIScreenInner() {
   const jobs = useStore($jobs);
   const runs = useStore($runs);
   const config = useStore($config);
+  const catalog = useStore($catalog);
   const [selectedJobId, setSelectedJobId] = useState<string | undefined>();
   const [job, setJob] = useState<JobView | undefined>();
   const [logs, setLogs] = useState<LogLine[]>([]);
@@ -440,6 +442,26 @@ function AIScreenInner() {
           <Badge variant="outline">{aiRuns.length} recent AI runs</Badge>
         </div>
       </div>
+
+      {catalog.data === undefined ? null : (
+        <section
+          aria-label="Catalog provenance"
+          className="text-xs text-muted-foreground"
+        >
+          <span className="font-medium text-foreground">
+            Catalog provenance
+          </span>{' '}
+          <span
+            className="font-mono"
+            title={catalog.data.contentHash}
+          >
+            {catalogProvenanceLine({
+              contentHash: catalog.data.contentHash,
+              counts: catalog.data.counts,
+            }) ?? 'provenance not published'}
+          </span>
+        </section>
+      )}
 
       {config.error === undefined ? null : (
         <div className="space-y-2 rounded border border-destructive/40 p-3 text-sm">

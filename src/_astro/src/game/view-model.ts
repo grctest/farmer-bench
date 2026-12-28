@@ -2,6 +2,7 @@ import type { UnknownRecord } from 'type-fest';
 import type { TurnContext } from '@/api/types.ts';
 import { money } from '@/lib/format';
 import { fieldRisk, type RiskAuthority } from './crop-plan';
+import { powerAssets, powerSummary } from './power-plan';
 import { sensorRows } from './sensor-plan';
 
 // @lat: [[web-client#Web client#Game logic#Farm view model]]
@@ -140,6 +141,38 @@ export function healthBand(
   return 'good';
 }
 
+export interface OrchardTile {
+  readonly blocks: number;
+  readonly bearing: number;
+  /** Blocks not yet bearing: the establishing stage. */
+  readonly establishing: number;
+}
+
+export interface PowerTile {
+  readonly assets: number;
+  readonly totalKw?: number;
+  readonly fuelL?: number;
+  readonly fuelPct?: number;
+  readonly backupCount: number;
+}
+
+export interface NurseryTile {
+  readonly batches: number;
+  readonly ready: number;
+}
+
+export interface MachineTile {
+  /** Machines still on order (available day ahead of the clock). */
+  readonly ordered: number;
+  /** Machines on the farm (delivered or without an available day). */
+  readonly delivered: number;
+}
+
+export interface NeighbourTile {
+  readonly count: number;
+  readonly averageStanding?: number;
+}
+
 export interface FarmView {
   readonly day: number;
   readonly yearIndex: number;
@@ -152,6 +185,16 @@ export interface FarmView {
   readonly fields: readonly FieldTile[];
   readonly herds: readonly HerdTile[];
   readonly buildings: readonly BuildingTile[];
+  /** Perennial block count and how many are bearing, from the field blocks. */
+  readonly orchard?: OrchardTile;
+  /** Power asset summary (count, capacity, fuel, backups) from the records. */
+  readonly power?: PowerTile;
+  /** Machine counts: ordered (awaiting delivery) and delivered. */
+  readonly machines?: MachineTile;
+  /** Nursery batch count and how many are ready, from the transplant desk. */
+  readonly nursery?: NurseryTile;
+  /** Neighbour count and average standing, from the community slice. */
+  readonly neighbours?: NeighbourTile;
   readonly weather?: {
     readonly today?: string;
     readonly lowC?: number;
@@ -328,6 +371,65 @@ export function buildFarmView(
 ): FarmView | undefined {
   if (context === undefined) return undefined;
   const weather = asRecord(context.weather.today);
+  const orchard = (() => {
+    const blocks = (context.fields ?? [])
+      .map((raw) => asRecord(asRecord(raw)['perennialBlock']))
+      .filter((block) => Object.keys(block).length > 0);
+    if (blocks.length === 0) return undefined;
+    const bearing = blocks.filter(
+      (block) => block['yearsToBearing'] === 0,
+    ).length;
+    return {
+      blocks: blocks.length,
+      bearing,
+      establishing: blocks.length - bearing,
+    };
+  })();
+  const power = (() => {
+    const assets = powerAssets(
+      context.machines ?? [],
+      context.records ?? [],
+    );
+    if (assets.length === 0) return undefined;
+    const summary = powerSummary(assets);
+    return { assets: assets.length, ...summary };
+  })();
+  const nursery = (() => {
+    const transplants = context.desks?.transplants;
+    if (transplants === undefined) return undefined;
+    return {
+      batches: transplants.batchCount,
+      ready: transplants.readyBatches,
+    };
+  })();
+  const machines = (() => {
+    const list = context.machines ?? [];
+    if (list.length === 0) return undefined;
+    const day = context.session.day;
+    const ordered = list.filter(
+      (machine) =>
+        machine.availableDay !== undefined && machine.availableDay > day,
+    ).length;
+    return { ordered, delivered: list.length - ordered };
+  })();
+  const neighbours = (() => {
+    const list = context.desks?.community?.neighbours;
+    if (list === undefined || list.length === 0) return undefined;
+    const standings = list
+      .map((entry) => entry.standing)
+      .filter((value): value is number => typeof value === 'number');
+    const averageStanding =
+      standings.length === 0
+        ? undefined
+        : Math.round(
+            standings.reduce((total, value) => total + value, 0) /
+              standings.length,
+          );
+    return {
+      count: list.length,
+      ...(averageStanding === undefined ? {} : { averageStanding }),
+    };
+  })();
   return {
     day: context.session.day,
     yearIndex: context.session.yearIndex,
@@ -342,6 +444,11 @@ export function buildFarmView(
     fields: fieldTiles(context),
     herds: herdTiles(context),
     buildings: buildingTiles(context),
+    ...(orchard === undefined ? {} : { orchard }),
+    ...(power === undefined ? {} : { power }),
+    ...(machines === undefined ? {} : { machines }),
+    ...(nursery === undefined ? {} : { nursery }),
+    ...(neighbours === undefined ? {} : { neighbours }),
     weather: {
       ...(typeof weather['meteorologicalSeason'] === 'string'
         ? { today: weather['meteorologicalSeason'] }

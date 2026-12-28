@@ -57,24 +57,39 @@ type ShopProduct = {
   readonly stockQuantity?: number;
 };
 
+type ProductShockView = NonNullable<
+  NonNullable<NonNullable<TurnContext['desks']>['market']>['supplyShocks']
+>[number];
+
 type DealerMachine = NonNullable<
   NonNullable<NonNullable<TurnContext['desks']>['equipment']>['dealerMachines']
 >[number];
 
 type ProductRowProps = {
   products: readonly ShopProduct[];
+  shocks?: readonly ProductShockView[];
   onOrder: (productId: string) => void;
 };
 
 function ProductRow({
   index,
   products,
+  shocks,
   onOrder,
   style,
   ariaAttributes,
 }: RowComponentProps<ProductRowProps>) {
   const product = products[index];
   if (product === undefined) return null;
+  const category = product.category.toLowerCase();
+  const productShocks = (shocks ?? []).filter(
+    (shock) =>
+      shock.affectedProductIds?.includes(product.id) === true ||
+      shock.affectedProductCategories?.some(
+        (entry) => entry.toLowerCase() === category,
+      ) === true ||
+      shock.category.toLowerCase() === category,
+  );
   return (
     <li
       {...ariaAttributes}
@@ -95,6 +110,17 @@ function ProductRow({
             ? ''
             : ` · on farm ${product.stockQuantity}${product.unit === undefined ? '' : ` ${product.unit}`}`}
         </p>
+        {productShocks.length === 0 ? null : (
+          <p className="text-xs text-destructive">
+            Supply shock:{' '}
+            {productShocks
+              .map(
+                (shock) =>
+                  `${shock.category}${shock.priceMultiplier === undefined ? '' : ` ×${shock.priceMultiplier}`}`,
+              )
+              .join(', ')}
+          </p>
+        )}
       </div>
       <Button
         size="sm"
@@ -765,6 +791,9 @@ export function ShopDialog({
               rowComponent={ProductRow}
               rowProps={{
                 products: shown,
+                ...(context.desks?.market?.supplyShocks === undefined
+                  ? {}
+                  : { shocks: context.desks.market.supplyShocks }),
                 onOrder: (productId) =>
                   onChoose('order-input', { [orderProductKey]: productId }),
               }}

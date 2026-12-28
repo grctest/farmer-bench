@@ -21,6 +21,7 @@ import {
 } from '../../../../farmbench/catalog/seed-populations.ts';
 import { absoluteRunDay } from '../../../../farmbench/core/calendar.ts';
 import { enterpriseCapabilityReport } from '../../../../farmbench/engine/active-domains.ts';
+import { standingRating } from '../../../../farmbench/engine/advisories.ts';
 import {
   SEASON_ANCILLARY_CAP_CENTS,
   seasonAncillaryRemainingCents,
@@ -158,6 +159,8 @@ import { fsaPlantedAcresForCrop } from '../../../../farmbench/engine/programs.ts
 import {
   leafWetnessHours,
   pestCropValueCentsPerAcre,
+  pestScoutingAccumulatedPressure,
+  profileForCropState,
 } from '../../../../farmbench/engine/pests.ts';
 import { eventMagnitude } from '../../../../farmbench/engine/events-breadth.ts';
 import {
@@ -717,6 +720,7 @@ const ELEVATOR_SLOT_KEYS = [
   'farmBookedUnits',
   'availableUnits',
   'ownerId',
+  'owners',
   'queueWaitDays',
   'queueWaitHours',
 ] as const;
@@ -827,6 +831,8 @@ const STORAGE_LOT_KEYS = [
   'fieldId',
   'zoneId',
   'cutNumber',
+  'quarantined',
+  'holdReason',
   'provisional',
   'provisionalConstantId',
   'provisionalHaircutPct',
@@ -1482,6 +1488,12 @@ function settlementReceiptBoardView(
       ...(settlement.deductionsCents === undefined
         ? {}
         : { deductionsCents: settlement.deductionsCents }),
+      ...(settlement.appliedGrade === undefined
+        ? {}
+        : { appliedGrade: settlement.appliedGrade }),
+      ...(settlement.harvestGrade === undefined
+        ? {}
+        : { harvestGrade: settlement.harvestGrade }),
     }));
   const itemized = receipts.some((receipt) => receipt.lines !== undefined);
   return {
@@ -1719,6 +1731,7 @@ function salesView(
       'exportMeterKwh',
       'tariffCentsPerKwh',
       'creditCents',
+      'exportSharePct',
       'digesterAnnualRevenueCents',
       'enablingTool',
     ]);
@@ -2190,6 +2203,9 @@ const PROCESSING_LINE_KEYS = [
   'salePriceCentsPerKg',
   'inputProductId',
   'capitalCents',
+  'labourMinutesPerKg',
+  'energyCentsPerKg',
+  'labourCentsPerMinute',
 ] as const;
 const PROCESSING_BATCH_KEYS = [
   'id',
@@ -2239,6 +2255,7 @@ const LINE_PROFILE_KEYS = [
   'inputProductId',
   'labourMinutesPerKg',
   'energyCentsPerKg',
+  'labourCentsPerMinute',
 ] as const;
 
 /** Value-added slice: lines with remaining capacity, dated batches, finished goods. */
@@ -2836,6 +2853,17 @@ function insuranceDeskView(
         ...(policy.claimLossDay === undefined
           ? {}
           : { claimLossDay: policy.claimLossDay }),
+        ...(policy.claimReportedDay === undefined ||
+        policy.claimLossDay === undefined
+          ? {}
+          : {
+              claimNoticeHoursLeft: Math.max(
+                0,
+                (CROP_CLAIM_NOTICE_DAYS -
+                  (policy.claimReportedDay - policy.claimLossDay)) *
+                  24,
+              ),
+            }),
         ...(policy.claimYearIndex === undefined
           ? {}
           : { claimYearIndex: policy.claimYearIndex }),
@@ -2907,6 +2935,7 @@ function insuranceDeskView(
     ),
     adjusterHoldDays: CROP_ADJUSTER_HOLD_DAYS,
     claimNoticeDays: CROP_CLAIM_NOTICE_DAYS,
+    claimNoticeHours: CROP_CLAIM_NOTICE_DAYS * 24,
   };
 }
 
@@ -4407,6 +4436,9 @@ function infrastructureDeskView(
       ),
       forecastMinC: numberOr(winterisation['forecastMinC'], 0),
       freezeRiskTonight: winterisation['freezeRiskTonight'] === true,
+      ...(str(winterisation['exposureBand']) === undefined
+        ? {}
+        : { exposureBand: str(winterisation['exposureBand']) }),
       basis: str(winterisation['basis']) ?? 'advisory-forecast',
       settlementInput: winterisation['settlementInput'] === true,
       projectedFields: stringList(winterisation['projectedFields']),
@@ -5708,11 +5740,74 @@ function forecastCalibrationView(
 function upkeepView(raw: unknown): UpkeepDeskView | undefined {
   const upkeep = asRecord(raw);
   if (Object.keys(upkeep).length === 0) return undefined;
+  const debtPointsByCategory = asRecord(upkeep['debtPointsByCategory']);
+  const deferredItems = asArray(upkeep['deferredItems'])
+    .slice(0, MAX_DESK_ARRAY)
+    .flatMap((entry) => {
+      const item = asRecord(entry);
+      const id = str(item['id']);
+      const kind = str(item['kind']);
+      const category = str(item['category']);
+      if (id === undefined || kind === undefined || category === undefined) {
+        return [];
+      }
+      return [
+        {
+          id,
+          kind,
+          category,
+          ...(typeof item['dueStartDay'] === 'number'
+            ? { dueStartDay: item['dueStartDay'] }
+            : {}),
+          ...(typeof item['dueEndDay'] === 'number'
+            ? { dueEndDay: item['dueEndDay'] }
+            : {}),
+          ...(typeof item['deferredFromDay'] === 'number'
+            ? { deferredFromDay: item['deferredFromDay'] }
+            : {}),
+          ...(typeof item['debtPoints'] === 'number'
+            ? { debtPoints: item['debtPoints'] }
+            : {}),
+          ...(typeof item['consequenceIfDeferred'] === 'string'
+            ? { consequenceIfDeferred: item['consequenceIfDeferred'] }
+            : {}),
+        },
+      ];
+    });
   return {
     itemCount: numberOr(upkeep['itemCount'], 0),
     dueCount: numberOr(upkeep['dueCount'], 0),
     deferredCount: numberOr(upkeep['deferredCount'], 0),
     debtProxyCents: numberOr(upkeep['debtProxyCents'], 0),
+    ...(deferredItems.length === 0 ? {} : { deferredItems }),
+    ...(typeof upkeep['debtPoints'] === 'number'
+      ? { debtPoints: upkeep['debtPoints'] }
+      : {}),
+    ...(Object.keys(debtPointsByCategory).length === 0
+      ? {}
+      : {
+          debtPointsByCategory: Object.fromEntries(
+            Object.entries(debtPointsByCategory).filter(
+              (entry): entry is [string, number] =>
+                typeof entry[1] === 'number',
+            ),
+          ),
+        }),
+    ...(typeof upkeep['assetHaircutPct'] === 'number'
+      ? { assetHaircutPct: upkeep['assetHaircutPct'] }
+      : {}),
+    ...(typeof upkeep['haircutPerDebtPoint'] === 'number'
+      ? { haircutPerDebtPoint: upkeep['haircutPerDebtPoint'] }
+      : {}),
+    ...(typeof upkeep['accrualCentsYtd'] === 'number'
+      ? { accrualCentsYtd: upkeep['accrualCentsYtd'] }
+      : {}),
+    ...(typeof upkeep['accrualCapCents'] === 'number'
+      ? { accrualCapCents: upkeep['accrualCapCents'] }
+      : {}),
+    ...(typeof upkeep['nextAccrualCents'] === 'number'
+      ? { nextAccrualCents: upkeep['nextAccrualCents'] }
+      : {}),
     enablingTool: str(upkeep['enablingTool']) ?? 'get_upkeep',
   };
 }
@@ -6010,6 +6105,11 @@ function buildDesks(
     }));
   putBounded('information', {
     ...asRecord(record['info']),
+    standing: standingRating({
+      cashCents: state.finance.cashCents,
+      debtCents: state.finance.debtCents,
+      operatingLineCents: state.finance.operatingLineCents,
+    }),
     ...(activeInfoSubscriptions.length === 0
       ? {}
       : { activeSubscriptions: activeInfoSubscriptions }),
@@ -6124,6 +6224,7 @@ function buildDesks(
     'sensors',
     'agritourismOfferings',
     'parcels',
+    'rentBand',
     'channels',
     'optionsContracts',
     'trainingSystems',
@@ -6435,6 +6536,9 @@ function flowerEnterpriseView(raw: unknown): FlowerEnterpriseView | undefined {
         costCents: numberOr(row['costCents'], 0),
         marginCents: numberOr(row['marginCents'], 0),
         cutCount: numberOr(row['cutCount'], 0),
+        ...(typeof row['costPerCutCents'] === 'number'
+          ? { costPerCutCents: row['costPerCutCents'] }
+          : {}),
         bunchesOnHand: numberOr(row['bunchesOnHand'], 0),
         cullBunches: numberOr(row['cullBunches'], 0),
         cullSharePct: numberOr(row['cullSharePct'], 0),
@@ -6466,6 +6570,9 @@ function flowerEnterpriseView(raw: unknown): FlowerEnterpriseView | undefined {
     cullLossCents: numberOr(flower['cullLossCents'], 0),
     costCents: numberOr(flower['costCents'], 0),
     marginCents: numberOr(flower['marginCents'], 0),
+    ...(typeof flower['costPerCutCents'] === 'number'
+      ? { costPerCutCents: flower['costPerCutCents'] }
+      : {}),
     cullSharePct: numberOr(flower['cullSharePct'], 0),
     demandCapBunches: numberOr(flower['demandCapBunches'], 0),
     settledBunches: numberOr(flower['settledBunches'], 0),
@@ -6931,6 +7038,30 @@ function pestDeskView(
       .flatMap((field) => {
         const stand = field.cropStand;
         if (stand === undefined) return [];
+        const presentProfileIds = new Set<string>();
+        for (const entry of field.scoutingHistory ?? []) {
+          if (entry.treatment?.profileId !== undefined) {
+            presentProfileIds.add(entry.treatment.profileId);
+          }
+        }
+        const scoutedPressure = pestScoutingAccumulatedPressure(
+          field.scoutingHistory ?? [],
+        );
+        if (scoutedPressure > 0) {
+          const present = profileForCropState(
+            stand.cropId,
+            {
+              weeds: scoutedPressure,
+              insects: scoutedPressure,
+              disease: scoutedPressure,
+            },
+            {
+              ...(stand.stage === undefined ? {} : { stage: stand.stage }),
+              includeProvisional: true,
+            },
+          );
+          if (present !== undefined) presentProfileIds.add(present.id);
+        }
         const rows = profiles
           .filter((profile) => (profile.cropIds ?? []).includes(stand.cropId))
           .filter(
@@ -6958,6 +7089,7 @@ function pestDeskView(
               : {
                   leafWetnessThresholdHours: profile.leafWetnessThresholdHours,
                 }),
+            ...(presentProfileIds.has(profile.id) ? { present: true } : {}),
           }));
         const cropValue = cropValueByCropId.get(stand.cropId);
         const latestScout = (field.scoutingHistory ?? []).reduce<
@@ -6987,6 +7119,9 @@ function pestDeskView(
                   ? {}
                   : { infectionPressure: stand.infectionPressure }),
                 canopySusceptibility: canopySusceptibilityForStage(stand.stage),
+                ...(stand.predictedFloweringDay === undefined
+                  ? {}
+                  : { predictedFloweringDay: stand.predictedFloweringDay }),
                 ...(latestScout === undefined
                   ? {}
                   : {
@@ -8508,6 +8643,9 @@ export function buildTurnContext(input: TurnContextInput): TurnContext {
         ...(typeof readiness['shiftHours'] === 'number'
           ? { shiftHours: readiness['shiftHours'] }
           : {}),
+        ...(typeof readiness['overtimeMultiplier'] === 'number'
+          ? { overtimeMultiplier: readiness['overtimeMultiplier'] }
+          : {}),
         ...(typeof readiness['noShowProb'] === 'number'
           ? { noShowProb: readiness['noShowProb'] }
           : {}),
@@ -8946,6 +9084,13 @@ export function buildTurnContext(input: TurnContextInput): TurnContext {
         })(),
         legumeNCreditLbAc: legumeNCreditForCrop(crop.id),
         daysToMaturity: crop.gdd.to_maturity_c_days,
+        ...(crop.base_price === null
+          ? {}
+          : {
+              referencePriceCentsPerUnit: crop.base_price.amount_cents,
+              referencePriceUnit: crop.base_price.unit,
+              referencePriceBasis: crop.base_price.basis,
+            }),
         ...(crop.yield_ceiling === null
           ? {}
           : { yieldCeiling: crop.yield_ceiling }),

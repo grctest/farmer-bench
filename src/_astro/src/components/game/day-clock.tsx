@@ -3,6 +3,7 @@ import type { TurnContext } from '@/api/types.ts';
 import { Button } from '@/components/ui/button';
 import { nearestDeadline } from '@/game/deadline-pin';
 import type { FarmDelta } from '@/game/feedback';
+import { explainCode } from '@/game/language';
 import { useFocusTrap } from '@/hooks/use-focus-trap';
 import { money } from '@/lib/format';
 
@@ -93,11 +94,29 @@ export function wakeDay(context: TurnContext, days: number): number {
  * client delta and the engine's settled day result; a line with no source is
  * omitted rather than shown as zero.
  */
+/**
+ * The requested and clamped sleep days, so the receipt can name both when the
+ * season horizon cut the request.
+ */
+export interface SleepReceiptInput {
+  readonly requestedDays: number;
+  readonly days: number;
+  readonly pinned: boolean;
+}
+
 export function boundaryReceiptLines(
   delta: FarmDelta | undefined,
   nightClose: TurnContext['nightClose'],
+  sleep?: SleepReceiptInput,
 ): string[] {
   const lines: string[] = [];
+  if (sleep !== undefined) {
+    lines.push(
+      sleep.pinned
+        ? `Sleep requested ${sleep.requestedDays} day${sleep.requestedDays === 1 ? '' : 's'}; clamped to ${sleep.days} day${sleep.days === 1 ? '' : 's'} by the season horizon.`
+        : `Slept ${sleep.days} day${sleep.days === 1 ? '' : 's'}.`,
+    );
+  }
   // nightClose is the engine's record of the previous day's settlement, so it
   // only belongs in the receipt when this refresh actually crossed a day.
   if (nightClose !== undefined && delta?.dayChanged === true) {
@@ -130,10 +149,46 @@ export function boundaryReceiptLines(
         `${delta.alertDelta > 0 ? '+' : ''}${delta.alertDelta} alert${Math.abs(delta.alertDelta) === 1 ? '' : 's'}`,
       );
     }
+    if ((delta.clearedAlerts?.length ?? 0) > 0) {
+      lines.push(
+        `Cleared alerts: ${(delta.clearedAlerts ?? [])
+          .map(
+            (entry) =>
+              `${entry.id}${entry.reason === undefined ? '' : ` (${entry.reason})`}`,
+          )
+          .join(', ')}`,
+      );
+    }
     if (delta.deadlineDelta !== 0) {
       lines.push(
         `${delta.deadlineDelta > 0 ? '+' : ''}${delta.deadlineDelta} deadline${Math.abs(delta.deadlineDelta) === 1 ? '' : 's'}`,
       );
+    }
+    if ((delta.newWorkOrderIds?.length ?? 0) > 0) {
+      lines.push(
+        `New work orders: ${(delta.newWorkOrderIds ?? []).join(', ')}`,
+      );
+    }
+    if ((delta.clearedWorkOrderIds?.length ?? 0) > 0) {
+      lines.push(
+        `Cleared work orders: ${(delta.clearedWorkOrderIds ?? []).join(', ')}`,
+      );
+    }
+    if ((delta.newDomains?.length ?? 0) > 0) {
+      lines.push(`New domains: ${(delta.newDomains ?? []).join(', ')}`);
+    }
+    if ((delta.newOpportunityIds?.length ?? 0) > 0) {
+      lines.push(
+        `New opportunities: ${(delta.newOpportunityIds ?? []).join(', ')}`,
+      );
+    }
+    if ((delta.clearedOpportunityIds?.length ?? 0) > 0) {
+      lines.push(
+        `Cleared opportunities: ${(delta.clearedOpportunityIds ?? []).join(', ')}`,
+      );
+    }
+    if (delta.changed === false) {
+      lines.push(explainCode('NOTHING_TO_SETTLE'));
     }
   }
   return lines;

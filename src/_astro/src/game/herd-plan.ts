@@ -946,6 +946,7 @@ export type SaleGateBlockId =
   | 'phi'
   | 'moisture'
   | 'sample-grade'
+  | 'don'
   | 'cooler'
   | 'vase-life'
   | 'grade'

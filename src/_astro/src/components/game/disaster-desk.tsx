@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { NotPublished, StatusCard } from '@/components/common/game-ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -186,6 +187,11 @@ export function DisasterEventCard({
   actions?: DeskProps['actions'];
   onOpenAction?: DeskProps['onOpenAction'];
 }) {
+  const [plannedAcresText, setPlannedAcresText] = useState(
+    event.acres === undefined ? '' : String(event.acres),
+  );
+  const plannedAcres =
+    plannedAcresText.trim() === '' ? undefined : Number(plannedAcresText);
   return (
     <StatusCard
       title={event.name}
@@ -251,6 +257,25 @@ export function DisasterEventCard({
               max={Math.max(1, maxAcres)}
               value={Math.min(event.acres ?? 0, maxAcres)}
             />
+            <label className="flex items-center gap-2 text-[11px]">
+              Plan acres
+              <input
+                type="number"
+                min={0}
+                max={maxAcres}
+                aria-label="Planned filed acres"
+                value={plannedAcresText}
+                onChange={(event) => setPlannedAcresText(event.target.value)}
+                className="w-20 rounded border bg-background px-1.5 py-0.5"
+              />
+              {plannedAcres !== undefined &&
+              Number.isFinite(plannedAcres) &&
+              plannedAcres > maxAcres ? (
+                <span className="text-destructive">
+                  capped at {maxAcres} ac
+                </span>
+              ) : null}
+            </label>
             <DocumentChecklist
               checklist={event.documentChecklist}
               documents={event.documents ?? []}
@@ -414,7 +439,17 @@ export function DisasterBoard({
   actions?: DeskProps['actions'];
   onOpenAction?: DeskProps['onOpenAction'];
 }) {
-  const maxAcres = view.aid[0]?.maxAcres ?? 0;
+  const aidForEvent = (event: DisasterDeskView['events'][number]) => {
+    const docs = [...(event.documents ?? []), ...event.missingDocuments]
+      .join(' ')
+      .toLowerCase();
+    return (
+      view.aid.find((aid) => docs.includes(aid.kind.toLowerCase())) ??
+      view.aid[0]
+    );
+  };
+  const maxAcresFor = (event: DisasterDeskView['events'][number]): number =>
+    aidForEvent(event)?.maxAcres ?? 0;
   return (
     <div className="space-y-4">
       <Card size="sm">
@@ -441,7 +476,7 @@ export function DisasterBoard({
                 <DisasterEventCard
                   key={event.eventId}
                   event={event}
-                  maxAcres={maxAcres}
+                  maxAcres={maxAcresFor(event)}
                   actions={actions}
                   onOpenAction={onOpenAction}
                 />

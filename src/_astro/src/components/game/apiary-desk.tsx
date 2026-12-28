@@ -718,7 +718,8 @@ function HivesTab({
       <Card>
         <CardContent className="space-y-2">
           <p className="text-sm">
-            No hives yet. Place a hive near bloom to start a forage record.
+            No hives yet. Bees are established at the apiary, not bought at
+            the livestock shop.
           </p>
           <QuickActions actions={actions} open={open} />
         </CardContent>
@@ -938,6 +939,18 @@ function BloomTab({
   );
 }
 
+/** Caution when settled rain lands on open blooms, with the published rain gate. */
+export function forageRainCaution(
+  gates: { readonly rain: number; readonly grounded: boolean },
+  precipMm: number | undefined,
+  inBloom: boolean,
+): string | undefined {
+  if (!inBloom || gates.rain >= 1) return undefined;
+  return `Rain on open blooms: rain gate ×${Math.round(gates.rain * 100)}%${
+    gates.grounded ? ' — driving rain grounds foragers' : ''
+  }${precipMm === undefined ? '' : ` (settled ${precipMm} mm)`}.`;
+}
+
 function ForageTab({
   hives,
   labelFor,
@@ -946,8 +959,7 @@ function ForageTab({
   hives: readonly ApiaryHive[];
   labelFor: (colonyId: string) => string;
   context: DeskProps['context'];
-}) {
-  const weather = forageWeather(context);
+}) {  const weather = forageWeather(context);
   const gateHive = hives.find((hive) => hive.forageGates !== undefined);
   const weatherRows = [
     {
@@ -999,6 +1011,18 @@ function ForageTab({
               {forageDecidingGate(gateHive.forageGates) ?? 'not published'}.
             </p>
           )}
+          {gateHive?.forageGates === undefined
+            ? null
+            : (() => {
+                const caution = forageRainCaution(
+                  gateHive.forageGates,
+                  weather.precipMm,
+                  gateHive.inBloom === true,
+                );
+                return caution === undefined ? null : (
+                  <p className="text-xs text-warning">{caution}</p>
+                );
+              })()}
         </CardContent>
       </Card>
       <Card>

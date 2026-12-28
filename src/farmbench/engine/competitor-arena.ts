@@ -303,6 +303,7 @@ function elevatorSlots(
         Math.min(capacityUnits - bookedUnits, mirroredFarmUnits),
       ),
       ...(owner === undefined ? {} : { ownerId: owner.ownerId }),
+      owners: ownerBookedUnits,
     };
   });
 }

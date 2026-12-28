@@ -306,6 +306,7 @@ import {
 import { disasterRecoveryView } from './disaster-recovery-view.ts';
 import {
   byproductSaleGate,
+  ENERGY_GRID_EXPORT_SHARE,
   energyWeatherSeedForState,
 } from './diversified-enterprises.ts';
 import {
@@ -475,7 +476,12 @@ import {
   HEAT_BANDS,
 } from './livestock-ration.ts';
 import { milkHoldStatus } from './livestock-reportable.ts';
-import { farmWelfare, herdWelfare } from './livestock-welfare.ts';
+import {
+  farmWelfare,
+  herdWelfare,
+  WELFARE_MINIMUM_STANDARD,
+  WELFARE_PREMIUM_FLOOR,
+} from './livestock-welfare.ts';
 import {
   AUCTION_RELIST_COST_CENTS,
   auctionHammerWithReserve,
@@ -703,6 +709,7 @@ import {
   noShowProbFor,
   SPECIALTY_TASK_REQUIREMENTS,
   TASK_KIND_SPECS,
+  TASK_OVERTIME_MULTIPLIER,
 } from './task-assignments.ts';
 import {
   stateDerivedTaxPosition,
@@ -1420,6 +1427,8 @@ export function welfareCertificationView(
     auditChancePct: definitionRow.audit_probability_pct,
     annualRecordRequirement: definitionRow.annual_record_requirement,
     transitionYears: definitionRow.transition_years,
+    minimumStandard: WELFARE_MINIMUM_STANDARD,
+    premiumFloor: WELFARE_PREMIUM_FLOOR,
     ...(application === undefined
       ? {}
       : {
@@ -2629,6 +2638,7 @@ export function buildSalesObservationSlices(
       exportMeterKwh: exportQuote.exportableKwh,
       tariffCentsPerKwh: exportQuote.tariffCentsPerKwh,
       creditCents: exportQuote.creditCents,
+      exportSharePct: Math.round(ENERGY_GRID_EXPORT_SHARE * 100),
       // Only installed digesters count; an absent digester omits the
       // revenue instead of borrowing the catalogue's nominal figure.
       ...(digesters.length === 0 ? {} : { digesterAnnualRevenueCents }),
@@ -2697,6 +2707,9 @@ export function buildSalesObservationSlices(
           acres: record.acres,
         },
         settlementQuoteCents: ecosystemSettlementCents(record, program),
+        ...(record.measurementAdvisory === true
+          ? { measurementAdvisory: true }
+          : {}),
         evidenceLogged,
         enablingTool: 'settle_ecosystem_credits',
       };
@@ -2860,6 +2873,14 @@ export function buildSalesObservationSlices(
             slot.capacityUnits - slot.bookedUnits - (slot.farmBookedUnits ?? 0),
           ),
           ownerId: slot.ownerId ?? null,
+          ...(slot.owners === undefined
+            ? {}
+            : {
+                owners: slot.owners.map((owner) => ({
+                  ownerId: owner.ownerId,
+                  bookedUnits: owner.bookedUnits,
+                })),
+              }),
           queueWaitDays: waitDays,
           queueWaitHours: waitDays * ELEVATOR_OPERATING_HOURS_PER_DAY,
         };
@@ -3109,9 +3130,15 @@ function projectExternalities(state: FarmState) {
           day: record.day,
           yearIndex: record.yearIndex,
           standingGain: record.standingGain,
+          transferId: record.transferId,
+          lotId: record.lotId,
+          destinationName: neighbour.name,
           ...(record.productId === undefined
             ? {}
             : { productId: record.productId }),
+          ...(record.quantity === undefined
+            ? {}
+            : { quantity: record.quantity }),
           ...(record.amountCents === undefined
             ? {}
             : { amountCents: record.amountCents }),
@@ -4221,6 +4248,11 @@ function projectInfrastructureView(
       burstCostEstimateCents: BURST_PIPE_REPAIR_COST_CENTS,
       forecastMinC: freezeForecast.forecastMinC,
       freezeRiskTonight: freezeForecast.freezeRiskTonight,
+      exposureBand: freezeForecast.freezeRiskTonight
+        ? ('high' as const)
+        : freezeForecast.forecastMinC <= 0
+          ? ('moderate' as const)
+          : ('low' as const),
     },
   };
 }
@@ -5361,6 +5393,14 @@ function projectFieldBlocks(
           : {}),
         waterFilledPoreSpace:
           Math.round(waterFilledPoreSpace(field.soil) * 1000) / 1000,
+        saturationBand:
+          waterFilledPoreSpace(field.soil) >= 0.8
+            ? 'saturated'
+            : waterFilledPoreSpace(field.soil) >= WATERLOGGING_ONSET_WFPS
+              ? 'wet'
+              : waterFilledPoreSpace(field.soil) >= 0.35
+                ? 'field capacity'
+                : 'recharging',
         pondDepthMm:
           Math.round(
             (field.drainage?.pondDepthMm ??
@@ -5933,7 +5973,17 @@ function projectFieldBlocks(
               : { infectionPressure: stand.infectionPressure }),
             ...(stand.hailDamagePct === undefined
               ? {}
-              : { hailDamagePct: stand.hailDamagePct }),
+              : {
+                  hailDamagePct: stand.hailDamagePct,
+                  hailDamageBand:
+                    stand.hailDamagePct <= 0
+                      ? ('none' as const)
+                      : stand.hailDamagePct >= 0.35
+                        ? ('severe' as const)
+                        : stand.hailDamagePct >= 0.2
+                          ? ('moderate' as const)
+                          : ('light' as const),
+                }),
             ...(stand.frostDamagePct === undefined
               ? {}
               : { frostDamagePct: stand.frostDamagePct }),
@@ -7172,6 +7222,7 @@ export function buildObservationContext(
         noShowProb: noShowProbFor(state, worker.id),
         hoursUsedToday,
         shiftHours: worker.shiftHours,
+        overtimeMultiplier: TASK_OVERTIME_MULTIPLIER,
         cdlExemptMiles: seam?.cdlExemptMiles ?? FARM_CDL_EXEMPT_MILES,
         activeLoad,
         queuedHauls,

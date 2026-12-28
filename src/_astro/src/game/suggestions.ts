@@ -395,19 +395,44 @@ export function buildSuggestions(
 
   const todayWind = weatherDays[0]?.windMs;
   const tomorrowWind = weatherDays[1]?.windMs;
+  const complaintWindLimit =
+    context.desks?.community?.complaintWindThresholdMs;
+  const driftWindLimit = complaintWindLimit ?? 8;
   if (
     todayWind !== undefined &&
     tomorrowWind !== undefined &&
-    tomorrowWind >= 8 &&
+    tomorrowWind >= driftWindLimit &&
     tomorrowWind > todayWind
   ) {
     suggestions.push(
       makeSuggestion({
         id: 'wind-shift',
         title: 'Spray window is closing',
-        detail: `Wind rises from ${todayWind.toFixed(1)} to ${tomorrowWind.toFixed(1)} m/s, past the engine's 8 m/s drift limit; spray today or wait for calm.`,
+        detail: `Wind rises from ${todayWind.toFixed(1)} to ${tomorrowWind.toFixed(1)} m/s, past the engine's ${driftWindLimit} m/s drift limit; spray today or wait for calm.`,
         actionId: 'spray',
         priority: PRIORITY.timely,
+      }),
+    );
+  }
+
+  const complainedNeighbours = Array.isArray(neighbours)
+    ? neighbours.filter(
+        (entry) => (finiteNumber(asRecord(entry)['complaints']) ?? 0) > 0,
+      )
+    : [];
+  if (
+    complainedNeighbours.length > 0 &&
+    todayWind !== undefined &&
+    complaintWindLimit !== undefined &&
+    todayWind >= complaintWindLimit
+  ) {
+    suggestions.push(
+      makeSuggestion({
+        id: 'complaint-threshold',
+        title: 'Complaint threshold reached',
+        detail: `${complainedNeighbours.length} neighbour${complainedNeighbours.length === 1 ? '' : 's'} already complained and the wind is ${todayWind.toFixed(1)} m/s, at the engine's ${complaintWindLimit} m/s complaint threshold; hold the sprayer until it drops.`,
+        actionId: 'spray',
+        priority: PRIORITY.risk,
       }),
     );
   }

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { TurnContext } from '../src/api/types.ts';
-import { StorageDesk } from '../src/components/game/storage-desk.tsx';
+import { lotHoldReason, StorageDesk } from '../src/components/game/storage-desk.tsx';
 
 // @lat: [[unit-dashboard-web#Web dashboard tests#storage-wet-grain]]
 function context(): TurnContext {
@@ -112,5 +112,11 @@ describe('storage desk wet grain alert', () => {
     expect(html).toContain('fair');
     expect(html).toContain('WET_BALING_COMBUSTION_RISK');
     expect(html).toContain('12 d stored');
+  });
+
+  test('reads the published quarantine hold instead of guessing from grade', () => {
+    expect(lotHoldReason({ quarantined: true })).toBe('quarantined');
+    expect(lotHoldReason({ holdReason: 'feed_hazard' })).toBe('feed_hazard');
+    expect(lotHoldReason({})).toBeUndefined();
   });
 });

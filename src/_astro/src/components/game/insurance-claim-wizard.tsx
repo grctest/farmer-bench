@@ -4,6 +4,7 @@ import { ChoreWizard } from '@/components/common/chore-wizard';
 import { PreviewPanel } from '@/components/common/game-flows';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { asRecord } from '@/game/format';
 import {
   claimCauses,
   type InsurancePlanInput,
@@ -30,13 +31,41 @@ export function InsuranceClaimWizard({
   onClose: () => void;
 }) {
   const [state, dispatch] = useReducer(wizardReducer, initialWizard(2));
-  const policies = policyChoices(context.records);
+  const deskPolicies = context.desks?.insurance?.policies ?? [];
+  const policies =
+    deskPolicies.length === 0
+      ? policyChoices(context.records)
+      : deskPolicies.map((policy) => ({
+          id: policy.policyId,
+          kind: 'insurance_policy',
+          label: `${titleCase(policy.unitStructure)} unit`,
+          status: policy.status,
+          fields: {
+            cropId: policy.cropId ?? 'unknown',
+            insuredAcres: policy.insuredAcres,
+            coverageLevel: Math.round(policy.coverageLevel * 100),
+            guaranteeCents: policy.guaranteeCents,
+            premiumCents: policy.premiumCents,
+          },
+        }));
   const [policyId, setPolicyId] = useState<string | undefined>(policies[0]?.id);
   const [causeId, setCauseId] = useState<string | undefined>(
     claimCauses[0]?.id,
   );
   const [acres, setAcres] = useState<number | undefined>();
   const [note, setNote] = useState('');
+  const [fieldId, setFieldId] = useState<string | undefined>();
+  const fieldOptions = context.fields.map((raw, index) => {
+    const row = asRecord(raw);
+    const id =
+      typeof row['id'] === 'string'
+        ? row['id']
+        : typeof row['fieldId'] === 'string'
+          ? row['fieldId']
+          : `field-${index + 1}`;
+    const crop = typeof row['crop'] === 'string' ? row['crop'] : undefined;
+    return { id, crop };
+  });
   const policy = policies.find((entry) => entry.id === policyId) ?? policies[0];
   const cause = claimCauses.find((entry) => entry.id === causeId);
   const acreField =
@@ -71,18 +100,25 @@ export function InsuranceClaimWizard({
     cause,
     ...(action === undefined ? {} : { action }),
     ...(noticeDays === undefined ? {} : { claimNoticeDays: noticeDays }),
+    ...(deskPolicy?.claimNoticeHoursLeft === undefined
+      ? {}
+      : { claimNoticeHoursLeft: deskPolicy.claimNoticeHoursLeft }),
     ...(deskPolicy?.claimNoticeMet === undefined
       ? {}
       : { claimNoticeMet: deskPolicy.claimNoticeMet }),
+    ...(deskPolicy?.claimDocumentsComplete === undefined
+      ? {}
+      : { claimDocumentsComplete: deskPolicy.claimDocumentsComplete }),
     ...(deskPolicy?.claimTimelinessReason === undefined
       ? {}
       : { claimTimelinessReason: deskPolicy.claimTimelinessReason }),
   };
   const plan = insurancePlan(input);
+  const claimBlocked = plan.claimBlock !== undefined;
   const canNext = state.step === 0 ? policy !== undefined : cause !== undefined;
 
   const confirm = (): void => {
-    if (action === undefined || policy === undefined) return;
+    if (action === undefined || policy === undefined || claimBlocked) return;
     const prefill: Record<string, unknown> = {};
     const pick = (pattern: RegExp, value: unknown): void => {
       const key = action.propertyKeys.find((entry) => pattern.test(entry));
@@ -90,11 +126,17 @@ export function InsuranceClaimWizard({
     };
     pick(/policy|insurance/i, policy.id);
     pick(/acres/i, acresValue);
+    if (cause !== undefined) {
+      pick(/cause/i, cause.id);
+    }
+    if (fieldId !== undefined) {
+      pick(/field/i, fieldId);
+    }
     if (note.trim().length > 0) {
       pick(/note|comment|description/i, note.trim());
     }
     onOpenAction(action.id, prefill);
-    onClose();
+    dispatch('confirm');
   };
 
   return (
@@ -113,8 +155,51 @@ export function InsuranceClaimWizard({
       {...(action === undefined ? {} : { onConfirm: confirm })}
       onClose={onClose}
       canNext={canNext}
+      nextBlockedReason={
+        state.step === 0
+          ? policy === undefined
+            ? 'Pick a policy first.'
+            : undefined
+          : cause === undefined
+            ? 'Pick a cause for the loss.'
+            : undefined
+      }
+      canConfirm={!claimBlocked}
       confirmLabel="Open claim form"
       closeLabel="Close"
+      receipt={
+        <div className="space-y-1 text-xs">
+          <p className="font-medium">Claim form opened</p>
+          <p className="text-muted-foreground">
+            {policy?.label ?? policy?.kind ?? 'Policy'} · {acresValue} ac
+            {cause === undefined ? '' : ` · ${cause.label}`}
+            {fieldId === undefined ? '' : ` · field ${fieldId}`}
+          </p>
+          <p className="text-muted-foreground">
+            The engine posts the claim and any indemnity after the adjuster
+            hold.
+          </p>
+          {(() => {
+            const moneyLines = plan.lines.filter((line) =>
+              /deductible|coinsurance|premium|indemnity/i.test(line.label),
+            );
+            if (moneyLines.length === 0) return null;
+            return (
+              <ul className="space-y-0.5 text-muted-foreground">
+                {moneyLines.map((line) => (
+                  <li
+                    key={line.label}
+                    className="flex justify-between gap-2"
+                  >
+                    <span>{line.label}</span>
+                    <span className="tabular-nums">{line.value}</span>
+                  </li>
+                ))}
+              </ul>
+            );
+          })()}
+        </div>
+      }
       preview={
         <PreviewPanel
           state="estimate"
@@ -140,11 +225,47 @@ export function InsuranceClaimWizard({
                     until it settles.
                   </p>
                 )}
-                {plan.warnings.map((warning, index) => (
-                  <p key={`${index}-${warning}`} className="text-destructive">
-                    {warning}
+                {plan.claimBlock === undefined ? null : (
+                  <p role="alert" className="text-destructive">
+                    Claiming is refused: {plan.claimBlock.message}
                   </p>
-                ))}
+                )}
+                {plan.warnings
+                  .filter((warning) => warning !== plan.claimBlock?.message)
+                  .map((warning, index) => (
+                    <p
+                      key={`${index}-${warning}`}
+                      className="text-destructive"
+                    >
+                      {warning}
+                    </p>
+                  ))}
+                {(() => {
+                  const appeal = actions.find(
+                    (entry) =>
+                      entry.toolName === 'appeal_insurance_denial' &&
+                      entry.available,
+                  );
+                  if (appeal === undefined) return null;
+                  return (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        const prefill: Record<string, unknown> = {};
+                        const key = appeal.propertyKeys.find((entry) =>
+                          /policy/i.test(entry),
+                        );
+                        if (key !== undefined && policy !== undefined) {
+                          prefill[key] = policy.id;
+                        }
+                        onOpenAction(appeal.id, prefill);
+                      }}
+                    >
+                      {appeal.label}
+                    </Button>
+                  );
+                })()}
               </div>
             )
           }
@@ -161,8 +282,27 @@ export function InsuranceClaimWizard({
               No insurance policy is on file.
             </p>
           ) : (
-            <ul className="space-y-0.5">
-              {policies.map((entry) => {
+            <div className="space-y-1">
+              {(() => {
+                const groups = new Map<string, typeof policies>();
+                for (const entry of policies) {
+                  const crop =
+                    entry.fields['cropId'] ??
+                    entry.fields['crop'] ??
+                    entry.fields['crop_id'];
+                  const key =
+                    typeof crop === 'string' && crop.length > 0
+                      ? titleCase(crop.replaceAll('_', ' '))
+                      : 'Other coverage';
+                  groups.set(key, [...(groups.get(key) ?? []), entry]);
+                }
+                return [...groups.entries()].map(([groupName, entries]) => (
+                  <section key={groupName} className="space-y-0.5">
+                    <h4 className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                      {groupName}
+                    </h4>
+                    <ul className="space-y-0.5">
+              {entries.map((entry) => {
                 const crop =
                   entry.fields['cropId'] ??
                   entry.fields['crop'] ??
@@ -205,7 +345,11 @@ export function InsuranceClaimWizard({
                 </li>
                 );
               })}
-            </ul>
+                    </ul>
+                  </section>
+                ));
+              })()}
+            </div>
           )}
         </div>
       ) : (
@@ -226,6 +370,27 @@ export function InsuranceClaimWizard({
               </Button>
             ))}
           </div>
+          {fieldOptions.length === 0 ? null : (
+            <label className="flex items-center gap-2 text-xs">
+              <span className="text-muted-foreground">Field</span>
+              <select
+                aria-label="Field for the claim"
+                className="rounded border bg-background px-2 py-1 text-xs"
+                value={fieldId ?? ''}
+                onChange={(event) =>
+                  setFieldId(event.target.value || undefined)
+                }
+              >
+                <option value="">No field</option>
+                {fieldOptions.map((option) => (
+                  <option key={option.id} value={option.id}>
+                    {option.id}
+                    {option.crop === undefined ? '' : ` · ${option.crop}`}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label
             htmlFor="claim-acres"
             className="flex items-center gap-2 text-xs"

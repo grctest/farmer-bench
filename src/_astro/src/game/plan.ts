@@ -1,4 +1,5 @@
 import type { BatchCall } from '@/api/types.ts';
+import type { PreviewResult } from '@/api/types.ts';
 
 // @lat: [[web-client#Web client#Game logic#Batch plan]]
 export interface PlanEntry {
@@ -24,6 +25,42 @@ export function planCallCount(plan: GamePlan): number {
 
 export function planCalls(plan: GamePlan): BatchCall[] {
   return plan.entries.flatMap((entry) => [...entry.calls]);
+}
+
+export interface PlanPreviewTotals {
+  readonly ok: number;
+  readonly failed: number;
+  readonly acres?: number;
+  readonly costCents?: number;
+}
+
+/** Per-batch preview totals: ok/failed counts plus acreage and cost sums. */
+export function planPreviewTotals(
+  results: readonly PreviewResult[],
+): PlanPreviewTotals | undefined {
+  if (results.length === 0) return undefined;
+  let acres = 0;
+  let costCents = 0;
+  let hasAcres = false;
+  let hasCost = false;
+  for (const result of results) {
+    for (const [key, value] of Object.entries(result.details ?? {})) {
+      if (typeof value !== 'number') continue;
+      if (/acre/i.test(key)) {
+        acres += value;
+        hasAcres = true;
+      } else if (/cost|cents|fee/i.test(key)) {
+        costCents += value;
+        hasCost = true;
+      }
+    }
+  }
+  return {
+    ok: results.filter((result) => result.ok).length,
+    failed: results.filter((result) => !result.ok).length,
+    ...(hasAcres ? { acres } : {}),
+    ...(hasCost ? { costCents } : {}),
+  };
 }
 
 /**

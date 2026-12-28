@@ -847,6 +847,44 @@ describe('welfare transition timeline', () => {
     expect(markup).toContain('Year 3 · certification');
     expect(markup).toContain('200 day(s) remaining in the transition');
   });
+
+  test('renders the published welfare band thresholds', () => {
+    const markup = renderToStaticMarkup(
+      createElement(CertificationDesk, {
+        context: {
+          session: { day: 50, yearIndex: 0 },
+          records: [],
+          deadlines: [],
+          alerts: [],
+          desks: {},
+          observation: {
+            welfareCertification: {
+              certificationId: 'welfare',
+              name: 'Welfare certification',
+              status: 'not_enrolled',
+              premiumPct: 5,
+              feeCentsPerAcre: 100,
+              auditChancePct: 5,
+              annualRecordRequirement: 2,
+              transitionYears: 1,
+              minimumStandard: 50,
+              premiumFloor: 65,
+              premiumCarryoverOnly: false,
+              productIds: [],
+              processorOutlets: [],
+              recordsComplete: false,
+              herds: [],
+            },
+          },
+        } as never,
+        detail: undefined,
+        actions: [],
+        onOpenAction: () => undefined,
+      }),
+    );
+    expect(markup).toContain('at 65+ earns the premium');
+    expect(markup).toContain('at 50+ it meets the buyer minimum standard');
+  });
 });
 
 describe('people desk span-of-control gate', () => {
@@ -963,5 +1001,43 @@ describe('herd disease contact factor', () => {
     });
     expect(rows[0]?.disease?.contactFactor).toBe(1.35);
     expect(rows[0]?.disease?.neighbourPressure).toBe(1.1);
+  });
+});
+
+describe('nav machinery drilldown', () => {
+  test('lists per-machine resale and condition inside the NAV breakdown', () => {
+    const markup = renderToStaticMarkup(
+      createElement(FinanceDesk, {
+        context: {
+          turnId: 't',
+          session: { day: 20, phase: 'morning' },
+          observation: undefined,
+          weather: { today: {}, days: [] },
+          alerts: [],
+          deadlines: [],
+          records: [],
+          marketPrices: [],
+          finance: { cashCents: 1_000, navCents: 5_000 },
+          tools: [],
+          roundBudget: { used: 0, left: 3, max: 3 },
+          machines: [
+            {
+              machineId: 'M-1',
+              name: 'Tractor',
+              condition: 82,
+              resaleValueCents: 1_245_000,
+            },
+          ],
+          desks: {},
+        } as never,
+        detail: undefined,
+        actions: [],
+        onOpenAction: () => undefined,
+      }),
+    );
+    expect(markup).toContain('Machinery values (1)');
+    expect(markup).toContain('Tractor');
+    expect(markup).toContain('$12,450.00');
+    expect(markup).toContain('condition 82%');
   });
 });

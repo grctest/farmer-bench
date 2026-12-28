@@ -1574,8 +1574,15 @@ function PayrollBoardCard({
             </p>
             {deadline?.enablingTool === undefined ? null : (
               <p className="text-xs text-muted-foreground">
-                Payroll next step: {toolLabel(deadline.enablingTool)}. Any
-                union-hold status is not published on this deadline.
+                Payroll next step: {toolLabel(deadline.enablingTool)}.
+              </p>
+            )}
+            {deadline?.unionHold === undefined ? null : (
+              <p className="text-xs text-destructive">
+                Payroll union hold: {deadline.unionHold.reason}
+                {deadline.unionHold.enablingTool.length === 0
+                  ? ''
+                  : ` · Next: ${toolLabel(deadline.unionHold.enablingTool)}`}
               </p>
             )}
             <div className="overflow-auto">

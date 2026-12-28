@@ -197,14 +197,19 @@ function communityRow(key: string, facts: Facts): CounterpartyRow {
     firstString(facts, /(^|\.)(role|relationship)$/i) ??
     (key === 'neighbours' ? kind : key);
   const row = rowFromFacts(id, kind, role, facts);
+  const acres = firstNumber(facts, /(^|\.)acres$/i);
+  const withAcres =
+    acres === undefined ? row : { ...row, acres };
   const score = firstNumber(facts, /score/i);
-  if (key === 'regulatorStanding' && row.standing === undefined) {
-    return score === undefined ? row : { ...row, standing: score };
+  if (key === 'regulatorStanding' && withAcres.standing === undefined) {
+    return score === undefined ? withAcres : { ...withAcres, standing: score };
   }
-  if (key === 'reputation' && row.reputationScore === undefined) {
-    return score === undefined ? row : { ...row, reputationScore: score };
+  if (key === 'reputation' && withAcres.reputationScore === undefined) {
+    return score === undefined
+      ? withAcres
+      : { ...withAcres, reputationScore: score };
   }
-  return row;
+  return withAcres;
 }
 
 function communityRows(community: unknown): CounterpartyRow[] {
@@ -262,6 +267,8 @@ export interface CounterpartyRow {
   /** Published neighbour distance and bearing, when the community slice carries them. */
   readonly distanceKm?: number;
   readonly bearing?: number;
+  /** Acreage the counterparty publishes (e.g. a landlord's parcel), when known. */
+  readonly acres?: number;
 }
 
 /**
@@ -414,6 +421,23 @@ export function counterpartyCauses(
       const donation = objectOf(donationEntry);
       const gain = toNumber(donation['standingGain']);
       const amountCents = toNumber(donation['amountCents']);
+      const transferId = donation['transferId'];
+      const lotId = donation['lotId'];
+      const quantity = toNumber(donation['quantity']);
+      const destinationName = donation['destinationName'];
+      const facts = [
+        `${
+          amountCents === undefined
+            ? 'amount not published'
+            : money(amountCents)
+        } · standing only, not added to the score`,
+        ...(quantity === undefined ? [] : [`${quantity} units`]),
+        ...(typeof lotId === 'string' ? [`lot ${lotId}`] : []),
+        ...(typeof destinationName === 'string'
+          ? [`to ${destinationName}`]
+          : []),
+        ...(typeof transferId === 'string' ? [`receipt ${transferId}`] : []),
+      ];
       causes.push({
         ...(typeof donation['day'] === 'number'
           ? { day: donation['day'] }
@@ -421,9 +445,7 @@ export function counterpartyCauses(
         kind: 'donation',
         ...(gain === undefined ? {} : { delta: gain }),
         source: 'donation',
-        ...(amountCents === undefined
-          ? { detail: 'amount not published' }
-          : { detail: money(amountCents) }),
+        detail: facts.join(' · '),
       });
     }
   }
@@ -486,6 +508,20 @@ export function bandFor(score: number): string {
   if (score >= 35) return 'neutral';
   if (score >= 15) return 'strained';
   return 'hostile';
+}
+
+export interface NextBandThreshold {
+  readonly at: number;
+  readonly band: string;
+}
+
+/** The next standing threshold that upgrades the band, if one remains. */
+export function nextBandThreshold(score: number): NextBandThreshold | undefined {
+  if (score < 15) return { at: 15, band: 'strained' };
+  if (score < 35) return { at: 35, band: 'neutral' };
+  if (score < 65) return { at: 65, band: 'friendly' };
+  if (score < 85) return { at: 85, band: 'ally' };
+  return undefined;
 }
 
 function scoreTone(score: number | undefined): PlanTone {

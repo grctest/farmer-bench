@@ -7,6 +7,7 @@ import optionsContractsCatalog from '../catalog/data/options/contracts.json' wit
   type: 'json',
 };
 import parcelsCatalog from '../catalog/data/parcels.json' with { type: 'json' };
+import { LEASE_RENT_PER_ACRE_BAND_CENTS } from './lease-engine.ts';
 
 import {
   type EvidenceStatus,
@@ -18,6 +19,18 @@ import { absoluteRunDay, DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
 import { compareCodeUnits } from '../core/canonical.ts';
 import { DAYLIGHT_LATITUDE_DEG, dayLengthHours } from './agronomy.ts';
 import { waterStressKyDiagnostics } from './agronomy.ts';
+import {
+  ASSET_DEBT_HAIRCUT_PER_DEBT_POINT,
+  assetDebtHaircutPct,
+  upkeepDebtByCategory,
+} from './upkeep.ts';
+import {
+  UPKEEP_DEFERRED_ACCRUAL_DAYS_PER_WEEK,
+  UPKEEP_DEFERRED_ACCRUAL_WEEKLY_CENTS_PER_POINT,
+  upkeepDeferredAccrualAnnualCapCents,
+  upkeepDeferredAccrualCapKey,
+  upkeepDeferredAccrualTotalKey,
+} from './finance-upkeep.ts';
 import {
   activeDomains,
   type DomainCapability,
@@ -92,7 +105,10 @@ import {
   SENSOR_CATALOG,
   weatherSensorMultiplier,
 } from './info-sensors.ts';
-import { activeAdviceReads } from './info-state.ts';
+import {
+  activeAdviceReads,
+  ADVICE_FRESHNESS_WARNING_DAYS,
+} from './info-state.ts';
 import { adviceTopicUnit } from './market-advice.ts';
 import {
   activeSubscriptions,
@@ -174,6 +190,7 @@ import {
   WILDLIFE_CONTROLS,
   WILDLIFE_CROP_VALUE_CENTS_PER_ACRE,
   WILDLIFE_PROFILES,
+  wildlifeFlockPhase,
 } from './wildlife.ts';
 
 /** Maximum richer profit opportunities projected into one observation. */
@@ -279,6 +296,25 @@ function v6ObservationViews(state: FarmState, seed?: string) {
     .filter((value) => Number.isFinite(value));
   const upkeepRows = (state.upkeep?.items ??
     []) as unknown as readonly V6UpkeepRow[];
+  const upkeepLedgerItems = state.upkeep?.items ?? [];
+  const deferredUpkeep = upkeepLedgerItems.filter(
+    (item) => item.status === 'deferred',
+  );
+  const upkeepDebtByCategoryMap = upkeepDebtByCategory(upkeepLedgerItems);
+  const upkeepDebtPoints = Object.values(upkeepDebtByCategoryMap).reduce(
+    (total, points) => total + points,
+    0,
+  );
+  const upkeepAccrualYtdCents =
+    state.programsState?.funds?.[
+      upkeepDeferredAccrualTotalKey(clock.yearIndex)
+    ] ?? 0;
+  const upkeepAccrualCapCents = Math.max(
+    state.programsState?.funds?.[
+      upkeepDeferredAccrualCapKey(clock.yearIndex)
+    ] ?? 0,
+    upkeepDeferredAccrualAnnualCapCents(upkeepDebtPoints),
+  );
   const upkeep = {
     itemCount: upkeepRows.length,
     dueCount: upkeepRows.filter((item) => item.deferred !== true).length,
@@ -286,6 +322,28 @@ function v6ObservationViews(state: FarmState, seed?: string) {
     debtProxyCents: upkeepRows.reduce(
       (sum, item) => sum + (item.dueCents ?? item.costCents ?? 0),
       0,
+    ),
+    deferredItems: deferredUpkeep.map((item) => ({
+      id: item.id,
+      kind: item.kind,
+      category: item.category,
+      dueStartDay: item.dueStartDay,
+      dueEndDay: item.dueEndDay,
+      ...(item.deferredFromDay === undefined
+        ? {}
+        : { deferredFromDay: item.deferredFromDay }),
+      debtPoints: item.debtPoints,
+      consequenceIfDeferred: item.consequenceIfDeferred,
+    })),
+    debtPoints: upkeepDebtPoints,
+    debtPointsByCategory: upkeepDebtByCategoryMap,
+    assetHaircutPct: assetDebtHaircutPct(upkeepDebtPoints),
+    haircutPerDebtPoint: ASSET_DEBT_HAIRCUT_PER_DEBT_POINT,
+    accrualCentsYtd: upkeepAccrualYtdCents,
+    accrualCapCents: upkeepAccrualCapCents,
+    nextAccrualCents: Math.round(
+      (upkeepDebtPoints * UPKEEP_DEFERRED_ACCRUAL_WEEKLY_CENTS_PER_POINT) /
+        UPKEEP_DEFERRED_ACCRUAL_DAYS_PER_WEEK,
     ),
     enablingTool: 'get_upkeep',
   };
@@ -831,6 +889,7 @@ function v6ObservationViews(state: FarmState, seed?: string) {
       vulnerableToDay: profile.vulnerableToDay,
       damagePerAnimalDay: profile.damagePerAnimalDay,
       economicThreshold: economicThresholdForSpecies(profile.id),
+      flockPhase: wildlifeFlockPhase(profile, state.clock.day),
     })),
     maxControlsPerField: MAX_WILDLIFE_CONTROLS_PER_FIELD,
     maxDamageShare: MAX_WILDLIFE_DAMAGE_SHARE,
@@ -1438,6 +1497,12 @@ export interface FieldObservation {
     readonly gddAccrued?: number;
     readonly gddTarget?: number;
     readonly status?: string;
+    /** Persisted per-zone crop history, bounded to the most recent four seasons. */
+    readonly history?: readonly {
+      readonly cropId: string;
+      readonly yearIndex: number;
+      readonly yieldPerAcre?: number;
+    }[];
   }[];
   readonly standAgeYears?: number;
   readonly standAgeFactor?: number;
@@ -1787,6 +1852,8 @@ export interface FieldObservation {
   readonly leafWetnessHours?: number;
   readonly infectionPressure?: number;
   readonly hailDamagePct?: number;
+  /** Hail damage band word derived from the persisted damage percentage. */
+  readonly hailDamageBand?: 'none' | 'light' | 'moderate' | 'severe';
   readonly frostDamagePct?: number;
   readonly floweringHotDays?: number;
   readonly predictedFloweringDay?: number;
@@ -2585,6 +2652,8 @@ export interface CrewReadinessObservation {
   /** Hours already booked to this operator on the current day's work orders. */
   readonly hoursUsedToday?: number;
   readonly shiftHours?: number;
+  /** Multiple paid for hours above the hand's shift (chore overtime band). */
+  readonly overtimeMultiplier?: number;
   /** Active injury that currently removes this hand from the schedule. */
   readonly injury?: WorkerInjuryState;
   /** Published road-exemption radius (catalog authority, in air miles). */
@@ -2731,6 +2800,10 @@ export interface StorageObservation {
     readonly fieldId?: string;
     readonly zoneId?: string;
     readonly cutNumber?: number;
+    /** True while the persisted lot carries a quarantine flag. */
+    readonly quarantined?: boolean;
+    /** Engine-published reason the lot is held, when one is known. */
+    readonly holdReason?: string;
     readonly enablingTool?: string;
   }[];
   readonly alerts?: readonly {
@@ -2953,6 +3026,12 @@ export interface DeadlineObservation {
   readonly severity?: EventState['severity'] | 'critical';
   /** Affected record ids for a forced-window deadline, bounded and state-derived. */
   readonly affectedIds?: readonly string[];
+  /** Union-rep wage gate that blocks this deadline, when published. */
+  readonly unionHold?: {
+    readonly code: 'ADVICE_EXPIRED' | 'BELOW_ACTION_THRESHOLD';
+    readonly reason: string;
+    readonly enablingTool: 'manage_consultation';
+  };
 }
 
 /** Structured day posting observation exchanged between observe callers. */
@@ -3439,6 +3518,8 @@ export interface SalesObservation {
     readonly exportMeterKwh: number;
     readonly tariffCentsPerKwh: number;
     readonly creditCents: number;
+    /** Share of generation routed to the grid, as a percent. */
+    readonly exportSharePct?: number;
     /** Installed digester revenue; omitted when no digester exists. */
     readonly digesterAnnualRevenueCents?: number;
     readonly digesters?: readonly {
@@ -3611,6 +3692,10 @@ export interface WelfareCertificationObservation {
   readonly auditChancePct: number;
   readonly annualRecordRequirement: number;
   readonly transitionYears: number;
+  /** Score at which the buyer minimum standard is met. */
+  readonly minimumStandard: number;
+  /** Score at which the welfare premium starts to accrue. */
+  readonly premiumFloor: number;
   /** Enrolment date the transition clock starts from, when enrolled. */
   readonly transitionStartedYearIndex?: number;
   readonly transitionStartedDay?: number;
@@ -4312,6 +4397,8 @@ export interface Observation {
       readonly vulnerableToDay: number;
       readonly damagePerAnimalDay: number;
       readonly economicThreshold: number;
+      /** Which part of its season the species is in on this run day. */
+      readonly flockPhase?: string;
     }[];
     readonly maxControlsPerField?: number;
     readonly maxDamageShare?: number;
@@ -5572,6 +5659,22 @@ export function buildObservation(
             ],
             subscriptionIds: active.map((item) => item.subscriptionId),
             noiseMultiplier: currentSubscriptionNoise,
+            adviceReadExpiry: (() => {
+              const now = current.yearIndex * 365 + current.day;
+              const expiring: string[] = [];
+              const expired: string[] = [];
+              for (const read of infoNetwork.adviceReads ?? []) {
+                const daysToExpiry =
+                  read.expiresAt.yearIndex * 365 +
+                  read.expiresAt.day -
+                  now;
+                if (daysToExpiry < 0) expired.push(read.id);
+                else if (daysToExpiry <= ADVICE_FRESHNESS_WARNING_DAYS) {
+                  expiring.push(read.id);
+                }
+              }
+              return { expiring, expired };
+            })(),
             // Which hardware tightened the read, and by how much: coverage is
             // per source kind, never one blended number.
             sensorCoverage: {
@@ -6086,6 +6189,19 @@ export function buildObservation(
                 ...(zone.standStatus === undefined
                   ? {}
                   : { status: zone.standStatus }),
+                ...(source.zoneHistories?.[zone.id] === undefined
+                  ? {}
+                  : {
+                      history: source.zoneHistories[zone.id].map(
+                        (entry) => ({
+                          cropId: entry.cropId,
+                          yearIndex: entry.yearIndex,
+                          ...(entry.yieldPerAcre === undefined
+                            ? {}
+                            : { yieldPerAcre: entry.yieldPerAcre }),
+                        }),
+                      ),
+                    }),
               })),
             }),
         trafficableSourceTick: clock.ticks,
@@ -6311,6 +6427,10 @@ export function buildObservation(
           purchasePriceCentsPerAcre:
             parcel.purchase_price_cents_per_acre ?? null,
         })),
+        rentBand: {
+          minCentsPerAcre: LEASE_RENT_PER_ACRE_BAND_CENTS.min,
+          maxCentsPerAcre: LEASE_RENT_PER_ACRE_BAND_CENTS.max,
+        },
         optionsContracts: (optionRows.contracts ?? []).map((contract) => ({
           id: contract.id,
           name: contract.name,

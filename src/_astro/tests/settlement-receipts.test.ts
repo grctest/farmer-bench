@@ -58,6 +58,23 @@ describe('settlement receipts', () => {
     );
   });
 
+  test('board compares the applied grade against the harvest grade', () => {
+    const graded = {
+      ...receipt,
+      appliedGrade: 'US No. 2',
+      harvestGrade: 'US No. 1',
+    };
+    const text = render(
+      createElement(SettlementReceiptBoard, {
+        board: { receipts: [graded], totalCents: graded.netCents },
+      }),
+    );
+    expect(text).toContain('Grade US No. 2');
+    expect(text).toContain('harvest US No. 1');
+    expect(settlementReceiptText(graded)).toContain('grade US No. 2');
+    expect(settlementReceiptText(graded)).toContain('harvest grade US No. 1');
+  });
+
   test('empty board is explicit rather than blank', () => {
     const text = render(
       createElement(SettlementReceiptBoard, {

@@ -9,7 +9,7 @@ import {
   contractorWeekChoices,
 } from '@/game/contractor-plan';
 import { contractorDesk } from '@/game/desk-views';
-import { fieldChoices } from '@/game/entity-choices';
+import { fieldAcreLabel, fieldChoices } from '@/game/entity-choices';
 import type { GameActionView } from '@/game/types';
 import { initialWizard, wizardReducer } from '@/game/wizard';
 import { money } from '@/lib/format';
@@ -229,7 +229,7 @@ export function ContractorBookingWizard({
                       </span>
                     )}
                     <span className="ml-auto tabular-nums">
-                      {entry.acres} ac
+                      {fieldAcreLabel(entry)}
                     </span>
                     {entry.soilTemperatureC === undefined ? null : (
                       <span className="tabular-nums text-muted-foreground">

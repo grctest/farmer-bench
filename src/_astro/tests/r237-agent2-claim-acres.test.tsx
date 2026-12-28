@@ -99,4 +99,56 @@ describe('insurance claim acres bounded by planted acres', () => {
     const input = container.querySelector('#claim-acres');
     expect(input?.getAttribute('max')).toBe('60');
   });
+
+  test('reads policy choices from the typed insurance slice when records are empty', async () => {
+    const base = harnessContext();
+    const context = {
+      ...base,
+      records: [],
+      desks: {
+        ...(base.desks ?? {}),
+        insurance: {
+          policies: [
+            {
+              policyId: 'POL-TYPED',
+              cropId: 'corn',
+              status: 'active',
+              covering: true,
+              coverageLevel: 0.75,
+              unitStructure: 'basic',
+              fields: [],
+              insuredAcres: 80,
+              aph: 180,
+              projectedPriceCents: 500,
+              guaranteeCentsPerAcre: 40_000,
+              guaranteeCents: 3_200_000,
+              premiumCents: 80_000,
+              subsidyPct: 0.6,
+              salesClosingDay: 1,
+              acreageReportDay: 1,
+              premiumDueDay: 1,
+            },
+          ],
+        },
+      },
+    } as unknown as TurnContext;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    mounted = { root, container };
+    await act(async () => {
+      root.render(
+        React.createElement(InsuranceClaimWizard, {
+          context,
+          actions: [],
+          onOpenAction: () => undefined,
+          onClose: () => undefined,
+        }),
+      );
+    });
+    const text = container.textContent ?? '';
+    expect(text).toContain('Corn');
+    expect(text).toContain('75% coverage');
+    expect(text).toContain('Basic unit');
+  });
 });

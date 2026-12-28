@@ -2100,9 +2100,35 @@ export function FinanceDesk({ context, actions, onOpenAction }: DeskProps) {
             </dd>
           </div>
         </dl>
+        {Array.isArray(context.machines) && context.machines.length > 0 ? (
+          <details className="text-xs">
+            <summary className="cursor-pointer text-muted-foreground">
+              Machinery values ({context.machines.length})
+            </summary>
+            <ul className="mt-1 space-y-0.5">
+              {context.machines.map((machine) => (
+                <li
+                  key={machine.machineId}
+                  className="flex flex-wrap justify-between gap-2"
+                >
+                  <span>{machine.name}</span>
+                  <span className="tabular-nums">
+                    <MoneyValue cents={machine.resaleValueCents} /> · condition{' '}
+                    {Math.round(machine.condition)}%
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
         {context.desks?.finance?.liquidation === undefined ? null : (
           <div className="space-y-1 text-xs">
             <h3 className={HEADING}>Forced-sale basis</h3>
+            <p className={MUTED}>
+              Holding NAV is what the farm is worth if it keeps operating;
+              forced NAV is what a liquidation realises. The haircut is the
+              difference between the two bases.
+            </p>
             <p className={MUTED}>
               Holding{' '}
               <MoneyValue
